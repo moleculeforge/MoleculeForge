@@ -72,7 +72,9 @@
       "-DGGML_BACKEND_DL=ON",
       "-DGGML_CPU_ALL_VARIANTS=ON",
       "-DGGML_NATIVE=OFF",
-      "-DBUILD_SHARED_LIBS=ON"
+      "-DBUILD_SHARED_LIBS=ON",
+      "-DLLAMA_BUILD_UI=OFF",
+      "-DLLAMA_USE_PREBUILT_UI=OFF"
     ],
     "cmake_platform": {
       "$comment": "Added after cmake_common (later -D values win). Windows and macOS follow llama.cpp's own CI and release builds: clang with Ninja on Windows (MSVC is not what upstream tests the CPU variants with), and on macOS one CPU back-end linked directly, with an @loader_path rpath so the libraries are found next to llama-server. {src} is the llama.cpp source directory.",
@@ -106,7 +108,8 @@
         "-DCMAKE_INSTALL_RPATH=@loader_path",
         "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON"
       ]
-    }
+    },
+    "$comment_ui": "No embedded chat UI: llama.cpp would otherwise download a prebuilt one from a Hugging Face bucket while building (LLAMA_USE_PREBUILT_UI defaults to ON) and embed it in llama-server, unpinned (security review F-31). MoleculeForge runs the server with --no-webui."
   },
   "model": {
     "name": "Qwen3-4B-Instruct-2507",

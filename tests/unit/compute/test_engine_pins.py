@@ -214,3 +214,20 @@ def test_release_builds_cache_only_the_compiled_llama_cpp() -> None:
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     cached = re.findall(r"actions/cache/(?:restore|save)@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+path: ([^\n]+)", workflow)
     assert cached == ["engines/${{ matrix.platform }}/llama"] * 2
+
+
+def test_llama_cpp_downloads_nothing_while_building() -> None:
+    # F-31: llama.cpp would fetch a prebuilt chat UI from a Hugging Face bucket during the build.
+    flags = fe.LOCK["llama_cpp"]["cmake_common"]
+    assert "-DLLAMA_USE_PREBUILT_UI=OFF" in flags and "-DLLAMA_BUILD_UI=OFF" in flags
+    assert "-DLLAMA_CURL=OFF" in flags
+
+
+def test_a_build_with_another_configuration_is_rebuilt(upstream: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    out = fe.ROOT / "engines" / "linux-x64" / "llama"
+    out.mkdir(parents=True)
+    (out / "llama-server").write_text("old build", encoding="utf-8")
+    (out / "SOURCE_COMMIT").write_text(upstream["lock"]["llama_cpp"]["commit"] + "\nother-configuration\n", encoding="utf-8")
+    monkeypatch.setattr(fe.subprocess, "run", _raise_at_cmake(subprocess.run))
+    with pytest.raises(RuntimeError, match="reached the build"):
+        fe.fetch_llama("linux-x64", jobs=1)

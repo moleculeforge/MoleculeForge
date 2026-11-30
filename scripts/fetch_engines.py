@@ -361,16 +361,25 @@ def fetch_vina(plat: str) -> None:
     log(f"vina downloaded to {dest} and verified")
 
 
+def llama_config_digest(plat: str) -> str:
+    """SHA-256 of everything that shapes the llama.cpp build besides its source."""
+    spec = LOCK["llama_cpp"]
+    config = [*spec["cmake_common"], *spec["cmake_platform"].get(plat, []), f"cpu_only={os.environ.get('MF_LLAMA_CPU_ONLY') == '1'}"]
+    return hashlib.sha256(json.dumps(config).encode("utf-8")).hexdigest()
+
+
 def fetch_llama(plat: str, jobs: int) -> None:
     spec = LOCK["llama_cpp"]
     out = ROOT / "engines" / plat / "llama"
     server = out / ("llama-server.exe" if plat.startswith("windows") else "llama-server")
     marker = out / "SOURCE_COMMIT"
+    # The marker names the commit and the build configuration, so changing either rebuilds.
+    built_from = f"{spec['commit']}\n{llama_config_digest(plat)}\n"
     if server.exists():
-        if marker.is_file() and marker.read_text(encoding="utf-8").strip() == spec["commit"]:
-            log(f"llama-server already built from {spec['tag']} ({spec['commit'][:12]})")
+        if marker.is_file() and marker.read_text(encoding="utf-8") == built_from:
+            log(f"llama-server already built from {spec['tag']} ({spec['commit'][:12]}) with this configuration")
             return
-        log("llama-server was not built from the pinned commit; building it again")
+        log("llama-server was not built from the pinned commit and configuration; building it again")
         shutil.rmtree(out)
     src = ROOT / "engines" / ".src" / f"llama.cpp-{spec['tag']}"
     if src.exists() and git_head(src) != spec["commit"]:
@@ -415,7 +424,7 @@ def fetch_llama(plat: str, jobs: int) -> None:
         raise SystemExit("llama-server binary not produced")
     if plat.startswith("windows"):
         copied += copy_vc_runtime(out)
-    marker.write_text(spec["commit"] + "\n", encoding="utf-8")
+    marker.write_text(built_from, encoding="utf-8")
     log(f"llama.cpp {spec['tag']} ({spec['commit'][:12]}) built ({copied} files copied to {out})")
 
 

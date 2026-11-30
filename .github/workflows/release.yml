@@ -83,7 +83,8 @@ jobs:
       # No package caches in release builds: a cache entry written by another run could end up in
       # the installers (F-16). The lockfiles pin every package.
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      # setup-node v4 caches only when given `cache:` (none here); zizmor's check assumes v5's default.
+      # setup-node caches only when given `cache:` (none here) or, from v5, when package.json's
+      # packageManager is npm (this repository uses pnpm), so the zizmor warning does not apply.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # zizmor: ignore[cache-poisoning] v4.4.0
         with: { node-version: 22 }
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0

@@ -139,23 +139,9 @@ The Android app wraps `ui/dist-lite` (build it first). With JDK 17 or newer and 
 ```
 
 The APK is signed when `MF_ANDROID_KEYSTORE`, `MF_ANDROID_KEYSTORE_PASSWORD`, `MF_ANDROID_KEY_ALIAS`
-and `MF_ANDROID_KEY_PASSWORD` are set. For release builds in CI, create a key once with `keytool` (part of
-every Java JDK and of Android Studio), and keep the file and its password safe: every future update
-must be signed with it.
-
-```bash
-keytool -genkeypair -keystore moleculeforge-release.jks -alias moleculeforge -keyalg RSA -keysize 4096 -validity 10000
-```
-
-```bash
-base64 < moleculeforge-release.jks
-```
-
-and add the repository secrets (*Settings > Secrets and variables > Actions*):
-`ANDROID_KEYSTORE_BASE64` (the second command's output), `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS` (`moleculeforge`) and `ANDROID_KEY_PASSWORD` (the same password: keytool's
-default PKCS12 keystores use one password). Every release then updates installed copies in place;
-without the secrets each build gets its own key. After changing an Android dependency, refresh the
+and `MF_ANDROID_KEY_PASSWORD` are set (local builds). In CI the build job never sees the key: it
+builds unsigned files, and a separate signing job signs them with the repository secrets (see
+[Security](#security) for creating the key). After changing an Android dependency, refresh the
 lockfile with `./gradlew :app:dependencies --write-locks`. The launcher and web-app icons come from
 the desktop icon: `compute/.venv/bin/python scripts/gen_app_icons.py`.
 
@@ -176,6 +162,86 @@ the desktop icon: `compute/.venv/bin/python scripts/gen_app_icons.py`.
 | Dependency audit | `osv-scanner scan source --config osv-scanner.toml --lockfile compute/uv.lock --lockfile pnpm-lock.yaml --lockfile app-shell/src-tauri/Cargo.lock --lockfile android/app/gradle.lockfile` |
 | Validation report | `compute/.venv/bin/python scripts/validation_report.py` |
 | Installed app: cold start and offline socket audit | `xvfb-run -a compute/.venv/bin/python scripts/launch_check.py --binary /usr/bin/moleculeforge` |
+
+## Security
+
+MoleculeForge has no accounts and makes no network requests at run time. Every edition treats
+opened files and the language model's output as untrusted. A summary of the protections:
+
+- **Desktop:** the web view can call four commands and only reaches files through native dialogs.
+  The compute engine accepts an allowlist of methods with schema-checked, size-limited
+  parameters. The window can only show the app itself. The local model server listens on
+  `127.0.0.1`, needs a per-session key that never appears on a command line, and has no web UI or
+  slots endpoint. The data folder is private to the user.
+- **Web trial and Android:** a strict Content Security Policy, no network access in the Android
+  app, a message bridge limited to the app's own origin, and no running inside another site's
+  frame.
+- **CI/CD:** read-only tokens for everything that runs third-party code, every Action pinned to
+  a commit, the Android key used only in a signing job that runs no third-party code, and
+  checksums for every downloaded tool, engine and model.
+
+### Android signing key
+
+Create the key **on your own computer**, never in a cloud workspace or a chat, and keep the
+file and password somewhere safe (a password manager). Every future update must be signed with
+it. `keytool` is part of every Java JDK and of Android Studio:
+
+```bash
+keytool -genkeypair -keystore moleculeforge-release.jks -alias moleculeforge -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Then store it as four repository secrets with the GitHub CLI (or in *Settings > Secrets and
+variables > Actions*). The password is the one keytool asked for; PKCS12 keystores use the same
+password for the key:
+
+```bash
+base64 < moleculeforge-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+```
+
+```bash
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+```bash
+gh secret set ANDROID_KEY_PASSWORD
+```
+
+```bash
+gh secret set ANDROID_KEY_ALIAS --body moleculeforge
+```
+
+Without these secrets each build is signed with a key made for that build alone, so installed
+copies cannot be updated in place. The signing job refuses any key listed in
+`android/signing/compromised-certificates.txt`, including the one created during development
+in a chat session (security review F-01). If a key is ever exposed, add its certificate's
+SHA-256 fingerprint there (`keytool -list -v -keystore <file>`) and create a new key.
+
+### Running the security checks
+
+CI runs all of these on every push (`.github/workflows/ci.yml`, job `dependency-audit`):
+
+| Check | Command |
+|---|---|
+| Known vulnerabilities in every lockfile | `osv-scanner scan source --config osv-scanner.toml --lockfile compute/uv.lock --lockfile pnpm-lock.yaml --lockfile app-shell/src-tauri/Cargo.lock --lockfile android/app/gradle.lockfile` |
+| Secrets in the repository and its history | `gitleaks git --no-banner --redact .` |
+| GitHub Actions workflows | `uvx zizmor==1.33.1 --offline .github/workflows` |
+| npm and Python advisories | `pnpm audit` and `cd compute && uv export --frozen --no-hashes --all-extras --no-emit-project > /tmp/req.txt && uvx pip-audit -r /tmp/req.txt --no-deps --disable-pip` |
+| Python static analysis | `uvx bandit -r compute/mfcompute scripts -x '*/tests/*'` |
+
+Security regression tests are part of the normal suites: `tests/unit/compute/test_security_hardening.py`,
+`tests/unit/compute/test_signing_guard.py`, `tests/unit/ui/security.test.ts`,
+`tests/e2e-lite/framing.spec.ts`, the Lite import tests in `tests/unit/lite/server.test.ts`, and
+the Rust tests in `app-shell/src-tauri/src/{navigation,files,sidecar}.rs`.
+
+### Things to know
+
+- **Language models:** a `.gguf` file is parsed by native code (llama.cpp). Load only models from
+  sources you trust; the bundled model's checksum is verified at build time.
+- **Web trial origin:** the trial is served from `<account>.github.io`, which every GitHub Pages
+  site of the account shares, including its browser storage. Publish no other Pages sites from
+  this account, or serve the trial from its own domain (*Settings > Pages > Custom domain*).
+- **Reporting a vulnerability:** use the repository's *Security > Report a vulnerability* page
+  (private vulnerability reporting), not a public issue.
 
 ## Repository layout
 

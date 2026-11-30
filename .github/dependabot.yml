@@ -1,0 +1,11 @@
+# Keeps the commit-pinned GitHub Actions current (security review F-04): Dependabot opens one
+# grouped pull request a week that updates the pinned SHAs and their version comments.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

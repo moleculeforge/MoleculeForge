@@ -1,8 +1,12 @@
 """Local LLM runtime: a bundled llama.cpp ``llama-server`` bound to 127.0.0.1.
 
 * Started lazily on the first assistant request; stopped with the sidecar.
-* Listens on a random loopback port and requires a per-session random API key.
-* ``--offline`` and ``--no-webui`` ensure no network access and no exposed UI.
+* Listens on a loopback port that the server picks itself (``--port 0``) and reports in its own
+  log, so no other process can take the port between choosing and binding it (security review F-07).
+* Requires a per-session random API key, passed in a file only the user can read and deleted once
+  the server is up, never on the command line where other local users could see it (F-06).
+* ``--offline``, ``--no-webui`` and ``--no-slots``: no network access, no exposed UI and no
+  endpoint that shows the prompt being processed.
 * GPU offload is enabled automatically when llama.cpp reports a GPU device.
 """
 
@@ -10,8 +14,9 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
+import re
 import secrets
-import socket
 import subprocess
 import threading
 import time
@@ -37,9 +42,13 @@ class _Runtime:
         self.gpu_layers: int | None = None
         self.started_at = 0.0
         self.log_path: Path | None = None
+        self.key_file: Path | None = None
 
 
 RUNTIME = _Runtime()
+
+# llama-server logs "... listening on http://127.0.0.1:<port>" once its HTTP socket is bound.
+_LISTENING = re.compile(r"listening on https?://127\.0\.0\.1:(\d{1,5})\b")
 
 
 def default_model() -> Path | None:
@@ -117,54 +126,102 @@ def _gpu_layers() -> int:
     return 999 if capabilities.llama_devices() else 0
 
 
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+def server_args(exe: Path, model: Path, key_file: Path, *, context_size: int, threads: int, gpu_layers: int) -> list[str]:
+    """The ``llama-server`` command line. It carries no secret: the API key is read from ``key_file``."""
+    return [
+        str(exe), "-m", str(model), "--host", "127.0.0.1", "--port", "0",
+        "--api-key-file", str(key_file), "--no-slots", "-c", str(context_size), "-t", str(threads),
+        "-ngl", str(gpu_layers), "--jinja", "--no-webui", "--offline", "-np", "1",
+        "--reasoning-format", "deepseek",
+    ]
+
+
+def write_key_file(token: str) -> Path:
+    """Write the API key to a new file that only the current user can read (0600 in a 0700 folder)."""
+    key_file = paths.private_dir("run") / f"llama-server-{os.getpid()}.key"
+    key_file.unlink(missing_ok=True)
+    fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(token + "\n")
+    return key_file
+
+
+def listening_port(log_text: str) -> int:
+    """The port ``llama-server`` reports it is listening on (0 until it has bound its socket)."""
+    match = _LISTENING.search(log_text)
+    port = int(match.group(1)) if match else 0
+    return port if 0 < port < 65536 else 0
+
+
+def _discard_key_file() -> None:
+    if RUNTIME.key_file is not None:
+        RUNTIME.key_file.unlink(missing_ok=True)
+        RUNTIME.key_file = None
 
 
 def ensure_running(ctx: JobContext | None = None, timeout: float = 300.0) -> None:
     with _LOCK:
-        if RUNTIME.proc is not None and RUNTIME.proc.poll() is None:
-            return
-        exe = paths.executable("llama", "llama-server")
-        model = selected_model()
-        if exe is None or model is None or not model.exists():
-            raise RpcError(ENGINE_UNAVAILABLE, "The local language model is not installed", {"engine": "llama", "model": str(model)})
-        RUNTIME.port = _free_port()
-        RUNTIME.token = secrets.token_urlsafe(24)
-        RUNTIME.model_path = model
-        threads = capabilities.recommended_threads()
-        args = [
-            str(exe), "-m", str(model), "--host", "127.0.0.1", "--port", str(RUNTIME.port),
-            "--api-key", RUNTIME.token, "-c", str(RUNTIME.context_size), "-t", str(threads),
-            "-ngl", str(_gpu_layers()), "--jinja", "--no-webui", "--offline", "-np", "1",
-            "--reasoning-format", "deepseek",
-        ]
-        log_dir = paths.user_dir() / "logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        RUNTIME.log_path = log_dir / "llama-server.log"
-        log_file = RUNTIME.log_path.open("wb")
-        env = capabilities.engine_env("llama")
+        if RUNTIME.proc is None or RUNTIME.proc.poll() is not None:
+            _start_locked()
+    _wait_until_ready(ctx, timeout)
+
+
+def _start_locked() -> None:
+    exe = paths.executable("llama", "llama-server")
+    model = selected_model()
+    if exe is None or model is None or not model.exists():
+        raise RpcError(ENGINE_UNAVAILABLE, "The local language model is not installed", {"engine": "llama", "model": str(model)})
+    _discard_key_file()
+    RUNTIME.port = 0
+    RUNTIME.token = secrets.token_urlsafe(24)
+    RUNTIME.key_file = write_key_file(RUNTIME.token)
+    RUNTIME.model_path = model
+    args = server_args(exe, model, RUNTIME.key_file, context_size=RUNTIME.context_size,
+                       threads=capabilities.recommended_threads(), gpu_layers=_gpu_layers())
+    log_dir = paths.private_dir("logs")
+    RUNTIME.log_path = log_dir / "llama-server.log"
+    env = capabilities.engine_env("llama")
+    with RUNTIME.log_path.open("wb") as log_file:  # the child keeps its own handle
         RUNTIME.proc = subprocess.Popen(
             args, stdout=log_file, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        RUNTIME.started_at = time.time()
+    RUNTIME.started_at = time.time()
+
+
+def _log_text() -> str:
+    try:
+        return RUNTIME.log_path.read_text(encoding="utf-8", errors="replace") if RUNTIME.log_path else ""
+    except OSError:
+        return ""
+
+
+def _wait_until_ready(ctx: JobContext | None, timeout: float) -> None:
+    """Wait until our own ``llama-server`` reports its port and answers ``/health``.
+
+    The port comes from the log of the process we started, so a server that some other local
+    process put on a port is never trusted with the API key (F-07)."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if ctx is not None:
             ctx.check()
             ctx.progress(5, "ai.loading", "Loading the local model into memory")
-        if RUNTIME.proc is None or RUNTIME.proc.poll() is not None:
-            tail = RUNTIME.log_path.read_text(encoding="utf-8", errors="replace")[-1500:] if RUNTIME.log_path else ""
-            raise RpcError(ENGINE_UNAVAILABLE, "The local model runtime exited during start-up", {"log": tail})
-        try:
-            code, _ = _request("GET", "/health", None, timeout=2.0)
-            if code == 200:
-                return
-        except OSError:
-            pass
+        proc = RUNTIME.proc
+        if proc is None or proc.poll() is not None:
+            with _LOCK:
+                _discard_key_file()
+            raise RpcError(ENGINE_UNAVAILABLE, "The local model runtime exited during start-up", {"log": _log_text()[-1500:]})
+        if not RUNTIME.port:
+            RUNTIME.port = listening_port(_log_text())
+        if RUNTIME.port:
+            with _LOCK:  # the server read its key file when it started; the socket is bound now
+                _discard_key_file()
+            try:
+                code, _ = _request("GET", "/health", None, timeout=2.0)
+                if code == 200 and proc.poll() is None:
+                    return
+            except OSError:
+                pass
         time.sleep(0.4)
     raise RpcError(ENGINE_UNAVAILABLE, "The local model did not become ready in time", {"timeoutSeconds": timeout})
 
@@ -264,6 +321,8 @@ def _stop_locked() -> None:
     if RUNTIME.proc is not None:
         terminate_process(RUNTIME.proc)
     RUNTIME.proc = None
+    RUNTIME.port = 0
+    _discard_key_file()
 
 
 def shutdown_server() -> None:

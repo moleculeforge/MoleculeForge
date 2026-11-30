@@ -14,6 +14,7 @@ is used for resources and a user-level directory for state.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import platform
 import sys
@@ -67,14 +68,29 @@ def user_dir() -> Path:
         base = Path.home() / "Library" / "Application Support" / "MoleculeForge"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "moleculeforge"
-    base.mkdir(parents=True, exist_ok=True)
-    return base
+    return _private(base)
+
+
+def _private(path: Path) -> Path:
+    """Create ``path`` if needed and, on macOS and Linux, let only the current user open it (0700).
+
+    The library, results cache, logs and engine scratch files live here; without this, other
+    accounts on the computer could read them wherever home folders are not private (security
+    review F-09). Windows profile folders are already private to their user."""
+    path.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":
+        with contextlib.suppress(OSError):
+            os.chmod(path, 0o700)
+    return path
+
+
+def private_dir(name: str) -> Path:
+    """A folder under the per-user directory that only the current user can open."""
+    return _private(user_dir() / name)
 
 
 def scratch_dir() -> Path:
-    path = user_dir() / "scratch"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    return private_dir("scratch")
 
 
 def executable(engine: str, name: str) -> Path | None:

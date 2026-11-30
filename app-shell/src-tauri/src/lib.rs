@@ -2,9 +2,11 @@
 //!
 //! Responsibilities: host the bundled UI, run the compute sidecar over stdio, relay validated
 //! JSON-RPC between them, and mediate file dialogs. The web view gets exactly four commands
-//! (see capabilities/main.json) and no filesystem, shell or network access of its own.
+//! (see capabilities/main.json) and no filesystem, shell or network access of its own, and it
+//! can only show the bundled app: navigation anywhere else is cancelled (navigation.rs).
 
 mod files;
+mod navigation;
 mod sidecar;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,6 +41,7 @@ pub fn run() {
     let _ = STARTED.set(Instant::now());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(navigation::guard()) // F-05: the window never leaves the app
         .manage(SidecarState::default())
         .manage(files::PickedModel::default())
         .invoke_handler(tauri::generate_handler![rpc_send, files::open_text_file, files::save_file, files::choose_model])

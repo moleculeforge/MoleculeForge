@@ -288,26 +288,40 @@ def _sanitized(mol: Chem.Mol | None, what: str) -> Chem.Mol:
     return mol
 
 
+#: Most molecules read from one file or text. A 64 MB SDF can hold hundreds of thousands of records,
+#: each embedded in 3D, which would keep the engine busy for hours (security review F-13).
+MAX_RECORDS = 10_000
+
+
+def _too_many_records(fmt: str) -> RpcError:
+    return RpcError(CHEMISTRY_ERROR, f"The file has more than {MAX_RECORDS:,} molecules; split it into smaller files",
+                    {"code": "TOO_MANY_RECORDS", "format": fmt, "limit": MAX_RECORDS})
+
+
 def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: str = "") -> list[Molecule]:
     text = data.strip("﻿")
     if not text.strip():
         raise RpcError(CHEMISTRY_ERROR, "No input data", {"code": "EMPTY_INPUT"})
     out: list[Molecule] = []
     if fmt in ("sdf", "mol"):
+        if sum(1 for line in text.splitlines() if line.startswith("$$$$")) > MAX_RECORDS:
+            raise _too_many_records(fmt)  # refused before any record is parsed
         supplier = Chem.ForwardSDMolSupplier(io.BytesIO(text.encode("utf-8")), sanitize=False, removeHs=False, strictParsing=False)
         for record in supplier:
+            if len(out) >= MAX_RECORDS:
+                raise _too_many_records(fmt)
             mol = _sanitized(record, fmt.upper())
             title = mol.GetProp("_Name") if mol.HasProp("_Name") else ""
             out.append(_finish(mol, title or name, embed3d))
         if not out:
             raise RpcError(CHEMISTRY_ERROR, "No molecules found in file", {"code": "PARSE_FAILED", "format": fmt})
     elif fmt == "smiles":
-        for line in _lines(text):
+        for line in _limited(_lines(text), fmt):
             parts = line.split(maxsplit=1)
             mol = _sanitized(Chem.MolFromSmiles(parts[0], sanitize=False), "SMILES")
             out.append(_finish(mol, parts[1] if len(parts) > 1 else name, embed3d))
     elif fmt == "inchi":
-        for line in _lines(text):
+        for line in _limited(_lines(text), fmt):
             mol = Chem.MolFromInchi(line.split()[0], sanitize=True, removeHs=True)
             if mol is None:
                 raise RpcError(CHEMISTRY_ERROR, "Could not parse InChI", {"code": "PARSE_FAILED", "format": "inchi"})
@@ -336,6 +350,13 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
 
 def _lines(text: str) -> Iterable[str]:
     return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+
+
+def _limited(lines: Iterable[str], fmt: str) -> list[str]:
+    items = list(lines)
+    if len(items) > MAX_RECORDS:
+        raise _too_many_records(fmt)
+    return items
 
 
 def write(fmt: str, molecules: list[Molecule]) -> str:

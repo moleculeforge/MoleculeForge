@@ -1,2 +1,9 @@
 packages:
   - ui
+
+# Supply-chain hardening for future dependency updates (security review F-22). Installs use the
+# lockfile (--frozen-lockfile), so these only apply when versions are resolved again.
+# Wait a day before using a newly published version (most malicious releases are pulled sooner).
+minimumReleaseAge: 1440
+# Transitive dependencies may come only from the registry, not from git repositories or tarball URLs.
+blockExoticSubdeps: true

@@ -1,9 +1,7 @@
 /** Local chemistry assistant panel (spec 7.10): streaming answers with visible, inspectable tool calls. */
-import DOMPurify from "dompurify";
 import { AnimatePresence, motion } from "framer-motion";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { Bot, Check, Cpu, Loader2, Send, ShieldCheck, Square, TriangleAlert, Wrench, X } from "lucide-react";
-import { marked } from "marked";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, Button, IconButton, cx } from "@/design-system/primitives";
@@ -15,6 +13,7 @@ import { canChooseModel, chooseModelFile } from "@/lib/files";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { DesktopOnly } from "../../app/LiteNotice";
+import { renderAssistantMarkdown } from "./markdown";
 
 interface ToolChip {
   id: string;
@@ -33,11 +32,11 @@ interface Turn {
 }
 
 function Markdown({ text }: { text: string }) {
-  const html = useMemo(() => DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: true }) as string), [text]);
+  const html = useMemo(() => renderAssistantMarkdown(text), [text]);
   return (
     <div
       className="prose-sm space-y-2 text-sm leading-6 text-ink [&_code]:rounded-sm [&_code]:bg-surface-3 [&_code]:px-1 [&_code]:font-mono [&_code]:text-xs [&_li]:ms-4 [&_ol]:list-decimal [&_strong]:font-semibold [&_ul]:list-disc"
-      // Content is sanitised by DOMPurify above (spec 10: sanitize any rendered HTML).
+      // Sanitised by renderAssistantMarkdown: no scripts, handlers, links, images or forms (spec 10, F-05).
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

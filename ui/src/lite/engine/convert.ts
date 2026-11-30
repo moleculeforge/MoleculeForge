@@ -467,6 +467,14 @@ function lines(text: string): string[] {
 
 const LITE_ONLY_FORMATS = new Set(["xyz", "pdb", "inchi"]);
 
+/** Most molecules read from one file or text, as on the desktop (security review F-13). */
+export const MAX_RECORDS = 10_000;
+
+function tooManyRecords(fmt: string): RpcFailure {
+  return new RpcFailure(CHEMISTRY_ERROR, `The file has more than ${MAX_RECORDS.toLocaleString("en-US")} molecules; split it into smaller files`,
+    { code: "TOO_MANY_RECORDS", format: fmt, limit: MAX_RECORDS });
+}
+
 export function parse(fmt: string, data: string, options: { charge?: number; embed3d?: boolean; name?: string } = {}): Molecule[] {
   const text = data.replace(/^\uFEFF/, "");
   const embed = options.embed3d ?? true;
@@ -478,6 +486,7 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
   const out: Molecule[] = [];
   if (fmt === "sdf" || fmt === "mol") {
     const records = text.split(/^\$\$\$\$\s*$/m).map((r) => r.replace(/^\s*\n/, "")).filter((r) => r.includes("M  END"));
+    if (records.length > MAX_RECORDS) throw tooManyRecords(fmt);
     for (const record of records) {
       const block = record.slice(0, record.indexOf("M  END") + 6);
       const parsed = parseWithLog(block);
@@ -488,7 +497,9 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
     }
     if (!out.length) throw new RpcFailure(CHEMISTRY_ERROR, "No molecules found in file", { code: "PARSE_FAILED", format: fmt });
   } else if (fmt === "smiles") {
-    for (const line of lines(text)) {
+    const entries = lines(text);
+    if (entries.length > MAX_RECORDS) throw tooManyRecords(fmt);
+    for (const line of entries) {
       const [smiles, ...rest] = line.split(/\s+/);
       const parsed = parseWithLog(smiles!, JSON.stringify({ removeHs: false }));
       if (!parsed.ok) throw failure(parsed.errors, "SMILES");

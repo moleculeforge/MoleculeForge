@@ -194,10 +194,9 @@ class Server:
 
 
 def _configure_logging() -> None:
-    from .paths import user_dir
+    from .paths import private_dir
 
-    log_dir = user_dir() / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
+    log_dir = private_dir("logs")
     handler = logging.handlers.RotatingFileHandler(log_dir / "compute.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
     stderr = logging.StreamHandler(sys.stderr)

@@ -5,10 +5,12 @@ Slow (a 4B-parameter model on CPU); run with ``-m slow`` or as part of the full 
 from __future__ import annotations
 
 import contextlib
+import http.client
 import os
 import re
 import threading
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import psutil
@@ -68,6 +70,41 @@ def test_assistant_computes_with_tools_offline(sidecar: Any) -> None:
         for address in (conn.laddr, conn.raddr):
             if address:
                 assert address.ip in ("127.0.0.1", "::1"), f"{name}: non-loopback socket {conn}"
+
+
+def _model_server(pid: int) -> Any:
+    for child in psutil.Process(pid).children(recursive=True):
+        with contextlib.suppress(psutil.NoSuchProcess):
+            if "llama-server" in child.name():
+                return child
+    return None
+
+
+def test_model_server_keeps_its_key_off_the_command_line(sidecar: Any) -> None:
+    """Security review F-06, F-07: no API key in any command line, its file deleted once the server
+    listens, the port picked by the server itself, the slots endpoint off and requests without the
+    key refused, while the assistant keeps working (the test above)."""
+    server = _model_server(sidecar.proc.pid)
+    if server is None:  # this test run on its own: start the server with a short question
+        sidecar.call("ai.query", {"prompt": "What is the formula of water?", "history": []}, timeout=1500)
+        server = _model_server(sidecar.proc.pid)
+    assert server is not None, "the model server is running"
+    cmdline = server.cmdline()
+    assert "--api-key" not in cmdline
+    key_file = Path(cmdline[cmdline.index("--api-key-file") + 1])
+    assert not key_file.exists(), "the key file is deleted once the server is up"
+    assert "--no-slots" in cmdline
+    assert cmdline[cmdline.index("--port") + 1] == "0"
+    ports = {c.laddr.port for c in server.net_connections(kind="inet") if c.status == psutil.CONN_LISTEN}
+    assert len(ports) == 1
+    port = ports.pop()
+    for path, expected in (("/health", 200), ("/v1/models", 401), ("/slots", 401), ("/props", 401)):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            conn.request("GET", path)
+            assert conn.getresponse().status == expected, path
+        finally:
+            conn.close()
 
 
 def test_assistant_refuses_unsafe_requests(sidecar: Any) -> None:

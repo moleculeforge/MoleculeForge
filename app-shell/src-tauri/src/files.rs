@@ -53,6 +53,36 @@ pub fn safe_file_name(name: &str) -> String {
     }
 }
 
+fn too_large(size: u64, limit: u64) -> String {
+    format!("the file is {} MB; the limit is {} MB", size.div_ceil(1_048_576), limit / 1_048_576)
+}
+
+/// Reads a regular file of at most `limit` bytes. Fixes F-08 (security review): FIFOs, devices
+/// and directories report a size of 0, so a size check alone let a pick such as `/dev/zero` be
+/// read until memory ran out. They are refused before anything is opened (opening a FIFO would
+/// block), the opened handle is checked again, and the read itself stops one byte past the limit.
+pub fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    let not_regular = || "only regular files can be opened".to_string();
+    let before = std::fs::metadata(path).map_err(|e| format!("cannot read file: {e}"))?;
+    if !before.is_file() {
+        return Err(not_regular());
+    }
+    let file = std::fs::File::open(path).map_err(|e| format!("cannot read file: {e}"))?;
+    let meta = file.metadata().map_err(|e| format!("cannot read file: {e}"))?;
+    if !meta.is_file() {
+        return Err(not_regular());
+    }
+    if meta.len() > limit {
+        return Err(too_large(meta.len(), limit));
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes).map_err(|e| format!("cannot read file: {e}"))?;
+    if bytes.len() as u64 > limit {
+        return Err(too_large(bytes.len() as u64, limit));
+    }
+    Ok(bytes)
+}
+
 #[tauri::command]
 pub async fn open_text_file(app: AppHandle, filters: Vec<Filter>) -> Result<Option<OpenedFile>, String> {
     let mut dialog = app.dialog().file();
@@ -65,11 +95,7 @@ pub async fn open_text_file(app: AppHandle, filters: Vec<Filter>) -> Result<Opti
     }
     let Some(picked) = dialog.blocking_pick_file() else { return Ok(None) };
     let path = into_path(picked)?;
-    let size = std::fs::metadata(&path).map_err(|e| format!("cannot read file: {e}"))?.len();
-    if size > MAX_OPEN_BYTES {
-        return Err(format!("the file is {} MB; the limit is {} MB", size / 1_048_576, MAX_OPEN_BYTES / 1_048_576));
-    }
-    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read file: {e}"))?;
+    let bytes = read_limited(&path, MAX_OPEN_BYTES)?;
     let text = String::from_utf8(bytes).map_err(|_| "the file is not a text molecule file (not UTF-8)".to_string())?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("molecule").to_string();
     Ok(Some(OpenedFile { name, text }))
@@ -132,7 +158,55 @@ pub async fn choose_model(app: AppHandle, picked: State<'_, PickedModel>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::safe_file_name;
+    use super::{read_limited, safe_file_name};
+    use std::time::Instant;
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("mf-files-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn regular_files_within_the_limit_are_read() {
+        let dir = temp_dir("ok");
+        let file = dir.join("benzene.smi");
+        std::fs::write(&file, b"c1ccccc1 benzene\n").unwrap();
+        assert_eq!(read_limited(&file, 1024).unwrap(), b"c1ccccc1 benzene\n");
+        assert_eq!(read_limited(&file, 17).unwrap().len(), 17, "a file exactly at the limit is accepted");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn files_over_the_limit_and_directories_are_refused() {
+        let dir = temp_dir("big");
+        let file = dir.join("big.sdf");
+        std::fs::write(&file, vec![b'C'; 2048]).unwrap();
+        assert!(read_limited(&file, 1024).unwrap_err().contains("limit"));
+        assert!(read_limited(&dir, 1024).unwrap_err().contains("regular files"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // F-08 regression: special files are refused at once instead of being read without bound.
+    #[cfg(unix)]
+    #[test]
+    fn devices_and_fifos_are_refused_without_reading() {
+        let started = Instant::now();
+        assert!(read_limited(std::path::Path::new("/dev/zero"), 1024).unwrap_err().contains("regular files"));
+        let dir = temp_dir("fifo");
+        let fifo = dir.join("pipe.sdf");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status().map(|s| s.success()).unwrap_or(false);
+        if made {
+            // Opening a FIFO with no writer would block forever: it must be refused before that.
+            assert!(read_limited(&fifo, 1024).unwrap_err().contains("regular files"));
+        }
+        let link = dir.join("zero.sdf");
+        std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
+        assert!(read_limited(&link, 1024).unwrap_err().contains("regular files"), "symlinks are followed and checked");
+        assert!(started.elapsed().as_secs() < 5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn file_names_are_reduced_to_a_bare_name() {

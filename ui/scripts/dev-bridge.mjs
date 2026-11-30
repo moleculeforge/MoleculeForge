@@ -9,7 +9,7 @@
  *   node scripts/dev-bridge.mjs [--port 8765]
  */
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
@@ -59,12 +59,19 @@ const http = createServer((req, res) => {
   res.writeHead(404);
   res.end();
 });
+/** Constant-time comparison with the session token (security review F-20). */
+function tokenMatches(candidate) {
+  if (typeof candidate !== "string") return false;
+  const given = Buffer.from(candidate);
+  const expected = Buffer.from(token);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
 http.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
   const remote = req.socket.remoteAddress ?? "";
   const loopback = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
-  if (url.pathname !== "/rpc" || url.searchParams.get("token") !== token || !loopback) {
+  if (url.pathname !== "/rpc" || !tokenMatches(url.searchParams.get("token")) || !loopback) {
     socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
     socket.destroy();
     return;

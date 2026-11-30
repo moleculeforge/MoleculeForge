@@ -165,3 +165,63 @@ describe("lite server: library", () => {
     expect((await call("library.delete", { id: "prebuilt-water" })).error?.code).toBeDefined();
   });
 });
+
+describe("lite server: untrusted files (security review F-12, F-13)", () => {
+  const userCount = async (): Promise<number> => ((await call("library.list", { source: "user", limit: 5000 })).result as { total: number }).total;
+  // 2,2,3,3-tetramethylbutan-1-ol: not in the prebuilt library, so an import is not a duplicate.
+  const uncommonAlcohol = async (): Promise<Molecule> => {
+    const conv = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: "CC(C)(C)C(C)(C)CO", name: "tetramethylbutanol" });
+    return (conv.result as { molecules: Molecule[] }).molecules[0]!;
+  };
+
+  it("imports a library JSON file and its exported form", async () => {
+    const before = await userCount();
+    const molecule = await uncommonAlcohol();
+    const imported = await call("library.import", { format: "json", data: JSON.stringify({ molecules: [{ molecule, tags: [] }] }) });
+    expect(imported.error).toBeUndefined();
+    const { imported: count, ids } = imported.result as { imported: number; ids: string[] };
+    expect(count).toBe(1);
+    expect(await userCount()).toBe(before + 1);
+    const exported = await call("library.export", { format: "json", ids });
+    const again = await call("library.import", { format: "json", data: (exported.result as { data: string }).data });
+    expect(again.error).toBeUndefined();
+    expect((again.result as { duplicates: unknown[] }).duplicates).toHaveLength(1);
+    for (const id of ids) await call("library.delete", { id });
+  });
+
+  it("refuses malformed or oversized entries and stores nothing", async () => {
+    const before = await userCount();
+    const good = await uncommonAlcohol();
+    const cases: [string, string][] = [
+      ["not JSON", "{molecules: ["],
+      ["no list", JSON.stringify({ molecules: 5 })],
+      ["oversized name", JSON.stringify([{ ...good, name: "x".repeat(300) }])],
+      ["bad element", JSON.stringify([{ ...good, atoms: good.atoms.map((a, i) => (i === 0 ? { ...a, el: "<b>" } : a)) }])],
+      ["bad charge", JSON.stringify([{ ...good, atoms: good.atoms.map((a, i) => (i === 0 ? { ...a, charge: 99 } : a)) }])],
+      ["atoms not a list", JSON.stringify([{ ...good, atoms: { length: 3 } }])],
+      ["missing id", JSON.stringify([{ ...good, id: "" }])],
+      ["second entry invalid", JSON.stringify([good, { ...good, bonds: [{ a: 0, b: 1, order: "quadruple", stereo: "none" }] }])],
+      ["bond to a missing atom", JSON.stringify([good, { ...good, bonds: [{ a: 0, b: 9999, order: "single", stereo: "none" }] }])],
+      ["bond from an atom to itself", JSON.stringify([{ ...good, bonds: [{ a: 1, b: 1, order: "single", stereo: "none" }] }])],
+      ["prototype keys", '[{"__proto__": {"id": "x"}, "constructor": {"prototype": {"polluted": true}}}]'],
+    ];
+    for (const [label, data] of cases) {
+      const result = await call("library.import", { format: "json", data });
+      expect(result.error?.data?.["code"], label).toBe("INVALID_IMPORT");
+    }
+    expect(await userCount()).toBe(before);
+    expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+  });
+
+  it("refuses files with more molecules than the limit", async () => {
+    const many = await call("library.import", { format: "json", data: JSON.stringify(Array.from({ length: 10_001 }, () => ({}))) });
+    expect(many.error?.data).toMatchObject({ code: "INVALID_IMPORT", limit: 10_000 });
+    const smiles = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: Array.from({ length: 10_001 }, () => "C").join("\n") });
+    expect(smiles.error?.data).toMatchObject({ code: "TOO_MANY_RECORDS", limit: 10_000 });
+    const sdfRecord = "methane\n  test\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\nM  END\n$$$$\n";
+    const sdf = await call("chem.convertFormat", { source: "sdf", target: "molecule", data: sdfRecord.repeat(10_001) });
+    expect(sdf.error?.data).toMatchObject({ code: "TOO_MANY_RECORDS", limit: 10_000 });
+    const few = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: "C methane\nCC ethane\nCCC propane", embed3d: false });
+    expect((few.result as { molecules: Molecule[] }).molecules.map((m) => m.name)).toEqual(["methane", "ethane", "propane"]);
+  });
+});

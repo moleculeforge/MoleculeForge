@@ -1,0 +1,7 @@
+# Android signing certificates that must never sign a MoleculeForge Lite release (SHA-256
+# fingerprints of the certificate, which are public: every signed APK carries its certificate).
+# scripts/check_signing_cert.py fails the release build if the APK or AAB is signed with one of them.
+#
+# 2026-11-25: generated in a cloud assistant session and delivered as a chat attachment, so it is
+# treated as exposed (security review F-01). It never signed a published build.
+63:4A:DF:31:03:5E:35:55:2F:32:27:85:E3:DE:09:CF:C6:3E:E4:F5:CB:79:92:F0:3F:56:42:73:70:CC:69:1E

@@ -3,12 +3,13 @@
  * (IndexedDB). A port of compute/mfcompute/data/library.py, with the same search, sorting,
  * duplicate detection by InChIKey and auto-categorisation.
  */
-import type { Molecule } from "@/ipc/schema";
+import { z } from "zod";
+import { BondSchema, type Molecule } from "@/ipc/schema";
 import { CATEGORIES, CATEGORY_IDS, categorize } from "./categorize";
-import { annotate, nowIso, parse, toRDKitStrict, write } from "./convert";
+import { annotate, MAX_RECORDS, nowIso, parse, toRDKitStrict, write } from "./convert";
 import { computeRDKit } from "./descriptors";
 import { layout2d, wedges as wedgesOf } from "./depict";
-import { CONFLICT, NOT_FOUND, RpcFailure } from "./errors";
+import { CONFLICT, INVALID_PARAMS, NOT_FOUND, RpcFailure } from "./errors";
 import type { JobContext } from "./jobs";
 import { withMol } from "./rdkit";
 import type { Store } from "./storage";
@@ -74,6 +75,82 @@ export interface ListParams {
   sort?: "default" | "name" | "recent" | "weight";
   limit?: number;
   offset?: number;
+}
+
+/**
+ * A molecule in an imported library file, with the limits of the desktop engine's model
+ * (compute/mfcompute/models.py): imported JSON is untrusted and is checked before anything is
+ * stored (security review F-12). Unknown fields are dropped; omitted optional fields get the
+ * desktop's defaults.
+ */
+const MAX_ATOMS = 20_000;
+const MAX_TEXT = 200_000;
+const ImportedAtom = z.object({
+  i: z.number().int().nonnegative(),
+  el: z.string().min(1).max(3).regex(/^[A-Za-z]+$/),
+  x: z.number(),
+  y: z.number(),
+  z: z.number(),
+  charge: z.number().int().min(-8).max(8).default(0),
+  isotope: z.number().int().min(1).max(350).nullable().default(null),
+  hCount: z.number().int().min(0).max(8).nullable().default(null),
+});
+const ImportedMeta = z.object({
+  smiles: z.string().max(MAX_TEXT).default(""),
+  inchi: z.string().max(MAX_TEXT).default(""),
+  inchikey: z.string().max(64).default(""),
+  category: z.string().max(64).default(""),
+  source: z.enum(["prebuilt", "user"]).default("user"),
+  created: z.string().max(64).default(""),
+  stereo: z.enum(["coordinates", "defined", "partial", "none", ""]).default(""),
+});
+const ImportedMolecule = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().max(256).default(""),
+  formula: z.string().max(256).default(""),
+  atoms: z.array(ImportedAtom).max(MAX_ATOMS),
+  bonds: z.array(BondSchema).max(MAX_ATOMS * 4).default([]),
+  props: z.record(z.string(), z.unknown()).default({}),
+  meta: ImportedMeta.optional(),
+}).superRefine((molecule, ctx) => {
+  // Every bond joins two different atoms of this molecule, so nothing is stored half-imported.
+  molecule.bonds.forEach((bond, index) => {
+    if (bond.a >= molecule.atoms.length || bond.b >= molecule.atoms.length || bond.a === bond.b) {
+      ctx.addIssue({ code: "custom", path: ["bonds", index], message: "bond does not join two atoms of the molecule" });
+    }
+  });
+});
+
+function importFailure(message: string, details: Record<string, unknown> = {}): RpcFailure {
+  return new RpcFailure(INVALID_PARAMS, message, { code: "INVALID_IMPORT", ...details });
+}
+
+/** The molecules of a library JSON file (an export, or a list of molecules), validated. */
+export function importedMolecules(data: string): Molecule[] {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(data);
+  } catch {
+    throw importFailure("The file is not valid JSON");
+  }
+  const items = payload !== null && typeof payload === "object" && !Array.isArray(payload) && "molecules" in payload
+    ? (payload as { molecules: unknown }).molecules
+    : payload;
+  if (!Array.isArray(items)) throw importFailure("The file holds no list of molecules");
+  if (items.length > MAX_RECORDS) {
+    throw importFailure(`The file has more than ${MAX_RECORDS.toLocaleString("en-US")} molecules; split it into smaller files`, { limit: MAX_RECORDS });
+  }
+  return items.map((item, index) => {
+    const candidate = item !== null && typeof item === "object" && "molecule" in item ? (item as { molecule: unknown }).molecule : item;
+    const result = ImportedMolecule.safeParse(candidate);
+    if (!result.success) {
+      const issue = result.error.issues[0];
+      const where = issue?.path.length ? ` (${issue.path.join(".")})` : "";
+      throw importFailure(`Molecule ${index + 1} in the file is not valid${where}: ${issue?.message ?? "invalid"}`, { index });
+    }
+    const { meta, ...rest } = result.data;
+    return { ...rest, meta: meta ?? ImportedMeta.parse({}) } as Molecule;
+  });
 }
 
 export class Library {
@@ -205,9 +282,7 @@ export class Library {
   async importData(params: { format: "sdf" | "json"; data: string }, ctx: JobContext) {
     let molecules: Molecule[];
     if (params.format === "json") {
-      const payload = JSON.parse(params.data) as unknown;
-      const items = (payload && typeof payload === "object" && "molecules" in payload ? (payload as { molecules: unknown[] }).molecules : payload) as Record<string, unknown>[];
-      molecules = items.map((item) => ((item["molecule"] as Molecule | undefined) ?? (item as unknown as Molecule)));
+      molecules = importedMolecules(params.data);
     } else {
       molecules = parse("sdf", params.data, { embed3d: true });
     }

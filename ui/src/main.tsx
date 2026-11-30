@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { api } from "@/ipc/api";
 import { rpc } from "@/ipc/client";
 import { IS_LITE } from "@/lib/edition";
+import { isFramed, renderFramedNotice } from "@/lib/frame-guard";
 import { initI18n } from "@/lib/i18n";
 import { useApp } from "@/state/app";
 import { App } from "./app/App";
@@ -57,12 +58,17 @@ async function bootstrap(): Promise<void> {
   }
 }
 
-bootstrap().catch((error: unknown) => window.mfShowFatal?.(error));
+if (isFramed()) {
+  // F-10: inside another site's frame the app does not start (no engine, no library access).
+  renderFramedNotice(document, window.location.href);
+} else {
+  bootstrap().catch((error: unknown) => window.mfShowFatal?.(error));
 
-// The web trial caches itself for offline use (ui/vite.config.ts writes sw.js). The Android app
-// already ships every file and the desktop app has no web server, so neither registers one.
-if (IS_LITE && import.meta.env.PROD && "serviceWorker" in navigator && !window.MoleculeForgeAndroid) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register(new URL("sw.js", document.baseURI)).catch(() => undefined);
-  });
+  // The web trial caches itself for offline use (ui/vite.config.ts writes sw.js). The Android app
+  // already ships every file and the desktop app has no web server, so neither registers one.
+  if (IS_LITE && import.meta.env.PROD && "serviceWorker" in navigator && !window.MoleculeForgeAndroid) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register(new URL("sw.js", document.baseURI)).catch(() => undefined);
+    });
+  }
 }

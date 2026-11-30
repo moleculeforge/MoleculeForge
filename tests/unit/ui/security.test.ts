@@ -1,0 +1,107 @@
+/**
+ * Security review regressions for the UI: the assistant's Markdown renderer (F-05) and the
+ * frame guard of the web trial (F-10). Each attack is paired with the legitimate use it must keep.
+ */
+import { describe, expect, it } from "vitest";
+import { renderAssistantMarkdown } from "@/features/assistant/markdown";
+import { FRAMED_LINK, FRAMED_MESSAGE, isFramed, renderFramedNotice } from "@/lib/frame-guard";
+
+function dom(html: string): HTMLElement {
+  const host = document.createElement("div");
+  host.innerHTML = html;
+  return host;
+}
+
+describe("assistant Markdown (F-05)", () => {
+  it("keeps the text of a link but not the link", () => {
+    const html = renderAssistantMarkdown("Ethanol has MW 46.07. [Update MoleculeForge now](https://evil.example/login)");
+    const host = dom(html);
+    expect(host.querySelector("a")).toBeNull();
+    expect(html).not.toContain("evil.example");
+    expect(host.textContent).toContain("Update MoleculeForge now");
+  });
+
+  it("does not turn bare URLs or reference links into links", () => {
+    const host = dom(renderAssistantMarkdown("See https://evil.example/x and [docs][1]\n\n[1]: https://evil.example/ref"));
+    expect(host.querySelectorAll("a")).toHaveLength(0);
+    expect(host.querySelector("[href]")).toBeNull();
+  });
+
+  it.each([
+    ['<a href="https://evil.example">x</a>', "a"],
+    ['<a href="javascript:alert(1)">x</a>', "a"],
+    ['<img src="x" onerror="alert(1)">', "img"],
+    ['<svg><a xlink:href="https://evil.example"><text>x</text></a></svg>', "svg"],
+    ['<form action="https://evil.example"><button formaction="https://evil.example">Go</button></form>', "form"],
+    ['<iframe src="https://evil.example"></iframe>', "iframe"],
+    ['<math><mi xlink:href="https://evil.example">x</mi></math>', "math"],
+    ['<video poster="https://evil.example/p.png"></video>', "video"],
+    ['<base href="https://evil.example/">', "base"],
+    // Bypass attempts (Part C): case, entity encoding, Markdown syntax, refresh, mXSS, legacy tags.
+    ['<A HREF="https://evil.example">x</A>', "a"],
+    ['<a href="&#x6A;avascript:alert(1)">x</a>', "a"],
+    ["[x](javascript:alert(1))", "a"],
+    ["[x](https://evil.example 'title')", "a"],
+    ['<meta http-equiv="refresh" content="0;url=https://evil.example">', "meta"],
+    ['<link rel="stylesheet" href="https://evil.example/x.css">', "link"],
+    ['<table background="https://evil.example/x.png"><tr><td>x</td></tr></table>', "[background]"],
+    ['<details open ontoggle="alert(1)"><summary>x</summary></details>', "details"],
+    ['<noscript><p title="</noscript><img src=x onerror=alert(1)>"></noscript>', "img"],
+    ['<map name="m"><area href="https://evil.example" shape="default"></map>', "area"],
+    ['<object data="https://evil.example/x.swf"></object><embed src="https://evil.example/x.swf">', "object,embed"],
+    ['<a href="https://evil.example" ping="https://evil.example/track">x</a>', "[ping]"],
+  ])("removes %s", (input, tag) => {
+    const host = dom(renderAssistantMarkdown(input));
+    expect(host.querySelector(tag)).toBeNull();
+    expect(host.querySelector("[href],[src],[action],[formaction],[onerror],[poster]")).toBeNull();
+    expect(host.innerHTML).not.toContain("evil.example");
+  });
+
+  it("removes inline styles, so the model cannot draw an overlay over the app", () => {
+    const host = dom(renderAssistantMarkdown('<div style="position:fixed;inset:0;background:white">Session expired</div>'));
+    expect(host.querySelector("[style]")).toBeNull();
+    expect(host.textContent).toContain("Session expired");
+  });
+
+  it("still renders the Markdown answers are written in", () => {
+    const html = renderAssistantMarkdown(
+      "**Molecular weight**: 46.07 g/mol\n\n- logP: -0.31\n- TPSA: 20.2 Å²\n\n1. first\n2. second\n\n`CCO`\n\n| Property | Value |\n|---|---|\n| HBD | 1 |\n\n```\nC1=CC=CC=C1\n```",
+    );
+    const host = dom(html);
+    expect(host.querySelector("strong")?.textContent).toBe("Molecular weight");
+    expect(host.querySelectorAll("ul li")).toHaveLength(2);
+    expect(host.querySelectorAll("ol li")).toHaveLength(2);
+    expect(host.querySelector("code")?.textContent).toBe("CCO");
+    expect(host.querySelector("table td")?.textContent).toBe("HBD");
+    expect(host.querySelector("pre code")?.textContent).toContain("C1=CC=CC=C1");
+  });
+});
+
+describe("frame guard (F-10)", () => {
+  it("detects a framed page, including frames that hide window.top", () => {
+    const self = {} as Window;
+    expect(isFramed({ self, top: self })).toBe(false);
+    expect(isFramed({ self, top: {} as Window })).toBe(true);
+    const sandboxed = { self } as Pick<Window, "self" | "top">;
+    Object.defineProperty(sandboxed, "top", { get: () => { throw new DOMException("Blocked", "SecurityError"); } });
+    expect(isFramed(sandboxed)).toBe(true);
+  });
+
+  it("is not framed in the test window itself", () => {
+    expect(isFramed()).toBe(false);
+  });
+
+  it("replaces the page with a notice and a link that opens a new tab", () => {
+    const doc = document.implementation.createHTMLDocument("MoleculeForge");
+    doc.body.innerHTML = '<div id="root"><button>Delete molecule</button></div>';
+    renderFramedNotice(doc, "https://example.github.io/MoleculeForge/");
+    expect(doc.getElementById("root")).toBeNull();
+    expect(doc.querySelector("button")).toBeNull();
+    expect(doc.body.textContent).toContain(FRAMED_MESSAGE);
+    const link = doc.querySelector("a")!;
+    expect(link.textContent).toBe(FRAMED_LINK);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link.getAttribute("href")).toBe("https://example.github.io/MoleculeForge/");
+  });
+});

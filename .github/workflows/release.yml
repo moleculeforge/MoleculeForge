@@ -3,13 +3,16 @@ name: Release installers
 # publishes them as a GitHub release, together with the Android app (android.yml): installers of 2 GB
 # or more (the macOS and Linux ones carry the 2.5 GB model) are split into parts there, with joining
 # instructions in the release notes, and every installer is kept whole as a workflow artifact for 90 days.
+#
+# Security (review F-02, F-04, F-14, F-15, F-16): the builds, which run thousands of third-party
+# packages, get a read-only token and no caches; only small jobs that run GitHub's own tools
+# (gh, artifact actions) may write to the release. Every action is pinned to a commit.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: release-${{ github.ref }}
@@ -19,6 +22,8 @@ jobs:
   draft:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - name: Draft release for this tag
         env:
@@ -49,14 +54,22 @@ jobs:
             bundles: dmg
     runs-on: ${{ matrix.os }}
     timeout-minutes: 330
+    permissions:
+      contents: read
     defaults:
       run:
         shell: bash
     env:
       MF_PLATFORM: ${{ matrix.platform }}
+      MF_BUNDLES: ${{ matrix.bundles }}
       VULKAN_VERSION: 1.4.309.0
+      # SHA-256 of the LunarG SDK downloads for VULKAN_VERSION (F-14); update both with the version.
+      VULKAN_SHA256_LINUX: 616a25a9d8b33336e83957f97ca273b8e95461649723354300d02c26ae52a1f6
+      VULKAN_SHA256_WINDOWS: 48b132169b64fe65cdb0f20970195335a65354e73f1ea5373032c2a8bbad4297
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Free disk space and show what is left
         run: |
@@ -67,17 +80,18 @@ jobs:
           fi
           df -h . || true
 
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm }
-      - uses: astral-sh/setup-uv@v6
+      # No package caches in release builds: a cache entry written by another run could end up in
+      # the installers (F-16). The lockfiles pin every package.
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      # setup-node v4 caches only when given `cache:` (none here); zizmor's check assumes v5's default.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # zizmor: ignore[cache-poisoning] v4.4.0
+        with: { node-version: 22 }
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           python-version: "3.12"
-          enable-cache: true
-          cache-dependency-glob: compute/uv.lock
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with: { workspaces: app-shell/src-tauri, cache-on-failure: true }
+          enable-cache: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with: { toolchain: stable }
 
       - name: Linux build dependencies (WebKitGTK; Vulkan SDK for llama.cpp's GPU back-end)
         if: runner.os == 'Linux'
@@ -87,6 +101,7 @@ jobs:
           # Ubuntu 22.04's Vulkan headers and glslc are too old for llama.cpp; use the LunarG SDK.
           curl -fsSL --retry 4 -o "$RUNNER_TEMP/vulkansdk.tar.xz" \
             "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION.tar.xz"
+          echo "$VULKAN_SHA256_LINUX  $RUNNER_TEMP/vulkansdk.tar.xz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/vulkansdk" && tar -xJf "$RUNNER_TEMP/vulkansdk.tar.xz" -C "$RUNNER_TEMP/vulkansdk"
           sdk="$RUNNER_TEMP/vulkansdk/$VULKAN_VERSION/x86_64"
           "$sdk/bin/glslc" --version
@@ -99,6 +114,8 @@ jobs:
         run: |
           $installer = "$env:RUNNER_TEMP\VulkanSDK-Installer.exe"
           curl.exe -fsSL --retry 4 -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/VulkanSDK-$env:VULKAN_VERSION-Installer.exe"
+          $actual = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
+          if ($actual -ne $env:VULKAN_SHA256_WINDOWS) { throw "Vulkan SDK installer SHA-256 mismatch: $actual" }
           Start-Process -FilePath $installer -ArgumentList '--accept-licenses', '--default-answer', '--confirm-command', 'install' -Wait -NoNewWindow
           $sdk = "C:\VulkanSDK\$env:VULKAN_VERSION"
           & "$sdk\Bin\glslc.exe" --version
@@ -118,9 +135,11 @@ jobs:
         # numpy, SciPy and AutoDock Vina already need macOS 14; build llama.cpp and the shell to match.
         run: echo "MACOSX_DEPLOYMENT_TARGET=14.0" >> "$GITHUB_ENV"
 
+      # The compiled engines are cached by an exact key (rebuilding llama.cpp and the engines takes
+      # hours). Accepted risk F-16: only runs of this repository's own workflows can write it.
       - name: Restore built engines
         id: engines-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             engines/${{ matrix.platform }}
@@ -134,7 +153,7 @@ jobs:
 
       - name: Save built engines (also when a later step fails)
         if: steps.engines-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             engines/${{ matrix.platform }}
@@ -164,7 +183,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then exe="$(cygpath -w "$exe.exe")"; fi
           MF_SIDECAR_EXE="$exe" uv run pytest -m slow -p no:cacheprovider --junitxml="../test-results/$MF_PLATFORM-slow.xml"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: test-results-${{ matrix.platform }}
@@ -195,7 +214,7 @@ jobs:
         # app is ad-hoc signed so Apple silicon runs it). See the release notes for the steps.
         run: |
           df -h . || true
-          pnpm tauri build --bundles ${{ matrix.bundles }}
+          pnpm tauri build --bundles "$MF_BUNDLES"
 
       - name: AppImage (built without linuxdeploy scanning the self-contained payload)
         if: runner.os == 'Linux'
@@ -216,21 +235,47 @@ jobs:
           df -h . || true
 
       - name: Keep the whole installers as a workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: moleculeforge-${{ matrix.platform }}
           path: installers/
           retention-days: 90
           compression-level: 0
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: meta-${{ matrix.platform }}
           path: meta/
           retention-days: 90
 
-      - name: Upload to the draft release
+      - name: Keep the release files for the upload job
         if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-${{ matrix.platform }}
+          path: release/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  upload:
+    # Attaches each platform's files to the draft release. This job alone may write to the
+    # release, and it runs only GitHub's artifact action and gh (F-02).
+    needs: build
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux-x64, windows-x64, macos-arm64, macos-x64]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-${{ matrix.platform }}
+          path: release
+      - name: Upload to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -249,21 +294,30 @@ jobs:
     # MoleculeForge Lite for Android: APK and AAB attached to the same draft release.
     needs: draft
     if: startsWith(github.ref, 'refs/tags/v')
-    uses: ./.github/workflows/android.yml
+    uses: ./.github/workflows/android.yml # zizmor: ignore[self-repository] (the documented same-repository syntax)
     with:
       tag: ${{ github.ref_name }}
-    secrets: inherit
+    # Only the four signing secrets, which only android.yml's signing job reads (F-03, F-15).
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     permissions:
-      contents: write
+      contents: write # its attach job uploads the APK and AAB; its build and signing jobs only read
 
   publish:
     # Publishes once the desktop installers are up; an Android failure leaves Android out of the notes.
-    needs: [build, android]
-    if: ${{ !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [build, upload, android]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.upload.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: meta-*
           path: meta

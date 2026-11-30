@@ -98,12 +98,29 @@ fn locate(app: &AppHandle) -> Result<Launch, String> {
     Ok(Launch { program, args: vec![], cwd: resources.join("compute"), resource_root: resources })
 }
 
+/// Creates `dir` (and missing parents) so that only the current user can open it: the library,
+/// logs and engine scratch files live there. Fixes F-09 (security review): `create_dir_all`
+/// alone used the umask (usually 0755), readable by other accounts where home folders are not
+/// private. An existing folder is tightened too. Windows profile folders are already per-user.
+pub fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)
+    }
+}
+
 pub fn spawn(app: &AppHandle, state: &SidecarState) -> Result<(), String> {
     let launch = locate(app)?;
     let data_dir = app.path().app_data_dir().map_err(|e| format!("data directory unavailable: {e}"))?;
-    std::fs::create_dir_all(&data_dir).map_err(|e| format!("cannot create {}: {e}", data_dir.display()))?;
+    create_private_dir(&data_dir).map_err(|e| format!("cannot create {}: {e}", data_dir.display()))?;
     let log_dir = app.path().app_log_dir().unwrap_or_else(|_| data_dir.join("logs"));
-    let _ = std::fs::create_dir_all(&log_dir);
+    let _ = create_private_dir(&log_dir);
 
     let mut command = Command::new(&launch.program);
     command
@@ -274,7 +291,26 @@ pub fn shutdown(state: &SidecarState) {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_model_path, validate_request};
+    use super::{check_model_path, create_private_dir, validate_request};
+
+    // F-09 regression: the data folder is private to the user, also when it already existed.
+    #[cfg(unix)]
+    #[test]
+    fn data_folders_are_private_to_the_user() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("mf-private-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let nested = root.join("org.moleculeforge.desktop").join("logs");
+        create_private_dir(&nested).unwrap();
+        assert_eq!(std::fs::metadata(&nested).unwrap().permissions().mode() & 0o777, 0o700);
+        let existing = root.join("existing");
+        std::fs::create_dir_all(&existing).unwrap();
+        std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o755)).unwrap();
+        create_private_dir(&existing).unwrap();
+        assert_eq!(std::fs::metadata(&existing).unwrap().permissions().mode() & 0o777, 0o700);
+        create_private_dir(&existing).unwrap(); // idempotent
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn model_paths_must_come_from_the_dialog() {

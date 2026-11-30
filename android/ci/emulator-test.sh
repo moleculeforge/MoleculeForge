@@ -19,7 +19,8 @@ if [ "$status" -ne 0 ]; then
   exit "$status"
 fi
 adb uninstall com.moleculeforge.lite || true
-adb install app/build/outputs/apk/release/app-release.apk
+# The release build, signed with a throwaway key by the workflow (the real key never reaches this job).
+adb install ../android-release-check.apk
 adb logcat -c || true
 adb shell am start -W -n com.moleculeforge.lite/.MainActivity
 sleep 25

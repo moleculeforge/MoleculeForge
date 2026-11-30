@@ -30,3 +30,14 @@ data/fonts/
 
 # Written in CI by scripts/macos_min_version.py when the payload needs a newer macOS
 app-shell/src-tauri/tauri.macos.conf.json
+
+# Secrets never belong in the repository (security review F-01): signing keys, key stores, local env files
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+.env
+.env.*
+!.env.example
+!ui/.env.lite

@@ -143,8 +143,10 @@ and `MF_ANDROID_KEY_PASSWORD` are set (local builds). In CI the build job never 
 builds unsigned files, and a separate signing job signs them with the repository secrets (see
 [Security](#security) for creating the key). After changing an Android dependency, refresh the
 lockfile with `./gradlew :app:dependencies --write-locks` and the checksums Gradle verifies every
-download against with `./gradlew --write-verification-metadata sha256 :app:lintRelease :app:assembleRelease :app:bundleRelease :app:assembleDebug :app:assembleDebugAndroidTest`
-(review the new entries in `android/gradle/verification-metadata.xml` before committing). The launcher and web-app icons come from
+download against with `GRADLE_USER_HOME="$(mktemp -d)" ./gradlew --write-verification-metadata sha256 :app:lintRelease :app:assembleRelease :app:bundleRelease :app:assembleDebug :app:assembleDebugAndroidTest`.
+The empty Gradle home makes Gradle download everything, as a fresh CI machine does; with a warm
+cache some files would be missing from the list. Review the new entries in
+`android/gradle/verification-metadata.xml` before committing. The launcher and web-app icons come from
 the desktop icon: `compute/.venv/bin/python scripts/gen_app_icons.py`.
 
 ## Tests

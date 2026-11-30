@@ -6,6 +6,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7 # propose a release only once it has been public for a week
     groups:
       actions:
         patterns: ["*"]

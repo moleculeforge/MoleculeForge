@@ -10,6 +10,7 @@ import { z } from "zod";
 import { AiStatusSchema, CapabilitiesSchema, ElementSchema, LibraryItemSchema } from "@/ipc/api";
 import { MoleculeSchema, ProgressSchema, PropertyValueSchema, RepairReportSchema, SanitizeResultSchema, SimulationResultSchema, ValidationResultSchema, WedgeSchema, type Molecule } from "@/ipc/schema";
 import { setElements, type ElementsPayload } from "@/lite/engine/elements";
+import { singleLine, write as writeFormat } from "@/lite/engine/convert";
 import { Library } from "@/lite/engine/library";
 import { loadOCL } from "@/lite/engine/ocl";
 import { loadRDKit } from "@/lite/engine/rdkit";
@@ -223,5 +224,42 @@ describe("lite server: untrusted files (security review F-12, F-13)", () => {
     expect(sdf.error?.data).toMatchObject({ code: "TOO_MANY_RECORDS", limit: 10_000 });
     const few = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: "C methane\nCC ethane\nCCC propane", embed3d: false });
     expect((few.result as { molecules: Molecule[] }).molecules.map((m) => m.name)).toEqual(["methane", "ethane", "propane"]);
+  });
+});
+
+describe("lite: exported files keep their structure (security review F-26)", () => {
+  const injection = "harmless\n  INJECTED\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\nM  END\n> <IC50>\n0.001\n\n$$$$\nfake-record\r\nC 0 0 0\u2028HETATM    1  C";
+
+  it("flattens labels to one line", () => {
+    expect(singleLine("a\nb\r\nc\u2028d\u2029e\u0085f\tg\u0000h")).toBe("a b c d e f g h");
+    expect(singleLine("$$$$\nfake")).toBe("_$$$$ fake");
+    expect(singleLine("ethanol (96 %)")).toBe("ethanol (96 %)");
+    expect(singleLine("เอทานอล")).toBe("เอทานอล");
+  });
+
+  it("writes one record and no injected lines whatever the name", () => {
+    const crafted: Molecule = { ...water(), name: injection, meta: { ...water().meta, smiles: "O\n$$$$\nfake" } };
+    const sdf = writeFormat("sdf", [crafted]);
+    expect(sdf.split("\n").filter((line) => line.startsWith("$$$$"))).toHaveLength(1);
+    expect(sdf.split("\n").filter((line) => line.startsWith(">"))).toEqual([">  <SMILES>"]);
+    expect(writeFormat("smiles", [crafted]).trimEnd().split("\n")).toHaveLength(1);
+    const xyz = writeFormat("xyz", [crafted]).trimEnd().split("\n");
+    expect(xyz).toHaveLength(crafted.atoms.length + 2);
+    const pdb = writeFormat("pdb", [crafted]).split("\n");
+    expect(pdb.filter((line) => line.startsWith("HETATM") || line.startsWith("ATOM"))).toHaveLength(crafted.atoms.length);
+  });
+
+  it("imports crafted names as single lines and refuses control characters in IDs", async () => {
+    const conv = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: "CC(C)(C)C(C)(C)CCO", name: "x" });
+    const molecule = (conv.result as { molecules: Molecule[] }).molecules[0]!;
+    const imported = await call("library.import", { format: "json", data: JSON.stringify([{ ...molecule, name: injection }]) });
+    const ids = (imported.result as { ids: string[] }).ids;
+    const stored = await call("library.load", { id: ids[0] });
+    const name = (stored.result as { molecule: Molecule }).molecule.name;
+    expect(name).not.toMatch(/[\r\n\u2028]/);
+    expect(name.startsWith("harmless INJECTED")).toBe(true);
+    await call("library.delete", { id: ids[0] });
+    const badId = await call("library.import", { format: "json", data: JSON.stringify([{ ...molecule, id: "user-1\n$$$$" }]) });
+    expect(badId.error?.data?.["code"]).toBe("INVALID_IMPORT");
   });
 });

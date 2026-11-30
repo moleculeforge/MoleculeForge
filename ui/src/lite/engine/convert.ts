@@ -465,6 +465,19 @@ function lines(text: string): string[] {
   return text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
 }
 
+/**
+ * A label that stays a single line in every file format (security review F-26): names and metadata
+ * are written into SDF/MOL title lines and data fields, SMILES and XYZ lines and PDB headers, where
+ * a line break could add records, atoms or data fields. Control characters become spaces, whitespace
+ * runs collapse, and a leading "$$$$" (the SDF record separator) is escaped. Same rule as the
+ * desktop's single_line (compute/mfcompute/models.py).
+ */
+export function singleLine(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  const flat = text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").split(/\s+/).filter(Boolean).join(" ");
+  return flat.startsWith("$$$$") ? `_${flat}` : flat;
+}
+
 const LITE_ONLY_FORMATS = new Set(["xyz", "pdb", "inchi"]);
 
 /** Most molecules read from one file or text, as on the desktop (security review F-13). */
@@ -535,7 +548,7 @@ function pdbBlock(m: Molecule): string {
     }
     return out.join("\n");
   });
-  return [`COMPND    ${m.name || m.id}`, ...rows, ...conect.filter(Boolean), "END", ""].join("\n");
+  return [`COMPND    ${singleLine(m.name || m.id)}`, ...rows, ...conect.filter(Boolean), "END", ""].join("\n");
 }
 
 export function write(fmt: string, molecules: Molecule[]): string {
@@ -544,12 +557,12 @@ export function write(fmt: string, molecules: Molecule[]): string {
     let buf = "";
     for (const molecule of fmt === "sdf" ? molecules : molecules.slice(0, 1)) {
       buf += withMol(toRDKitStrict(molecule), (mol) => {
-        mol.set_prop("_Name", molecule.name || molecule.id);
+        mol.set_prop("_Name", singleLine(molecule.name || molecule.id));
         let block = mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock();
         if (!block.endsWith("\n")) block += "\n";
         if (fmt === "sdf") {
           for (const key of ["smiles", "inchikey", "category"] as const) {
-            const value = molecule.meta[key];
+            const value = singleLine(String(molecule.meta[key] ?? ""));
             if (value) block += `>  <${key.toUpperCase()}>\n${value}\n\n`;
           }
           block += "$$$$\n";
@@ -560,14 +573,14 @@ export function write(fmt: string, molecules: Molecule[]): string {
     return buf;
   }
   if (fmt === "smiles") {
-    return molecules.map((m) => withMol(toRDKitStrict(m), (mol) => `${canonicalSmiles(mol)} ${m.name}`.trimEnd() + "\n")).join("");
+    return molecules.map((m) => withMol(toRDKitStrict(m), (mol) => `${canonicalSmiles(mol)} ${singleLine(m.name)}`.trimEnd() + "\n")).join("");
   }
   if (fmt === "inchi") {
     return molecules.map((m) => withMol(toRDKitStrict(m), (mol) => (inchiOf(mol, "").inchi || "") + "\n")).join("");
   }
   if (fmt === "xyz") {
     return molecules
-      .map((m) => `${m.atoms.length}\n${m.name || m.id}\n${m.atoms.map((a) => `${a.el.padEnd(3)}${a.x.toFixed(8).padStart(15)}${a.y.toFixed(8).padStart(15)}${a.z.toFixed(8).padStart(15)}`).join("\n")}\n`)
+      .map((m) => `${m.atoms.length}\n${singleLine(m.name || m.id)}\n${m.atoms.map((a) => `${a.el.padEnd(3)}${a.x.toFixed(8).padStart(15)}${a.y.toFixed(8).padStart(15)}${a.z.toFixed(8).padStart(15)}`).join("\n")}\n`)
       .join("");
   }
   if (fmt === "pdb") return molecules.map(pdbBlock).join("");

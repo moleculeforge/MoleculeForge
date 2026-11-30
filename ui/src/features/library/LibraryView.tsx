@@ -16,6 +16,7 @@ import type { Vec2 } from "@/lib/molecule";
 import { useIsPhone } from "@/lib/useMedia";
 import { useApp } from "@/state/app";
 import { openFromLibrary } from "../canvas/io";
+import { deleteWithUndo } from "./deleteWithUndo";
 import { MoleculeThumbnail } from "./MoleculeThumbnail";
 
 interface Category {
@@ -78,7 +79,17 @@ function Card({ item, onChanged }: { item: LibraryItem; onChanged: () => void })
               <IconButton
                 size="sm"
                 label={t("library.delete")}
-                onClick={() => void api.libraryDelete(item.id).then(onChanged)}
+                onClick={() =>
+                  void deleteWithUndo(item.id, onChanged)
+                    .then(({ name, undo }) =>
+                      useApp.getState().pushToast({
+                        tone: "info",
+                        title: t("library.deleted", { name }),
+                        action: { label: t("library.undo"), run: () => void undo().catch((err: unknown) => useApp.getState().pushToast({ tone: "danger", title: errorText(err) })) },
+                      }),
+                    )
+                    .catch((err: unknown) => useApp.getState().pushToast({ tone: "danger", title: errorText(err) }))
+                }
               >
                 <Trash2 className="size-3.5" />
               </IconButton>

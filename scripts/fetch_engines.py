@@ -73,6 +73,67 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+# Security review F-25: every third-party file that ends up in the installers, or that runs while
+# they are built, is pinned in engines.lock.json (SHA-256, llama.cpp commit) or scripts/conda-lock
+# (exact conda packages with their SHA-256). Downloads are checked before use, and what is already
+# on disk (a previous run, a CI cache) is checked again on every run.
+
+
+def verify_sha256(path: Path, expected: str, what: str) -> None:
+    """Fail unless ``path`` has the SHA-256 pinned for it."""
+    actual = sha256_of(path)
+    if actual != expected:
+        raise SystemExit(f"{what}: SHA-256 is {actual}, but {expected} is pinned; refusing to use it")
+
+
+def conda_lock_file(name: str, plat: str) -> Path:
+    return ROOT / "scripts" / "conda-lock" / f"{name}-{CONDA_SUBDIR[plat]}.txt"
+
+
+def read_conda_lock(path: Path) -> dict[str, str]:
+    """``url -> sha256`` of every package in an explicit environment written by lock_conda_engines.py."""
+    pins: dict[str, str] = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", "@")):
+            continue
+        url, sep, digest = line.partition("#sha256:")
+        if not sep or len(digest) != 64 or not url.startswith("https://conda.anaconda.org/"):
+            raise SystemExit(f"{path.name}: not a pinned conda-forge package: {line!r}")
+        pins[url] = digest
+    if not pins:
+        raise SystemExit(f"{path.name}: no packages")
+    return pins
+
+
+def conda_prefix_problems(prefix: Path, pins: dict[str, str]) -> list[str]:
+    """How an installed conda prefix differs from its lock (empty when it matches exactly).
+
+    The package records in conda-meta could be rewritten together with a file, so release builds
+    do not rely on this: they install the conda engines afresh from the lock (release.yml caches
+    only the compiled llama.cpp)."""
+    installed: dict[str, str] = {}
+    files_changed: list[str] = []
+    for record_path in sorted((prefix / "conda-meta").glob("*.json")):
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        installed[str(record.get("url") or record_path.name)] = str(record.get("sha256") or "")
+        # Every installed file against its package record (files trimmed after install are skipped).
+        for entry in record.get("paths_data", {}).get("paths", []):
+            path = prefix / str(entry.get("_path", ""))
+            expected = entry.get("sha256_in_prefix") or entry.get("sha256")
+            if expected and path.is_file() and sha256_of(path) != expected:
+                files_changed.append(f"file differs from its package: {entry['_path']}")
+    problems = [f"not in the lock: {url}" for url in sorted(set(installed) - set(pins))]
+    problems += [f"missing: {url}" for url in sorted(set(pins) - set(installed))]
+    problems += [f"SHA-256 differs: {url}" for url in sorted(set(pins) & set(installed)) if pins[url] != installed[url]]
+    return problems + files_changed
+
+
+def git_head(src: Path) -> str:
+    return subprocess.run(["git", "-C", str(src), "rev-parse", "HEAD"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
 def download(url: str, dest: Path, expected_size: int | None = None, attempts: int = 5) -> None:
     """Resumable download with retries and exponential backoff."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -183,13 +244,18 @@ def fetch_fonts() -> None:
 def micromamba(plat: str) -> Path:
     tools = ROOT / "engines" / ".tools"
     exe = tools / ("micromamba.exe" if plat.startswith("windows") else "micromamba")
-    if exe.exists():
-        return exe
     subdir = CONDA_SUBDIR[plat]
-    url = LOCK["micromamba"]["source"].format(subdir=subdir)
+    spec = LOCK["micromamba"]
+    if exe.exists():
+        if sha256_of(exe) == spec["binary_sha256"][subdir]:
+            return exe
+        log("micromamba does not match its pinned SHA-256; fetching it again")
+        exe.unlink()
+    url = spec["source"].format(subdir=subdir)
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "micromamba.tar.bz2"
         download(url, archive)
+        verify_sha256(archive, spec["sha256"][subdir], f"micromamba {subdir} archive")
         with tarfile.open(archive) as tar:
             member_name = "Library/bin/micromamba.exe" if plat.startswith("windows") else "bin/micromamba"
             member = tar.getmember(member_name)
@@ -197,23 +263,33 @@ def micromamba(plat: str) -> Path:
             tools.mkdir(parents=True, exist_ok=True)
             tar.extract(member, tools, filter="data")
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    verify_sha256(exe, spec["binary_sha256"][subdir], f"micromamba {subdir}")
     return exe
 
 
 def fetch_conda_engine(plat: str, name: str) -> None:
-    """Materialise a conda-forge packaged engine (xtb, mopac) into engines/<plat>/<name>."""
-    spec = LOCK[name]
+    """Install a conda-forge packaged engine (xtb, mopac) into engines/<plat>/<name> from its lock.
+
+    The packages are exactly those listed, with their SHA-256, in scripts/conda-lock: micromamba
+    refuses any other bytes, and a prefix that is already there (from a previous run or a CI cache)
+    is compared with the lock and installed again if it differs."""
+    lock_file = conda_lock_file(name, plat)
+    if not lock_file.is_file():
+        raise SystemExit(f"no conda lock for {name} on {plat}: run scripts/lock_conda_engines.py")
+    pins = read_conda_lock(lock_file)
     prefix = ROOT / "engines" / plat / name
-    marker = prefix / "conda-meta"
     exe = micromamba(plat)
     env = dict(os.environ, MAMBA_ROOT_PREFIX=str(ROOT / "engines" / ".mamba-root"))
-    if marker.exists() and any(p.name.startswith(f"{name}-") for p in marker.iterdir()):
-        log(f"{name} prefix already present")
-    else:
-        pins = LOCK.get("conda_pins", {}).get("specs", [])
-        cmd = [str(exe), "create", "--yes", "--prefix", str(prefix), "--override-channels",
-               "--channel", spec["channel"], spec["conda_spec"], *pins, "--platform", CONDA_SUBDIR[plat]]
-        log(f"creating {name} prefix: " + " ".join(cmd[1:]))
+    if (prefix / "conda-meta").is_dir():
+        problems = conda_prefix_problems(prefix, pins)
+        if not problems:
+            log(f"{name} prefix present and matches {lock_file.name}")
+        else:
+            log(f"{name} prefix differs from {lock_file.name} ({problems[0]}); installing it again")
+            shutil.rmtree(prefix)
+    if not (prefix / "conda-meta").is_dir():
+        cmd = [str(exe), "create", "--yes", "--prefix", str(prefix), "--file", str(lock_file)]
+        log(f"creating {name} prefix from {lock_file.name}")
         subprocess.run(cmd, check=True, env=env)
         # Trim headers, static archives, import libraries and docs that are never used at runtime
         # (Windows prefixes keep them under Library/).
@@ -228,6 +304,9 @@ def fetch_conda_engine(plat: str, name: str) -> None:
         for pattern in ("*.a", "*.lib") if plat.startswith("windows") else ("*.a",):
             for static in prefix.rglob(pattern):
                 static.unlink()
+        problems = conda_prefix_problems(prefix, pins)
+        if problems:
+            raise SystemExit(f"{name}: the installed prefix does not match {lock_file.name}: {problems[:3]}")
     bundle_conda_licences(exe, prefix, env)
 
 
@@ -266,27 +345,46 @@ def fetch_vina(plat: str) -> None:
     if url is None:
         log(f"no prebuilt Vina for {plat}; docking will report as unavailable on this platform")
         return
+    expected = LOCK["vina"]["sha256"][plat]
     dest = ROOT / "engines" / plat / "vina" / ("vina.exe" if plat.startswith("windows") else "vina")
     if dest.exists():
-        log("vina already present")
-        return
-    download(url, dest)
+        if sha256_of(dest) == expected:
+            log("vina present and matches its pinned SHA-256")
+            return
+        log("vina does not match its pinned SHA-256; downloading it again")
+        dest.unlink()
+    fetched = dest.with_name(dest.name + ".download")
+    download(url, fetched)
+    verify_sha256(fetched, expected, f"Vina {LOCK['vina']['version']} for {plat}")
+    fetched.replace(dest)
     dest.chmod(dest.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-    log(f"vina downloaded to {dest}")
+    log(f"vina downloaded to {dest} and verified")
 
 
 def fetch_llama(plat: str, jobs: int) -> None:
     spec = LOCK["llama_cpp"]
     out = ROOT / "engines" / plat / "llama"
     server = out / ("llama-server.exe" if plat.startswith("windows") else "llama-server")
+    marker = out / "SOURCE_COMMIT"
     if server.exists():
-        log("llama-server already built")
-        return
+        if marker.is_file() and marker.read_text(encoding="utf-8").strip() == spec["commit"]:
+            log(f"llama-server already built from {spec['tag']} ({spec['commit'][:12]})")
+            return
+        log("llama-server was not built from the pinned commit; building it again")
+        shutil.rmtree(out)
     src = ROOT / "engines" / ".src" / f"llama.cpp-{spec['tag']}"
+    if src.exists() and git_head(src) != spec["commit"]:
+        log("llama.cpp source is not the pinned commit; cloning it again")
+        shutil.rmtree(src)
     if not src.exists():
         src.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "-c", "core.longpaths=true", "clone", "--depth", "1", "--branch", spec["tag"],
                         spec["repo"], str(src)], check=True)
+    # A tag can be moved upstream; the commit cannot (security review F-25).
+    head = git_head(src)
+    if head != spec["commit"]:
+        raise SystemExit(f"llama.cpp {spec['tag']} is commit {head}, not the pinned {spec['commit']}: "
+                         "the tag was moved upstream; refusing to build it")
     # MF_LLAMA_BUILD_DIR puts the build tree on a short path (Windows MSBuild paths are limited).
     build = Path(os.environ.get("MF_LLAMA_BUILD_DIR") or src / "build")
     extra = [a.replace("{src}", src.as_posix()) for a in spec["cmake_platform"].get(plat, [])]
@@ -317,7 +415,8 @@ def fetch_llama(plat: str, jobs: int) -> None:
         raise SystemExit("llama-server binary not produced")
     if plat.startswith("windows"):
         copied += copy_vc_runtime(out)
-    log(f"llama.cpp built ({copied} files copied to {out})")
+    marker.write_text(spec["commit"] + "\n", encoding="utf-8")
+    log(f"llama.cpp {spec['tag']} ({spec['commit'][:12]}) built ({copied} files copied to {out})")
 
 
 def copy_vc_runtime(dest: Path) -> int:
@@ -356,6 +455,7 @@ def write_manifest(plat: str) -> None:
         "mopac": LOCK["mopac"]["version"],
         "vina": LOCK["vina"]["version"],
         "llama_cpp": LOCK["llama_cpp"]["tag"],
+        "llama_cpp_commit": LOCK["llama_cpp"]["commit"],
         "model": {k: model_spec(plat)[k] for k in ("name", "quantization", "file", "sha256", "license")},
     }
     target = ROOT / "engines" / plat / "manifest.json"

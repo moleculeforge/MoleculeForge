@@ -19,7 +19,7 @@ from rdkit import Chem, RDLogger
 from rdkit.Chem import AllChem, rdDetermineBonds, rdMolDescriptors
 from rdkit.Geometry import Point3D
 
-from ..models import Atom, Bond, Molecule, MoleculeMeta
+from ..models import Atom, Bond, Molecule, MoleculeMeta, single_line
 from ..rpc import CHEMISTRY_ERROR, RpcError
 
 RDLogger.DisableLog("rdApp.*")
@@ -191,6 +191,15 @@ def from_rdkit(
     return annotate(molecule, mol)
 
 
+def inchikey_block(mol: Chem.Mol) -> str:
+    """First (connectivity) block of the molecule's InChIKey; "" when RDKit cannot make one."""
+    try:
+        inchi = Chem.MolToInchi(mol, options="-w") or ""
+        return (Chem.InchiToInchiKey(inchi) or "").split("-")[0] if inchi else ""
+    except Exception:
+        return ""
+
+
 def annotate(molecule: Molecule, mol: Chem.Mol | None = None) -> Molecule:
     """Fill formula, SMILES, InChI and InChIKey from the structure (best effort)."""
     try:
@@ -299,7 +308,7 @@ def _too_many_records(fmt: str) -> RpcError:
 
 
 def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: str = "") -> list[Molecule]:
-    text = data.strip("﻿")
+    text = data.strip("\ufeff")  # byte-order mark
     if not text.strip():
         raise RpcError(CHEMISTRY_ERROR, "No input data", {"code": "EMPTY_INPUT"})
     out: list[Molecule] = []
@@ -366,31 +375,31 @@ def write(fmt: str, molecules: list[Molecule]) -> str:
         buf = io.StringIO()
         for molecule in molecules if fmt == "sdf" else molecules[:1]:
             mol = to_rdkit(molecule)
-            mol.SetProp("_Name", molecule.name or molecule.id)
+            mol.SetProp("_Name", single_line(molecule.name or molecule.id))  # F-26: one title line
             block = Chem.MolToV3KMolBlock(mol) if mol.GetNumAtoms() > 999 else Chem.MolToMolBlock(mol)
             buf.write(block)
             if fmt == "sdf":
                 for key in ("smiles", "inchikey", "category"):
-                    value = getattr(molecule.meta, key)
+                    value = single_line(str(getattr(molecule.meta, key)))
                     if value:
                         buf.write(f">  <{key.upper()}>\n{value}\n\n")
                 buf.write("$$$$\n")
         return buf.getvalue()
     if fmt == "smiles":
-        return "".join(f"{Chem.MolToSmiles(Chem.RemoveHs(to_rdkit(m)))} {m.name}".rstrip() + "\n" for m in molecules)
+        return "".join(f"{Chem.MolToSmiles(Chem.RemoveHs(to_rdkit(m)))} {single_line(m.name)}".rstrip() + "\n" for m in molecules)
     if fmt == "inchi":
         return "".join((Chem.MolToInchi(to_rdkit(m)) or "") + "\n" for m in molecules)
     if fmt == "xyz":
         chunks = []
         for m in molecules:
             rows = [f"{a.el:<3}{a.x:15.8f}{a.y:15.8f}{a.z:15.8f}" for a in m.atoms]
-            chunks.append(f"{len(m.atoms)}\n{m.name or m.id}\n" + "\n".join(rows) + "\n")
+            chunks.append(f"{len(m.atoms)}\n{single_line(m.name or m.id)}\n" + "\n".join(rows) + "\n")
         return "".join(chunks)
     if fmt == "pdb":
         blocks = []
         for m in molecules:
             mol = to_rdkit(m)
-            mol.SetProp("_Name", m.name or m.id)
+            mol.SetProp("_Name", single_line(m.name or m.id))
             blocks.append(Chem.MolToPDBBlock(mol))
         return "".join(blocks)
     raise RpcError(CHEMISTRY_ERROR, f"Unsupported output format {fmt}", {"code": "UNSUPPORTED_FORMAT"})

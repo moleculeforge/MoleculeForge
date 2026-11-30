@@ -242,6 +242,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]; then
+            echo "::error::$TAG is not a draft release: published files are never replaced (F-27)"; exit 1
+          fi
           for file in android-release/*; do
             for attempt in 1 2 3 4; do
               if gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY" --clobber; then continue 2; fi

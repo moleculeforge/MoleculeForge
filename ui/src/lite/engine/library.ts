@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { BondSchema, type Molecule } from "@/ipc/schema";
 import { CATEGORIES, CATEGORY_IDS, categorize } from "./categorize";
-import { annotate, MAX_RECORDS, nowIso, parse, toRDKitStrict, write } from "./convert";
+import { annotate, MAX_RECORDS, nowIso, parse, singleLine, toRDKitStrict, write } from "./convert";
 import { computeRDKit } from "./descriptors";
 import { layout2d, wedges as wedgesOf } from "./depict";
 import { CONFLICT, INVALID_PARAMS, NOT_FOUND, RpcFailure } from "./errors";
@@ -95,19 +95,21 @@ const ImportedAtom = z.object({
   isotope: z.number().int().min(1).max(350).nullable().default(null),
   hCount: z.number().int().min(0).max(8).nullable().default(null),
 });
+const label = (max: number) => z.string().max(max).default("").transform(singleLine);
 const ImportedMeta = z.object({
-  smiles: z.string().max(MAX_TEXT).default(""),
-  inchi: z.string().max(MAX_TEXT).default(""),
-  inchikey: z.string().max(64).default(""),
-  category: z.string().max(64).default(""),
+  smiles: label(MAX_TEXT),
+  inchi: label(MAX_TEXT),
+  inchikey: label(64),
+  category: label(64),
   source: z.enum(["prebuilt", "user"]).default("user"),
-  created: z.string().max(64).default(""),
+  created: label(64),
   stereo: z.enum(["coordinates", "defined", "partial", "none", ""]).default(""),
 });
 const ImportedMolecule = z.object({
-  id: z.string().min(1).max(128),
-  name: z.string().max(256).default(""),
-  formula: z.string().max(256).default(""),
+  // eslint-disable-next-line no-control-regex
+  id: z.string().min(1).max(128).regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/, "control characters are not allowed"),
+  name: label(256),
+  formula: label(256),
   atoms: z.array(ImportedAtom).max(MAX_ATOMS),
   bonds: z.array(BondSchema).max(MAX_ATOMS * 4).default([]),
   props: z.record(z.string(), z.unknown()).default({}),

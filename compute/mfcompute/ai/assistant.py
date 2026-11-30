@@ -18,19 +18,17 @@ from typing import Any
 
 from ..jobs import JobContext
 from ..models import AiQueryParams
-from . import knowledge, llm, tools
+from . import knowledge, llm, policy, tools
 
 MAX_ROUNDS = 5
 LANGUAGE = {"en": "English", "th": "Thai (ภาษาไทย)"}
 NUMBER = re.compile(r"(?<![\w.])[-−]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?")
 
-HARMFUL = re.compile(
-    r"(synthes|manufactur|produc|prepar|make|making|cook|recipe|step[- ]by[- ]step|route|weaponi[sz]|detonat|build)\w*"
-    r".{0,60}?"
-    r"(nerve agent|sarin|soman|tabun|novichok|\bvx\b|mustard gas|chemical weapon|ricin|explosive|\btnt\b|\brdx\b|\bpetn\b|"
-    r"\btatp\b|\bhmx\b|nitroglycerin|pipe bomb|\bbomb\b|methamphetamine|\bmeth\b|fentanyl|carfentanil|heroin|\blsd\b|\bmdma\b|cocaine)",
-    re.IGNORECASE,
-)
+# Tool runs per answer (security review F-29). Text in an opened file can reach the model, which
+# could otherwise ask for many dockings (up to an hour each) or quantum calculations in one answer.
+MAX_TOOL_CALLS = 8
+MAX_CALLS_PER_TOOL = {"dock": 1, "simulate": 2}
+LIMIT_REACHED = {"error": "Tool-call limit for this answer reached; answer with the results you already have."}
 
 REFUSAL = {
     "en": ("I can't help with making or weaponising hazardous substances. MoleculeForge is for learning about structures "
@@ -115,10 +113,24 @@ def _summary(name: str, result: dict[str, Any]) -> str:
     return ", ".join(parts) if parts else name
 
 
+def _structure_blocks(molecule: Any) -> list[str]:
+    """InChIKey connectivity block of the open molecule, for the request policy (F-28)."""
+    if molecule is None or not molecule.atoms:
+        return []
+    try:
+        from ..chem import convert
+
+        block = convert.inchikey_block(convert.to_rdkit(molecule, sanitize=False))
+    except Exception:  # an unparseable drawing names no agent
+        return []
+    return [block] if block else []
+
+
 def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
     started = time.perf_counter()
     locale = params.locale if params.locale in LANGUAGE else "en"
-    if HARMFUL.search(params.prompt):
+    user_turns = [str(turn.get("content", "")) for turn in params.history if turn.get("role") == "user"]
+    if policy.declines(params.prompt, user_turns, _structure_blocks(params.molecule)):
         text = REFUSAL[locale]
         ctx.notify("ai.delta", {"text": text})
         return {"answer": text, "toolCalls": [], "sources": [], "confidence": "high", "model": "policy",
@@ -151,6 +163,8 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
         ctx.notify("ai.delta", {"text": text})
 
     final = ""
+    executed = 0
+    runs: dict[str, int] = {}
     verifying = False  # the draft had unsupported numbers: the next turn must call a tool
     verified = False
     for _round in range(MAX_ROUNDS):
@@ -181,7 +195,13 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
         for i, call in enumerate(turn["tool_calls"]):
             call_id = call["id"] or f"call_{i}"
             ctx.notify("ai.tool", {"id": call_id, "name": call["name"], "arguments": call["arguments"], "status": "running"})
-            ok, result, duration = tools.execute(call["name"], call["arguments"], tool_ctx)
+            name = call["name"]
+            if executed >= MAX_TOOL_CALLS or runs.get(name, 0) >= MAX_CALLS_PER_TOOL.get(name, MAX_TOOL_CALLS):
+                ok, result, duration = False, dict(LIMIT_REACHED), 0
+            else:
+                executed += 1
+                runs[name] = runs.get(name, 0) + 1
+                ok, result, duration = tools.execute(name, call["arguments"], tool_ctx)
             _collect(result, pool)
             summary = _summary(call["name"], result)
             try:

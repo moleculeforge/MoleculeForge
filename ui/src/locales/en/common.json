@@ -221,6 +221,7 @@
     },
     "count": "{count, plural, one {# molecule} other {# molecules}}",
     "delete": "Delete",
+    "deleted": "Deleted {name}",
     "duplicateBody": "This structure is already saved as “{name}”.",
     "duplicateTitle": "Already in the library",
     "edit": "Open in editor",
@@ -257,6 +258,7 @@
     "sourceUser": "Mine",
     "subtitle": "Prebuilt molecules and your saved structures, grouped by family like a periodic table.",
     "title": "Molecule library",
+    "undo": "Undo",
     "unfavorite": "Remove from favourites"
   },
   "lite": {
@@ -312,7 +314,12 @@
     },
     "hardware": "Runs on this device with WebAssembly · {cores} CPU threads",
     "methodDesktop": "{method} (desktop app)",
-    "offline": "Molecules and results stay on this device."
+    "offline": "Molecules and results stay on this device.",
+    "update": {
+      "body": "Reload to start it. Your saved molecules are kept.",
+      "reload": "Reload",
+      "title": "A new version of MoleculeForge is ready"
+    }
   },
   "measure": {
     "angle": "Angle",

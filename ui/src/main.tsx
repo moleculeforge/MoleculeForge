@@ -6,6 +6,7 @@ import { api } from "@/ipc/api";
 import { rpc } from "@/ipc/client";
 import { IS_LITE } from "@/lib/edition";
 import { isFramed, renderFramedNotice } from "@/lib/frame-guard";
+import { watchForUpdates } from "@/lib/sw-update";
 import { initI18n } from "@/lib/i18n";
 import { useApp } from "@/state/app";
 import { App } from "./app/App";
@@ -68,7 +69,19 @@ if (isFramed()) {
   // already ships every file and the desktop app has no web server, so neither registers one.
   if (IS_LITE && import.meta.env.PROD && "serviceWorker" in navigator && !window.MoleculeForgeAndroid) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register(new URL("sw.js", document.baseURI)).catch(() => undefined);
+      navigator.serviceWorker
+        .register(new URL("sw.js", document.baseURI))
+        .then((registration) =>
+          watchForUpdates(registration, (apply) =>
+            useApp.getState().pushToast({
+              tone: "info",
+              title: i18next.t("lite.update.title"),
+              body: i18next.t("lite.update.body"),
+              action: { label: i18next.t("lite.update.reload"), run: apply },
+            }),
+          ),
+        )
+        .catch(() => undefined);
     });
   }
 }

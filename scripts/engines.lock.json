@@ -1,9 +1,23 @@
 {
-  "$comment": "Pinned third-party engines bundled with MoleculeForge. fetch_engines.py downloads and verifies these; nothing is fetched at runtime.",
+  "$comment": "Pinned third-party engines bundled with MoleculeForge. fetch_engines.py downloads and verifies these (SHA-256 of every download, the llama.cpp commit, and the conda packages in scripts/conda-lock/); nothing is fetched at runtime.",
   "micromamba": {
     "version": "2.10.0",
     "license": "BSD-3-Clause",
-    "source": "https://conda.anaconda.org/conda-forge/{subdir}/micromamba-2.10.0-0.tar.bz2"
+    "source": "https://conda.anaconda.org/conda-forge/{subdir}/micromamba-2.10.0-0.tar.bz2",
+    "sha256": {
+      "linux-64": "9a97976244929bbae28fb1fae504e74a3e7e6d1932870e3a03321f01b7fbd07b",
+      "linux-aarch64": "890bc4906e6ab17f1b393f0da21547f75e000078e573a156316ec925b92a4a4c",
+      "osx-64": "17b20c4271d65c030a5c86788f5ca86eb575187209f626edabdb8c6a875c6838",
+      "osx-arm64": "acef4eaab19ec2174ad5a449e5aad981ca326270db819502ff096a92fc31caa6",
+      "win-64": "6283f25f8142606d86e81a43c7103b5d4f1d5c2027e3f9d7326eff23b33930d8"
+    },
+    "binary_sha256": {
+      "linux-64": "701f39c06f8e6a670a0e186c8479b9e5c0502a2f0cda6cef65d83bdd2875e8bd",
+      "linux-aarch64": "3bb56786e21b9b24024f599fe9185b4a59dc3f9f59937a42311ee583adbbb23c",
+      "osx-64": "8421462a1ef1df9f7acd114f9e2a24c1332ce4f4e29f44465b4acb44e2755172",
+      "osx-arm64": "c547639f5caf742236641c362746abb4a3505774753ecd08fe341643670c4c01",
+      "win-64": "f8b4284bd4eb1134122eaf93b3ea6c7be567e596de5829e1a6f478e34e41974a"
+    }
   },
   "conda_pins": {
     "$comment": "Applied to every conda-built engine. conda-forge defaults to Intel MKL on Windows (about 700 MB per engine, which would push the Windows installers past their 2 GB limit); Linux and macOS already resolve to OpenBLAS.",
@@ -16,14 +30,16 @@
     "license": "LGPL-3.0-or-later",
     "homepage": "https://github.com/grimme-lab/xtb",
     "conda_spec": "xtb=6.8.0",
-    "channel": "conda-forge"
+    "channel": "conda-forge",
+    "lockfiles": "scripts/conda-lock/xtb-<subdir>.txt (regenerate with scripts/lock_conda_engines.py)"
   },
   "mopac": {
     "version": "23.2.5",
     "license": "Apache-2.0",
     "homepage": "https://github.com/openmopac/mopac",
     "conda_spec": "mopac=23.2.5",
-    "channel": "conda-forge"
+    "channel": "conda-forge",
+    "lockfiles": "scripts/conda-lock/mopac-<subdir>.txt (regenerate with scripts/lock_conda_engines.py)"
   },
   "vina": {
     "version": "1.2.7",
@@ -34,10 +50,17 @@
       "macos-x64": "https://github.com/ccsb-scripps/AutoDock-Vina/releases/download/v1.2.7/vina_1.2.7_mac_x86_64",
       "macos-arm64": "https://github.com/ccsb-scripps/AutoDock-Vina/releases/download/v1.2.7/vina_1.2.7_mac_aarch64",
       "windows-x64": "https://github.com/ccsb-scripps/AutoDock-Vina/releases/download/v1.2.7/vina_1.2.7_win.exe"
+    },
+    "sha256": {
+      "linux-x64": "f31f774f723bba7bbe6e9d1c47577020eea9a8da16424284c043d22593570644",
+      "macos-x64": "9f44ccbb163223613283a75d0be53235d9e63f4da08292cb7196144f9838b7f9",
+      "macos-arm64": "823c2bbacf26d72183861322345f0a89736aca66c8e81054c66f93af5ad623f1",
+      "windows-x64": "e0c4b2715e0c1a74f6e92d0f3be0328ac97542eafbc111e6b1efad897a73cce5"
     }
   },
   "llama_cpp": {
     "tag": "b12650",
+    "commit": "dd53f70d089f8b57db9d9e4f44f3201a16668637",
     "license": "MIT",
     "repo": "https://github.com/ggml-org/llama.cpp",
     "cmake_common": [

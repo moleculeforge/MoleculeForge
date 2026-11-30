@@ -142,7 +142,9 @@ The APK is signed when `MF_ANDROID_KEYSTORE`, `MF_ANDROID_KEYSTORE_PASSWORD`, `M
 and `MF_ANDROID_KEY_PASSWORD` are set (local builds). In CI the build job never sees the key: it
 builds unsigned files, and a separate signing job signs them with the repository secrets (see
 [Security](#security) for creating the key). After changing an Android dependency, refresh the
-lockfile with `./gradlew :app:dependencies --write-locks`. The launcher and web-app icons come from
+lockfile with `./gradlew :app:dependencies --write-locks` and the checksums Gradle verifies every
+download against with `./gradlew --write-verification-metadata sha256 :app:lintRelease :app:assembleRelease :app:bundleRelease :app:assembleDebug :app:assembleDebugAndroidTest`
+(review the new entries in `android/gradle/verification-metadata.xml` before committing). The launcher and web-app icons come from
 the desktop icon: `compute/.venv/bin/python scripts/gen_app_icons.py`.
 
 ## Tests
@@ -179,6 +181,20 @@ opened files and the language model's output as untrusted. A summary of the prot
 - **CI/CD:** read-only tokens for everything that runs third-party code, every Action pinned to
   a commit, the Android key used only in a signing job that runs no third-party code, and
   checksums for every downloaded tool, engine and model.
+- **Bundled engines:** every third-party file that ships in an installer is pinned. Vina and
+  micromamba are pinned by SHA-256, llama.cpp by commit (`scripts/engines.lock.json`), and the
+  conda packages of xtb and MOPAC by exact URL and SHA-256 (`scripts/conda-lock/`). Release builds
+  fetch and check all of these every time and cache only the compiled llama.cpp, keyed by its
+  pinned commit. Other builds check whatever is already on disk against the pins. After changing an engine
+  version, run `python3 scripts/lock_conda_engines.py --micromamba engines/.tools/micromamba` and
+  update the hashes in the lock file. Android dependencies are checksum-verified by Gradle.
+- **Releases:** a tag is released only if it is `vX.Y.Z`, points to a commit on `main`, is newer
+  than every published release, and has not been published before (`scripts/release_guard.py`).
+  Published files are never replaced; to fix a release, publish a new version.
+- **Assistant:** requests to make, obtain or weaponise hazardous substances are declined before
+  the model sees them, in English and Thai, in any wording or word order, also when split over
+  two messages or when the substance is only open as a structure. An answer runs at most eight
+  tools, with docking at most once.
 
 ### Android signing key
 
@@ -229,9 +245,26 @@ CI runs all of these on every push (`.github/workflows/ci.yml`, job `dependency-
 | Python static analysis | `uvx bandit -r compute/mfcompute scripts -x '*/tests/*'` |
 
 Security regression tests are part of the normal suites: `tests/unit/compute/test_security_hardening.py`,
-`tests/unit/compute/test_signing_guard.py`, `tests/unit/ui/security.test.ts`,
-`tests/e2e-lite/framing.spec.ts`, the Lite import tests in `tests/unit/lite/server.test.ts`, and
-the Rust tests in `app-shell/src-tauri/src/{navigation,files,sidecar}.rs`.
+`test_signing_guard.py`, `test_engine_pins.py`, `test_release_guard.py`, `test_format_injection.py`
+and `test_assistant_hardening.py` (all in `tests/unit/compute/`), `tests/unit/ui/security.test.ts`
+and `redteam.test.ts`, `tests/e2e-lite/framing.spec.ts`, the import and export tests in
+`tests/unit/lite/server.test.ts`, and the Rust tests in `app-shell/src-tauri/src/{navigation,files,sidecar}.rs`.
+
+### Repository settings (only the owner can apply these)
+
+The workflows guard every release made from now on, but older commits carry older workflow
+files, and anyone who can push can still run those. These settings close that gap:
+
+1. *Settings → Rules → Rulesets → New tag ruleset*: target `v*`; restrict creations, updates
+   and deletions to repository admins; block force pushes.
+2. *Settings → Rules → Rulesets → New branch ruleset* for `main`: require a pull request and the
+   CI checks before merging.
+3. *Settings → Actions → General*: allow only actions pinned to a full commit SHA. The current
+   workflows already comply, and older commits that use version tags can then no longer run.
+4. *Settings → General → Releases*: turn on release immutability where it is offered, so a
+   published release can never be changed.
+5. *Settings → Environments → github-pages*: optionally add yourself as a required reviewer, so
+   no push publishes the web trial without your approval.
 
 ### Things to know
 

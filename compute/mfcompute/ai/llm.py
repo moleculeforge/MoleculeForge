@@ -153,6 +153,23 @@ def listening_port(log_text: str) -> int:
     return port if 0 < port < 65536 else 0
 
 
+def server_log_path(log_dir: Path, pid: int | None = None) -> Path:
+    """This process's model-server log. Two copies of the app each run their own sidecar and
+    model server; a shared log would let one read the other's port (Q-09)."""
+    return log_dir / f"llama-server-{pid if pid is not None else os.getpid()}.log"
+
+
+def prune_server_logs(log_dir: Path, *, keep: Path, max_age_days: float = 7.0) -> None:
+    """Delete model-server logs of earlier sessions once they are a week old."""
+    cutoff = time.time() - max_age_days * 86400
+    for old in [*log_dir.glob("llama-server-*.log"), log_dir / "llama-server.log"]:
+        try:
+            if old != keep and old.exists() and old.stat().st_mtime < cutoff:
+                old.unlink()
+        except OSError:
+            pass
+
+
 def _discard_key_file() -> None:
     if RUNTIME.key_file is not None:
         RUNTIME.key_file.unlink(missing_ok=True)
@@ -179,7 +196,8 @@ def _start_locked() -> None:
     args = server_args(exe, model, RUNTIME.key_file, context_size=RUNTIME.context_size,
                        threads=capabilities.recommended_threads(), gpu_layers=_gpu_layers())
     log_dir = paths.private_dir("logs")
-    RUNTIME.log_path = log_dir / "llama-server.log"
+    RUNTIME.log_path = server_log_path(log_dir)
+    prune_server_logs(log_dir, keep=RUNTIME.log_path)
     env = capabilities.engine_env("llama")
     with RUNTIME.log_path.open("wb") as log_file:  # the child keeps its own handle
         RUNTIME.proc = subprocess.Popen(

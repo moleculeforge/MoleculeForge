@@ -19,8 +19,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  draft:
+  guard:
+    # Security review F-27: a tag is released only if it is vX.Y.Z, points to a commit on main, is
+    # newer than every published release, and has not been published (published files are never
+    # replaced). Every job that uploads checks again that the release is still a draft.
     if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # main's history, to check that the tagged commit is on it
+      - name: May this tag be released?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then on_main=yes; else on_main=no; fi
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,isDraft > "$RUNNER_TEMP/releases.json"
+          python3 scripts/release_guard.py --tag "$GITHUB_REF_NAME" --on-main "$on_main" --releases "$RUNNER_TEMP/releases.json"
+
+  draft:
+    needs: guard
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -35,7 +57,8 @@ jobs:
 
   build:
     needs: draft
-    if: ${{ !cancelled() && needs.draft.result != 'failure' }}
+    # Tags need the guard and the draft; a manual run of a branch builds without publishing.
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || !startsWith(github.ref, 'refs/tags/v')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -136,16 +159,16 @@ jobs:
         # numpy, SciPy and AutoDock Vina already need macOS 14; build llama.cpp and the shell to match.
         run: echo "MACOSX_DEPLOYMENT_TARGET=14.0" >> "$GITHUB_ENV"
 
-      # The compiled engines are cached by an exact key (rebuilding llama.cpp and the engines takes
-      # hours). Accepted risk F-16: only runs of this repository's own workflows can write it.
+      # Only the compiled llama.cpp is cached (building it takes hours), keyed by its pinned commit.
+      # Everything else is fetched for every release and checked against its pin (F-25): Vina and
+      # micromamba by SHA-256, the conda engines from scripts/conda-lock. A compiled build cannot be
+      # re-hashed (accepted risk F-16: only this repository's own workflow runs can write the cache).
       - name: Restore built engines
         id: engines-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: |
-            engines/${{ matrix.platform }}
-            engines/.tools
-          key: engines-${{ matrix.platform }}-${{ hashFiles('scripts/engines.lock.json', 'scripts/fetch_engines.py') }}
+          path: engines/${{ matrix.platform }}/llama
+          key: llama-${{ matrix.platform }}-${{ hashFiles('scripts/engines.lock.json', 'scripts/fetch_engines.py') }}
 
       - name: Fetch, build and verify the bundled engines, model and fonts
         env:
@@ -156,10 +179,8 @@ jobs:
         if: steps.engines-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: |
-            engines/${{ matrix.platform }}
-            engines/.tools
-          key: engines-${{ matrix.platform }}-${{ hashFiles('scripts/engines.lock.json', 'scripts/fetch_engines.py') }}
+          path: engines/${{ matrix.platform }}/llama
+          key: llama-${{ matrix.platform }}-${{ hashFiles('scripts/engines.lock.json', 'scripts/fetch_engines.py') }}
 
       - name: Frozen compute sidecar
         run: cd compute && uv sync --locked --all-groups && uv run pyinstaller packaging/moleculeforge-compute.spec --noconfirm
@@ -262,8 +283,8 @@ jobs:
   upload:
     # Attaches each platform's files to the draft release. This job alone may write to the
     # release, and it runs only GitHub's artifact action and gh (F-02).
-    needs: build
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [guard, build]
+    if: ${{ !cancelled() && needs.guard.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     strategy:
       fail-fast: false
       matrix:
@@ -280,6 +301,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]; then
+            echo "::error::$GITHUB_REF_NAME is not a draft release: published files are never replaced (F-27)"; exit 1
+          fi
           for file in release/*; do
             uploaded=no
             for attempt in 1 2 3 4; do
@@ -309,8 +333,8 @@ jobs:
 
   publish:
     # Publishes once the desktop installers are up; an Android failure leaves Android out of the notes.
-    needs: [build, upload, android]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.upload.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [guard, build, upload, android]
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.build.result == 'success' && needs.upload.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -326,6 +350,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]; then
+            echo "::error::$GITHUB_REF_NAME is not a draft release: published files are never replaced (F-27)"; exit 1
+          fi
           python3 scripts/release_assets.py notes --tag "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --meta-dir meta --sums SHA256SUMS.txt \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > notes.md

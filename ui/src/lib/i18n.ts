@@ -30,11 +30,16 @@ export const resources = {
   th: { common: thCommon, elements: thElements, issues: thIssues },
 } as const;
 
-function initialLanguage(): LocaleCode {
+/** A supported locale: an own key of ``resources`` (``in`` would also accept "constructor" or "__proto__", Q-10). */
+function isLocale(value: string | null): value is LocaleCode {
+  return value !== null && Object.prototype.hasOwnProperty.call(resources, value);
+}
+
+export function initialLanguage(): LocaleCode {
   const saved = readPreference("locale");
-  if (saved && saved in resources) return saved as LocaleCode;
+  if (isLocale(saved)) return saved;
   const nav = typeof navigator !== "undefined" ? navigator.language.slice(0, 2) : "en";
-  return nav in resources ? (nav as LocaleCode) : "en";
+  return isLocale(nav) ? nav : "en";
 }
 
 export function applyDirection(lng: string): void {

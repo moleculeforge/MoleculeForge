@@ -68,7 +68,7 @@ jobs:
             engines
             data/models
             data/fonts
-          key: engines-${{ runner.os }}-${{ hashFiles('scripts/engines.lock.json') }}
+          key: engines-${{ runner.os }}-${{ hashFiles('scripts/engines.lock.json', 'scripts/conda-lock/*', 'scripts/fetch_engines.py') }}
       - run: python3 scripts/fetch_engines.py
       - run: cd compute && uv sync --all-groups
       - run: cd compute && uv run ruff check mfcompute ../scripts ../tests
@@ -95,7 +95,7 @@ jobs:
             engines
             data/models
             data/fonts
-          key: engines-${{ runner.os }}-${{ hashFiles('scripts/engines.lock.json') }}
+          key: engines-${{ runner.os }}-${{ hashFiles('scripts/engines.lock.json', 'scripts/conda-lock/*', 'scripts/fetch_engines.py') }}
       - run: sudo apt-get update && sudo apt-get install -y cmake spirv-headers libvulkan-dev glslc
       - run: python3 scripts/fetch_engines.py
       - run: pnpm install --frozen-lockfile && cd compute && uv sync

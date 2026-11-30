@@ -7,12 +7,28 @@ schema in ``ui/src/ipc/schema.ts``; both ends validate every message.
 from __future__ import annotations
 
 import math
+import re
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_ATOMS = 20_000
+
+# Control characters, including line breaks and the Unicode line and paragraph separators.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+NO_CONTROL_CHARACTERS = r"^[^\x00-\x1f\x7f-\x9f\u2028\u2029]+$"
+
+
+def single_line(text: str) -> str:
+    """A label that stays a single line in every file format (security review F-26).
+
+    Molecule names and metadata are written into SDF/MOL title lines and data fields, SMILES and
+    XYZ lines and PDB headers. A line break in a name could otherwise add records, atoms or data
+    fields to an exported file. Control characters become spaces, whitespace runs collapse, and a
+    leading "$$$$" (the SDF record separator) is escaped."""
+    text = " ".join(_CONTROL.sub(" ", text).split())
+    return "_" + text if text.startswith("$$$$") else text
 
 BondOrder = Literal["single", "double", "triple", "aromatic"]
 BondStereo = Literal["none", "wedge", "hash", "cis", "trans"]
@@ -61,15 +77,25 @@ class MoleculeMeta(Strict):
     #: "" (unknown, e.g. drawn or edited in the app).
     stereo: Literal["coordinates", "defined", "partial", "none", ""] = ""
 
+    @field_validator("smiles", "inchi", "inchikey", "category", "created")
+    @classmethod
+    def _single_line(cls, value: str) -> str:
+        return single_line(value)
+
 
 class Molecule(Strict):
-    id: str = Field(min_length=1, max_length=128)
+    id: str = Field(min_length=1, max_length=128, pattern=NO_CONTROL_CHARACTERS)
     name: str = Field(default="", max_length=256)
     formula: str = Field(default="", max_length=256)
     atoms: list[Atom] = Field(default_factory=list, max_length=MAX_ATOMS)
     bonds: list[Bond] = Field(default_factory=list, max_length=MAX_ATOMS * 4)
     props: dict[str, Any] = Field(default_factory=dict)
     meta: MoleculeMeta = Field(default_factory=MoleculeMeta)
+
+    @field_validator("name", "formula")
+    @classmethod
+    def _single_line(cls, value: str) -> str:
+        return single_line(value)
 
     @model_validator(mode="after")
     def _indices_consistent(self) -> Molecule:

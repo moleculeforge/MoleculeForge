@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -16,8 +16,15 @@ const doc = new DOMParser().parseFromString(html, "text/html");
 const content = (selector: string) => doc.querySelector(selector)?.getAttribute("content");
 
 describe("short address", () => {
-  it("is the same page at the root and at the lower-case path", () => {
+  it("is the same page at the root and at the lower-case path, and nothing else is published", () => {
     expect(read("org-site/moleculeforge/index.html")).toBe(html);
+    const dir = resolve(repo, "org-site");
+    const files = (readdirSync(dir, { recursive: true }) as string[])
+      .filter((name) => statSync(resolve(dir, name)).isFile())
+      .map((name) => name.split(sep).join("/"))
+      .sort();
+    // .nojekyll: GitHub Pages publishes the files as they are (no Jekyll theme or layout added).
+    expect(files).toEqual([".nojekyll", "README.md", "index.html", "moleculeforge/index.html"]);
   });
 
   it("forwards to the trial", () => {

@@ -158,8 +158,10 @@ It forwards to the web trial at `/MoleculeForge/`. The same page at `moleculefor
 catches the address typed in lower case, because GitHub Pages paths are case-sensitive. A shared
 link shows the trial's name, description and icon. The page runs no scripts, because it shares the
 trial's origin and so its browser storage. It is published from a separate repository,
-`moleculeforge/moleculeforge.github.io`: add the file there at both paths, then choose *Settings >
-Pages > Build and deployment > Source: Deploy from a branch*, branch `main`, folder `/ (root)`.
+`moleculeforge/moleculeforge.github.io`, which holds a copy of `org-site/` (`.nojekyll` makes
+GitHub Pages publish the files exactly as they are). To set it up, create that repository with a
+README, choose *Settings > Pages > Build and deployment > Source: Deploy from a branch*, branch
+`main`, folder `/ (root)`, and copy the files of `org-site/` into it.
 `tests/unit/ui/org-site.test.ts` checks the page.
 
 ## Tests

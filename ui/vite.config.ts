@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -53,6 +53,49 @@ const MANIFEST = {
     { src: "icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
   ],
 };
+
+/**
+ * The trial's public address, when it is known: the Pages workflow sets MF_SITE_URL from the
+ * repository (https://<owner>.github.io/<repository>/), so it follows a rename or a transfer.
+ * Unset for the Android app and local builds.
+ */
+function siteUrl(): string | undefined {
+  const value = process.env.MF_SITE_URL;
+  if (!value) return undefined;
+  const url = new URL(value);
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+    throw new Error(`MF_SITE_URL must be a plain https:// address, not ${JSON.stringify(value)}`);
+  }
+  if (!url.pathname.endsWith("/")) url.pathname += "/";
+  return url.href;
+}
+
+/**
+ * How a shared link to the trial looks in chat apps and on social sites: name, description and
+ * the app icon. The canonical address and the image need the absolute address, so they are added
+ * only when it is known.
+ */
+function shareTags(site: string | undefined): HtmlTagDescriptor[] {
+  const meta = (property: string, content: string): HtmlTagDescriptor => ({ tag: "meta", attrs: { property, content }, injectTo: "head" });
+  const tags: HtmlTagDescriptor[] = [
+    meta("og:type", "website"),
+    meta("og:site_name", "MoleculeForge"),
+    meta("og:title", MANIFEST.name),
+    meta("og:description", MANIFEST.description),
+    { tag: "meta", attrs: { name: "twitter:card", content: "summary" }, injectTo: "head" },
+  ];
+  if (site) {
+    tags.push(
+      { tag: "link", attrs: { rel: "canonical", href: site }, injectTo: "head" },
+      meta("og:url", site),
+      meta("og:image", new URL("icons/icon-512.png", site).href),
+      meta("og:image:width", "512"),
+      meta("og:image:height", "512"),
+      meta("og:image:alt", "MoleculeForge icon"),
+    );
+  }
+  return tags;
+}
 
 function filesUnder(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -141,6 +184,7 @@ function liteAssets(): Plugin {
         { tag: "meta", attrs: { name: "theme-color", content: MANIFEST.theme_color }, injectTo: "head" },
         { tag: "link", attrs: { rel: "manifest", href: "manifest.webmanifest" }, injectTo: "head" },
         { tag: "link", attrs: { rel: "apple-touch-icon", href: "icons/icon-192.png" }, injectTo: "head" },
+        ...shareTags(siteUrl()),
       ],
     }),
   };

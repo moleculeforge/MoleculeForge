@@ -128,6 +128,25 @@ test("library: 187 prebuilt molecules, sorting, and a saved molecule survives a 
   await expect(page.locator('[data-testid^="library-card-"]').first()).toContainText("neopentyl alcohol");
 });
 
+test("a shared link shows the app's name, description and icon", async ({ page, request }) => {
+  await page.goto("");
+  const property = (name: string) => page.locator(`meta[property="${name}"]`);
+  await expect(property("og:title")).toHaveAttribute("content", "MoleculeForge Lite");
+  await expect(property("og:description")).toHaveAttribute("content", /molecules/);
+  // The Pages workflow builds with the site's public address (MF_SITE_URL); other builds don't know it.
+  const site = process.env.MF_SITE_URL ? new URL(process.env.MF_SITE_URL).href : undefined;
+  if (site) {
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", site);
+    await expect(property("og:url")).toHaveAttribute("content", site);
+    await expect(property("og:image")).toHaveAttribute("content", new URL("icons/icon-512.png", site).href);
+  } else {
+    await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+    await expect(property("og:image")).toHaveCount(0);
+  }
+  // The image is part of the build (the absolute address above points to the published copy).
+  expect((await request.get("icons/icon-512.png")).headers()["content-type"]).toBe("image/png");
+});
+
 test("installable, and works offline after the first visit", async ({ page, context }) => {
   await start(page);
   const manifest = await page.evaluate(async () => {

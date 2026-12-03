@@ -20,6 +20,11 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      # The trial's public address: its canonical link and the image shown when the link is shared
+      # (ui/vite.config.ts). Derived from the repository, so it follows a rename or a transfer; with
+      # a custom domain, set it to that address instead. The tests check the built page against it.
+      MF_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

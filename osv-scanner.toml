@@ -22,3 +22,13 @@ id = "RUSTSEC-2024-0370"
 ignoreUntil = 2027-06-30
 reason = """'proc-macro-error is unmaintained' (informational). A compile-time procedural macro used by the
 GTK3 bindings; it is not part of the shipped binary's runtime and no fixed version exists."""
+
+[[IgnoredVulns]]
+id = "GHSA-ghv9-86vm-4v8m"
+ignoreUntil = 2026-12-13
+reason = """cross-spawn 7.0.6: command injection on Windows when a batch file is run with untrusted arguments.
+It is used only by ESLint (a development tool, never shipped), and only for --env-info (npm -v, npm ls) and
+--inspect-config (npx with the user's own --config path); the project's lint command uses neither, and CI runs
+on Linux, where the advisory does not apply. The fixed 7.1.x releases (2026-11-28/29) are held back by the
+7-day minimumReleaseAge in pnpm-workspace.yaml until 2026-12-06; the lockfile moves to 7.1.2 then. This entry
+expires on 2026-12-13, so CI fails again if that has not happened."""

@@ -3,6 +3,8 @@ name: Web trial (GitHub Pages)
 # Builds MoleculeForge Lite (ui/src/lite: the same interface over a WebAssembly engine), tests the
 # built site in Chromium at desktop and phone size, and publishes it to GitHub Pages.
 # One-time setup: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+# Published at https://moleculeforge.github.io/MoleculeForge/; the short address
+# https://moleculeforge.github.io forwards there (org-site/, its own repository).
 on:
   push:
     branches: [main]

@@ -85,10 +85,13 @@ jobs:
     env:
       MF_PLATFORM: ${{ matrix.platform }}
       MF_BUNDLES: ${{ matrix.bundles }}
-      VULKAN_VERSION: 1.4.309.0
-      # SHA-256 of the LunarG SDK downloads for VULKAN_VERSION (F-14); update both with the version.
+      # LunarG Vulkan SDKs and the SHA-256 of their downloads (F-14); update a hash with its version.
+      # Windows uses the SDK that llama.cpp's own Windows builds of the pinned commit use: the 1.4.309.0
+      # Windows SDK keeps SPIRV-Headers' CMake package where find_package does not look.
+      VULKAN_VERSION_LINUX: 1.4.309.0
       VULKAN_SHA256_LINUX: 616a25a9d8b33336e83957f97ca273b8e95461649723354300d02c26ae52a1f6
-      VULKAN_SHA256_WINDOWS: 48b132169b64fe65cdb0f20970195335a65354e73f1ea5373032c2a8bbad4297
+      VULKAN_VERSION_WINDOWS: 1.4.357.0
+      VULKAN_SHA256_WINDOWS: 81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -124,10 +127,10 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf xz-utils
           # Ubuntu 22.04's Vulkan headers and glslc are too old for llama.cpp; use the LunarG SDK.
           curl -fsSL --retry 4 -o "$RUNNER_TEMP/vulkansdk.tar.xz" \
-            "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION.tar.xz"
+            "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION_LINUX/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION_LINUX.tar.xz"
           echo "$VULKAN_SHA256_LINUX  $RUNNER_TEMP/vulkansdk.tar.xz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/vulkansdk" && tar -xJf "$RUNNER_TEMP/vulkansdk.tar.xz" -C "$RUNNER_TEMP/vulkansdk"
-          sdk="$RUNNER_TEMP/vulkansdk/$VULKAN_VERSION/x86_64"
+          sdk="$RUNNER_TEMP/vulkansdk/$VULKAN_VERSION_LINUX/x86_64"
           "$sdk/bin/glslc" --version
           echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
           echo "$sdk/bin" >> "$GITHUB_PATH"
@@ -137,20 +140,13 @@ jobs:
         shell: pwsh
         run: |
           $installer = "$env:RUNNER_TEMP\VulkanSDK-Installer.exe"
-          curl.exe -fsSL --retry 4 -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/VulkanSDK-$env:VULKAN_VERSION-Installer.exe"
+          curl.exe -fsSL --retry 4 -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION_WINDOWS/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION_WINDOWS.exe"
           $actual = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
           if ($actual -ne $env:VULKAN_SHA256_WINDOWS) { throw "Vulkan SDK installer SHA-256 mismatch: $actual" }
           Start-Process -FilePath $installer -ArgumentList '--accept-licenses', '--default-answer', '--confirm-command', 'install' -Wait -NoNewWindow
-          $sdk = "C:\VulkanSDK\$env:VULKAN_VERSION"
+          $sdk = "C:\VulkanSDK\$env:VULKAN_VERSION_WINDOWS"
           & "$sdk\Bin\glslc.exe" --version
-          # llama.cpp's Vulkan back-end finds SPIRV-Headers with find_package. CMake only takes a PATH
-          # entry ending in lower-case /bin as an install prefix, so it never searches the SDK through
-          # its Bin folder (Linux finds it that way): name the SDK as a prefix.
-          $spirv = Get-ChildItem -Path $sdk -Recurse -Filter SPIRV-HeadersConfig.cmake -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $spirv) { throw "The Vulkan SDK has no SPIRV-HeadersConfig.cmake, which llama.cpp's Vulkan back-end needs" }
-          "SPIRV-Headers: $($spirv.FullName)"
           "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "CMAKE_PREFIX_PATH=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Windows compilers for llama.cpp (clang and Ninja, as llama.cpp's own Windows builds use)

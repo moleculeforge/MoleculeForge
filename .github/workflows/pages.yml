@@ -45,7 +45,10 @@ jobs:
       - run: pnpm --dir ui exec playwright install --with-deps chromium
       - name: Test the built site (desktop and phone, offline, accessibility)
         run: PW_CHROMIUM="" pnpm --dir ui e2e:lite
-      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+      # v4 pins the action it runs inside to a commit, as the repository's "require actions pinned to a
+      # full-length commit SHA" setting demands of every action, nested ones included (v3 used
+      # actions/upload-artifact@v4, so the job failed while setting up).
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:
           path: ui/dist-lite
 

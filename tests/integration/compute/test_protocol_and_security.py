@@ -50,8 +50,9 @@ def test_the_protocol_uses_private_copies_of_stdin_and_stdout(sidecar: Any) -> N
 
 
 def test_the_sidecar_exits_when_its_input_closes(tmp_path: Path) -> None:
-    """The desktop shell and the development bridge end the sidecar by closing its stdin: the
-    protocol's private copy of it reaches end of input, and the sidecar exits cleanly."""
+    """Closing stdin is how the development bridge stops the sidecar, and the desktop shell's
+    unconditional stop signal after system.shutdown (sidecar.rs, which kills it after 4 s): the
+    protocol's private copy of stdin reaches end of input, and the sidecar exits cleanly."""
     from conftest import Sidecar
 
     client = Sidecar(tmp_path)

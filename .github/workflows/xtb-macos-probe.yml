@@ -1,0 +1,189 @@
+# TEMPORARY diagnostic, removed once read: why GFN2-xTB's Cholesky factorisation of the overlap
+# matrix fails on GitHub's macOS runners (xtb from conda-forge links Apple's Accelerate there).
+name: xtb macOS probe
+
+on:
+  push:
+    branches: [claude/vibrant-lovelace-yooebi]
+    paths: [.github/workflows/xtb-macos-probe.yml]
+
+permissions: {}
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Machine
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.physicalcpu hw.logicalcpu
+          sysctl hw.optional | grep -i -E "sme|amx|neon|avx512|avx2" || true
+
+      - name: xtb from the pinned conda-forge lock
+        run: python3 scripts/fetch_engines.py --only xtb
+
+      - name: Accelerate's dpotrf on its own (C, legacy LAPACK interface, as xtb calls it)
+        run: |
+          cat > potrf.c <<'EOF'
+          #include <math.h>
+          #include <pthread.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+          extern void dpotrf_(const char *uplo, const int *n, double *a, const int *lda, int *info);
+          /* Diagonally dominant, hence positive definite. Returns max |U^T U - A|, or -info on failure. */
+          static double check(int n) {
+            double *a = malloc(sizeof(double) * n * n), *ref = malloc(sizeof(double) * n * n);
+            for (int j = 0; j < n; j++)
+              for (int i = 0; i < n; i++) a[i + (size_t)j * n] = (i == j) ? n + 1.0 : 1.0 / (1.0 + abs(i - j));
+            memcpy(ref, a, sizeof(double) * n * n);
+            int info = 0;
+            const char u = 'U';
+            dpotrf_(&u, &n, a, &n, &info);
+            double err = -info;
+            if (info == 0) {
+              err = 0;
+              for (int j = 0; j < n; j++)
+                for (int i = 0; i <= j; i++) {
+                  double s = 0;
+                  for (int k = 0; k <= i; k++) s += a[k + (size_t)i * n] * a[k + (size_t)j * n];
+                  err = fmax(err, fabs(s - ref[i + (size_t)j * n]));
+                }
+            }
+            free(a);
+            free(ref);
+            return err;
+          }
+          static void *worker(void *arg) {
+            int n = *(int *)arg;
+            printf("  from a second thread: n=%d result=%g\n", n, check(n));
+            return NULL;
+          }
+          int main(void) {
+            int sizes[] = {8, 16, 20, 29, 32, 33, 48, 60, 64, 65, 96, 128, 200};
+            for (size_t s = 0; s < sizeof sizes / sizeof *sizes; s++) printf("n=%3d result=%g\n", sizes[s], check(sizes[s]));
+            pthread_t t[2];
+            int n = 60;
+            for (int i = 0; i < 2; i++) pthread_create(&t[i], NULL, worker, &n);
+            for (int i = 0; i < 2; i++) pthread_join(t[i], NULL);
+            return 0;
+          }
+          EOF
+          clang -O1 -o potrf potrf.c -framework Accelerate
+          ./potrf
+
+      - name: xtb as the app runs it, and variants
+        run: |
+          set +e +o pipefail  # a probe: report every variant, failing ones included
+          case "$(uname -m)" in arm64) plat=macos-arm64 ;; *) plat=macos-x64 ;; esac
+          X="$PWD/engines/$plat/xtb"
+          cat > pyridine.xyz <<'EOF'
+          11
+          
+          C     -0.389925    1.117635    0.020629
+          C     -1.280698    0.066032   -0.167605
+          C     -0.776936   -1.224863   -0.184267
+          N      0.531358   -1.523025   -0.028107
+          C      1.372184   -0.481292    0.152783
+          C      0.963701    0.842568    0.184376
+          H     -0.747649    2.142988    0.039551
+          H     -2.341472    0.246993   -0.298186
+          H     -1.431913   -2.079302   -0.327979
+          H      2.418051   -0.747255    0.275815
+          H      1.683299    1.639520    0.332990
+          EOF
+          cat > aspirin.xyz <<'EOF'
+          21
+          
+          C      3.403773    0.554328    0.055171
+          C      2.043928    0.139118    0.531220
+          O      1.689379    0.144080    1.703130
+          O      1.288360   -0.265870   -0.563568
+          C     -0.028437   -0.584662   -0.218989
+          C     -0.328237   -1.942419   -0.067410
+          C     -1.628959   -2.330425    0.247766
+          C     -2.625932   -1.367087    0.398262
+          C     -2.326724   -0.011368    0.227262
+          C     -1.022044    0.396766   -0.091408
+          C     -0.703218    1.833352   -0.303091
+          O      0.360873    2.305193   -0.658958
+          O     -1.756333    2.637294   -0.059211
+          H      3.923900   -0.305428   -0.374101
+          H      3.984378    0.930016    0.902534
+          H      3.310878    1.356169   -0.681670
+          H      0.448981   -2.692201   -0.185748
+          H     -1.865912   -3.383598    0.378171
+          H     -3.640546   -1.670069    0.646979
+          H     -3.124400    0.719025    0.342852
+          H     -1.403708    3.537784   -0.218829
+          EOF
+          cat > caffeine.xyz <<'EOF'
+          24
+          
+          C      3.184772   -0.980966    0.043604
+          N      2.158586    0.030271    0.062595
+          C      2.357687    1.383837    0.132567
+          N      1.216370    2.043818    0.131607
+          C      0.263616    1.073025    0.058472
+          C      0.809439   -0.173825    0.014669
+          C      0.033207   -1.361633   -0.063777
+          O      0.535218   -2.481005   -0.102697
+          N     -1.341455   -1.108796   -0.090772
+          C     -2.243105   -2.241306   -0.170178
+          C     -1.944524    0.165946   -0.047201
+          O     -3.172919    0.287579   -0.076174
+          N     -1.095577    1.270582    0.029369
+          C     -1.635930    2.616811    0.078099
+          H      3.097815   -1.547743   -0.886697
+          H      3.047032   -1.632999    0.909704
+          H      4.167186   -0.504436    0.093994
+          H      3.342211    1.832113    0.181759
+          H     -2.856370   -2.145102   -1.072200
+          H     -1.715639   -3.197818   -0.201041
+          H     -2.906155   -2.229765    0.701160
+          H     -1.311730    3.098626    1.005978
+          H     -2.728604    2.619197    0.047257
+          H     -1.261131    3.183590   -0.780098
+          EOF
+          probe() {  # label, xtb prefix, threads, task, extra environment...
+            label=$1; dir=$2; threads=$3; task=$4; shift 4
+            for mol in pyridine aspirin caffeine; do
+              rm -rf w && mkdir w && cp "$mol.xyz" w/input.xyz
+              extra=""
+              if [ "$task" = opt ]; then extra="--opt tight --cycles 500"; fi
+              # shellcheck disable=SC2086
+              (cd w && env XTBPATH="$dir/share/xtb" OMP_STACKSIZE=512M OMP_NUM_THREADS="$threads" \
+                OPENBLAS_NUM_THREADS="$threads" MKL_NUM_THREADS="$threads" "$@" "$dir/bin/xtb" input.xyz \
+                --chrg 0 --uhf 0 --json --gfn 2 $extra --parallel "$threads" > out.txt 2>&1)
+              code=$?
+              energy=$(grep -m1 "TOTAL ENERGY" w/out.txt | awk '{print $4}')
+              echo "$label $task $mol threads=$threads exit=$code energy=$energy"
+              if [ "$code" -ne 0 ]; then grep -m2 -E "potrf|failed" w/out.txt | sed 's/^/    /'; fi
+            done
+          }
+          probe baseline "$X" 2 sp
+          probe baseline "$X" 2 opt
+          probe one-thread "$X" 1 sp
+          probe veclib-one-thread "$X" 2 sp VECLIB_MAXIMUM_THREADS=1
+          # The same build relinked from Accelerate to the OpenBLAS in its prefix (as on Linux and Windows).
+          cp -R "$X" xtb-openblas
+          for lib in xtb-openblas/lib/*.dylib; do
+            if [ ! -L "$lib" ] && otool -L "$lib" | grep -q Accelerate.framework; then
+              install_name_tool -change /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate \
+                @rpath/liblapack.3.dylib "$lib" 2>/dev/null
+              codesign -f -s - "$lib"
+              echo "relinked $lib"
+            fi
+          done
+          probe openblas "$PWD/xtb-openblas" 2 sp
+          probe openblas "$PWD/xtb-openblas" 2 opt
+          probe openblas-one-thread "$PWD/xtb-openblas" 1 sp

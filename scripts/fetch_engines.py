@@ -267,12 +267,93 @@ def micromamba(plat: str) -> Path:
     return exe
 
 
+# conda-forge's Apple-silicon builds of xtb 6.8.0 and tblite 0.8.0 link Apple's Accelerate framework
+# instead of the OpenBLAS their packages depend on (their Intel-Mac builds, MOPAC and the other
+# libraries in the prefix use OpenBLAS). Accelerate's legacy Fortran interface returns single-precision
+# function results as doubles, the f2c convention, where gfortran-compiled code expects a float. xtb's
+# geometry optimiser works partly in single precision, so it takes wrong steps and fails for drug-sized
+# molecules. Those libraries are pointed at the prefix's OpenBLAS instead, which exports the same
+# BLAS and LAPACK routines.
+ACCELERATE = "/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate"
+PREFIX_LAPACK = "@rpath/liblapack.3.dylib"
+MODIFIED_NOTE = Path("share") / "licenses" / "MODIFIED-BY-MOLECULEFORGE.txt"
+
+
+def run_tool(cmd: list[str]) -> str:
+    """Run a developer tool, keeping its output out of the log unless it fails."""
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit(f"{cmd[0]} failed on {cmd[-1]}: {(result.stderr or result.stdout).strip()}")
+    return result.stdout
+
+
+def linked_libraries(path: Path) -> list[str]:
+    """The install names a Mach-O file loads (``otool -L``; a library's own name comes first)."""
+    lines = run_tool(["otool", "-L", str(path)]).splitlines()[1:]
+    return [line.strip().rsplit(" (compatibility version", 1)[0] for line in lines if line.strip()]
+
+
+def is_macho(path: Path) -> bool:
+    with path.open("rb") as fh:
+        return fh.read(4) in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")  # 64-bit, universal
+
+
+def relink_accelerate(prefix: Path) -> list[str]:
+    """Point the files in a macOS prefix that link Accelerate at the prefix's OpenBLAS instead.
+
+    Only the library they load changes. Each file is signed again ad hoc, as micromamba does after it
+    edits a binary, and conda-meta records the result as the file's sha256_in_prefix, as micromamba
+    records its own edits, so conda_prefix_problems still checks every file. The libraries are LGPL,
+    so the change is described in share/licenses for the third-party notices. Returns the relinked
+    paths, relative to the prefix; a prefix that was already relinked returns none."""
+    candidates = sorted((prefix / "lib").glob("*.dylib")) + sorted((prefix / "bin").glob("*"))
+    targets = [p for p in candidates if p.is_file() and not p.is_symlink() and is_macho(p)
+               and ACCELERATE in linked_libraries(p)]
+    if not targets:
+        return []
+    if not (prefix / "lib" / "liblapack.3.dylib").exists():
+        raise SystemExit(f"{targets[0].name} links Accelerate, but {prefix} has no OpenBLAS to link it to")
+    for path in targets:
+        # Edited as a copy: an installed file can be a hard link into micromamba's package cache.
+        work = path.with_name(path.name + ".relinking")
+        shutil.copy2(path, work)
+        run_tool(["install_name_tool", "-change", ACCELERATE, PREFIX_LAPACK, str(work)])
+        os.replace(work, path)
+        run_tool(["codesign", "--force", "--sign", "-", str(path)])
+        if ACCELERATE in linked_libraries(path):
+            raise SystemExit(f"{path} still links Accelerate after install_name_tool")
+    relinked = {p.relative_to(prefix).as_posix(): sha256_of(p) for p in targets}
+    origins: dict[str, str] = {}
+    for record_path in sorted((prefix / "conda-meta").glob("*.json")):
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        entries = [e for e in record.get("paths_data", {}).get("paths", []) if e.get("_path") in relinked]
+        for entry in entries:
+            entry["sha256_in_prefix"] = relinked[entry["_path"]]
+            origins[entry["_path"]] = f"conda-forge {record['name']} {record['version']} ({record.get('build', '?')})"
+        if entries:
+            record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    if unrecorded := sorted(set(relinked) - set(origins)):
+        raise SystemExit(f"relinked files that no package in {prefix} installed: {unrecorded}")
+    note = prefix / MODIFIED_NOTE
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text(
+        f"MoleculeForge changed these files on {time.strftime('%Y-%m-%d', time.gmtime())}, with scripts/fetch_engines.py:\n\n"
+        + "".join(f"- {path}, from {origins[path]}\n" for path in sorted(relinked))
+        + f"\nEach now loads {PREFIX_LAPACK}, the OpenBLAS library installed beside it, in place of\n"
+        f"Apple's Accelerate framework ({ACCELERATE}), and was signed again\n"
+        "ad hoc. Nothing else in them changed: the original files are in the conda-forge packages named\n"
+        "above, and the change is made by running install_name_tool -change on them.\n",
+        encoding="utf-8")
+    return sorted(relinked)
+
+
 def fetch_conda_engine(plat: str, name: str) -> None:
     """Install a conda-forge packaged engine (xtb, mopac) into engines/<plat>/<name> from its lock.
 
     The packages are exactly those listed, with their SHA-256, in scripts/conda-lock: micromamba
     refuses any other bytes, and a prefix that is already there (from a previous run or a CI cache)
-    is compared with the lock and installed again if it differs."""
+    is compared with the lock and installed again if it differs. On macOS, libraries that link
+    Apple's Accelerate are then relinked to the prefix's OpenBLAS (relink_accelerate)."""
     lock_file = conda_lock_file(name, plat)
     if not lock_file.is_file():
         raise SystemExit(f"no conda lock for {name} on {plat}: run scripts/lock_conda_engines.py")
@@ -307,6 +388,9 @@ def fetch_conda_engine(plat: str, name: str) -> None:
         problems = conda_prefix_problems(prefix, pins)
         if problems:
             raise SystemExit(f"{name}: the installed prefix does not match {lock_file.name}: {problems[:3]}")
+    if plat.startswith("macos"):
+        for path in relink_accelerate(prefix):
+            log(f"{name}: {path} relinked from Apple's Accelerate to the prefix's OpenBLAS")
     bundle_conda_licences(exe, prefix, env)
 
 

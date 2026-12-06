@@ -377,6 +377,14 @@ def main() -> int:
              "the PyInstaller bootloader its own exception. LGPL components (xtb with dftd4, s-dftd3 and",
              "tblite; Meeko; libquadmath; OpenMM's GPU platforms) run as separate processes or ship as",
              "replaceable files: Meeko as plain Python source in the sidecar's `_internal/meeko/`.", ""]
+    # Engine libraries that fetch_engines.py relinked on this platform (relink_accelerate): the note
+    # saying what changed, and from which package, ships with the notices.
+    for note in sorted((ROOT / "engines").glob("*/*/share/licenses/MODIFIED-BY-MOLECULEFORGE.txt")):
+        dest = OUT / "engines" / safe(note.parents[2].name) / note.name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(note, dest)
+        lines += [f"MoleculeForge relinked some of the {note.parents[2].name} engine's libraries on this platform; "
+                  f"`{dest.relative_to(OUT).as_posix()}` says which, and how.", ""]
     # Components without their own file: attach the canonical SPDX text of every licence they name.
     for _, entries in groups:
         for e in entries:

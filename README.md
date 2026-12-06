@@ -104,7 +104,8 @@ sets, run `scripts/build_elements.py` (needs the `data` dependency group) and
 `.github/workflows/release.yml`; pushing a tag such as `v1.0.0` also publishes them as a GitHub
 release (`scripts/release_assets.py` splits files of 2 GB or more and writes the release notes).
 On Windows, llama.cpp is built with clang and Ninja (`choco install ninja llvm`) and needs the
-Vulkan SDK; on macOS, set `MACOSX_DEPLOYMENT_TARGET=14.0`.
+Vulkan SDK, with `CMAKE_PREFIX_PATH` set to the SDK's folder (`%VULKAN_SDK%`) so that CMake finds its
+SPIRV-Headers; on macOS, set `MACOSX_DEPLOYMENT_TARGET=14.0`.
 
 ### Run in development
 

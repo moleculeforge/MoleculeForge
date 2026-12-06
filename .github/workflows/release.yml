@@ -143,7 +143,14 @@ jobs:
           Start-Process -FilePath $installer -ArgumentList '--accept-licenses', '--default-answer', '--confirm-command', 'install' -Wait -NoNewWindow
           $sdk = "C:\VulkanSDK\$env:VULKAN_VERSION"
           & "$sdk\Bin\glslc.exe" --version
+          # llama.cpp's Vulkan back-end finds SPIRV-Headers with find_package. CMake only takes a PATH
+          # entry ending in lower-case /bin as an install prefix, so it never searches the SDK through
+          # its Bin folder (Linux finds it that way): name the SDK as a prefix.
+          $spirv = Get-ChildItem -Path $sdk -Recurse -Filter SPIRV-HeadersConfig.cmake -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $spirv) { throw "The Vulkan SDK has no SPIRV-HeadersConfig.cmake, which llama.cpp's Vulkan back-end needs" }
+          "SPIRV-Headers: $($spirv.FullName)"
           "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CMAKE_PREFIX_PATH=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Windows compilers for llama.cpp (clang and Ninja, as llama.cpp's own Windows builds use)

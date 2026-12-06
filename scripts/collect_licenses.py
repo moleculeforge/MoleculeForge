@@ -49,10 +49,11 @@ FETCHED = [
     ("engines", "llama.cpp", "b12650", "MIT", [
         "https://raw.githubusercontent.com/ggml-org/llama.cpp/b12650/LICENSE"]),
 ]
-# The OpenMM wheel ships no licence file; these are the texts in its source tree at the pinned tag.
+# The OpenMM wheel ships no licence file; these are the texts in its source tree at the tag of the
+# installed version ({version}: Intel Macs ship an older OpenMM than the other platforms).
 PYTHON_EXTRA = {
-    "openmm": ["https://raw.githubusercontent.com/openmm/openmm/8.6.1/docs-source/licenses/Licenses.txt",
-               "https://raw.githubusercontent.com/openmm/openmm/8.6.1/docs-source/licenses/LGPL.txt"],
+    "openmm": ["https://raw.githubusercontent.com/openmm/openmm/{version}/docs-source/licenses/Licenses.txt",
+               "https://raw.githubusercontent.com/openmm/openmm/{version}/docs-source/licenses/LGPL.txt"],
 }
 # RDKit's WebAssembly build (MoleculeForge Lite) ships no licence file in its npm package; it is
 # built from the RDKit release of the same version, whose licence carries the copyright notice.
@@ -126,7 +127,8 @@ def python_entries() -> list[Entry]:
         entry = Entry("python", dist.metadata["Name"], dist.version, lic, source=f"{dist.metadata['Name']} {dist.version} (PyPI)")
         files = [Path(str(dist.locate_file(f))) for f in dist.files or [] if LICENSE_NAME.match(Path(str(f)).name)]
         copy_texts(entry, files)
-        for url in PYTHON_EXTRA.get(dist.metadata["Name"].lower(), []):
+        for template in PYTHON_EXTRA.get(dist.metadata["Name"].lower(), []):
+            url = template.format(version=dist.version)
             dest = OUT / "python" / f"{safe(entry.name)}-{safe(entry.version)}" / url.rsplit("/", 1)[-1]
             fetch(url, dest)
             entry.files.append(str(dest.relative_to(OUT)))

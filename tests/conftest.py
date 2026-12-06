@@ -11,6 +11,7 @@ import contextlib
 import itertools
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -27,7 +28,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class RpcFailure(Exception):
     def __init__(self, error: dict[str, Any]) -> None:
-        super().__init__(f"{error.get('code')}: {error.get('message')}")
+        text = f"{error.get('code')}: {error.get('message')}"
+        if error.get("data"):  # an engine failure's exit code and log tail, so CI output shows the cause
+            text += "\n" + json.dumps(error["data"], indent=1, default=str)[:4000]
+        super().__init__(text)
         self.error = error
 
 
@@ -103,6 +107,11 @@ class Sidecar:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         self.log.close()
+        # CI keeps the sidecar's stderr log (engine and worker errors) with the test results.
+        keep = os.environ.get("MF_TEST_LOG_DIR")
+        if keep:
+            Path(keep).mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.log.name, Path(keep) / f"sidecar-{os.getpid()}-{int(time.time())}.log")
 
 
 @pytest.fixture(scope="session")

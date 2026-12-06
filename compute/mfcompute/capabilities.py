@@ -133,6 +133,13 @@ def openmm_platforms() -> list[dict[str, Any]]:
     return sorted(found, key=lambda p: -float(p["speed"]))
 
 
+def _usable_openmm_platform() -> str:
+    """The platform MD and minimisation run on: the fastest one that opens a Context here."""
+    from .sim import openmm_mmff
+
+    return openmm_mmff.usable_platforms()[0]
+
+
 @lru_cache(maxsize=1)
 def llama_devices() -> list[str]:
     exe = paths.executable("llama", "llama-server")
@@ -241,7 +248,7 @@ def detect(refresh: bool = False) -> dict[str, Any]:
         gpus = gpu_adapters()
         mm_platforms = openmm_platforms()
         llm_devices = llama_devices()
-        best_mm = mm_platforms[0]["name"] if mm_platforms else None
+        best_mm = _usable_openmm_platform() if mm_platforms else None
         caps: dict[str, Any] = {
             "app": {"computeVersion": __version__, "platform": paths.platform_key()},
             "os": {"system": platform.system(), "release": platform.release(), "machine": platform.machine()},

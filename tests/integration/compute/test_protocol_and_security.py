@@ -88,12 +88,18 @@ def test_cancelling_a_repair_stops_its_engine_process(sidecar: Any) -> None:
     """§7.4: repair runs with progress and can be cancelled; its DFT worker process is terminated."""
     from conftest import RpcFailure
 
+    if sidecar.call("system.capabilities", {})["engines"]["libraries"].get("pyscf") == "unavailable":
+        pytest.skip("PySCF is not published for this platform (Windows): repair keeps the force-field geometry")
+
     def dft_workers() -> list[psutil.Process]:
         # The spawned PySCF worker; Python's long-lived multiprocessing resource tracker is not one.
+        # A spawned child carries --multiprocessing-fork both from source ("python -c 'from
+        # multiprocessing.spawn import spawn_main; ...' --multiprocessing-fork") and in the frozen
+        # build ("moleculeforge-compute --multiprocessing-fork tracker_fd=... pipe_handle=...").
         out = []
         for child in psutil.Process(sidecar.proc.pid).children(recursive=True):
             try:
-                if "spawn_main" in " ".join(child.cmdline()) and child.status() != psutil.STATUS_ZOMBIE:
+                if "--multiprocessing-fork" in child.cmdline() and child.status() != psutil.STATUS_ZOMBIE:
                     out.append(child)
             except psutil.NoSuchProcess:
                 continue

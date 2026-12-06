@@ -196,7 +196,8 @@ jobs:
           cd compute
           exe="$PWD/dist/compute/moleculeforge-compute"
           if [ "$RUNNER_OS" = Windows ]; then exe="$(cygpath -w "$exe.exe")"; fi
-          MF_SIDECAR_EXE="$exe" uv run pytest -m "not slow" -p no:cacheprovider --junitxml="../test-results/$MF_PLATFORM-fast.xml"
+          MF_SIDECAR_EXE="$exe" MF_TEST_LOG_DIR=../test-results/sidecar-logs \
+            uv run pytest -m "not slow" -p no:cacheprovider --junitxml="../test-results/$MF_PLATFORM-fast.xml"
 
       - name: Assistant tests with the bundled model (slow on CPU-only runners)
         id: ai-tests
@@ -206,7 +207,8 @@ jobs:
           cd compute
           exe="$PWD/dist/compute/moleculeforge-compute"
           if [ "$RUNNER_OS" = Windows ]; then exe="$(cygpath -w "$exe.exe")"; fi
-          MF_SIDECAR_EXE="$exe" uv run pytest -m slow -p no:cacheprovider --junitxml="../test-results/$MF_PLATFORM-slow.xml"
+          MF_SIDECAR_EXE="$exe" MF_TEST_LOG_DIR=../test-results/sidecar-logs \
+            uv run pytest -m slow -p no:cacheprovider --junitxml="../test-results/$MF_PLATFORM-slow.xml"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

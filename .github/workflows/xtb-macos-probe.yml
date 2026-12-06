@@ -1,5 +1,6 @@
-# TEMPORARY diagnostic, removed once read: why GFN2-xTB's Cholesky factorisation of the overlap
-# matrix fails on GitHub's macOS runners (xtb from conda-forge links Apple's Accelerate there).
+# TEMPORARY diagnostic, removed once read: conda-forge's Apple-silicon xtb links Apple's Accelerate,
+# and its geometry optimisations fail there. Checks the cause (Accelerate's single-precision ABI) and
+# the fix in scripts/fetch_engines.py (relink to the prefix's OpenBLAS).
 name: xtb macOS probe
 
 on:
@@ -26,62 +27,54 @@ jobs:
         run: |
           sw_vers
           sysctl -n machdep.cpu.brand_string hw.physicalcpu hw.logicalcpu
-          sysctl hw.optional | grep -i -E "sme|amx|neon|avx512|avx2" || true
 
-      - name: xtb from the pinned conda-forge lock
-        run: python3 scripts/fetch_engines.py --only xtb
-
-      - name: Accelerate's dpotrf on its own (C, legacy LAPACK interface, as xtb calls it)
+      - name: Fresh fetch (relinks on Apple silicon), then a second fetch over it
         run: |
-          cat > potrf.c <<'EOF'
-          #include <math.h>
-          #include <pthread.h>
+          case "$(uname -m)" in arm64) plat=macos-arm64 ;; *) plat=macos-x64 ;; esac
+          python3 scripts/fetch_engines.py --only xtb 2>&1 | grep -E "creating|relinked|present|differs|licences for (xtb|tblite)"
+          X="engines/$plat/xtb"
+          for f in "$X"/lib/*.dylib "$X"/bin/*; do
+            if [ ! -L "$f" ] && otool -L "$f" 2>/dev/null | grep -q Accelerate.framework; then echo "STILL LINKS ACCELERATE: $f"; exit 1; fi
+          done
+          cat "$X/share/licenses/MODIFIED-BY-MOLECULEFORGE.txt" 2>/dev/null || echo "(no MODIFIED note: nothing was relinked)"
+          for f in "$X"/lib/libxtb.6.dylib "$X"/lib/libtblite.0.dylib; do codesign --verify --verbose "$f" || true; otool -L "$f" | grep -E "lapack|blas"; done
+          python3 scripts/fetch_engines.py --only xtb 2>&1 | grep -E "creating|relinked|present|differs"
+
+      - name: A prefix installed before the fix is relinked in place, once
+        run: |
+          case "$(uname -m)" in arm64) plat=macos-arm64 subdir=osx-arm64 ;; *) plat=macos-x64 subdir=osx-64 ;; esac
+          rm -rf "engines/$plat/xtb"
+          MAMBA_ROOT_PREFIX="$PWD/engines/.mamba-root" engines/.tools/micromamba create --yes --quiet \
+            --prefix "$PWD/engines/$plat/xtb" --file "scripts/conda-lock/xtb-$subdir.txt" > /dev/null
+          cp -R "engines/$plat/xtb" xtb-accelerate
+          python3 scripts/fetch_engines.py --only xtb 2>&1 | grep -E "creating|relinked|present|differs"
+          python3 scripts/fetch_engines.py --only xtb 2>&1 | grep -E "creating|relinked|present|differs"
+
+      - name: Single-precision BLAS results, read as float and as double
+        run: |
+          case "$(uname -m)" in arm64) plat=macos-arm64 ;; *) plat=macos-x64 ;; esac
+          cat > abi.c <<'EOF'
           #include <stdio.h>
-          #include <stdlib.h>
-          #include <string.h>
-          extern void dpotrf_(const char *uplo, const int *n, double *a, const int *lda, int *info);
-          /* Diagonally dominant, hence positive definite. Returns max |U^T U - A|, or -info on failure. */
-          static double check(int n) {
-            double *a = malloc(sizeof(double) * n * n), *ref = malloc(sizeof(double) * n * n);
-            for (int j = 0; j < n; j++)
-              for (int i = 0; i < n; i++) a[i + (size_t)j * n] = (i == j) ? n + 1.0 : 1.0 / (1.0 + abs(i - j));
-            memcpy(ref, a, sizeof(double) * n * n);
-            int info = 0;
-            const char u = 'U';
-            dpotrf_(&u, &n, a, &n, &info);
-            double err = -info;
-            if (info == 0) {
-              err = 0;
-              for (int j = 0; j < n; j++)
-                for (int i = 0; i <= j; i++) {
-                  double s = 0;
-                  for (int k = 0; k <= i; k++) s += a[k + (size_t)i * n] * a[k + (size_t)j * n];
-                  err = fmax(err, fabs(s - ref[i + (size_t)j * n]));
-                }
-            }
-            free(a);
-            free(ref);
-            return err;
-          }
-          static void *worker(void *arg) {
-            int n = *(int *)arg;
-            printf("  from a second thread: n=%d result=%g\n", n, check(n));
-            return NULL;
-          }
+          float sdot_(const int *n, const float *x, const int *incx, const float *y, const int *incy);
+          float snrm2_(const int *n, const float *x, const int *incx);
+          typedef double (*sdot_double)(const int *, const float *, const int *, const float *, const int *);
+          typedef double (*snrm2_double)(const int *, const float *, const int *);
           int main(void) {
-            int sizes[] = {8, 16, 20, 29, 32, 33, 48, 60, 64, 65, 96, 128, 200};
-            for (size_t s = 0; s < sizeof sizes / sizeof *sizes; s++) printf("n=%3d result=%g\n", sizes[s], check(sizes[s]));
-            pthread_t t[2];
-            int n = 60;
-            for (int i = 0; i < 2; i++) pthread_create(&t[i], NULL, worker, &n);
-            for (int i = 0; i < 2; i++) pthread_join(t[i], NULL);
+            const float x[3] = {1, 2, 3}, y[3] = {4, 5, 6};
+            const int n = 3, one = 1;
+            printf("  sdot_  as float: %-12.6g as double: %-12.6g (correct: 32)\n",
+                   sdot_(&n, x, &one, y, &one), ((sdot_double)sdot_)(&n, x, &one, y, &one));
+            printf("  snrm2_ as float: %-12.6g as double: %-12.6g (correct: 3.74166)\n",
+                   snrm2_(&n, x, &one), ((snrm2_double)snrm2_)(&n, x, &one));
             return 0;
           }
           EOF
-          clang -O1 -o potrf potrf.c -framework Accelerate
-          ./potrf
+          clang -O1 -o abi-accelerate abi.c -framework Accelerate
+          clang -O1 -o abi-openblas abi.c "engines/$plat/xtb/lib/libopenblas.0.dylib" -Wl,-rpath,"$PWD/engines/$plat/xtb/lib"
+          echo "Accelerate (legacy interface):"; ./abi-accelerate
+          echo "OpenBLAS (the prefix's):"; ./abi-openblas
 
-      - name: xtb as the app runs it, and variants
+      - name: xtb as the app runs it
         run: |
           set +e +o pipefail  # a probe: report every variant, failing ones included
           case "$(uname -m)" in arm64) plat=macos-arm64 ;; *) plat=macos-x64 ;; esac
@@ -170,20 +163,9 @@ jobs:
               if [ "$code" -ne 0 ]; then grep -m2 -E "potrf|failed" w/out.txt | sed 's/^/    /'; fi
             done
           }
-          probe baseline "$X" 2 sp
-          probe baseline "$X" 2 opt
-          probe one-thread "$X" 1 sp
-          probe veclib-one-thread "$X" 2 sp VECLIB_MAXIMUM_THREADS=1
-          # The same build relinked from Accelerate to the OpenBLAS in its prefix (as on Linux and Windows).
-          cp -R "$X" xtb-openblas
-          for lib in xtb-openblas/lib/*.dylib; do
-            if [ ! -L "$lib" ] && otool -L "$lib" | grep -q Accelerate.framework; then
-              install_name_tool -change /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate \
-                @rpath/liblapack.3.dylib "$lib" 2>/dev/null
-              codesign -f -s - "$lib"
-              echo "relinked $lib"
-            fi
-          done
-          probe openblas "$PWD/xtb-openblas" 2 sp
-          probe openblas "$PWD/xtb-openblas" 2 opt
-          probe openblas-one-thread "$PWD/xtb-openblas" 1 sp
+          probe fixed "$X" 2 sp
+          probe fixed "$X" 2 opt
+          probe fixed-one-thread "$X" 1 opt
+          # Diagnostics on the unmodified build: does limiting threads avoid the failure?
+          probe accelerate-one-thread "$PWD/xtb-accelerate" 1 opt
+          probe accelerate-veclib-one-thread "$PWD/xtb-accelerate" 2 opt VECLIB_MAXIMUM_THREADS=1

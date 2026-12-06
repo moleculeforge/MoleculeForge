@@ -42,8 +42,9 @@ class Sidecar:
         env = dict(os.environ, MF_RESOURCE_DIR=str(ROOT), MF_DATA_DIR=str(data_dir), PYTHONUNBUFFERED="1")
         # Kept open for the sidecar's whole lifetime (its stderr log); closed in close().
         self.log = (data_dir / "sidecar.log").open("w")
+        # The protocol is UTF-8 on every platform (Windows would otherwise use its ANSI code page).
         self.proc = subprocess.Popen(cmd, cwd=ROOT / "compute", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=self.log, text=True, env=env, bufsize=1)
+                                     stderr=self.log, text=True, encoding="utf-8", env=env, bufsize=1)
         self.ids = itertools.count()
         self.responses: dict[str, Queue[dict[str, Any]]] = {}
         self.notifications: list[dict[str, Any]] = []

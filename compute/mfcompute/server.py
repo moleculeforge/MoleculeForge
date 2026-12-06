@@ -10,12 +10,13 @@ Protocol
   supplied in the request params.
 * Library code that prints to stdout cannot corrupt the stream: file descriptor 1
   is re-pointed at stderr at start-up and the protocol writes to a private
-  duplicate of the original stdout.
+  duplicate of the original stdout. Likewise the protocol reads a private
+  duplicate of stdin, and file descriptor 0 becomes the null device (see
+  ``_protocol_streams``).
 """
 
 from __future__ import annotations
 
-import io
 import json
 import logging
 import logging.handlers
@@ -207,18 +208,31 @@ def _configure_logging() -> None:
     root.addHandler(stderr)
 
 
-def _protocol_stream() -> TextIO:
-    """Duplicate the real stdout for protocol use and redirect fd 1 to stderr."""
+def _protocol_streams() -> tuple[TextIO, TextIO]:
+    """Private duplicates of the real stdin and stdout for the protocol (requests, responses).
+
+    Then fd 1 points at stderr, so library code that prints cannot corrupt the responses, and fd 0
+    (with the process's standard input handle on Windows) at the null device, so nothing else can
+    read or query the request pipe. On Windows a read that is waiting on a synchronous pipe blocks
+    every other use of that pipe until data arrives: a library's C runtime checking its standard
+    input as its DLL loads on a worker thread, or a child process given it as stdin, would wait
+    for the next request. Requests are UTF-8 whatever the system code page (cp1252, or cp874 on
+    Thai systems, would mangle non-ASCII text such as Thai names)."""
     sys.stdout.flush()
-    protocol_fd = os.dup(1)
+    responses = os.dup(1)
     os.dup2(2, 1)
     sys.stdout = sys.stderr
-    return os.fdopen(protocol_fd, "w", encoding="utf-8", buffering=1, newline="\n")
+    requests = os.dup(0)
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+    return (os.fdopen(requests, "r", encoding="utf-8", errors="replace"),
+            os.fdopen(responses, "w", encoding="utf-8", buffering=1, newline="\n"))
 
 
 def main() -> None:
     multiprocessing.freeze_support()  # PySCF runs in a spawned child process (frozen builds)
-    out = _protocol_stream()
+    requests, out = _protocol_streams()
     _configure_logging()
     os.environ.setdefault("OMP_NUM_THREADS", str(max(1, (os.cpu_count() or 2) - 1)))
 
@@ -228,12 +242,8 @@ def main() -> None:
     runtime.SERVER = server
     server.notify("ready", {"version": __version__, "pid": os.getpid(), "methods": sorted(METHODS)})
     log.info("MoleculeForge compute %s ready (%d methods)", __version__, len(METHODS))
-    if isinstance(sys.stdin, io.TextIOWrapper):
-        # Requests are UTF-8 JSON lines. Windows would otherwise decode the pipe with the ANSI code
-        # page (cp1252, or cp874 on Thai systems) and mangle non-ASCII text such as Thai names.
-        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     try:
-        for line in sys.stdin:
+        for line in requests:
             server.handle_line(line)
             if server.shutting_down.is_set():
                 break

@@ -136,8 +136,25 @@ def run(
         shutil.rmtree(work, ignore_errors=True)
 
 
+def load_xtb_json(path: Path) -> dict[str, Any]:
+    """xtbout.json, which is not always valid JSON.
+
+    xtb copies its command line into the file ("program call") as it is, so on Windows the
+    backslashes in the path to xtb.exe are invalid escapes. xtb writes no escapes of its own, so when
+    the file does not parse, every backslash in it is a literal one and is escaped. The path is in
+    the system code page there, not necessarily UTF-8 (a Thai user name in an installation path)."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        data = json.loads(text.replace("\\", "\\\\"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name} does not hold a JSON object")
+    return data
+
+
 def _parse(work: Path, output: str, gfn: str) -> XtbResult:
-    data: dict[str, Any] = json.loads((work / "xtbout.json").read_text(encoding="utf-8"))
+    data = load_xtb_json(work / "xtbout.json")
     method = "GFN-FF" if gfn == "ff" else f"GFN{gfn}-xTB"
     result = XtbResult(method=method, version=str(data.get("xtb version", "")))
     result.energy_hartree = float(data["total energy"]) if "total energy" in data else None

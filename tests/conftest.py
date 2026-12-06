@@ -112,7 +112,8 @@ class Sidecar:
         keep = os.environ.get("MF_TEST_LOG_DIR")
         if keep:
             Path(keep).mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(self.log.name, Path(keep) / f"sidecar-{os.getpid()}-{int(time.time())}.log")
+            # Named by the sidecar's own process id: one test can start several sidecars a second.
+            shutil.copyfile(self.log.name, Path(keep) / f"sidecar-{int(time.time())}-{self.proc.pid}.log")
 
 
 @pytest.fixture(scope="session")

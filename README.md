@@ -207,7 +207,8 @@ opened files and the language model's output as untrusted. A summary of the prot
   version, run `python3 scripts/lock_conda_engines.py --micromamba engines/.tools/micromamba` and
   update the hashes in the lock file. Android dependencies are checksum-verified by Gradle.
 - **Releases:** a tag is released only if it is `vX.Y.Z`, points to a commit on `main`, is newer
-  than every published release, and has not been published before (`scripts/release_guard.py`).
+  than every published release, and has not been published before (`scripts/release_guard.py`),
+  and only once the tests have passed on every platform against the sidecar its installers contain.
   Published files are never replaced; to fix a release, publish a new version.
 - **Assistant:** requests to make, obtain or weaponise hazardous substances are declined before
   the model sees them, in English and Thai, in any wording or word order, also when split over

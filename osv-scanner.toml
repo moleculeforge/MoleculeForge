@@ -1,6 +1,7 @@
 # OSV-Scanner policy for MoleculeForge. CI runs:
 #   osv-scanner scan source --config osv-scanner.toml --lockfile compute/uv.lock \
-#     --lockfile pnpm-lock.yaml --lockfile app-shell/src-tauri/Cargo.lock
+#     --lockfile pnpm-lock.yaml --lockfile app-shell/src-tauri/Cargo.lock \
+#     --lockfile android/app/gradle.lockfile
 # and fails on any advisory not listed here. Each exception is reviewed at every release; it
 # names why the advisory does not apply and when it goes away.
 

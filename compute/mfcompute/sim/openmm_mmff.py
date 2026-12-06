@@ -9,6 +9,8 @@ tests/unit/compute/test_openmm_mmff.py). Functional forms: Halgren, J. Comput. C
 from __future__ import annotations
 
 import itertools
+from collections.abc import Callable
+from functools import lru_cache
 from typing import Any
 
 import openmm
@@ -196,12 +198,47 @@ def positions_nm(mol: Chem.Mol) -> list[openmm.Vec3]:
     return positions
 
 
-def best_platform(preferred: str | None = None) -> openmm.Platform:
-    names = [openmm.Platform.getPlatform(i).getName() for i in range(openmm.Platform.getNumPlatforms())]
-    for name in ([preferred] if preferred else []) + ["CUDA", "HIP", "OpenCL", "Metal", "CPU", "Reference"]:
-        if name in names:
-            return openmm.Platform.getPlatformByName(name)
-    return openmm.Platform.getPlatform(0)
+# Fastest first. OpenMM can list a GPU platform whose plugin loads but which has no usable device
+# (OpenCL on an Apple-silicon virtual machine: "No compatible OpenCL platform is available"), so
+# a platform counts only once it has opened a Context.
+PLATFORM_PREFERENCE = ("CUDA", "HIP", "OpenCL", "Metal", "CPU", "Reference")
+
+
+def _opens_context(name: str) -> bool:
+    system = openmm.System()
+    system.addParticle(1.0)
+    try:
+        context = openmm.Context(system, openmm.VerletIntegrator(0.001), openmm.Platform.getPlatformByName(name))
+    except openmm.OpenMMException:
+        return False
+    del context
+    return True
+
+
+@lru_cache(maxsize=1)
+def usable_platforms() -> tuple[str, ...]:
+    """The platforms that open a Context on this machine, fastest first (probed once per process)."""
+    listed = {openmm.Platform.getPlatform(i).getName() for i in range(openmm.Platform.getNumPlatforms())}
+    usable = tuple(name for name in PLATFORM_PREFERENCE if name in listed and _opens_context(name))
+    return usable or ("Reference",)
+
+
+def open_context(system: openmm.System, make_integrator: Callable[[], openmm.Integrator]) -> tuple[openmm.Context, openmm.Integrator]:
+    """A Context for ``system`` on the fastest usable platform that accepts it.
+
+    A platform that opens a Context for one free particle can still fail on this system's kernels;
+    the next platform is then tried, down to Reference. Each attempt gets a new integrator, because
+    an integrator stays bound to the first Context it is given.
+    """
+    error: Exception | None = None
+    for name in usable_platforms():
+        integrator = make_integrator()
+        try:
+            return openmm.Context(system, integrator, openmm.Platform.getPlatformByName(name)), integrator
+        except openmm.OpenMMException as exc:
+            error = exc
+    assert error is not None  # usable_platforms() is never empty
+    raise error
 
 
 def energy_kcal(mol: Chem.Mol, variant: str = "MMFF94", platform: str = "Reference") -> float:

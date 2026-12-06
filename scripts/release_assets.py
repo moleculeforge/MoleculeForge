@@ -188,7 +188,9 @@ def notes(opts: argparse.Namespace) -> int:
         "with glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer).",
         "- 8 GB of memory (16 GB is more comfortable for the AI assistant and large molecules) and about 7 GB "
         "of free disk space.",
-        "- No internet connection is needed after installation.", "",
+        "- No internet connection is needed after installation.",
+        "- On Windows, density-functional (B3LYP) calculations are not available, because PySCF is not "
+        "published for Windows: dipoles, orbitals and charges come from GFN2-xTB there.", "",
         "## AI model", "",
         "The macOS and Linux installers include Qwen3-4B-Instruct-2507 (Q4_K_M). Windows installers cannot "
         "exceed 2 GB, so the Windows version includes the smaller Qwen3-1.7B. To use the larger model on "

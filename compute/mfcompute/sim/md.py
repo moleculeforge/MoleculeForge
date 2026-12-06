@@ -122,11 +122,14 @@ def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
 def _run_openmm(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.ndarray, stride: int, dof: int):  # type: ignore[no-untyped-def]
     system, _ = openmm_mmff.build_system(mol)
     system.addForce(openmm.CMMotionRemover())
-    integrator = openmm.LangevinMiddleIntegrator(params.temperatureK * unit.kelvin, params.frictionPerPs / unit.picosecond,
-                                                 params.timestepFs * unit.femtoseconds)
-    integrator.setRandomNumberSeed(params.seed)
-    platform = openmm_mmff.best_platform()
-    context = openmm.Context(system, integrator, platform)
+
+    def make_integrator() -> openmm.Integrator:
+        integrator = openmm.LangevinMiddleIntegrator(params.temperatureK * unit.kelvin, params.frictionPerPs / unit.picosecond,
+                                                     params.timestepFs * unit.femtoseconds)
+        integrator.setRandomNumberSeed(params.seed)
+        return integrator
+
+    context, integrator = openmm_mmff.open_context(system, make_integrator)
     context.setPositions(openmm_mmff.positions_nm(mol))
     openmm.LocalEnergyMinimizer.minimize(context, 1.0, 200)
     context.setVelocitiesToTemperature(params.temperatureK * unit.kelvin, params.seed)
@@ -154,7 +157,7 @@ def _run_openmm(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.nda
                                                                               "temperature": round(temps[-1], 1), "energy": round(pe, 3)})
         report += 1
     final = np.asarray(context.getState(getPositions=True).getPositions(asNumpy=True).value_in_unit(unit.angstrom))
-    name = platform.getName()
+    name = context.getPlatform().getName()
     del context
     return frames, times, epot, ekin, temps, rgs, final, name
 

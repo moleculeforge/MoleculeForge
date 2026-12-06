@@ -104,7 +104,8 @@ sets, run `scripts/build_elements.py` (needs the `data` dependency group) and
 `.github/workflows/release.yml`; pushing a tag such as `v1.0.0` also publishes them as a GitHub
 release (`scripts/release_assets.py` splits files of 2 GB or more and writes the release notes).
 On Windows, llama.cpp is built with clang and Ninja (`choco install ninja llvm`) and needs the
-Vulkan SDK; on macOS, set `MACOSX_DEPLOYMENT_TARGET=14.0`.
+Vulkan SDK version that the release workflow installs (older Windows SDKs keep SPIRV-Headers' CMake
+package where CMake does not look); on macOS, set `MACOSX_DEPLOYMENT_TARGET=14.0`.
 
 ### Run in development
 
@@ -206,7 +207,8 @@ opened files and the language model's output as untrusted. A summary of the prot
   version, run `python3 scripts/lock_conda_engines.py --micromamba engines/.tools/micromamba` and
   update the hashes in the lock file. Android dependencies are checksum-verified by Gradle.
 - **Releases:** a tag is released only if it is `vX.Y.Z`, points to a commit on `main`, is newer
-  than every published release, and has not been published before (`scripts/release_guard.py`).
+  than every published release, and has not been published before (`scripts/release_guard.py`),
+  and only once the tests have passed on every platform against the sidecar its installers contain.
   Published files are never replaced; to fix a release, publish a new version.
 - **Assistant:** requests to make, obtain or weaponise hazardous substances are declined before
   the model sees them, in English and Thai, in any wording or word order, also when split over

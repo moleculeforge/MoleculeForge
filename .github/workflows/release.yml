@@ -85,10 +85,13 @@ jobs:
     env:
       MF_PLATFORM: ${{ matrix.platform }}
       MF_BUNDLES: ${{ matrix.bundles }}
-      VULKAN_VERSION: 1.4.309.0
-      # SHA-256 of the LunarG SDK downloads for VULKAN_VERSION (F-14); update both with the version.
+      # LunarG Vulkan SDKs and the SHA-256 of their downloads (F-14); update a hash with its version.
+      # Windows uses the SDK that llama.cpp's own Windows builds of the pinned commit use: the 1.4.309.0
+      # Windows SDK keeps SPIRV-Headers' CMake package where find_package does not look.
+      VULKAN_VERSION_LINUX: 1.4.309.0
       VULKAN_SHA256_LINUX: 616a25a9d8b33336e83957f97ca273b8e95461649723354300d02c26ae52a1f6
-      VULKAN_SHA256_WINDOWS: 48b132169b64fe65cdb0f20970195335a65354e73f1ea5373032c2a8bbad4297
+      VULKAN_VERSION_WINDOWS: 1.4.357.0
+      VULKAN_SHA256_WINDOWS: 81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -124,10 +127,10 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf xz-utils
           # Ubuntu 22.04's Vulkan headers and glslc are too old for llama.cpp; use the LunarG SDK.
           curl -fsSL --retry 4 -o "$RUNNER_TEMP/vulkansdk.tar.xz" \
-            "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION.tar.xz"
+            "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION_LINUX/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION_LINUX.tar.xz"
           echo "$VULKAN_SHA256_LINUX  $RUNNER_TEMP/vulkansdk.tar.xz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/vulkansdk" && tar -xJf "$RUNNER_TEMP/vulkansdk.tar.xz" -C "$RUNNER_TEMP/vulkansdk"
-          sdk="$RUNNER_TEMP/vulkansdk/$VULKAN_VERSION/x86_64"
+          sdk="$RUNNER_TEMP/vulkansdk/$VULKAN_VERSION_LINUX/x86_64"
           "$sdk/bin/glslc" --version
           echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
           echo "$sdk/bin" >> "$GITHUB_PATH"
@@ -137,11 +140,11 @@ jobs:
         shell: pwsh
         run: |
           $installer = "$env:RUNNER_TEMP\VulkanSDK-Installer.exe"
-          curl.exe -fsSL --retry 4 -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/VulkanSDK-$env:VULKAN_VERSION-Installer.exe"
+          curl.exe -fsSL --retry 4 -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION_WINDOWS/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION_WINDOWS.exe"
           $actual = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
           if ($actual -ne $env:VULKAN_SHA256_WINDOWS) { throw "Vulkan SDK installer SHA-256 mismatch: $actual" }
           Start-Process -FilePath $installer -ArgumentList '--accept-licenses', '--default-answer', '--confirm-command', 'install' -Wait -NoNewWindow
-          $sdk = "C:\VulkanSDK\$env:VULKAN_VERSION"
+          $sdk = "C:\VulkanSDK\$env:VULKAN_VERSION_WINDOWS"
           & "$sdk\Bin\glslc.exe" --version
           "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
@@ -193,7 +196,8 @@ jobs:
           cd compute
           exe="$PWD/dist/compute/moleculeforge-compute"
           if [ "$RUNNER_OS" = Windows ]; then exe="$(cygpath -w "$exe.exe")"; fi
-          MF_SIDECAR_EXE="$exe" uv run pytest -m "not slow" -p no:cacheprovider --junitxml="../test-results/$MF_PLATFORM-fast.xml"
+          MF_SIDECAR_EXE="$exe" MF_TEST_LOG_DIR=../test-results/sidecar-logs \
+            uv run pytest -m "not slow" -p no:cacheprovider --junitxml="../test-results/$MF_PLATFORM-fast.xml"
 
       - name: Assistant tests with the bundled model (slow on CPU-only runners)
         id: ai-tests
@@ -203,7 +207,8 @@ jobs:
           cd compute
           exe="$PWD/dist/compute/moleculeforge-compute"
           if [ "$RUNNER_OS" = Windows ]; then exe="$(cygpath -w "$exe.exe")"; fi
-          MF_SIDECAR_EXE="$exe" uv run pytest -m slow -p no:cacheprovider --junitxml="../test-results/$MF_PLATFORM-slow.xml"
+          MF_SIDECAR_EXE="$exe" MF_TEST_LOG_DIR=../test-results/sidecar-logs \
+            uv run pytest -m slow -p no:cacheprovider --junitxml="../test-results/$MF_PLATFORM-slow.xml"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -269,6 +274,18 @@ jobs:
           name: meta-${{ matrix.platform }}
           path: meta/
           retention-days: 90
+
+      # The test steps continue on error so that the installers above are built and kept for
+      # inspection. Here a failed test fails the build, so this platform's files never reach the
+      # draft release and the publish job, which needs every build, does not run.
+      - name: Fail the build if a test failed
+        if: steps.tests.outcome != 'success' || steps.ai-tests.outcome != 'success'
+        env:
+          TESTS: ${{ steps.tests.outcome }}
+          AI_TESTS: ${{ steps.ai-tests.outcome }}
+        run: |
+          echo "::error::Tests on $MF_PLATFORM: $TESTS; assistant tests: $AI_TESTS. The test-results-$MF_PLATFORM artifact holds the JUnit reports and sidecar logs; nothing from this run is released."
+          exit 1
 
       - name: Keep the release files for the upload job
         if: startsWith(github.ref, 'refs/tags/v')

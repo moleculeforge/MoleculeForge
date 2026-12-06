@@ -80,8 +80,7 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
 
 def _openmm_minimize(mol: Chem.Mol, method: str, max_steps: int, ctx: JobContext, properties: dict[str, Any]) -> tuple[str, bool]:
     system, _ = openmm_mmff.build_system(mol, method)
-    platform = openmm_mmff.best_platform()
-    context = openmm.Context(system, openmm.VerletIntegrator(0.001), platform)
+    context, _ = openmm_mmff.open_context(system, lambda: openmm.VerletIntegrator(0.001))
     context.setPositions(openmm_mmff.positions_nm(mol))
     e0 = context.getState(getEnergy=True).getPotentialEnergy().value_in_unit(unit.kilocalorie_per_mole)
 
@@ -108,6 +107,6 @@ def _openmm_minimize(mol: Chem.Mol, method: str, max_steps: int, ctx: JobContext
     properties["potentialEnergy"] = {"value": round(e1, 5), "unit": "kcal/mol", "method": f"{method} (OpenMM, 1.2 nm cutoff)"}
     properties["initialEnergy"] = {"value": round(e0, 5), "unit": "kcal/mol", "method": method}
     properties["gradientRms"] = {"value": round(grms, 6), "unit": "kcal/(mol·Å)", "method": method}
-    name = platform.getName()
+    name = context.getPlatform().getName()
     del context
     return f"OpenMM ({name})", grms < 0.5

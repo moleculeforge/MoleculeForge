@@ -10,7 +10,10 @@ dependencies = [
     # RDKit publishes no Intel-Mac wheel after 2025.09.3; every other platform uses 2026.09.2.
     "rdkit==2026.9.2; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     "rdkit==2025.9.3; sys_platform == 'darwin' and platform_machine == 'x86_64'",
-    "openmm==8.6.1",
+    # OpenMM 8.6.1's macOS wheel is tagged universal2, but its libraries are arm64 only, so it cannot be
+    # imported on an Intel Mac; 8.6.0 is the newest release with a working Intel-Mac wheel.
+    "openmm==8.6.1; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "openmm==8.6.0; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     # PySCF (and its PyBerny optimiser) are not published for Windows; DFT is reported unavailable there.
     # 2.15.0 rather than 2.15.1: the patch release ships no Apple-silicon wheel.
     "pyscf==2.15.0; sys_platform != 'win32'",

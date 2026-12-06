@@ -4,6 +4,10 @@ Each molecule goes SMILES → chem.convertFormat → chem.repairGeometry (GFN2-x
 sim.properties (standard level: B3LYP/def2-SVPD dipole for small molecules). Tolerances are
 the specification's: bond lengths ±0.03 Å, angles ±2°, molecular weight exact to 2 decimals,
 dipole moments ±0.3 D (exactly symmetric molecules: |μ| < 0.05 D).
+
+PySCF is not published for Windows, so there small polar molecules get GFN2-xTB's dipole, as the
+user guide says, and the ±0.3 D check, which is the B3LYP dipole's, is skipped; the result must
+then name GFN2-xTB and say that DFT was skipped.
 """
 
 from __future__ import annotations
@@ -109,16 +113,36 @@ def test_bond_angles(results: dict[str, Any], name: str) -> None:
             assert abs(a - expected) <= ANGLE_TOL, f"{name} {key}: {a:.2f}° vs {expected} ± {ANGLE_TOL}"
 
 
+@pytest.fixture(scope="module")
+def dft_available(sidecar: Any) -> bool:
+    """False where PySCF is not published (Windows)."""
+    return sidecar.call("system.capabilities", {})["engines"]["libraries"].get("pyscf") != "unavailable"
+
+
 @pytest.mark.parametrize("name", list(REFERENCE))
-def test_dipole_moment(results: dict[str, Any], name: str) -> None:
+def test_dipole_moment(results: dict[str, Any], dft_available: bool, name: str) -> None:
     dipole = results[name]["props"]["properties"]["dipoleMoment"]
     assert dipole["unit"] == "D" and dipole["method"]
     expected = REFERENCE[name][2]
     if expected == 0.0:
         assert dipole["value"] < 0.05, f"{name} should be non-polar, got {dipole['value']} D"
-    else:
-        assert abs(dipole["value"] - expected) <= DIPOLE_TOL, f"{name}: {dipole['value']} D vs {expected} ± {DIPOLE_TOL}"
-        assert "B3LYP" in dipole["method"], "small polar molecules use the DFT dipole"
+        return
+    if not dft_available:
+        pytest.skip("±0.3 D is the B3LYP dipole's, and PySCF is not published for this platform (Windows)")
+    assert abs(dipole["value"] - expected) <= DIPOLE_TOL, f"{name}: {dipole['value']} D vs {expected} ± {DIPOLE_TOL}"
+    assert "B3LYP" in dipole["method"], "small polar molecules use the DFT dipole"
+
+
+@pytest.mark.parametrize("name", [n for n in REFERENCE if REFERENCE[n][2]])
+def test_dipole_without_dft_names_its_method(results: dict[str, Any], dft_available: bool, name: str) -> None:
+    """Without PySCF (Windows) a polar molecule's dipole is GFN2-xTB's, and the result says so."""
+    if dft_available:
+        pytest.skip("B3LYP is available here, and test_dipole_moment checks its dipole")
+    props = results[name]["props"]
+    dipole = props["properties"]["dipoleMoment"]
+    assert "GFN2-xTB" in dipole["method"] and "B3LYP" not in dipole["method"], dipole
+    assert {"code": "dftUnavailable", "params": {}} in props["warningCodes"], props["warningCodes"]
+    assert dipole["value"] > 1.0, f"{name} is polar, got {dipole['value']} D"
 
 
 @pytest.mark.parametrize("name", ["benzene", "ethene", "water", "carbon dioxide", "ethyne"])

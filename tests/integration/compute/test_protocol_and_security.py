@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from pathlib import Path
@@ -36,6 +37,34 @@ def test_cancel_requests_for_unknown_jobs_are_harmless(sidecar: Any) -> None:
 def test_transport_job_id_is_accepted_everywhere(sidecar: Any) -> None:
     assert sidecar.call("library.list", {"limit": 1}, job_id="ui-123")["items"]
     assert sidecar.call("elements.get", {"symbol": "C"}, job_id="ui-124")["symbol"] == "C"
+
+
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="reads the sidecar's file descriptors from /proc (Linux)")
+def test_the_protocol_uses_private_copies_of_stdin_and_stdout(sidecar: Any) -> None:
+    """server._protocol_streams: fd 0 is the null device and fd 1 the stderr log, so neither a
+    library nor a child process can read the requests or write into the responses."""
+    fd = Path(f"/proc/{sidecar.proc.pid}/fd")
+    assert os.readlink(fd / "0") == os.devnull
+    assert os.readlink(fd / "1") == os.readlink(fd / "2")
+    assert sidecar.call("elements.get", {"symbol": "O"})["symbol"] == "O"
+
+
+def test_the_sidecar_exits_when_its_input_closes(tmp_path: Path) -> None:
+    """Closing stdin is how the development bridge stops the sidecar, and the desktop shell's
+    unconditional stop signal after system.shutdown (sidecar.rs, which kills it after 4 s): the
+    protocol's private copy of stdin reaches end of input, and the sidecar exits cleanly."""
+    from conftest import Sidecar
+
+    client = Sidecar(tmp_path)
+    try:
+        assert client.call("elements.get", {"symbol": "C"})["symbol"] == "C"
+        assert client.proc.stdin is not None
+        client.proc.stdin.close()
+        started = time.time()
+        assert client.proc.wait(timeout=30) == 0
+        assert time.time() - started < 4, "the desktop shell kills a sidecar still running 4 s after closing its stdin"
+    finally:
+        client.close()
 
 
 def test_shell_allowlist_matches_the_sidecar_methods() -> None:
@@ -88,12 +117,18 @@ def test_cancelling_a_repair_stops_its_engine_process(sidecar: Any) -> None:
     """§7.4: repair runs with progress and can be cancelled; its DFT worker process is terminated."""
     from conftest import RpcFailure
 
+    if sidecar.call("system.capabilities", {})["engines"]["libraries"].get("pyscf") == "unavailable":
+        pytest.skip("PySCF is not published for this platform (Windows): repair keeps the force-field geometry")
+
     def dft_workers() -> list[psutil.Process]:
         # The spawned PySCF worker; Python's long-lived multiprocessing resource tracker is not one.
+        # A spawned child carries --multiprocessing-fork both from source ("python -c 'from
+        # multiprocessing.spawn import spawn_main; ...' --multiprocessing-fork") and in the frozen
+        # build ("moleculeforge-compute --multiprocessing-fork tracker_fd=... pipe_handle=...").
         out = []
         for child in psutil.Process(sidecar.proc.pid).children(recursive=True):
             try:
-                if "spawn_main" in " ".join(child.cmdline()) and child.status() != psutil.STATUS_ZOMBIE:
+                if "--multiprocessing-fork" in child.cmdline() and child.status() != psutil.STATUS_ZOMBIE:
                     out.append(child)
             except psutil.NoSuchProcess:
                 continue

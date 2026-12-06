@@ -47,8 +47,11 @@ runs the chemistry and simulation work.
   (fast queries), job (long computations) or AI. The transport field `jobId` routes progress
   notifications (`{"method": "progress", "params": {jobId, percent, stage, message, data}}`) and
   cancellation (`job.cancel`). Control requests are never registered as cancellable work. The
-  real stdout file descriptor is reserved for the protocol, and file descriptor 1 is redirected to
-  stderr, so a library that prints cannot corrupt the stream.
+  protocol reads and writes private duplicates of the real stdin and stdout. File descriptor 1 is
+  redirected to stderr, so a library that prints cannot corrupt the stream, and file descriptor 0
+  (with the standard input handle on Windows) becomes the null device, so neither a library nor a
+  child process can read the request pipe. On Windows a read waiting on a synchronous pipe blocks
+  every other use of it, so anything else touching the pipe would wait for the next request.
 * **UI client.** `ui/src/ipc/client.ts` sends requests, validates every response with zod, supports
   per-call timeouts, and becomes ready either on the sidecar's `ready` notification or on the first
   successful `system.ping`. `ui/src/ipc/api.ts` is the typed method surface.
@@ -83,6 +86,8 @@ runs the chemistry and simulation work.
   an engine *failed* is never cached, so the next run tries the engine again.
 * **Dynamics and docking.** MD uses OpenMM with MMFF94 expressed as custom forces (energies
   identical to RDKit's to machine precision, `tests/unit/compute/test_openmm_mmff.py`), or MoleculeForge's own BAOAB integrator on UFF forces.
+  OpenMM runs on the fastest platform that opens a context on the machine (CUDA, HIP, OpenCL,
+  Metal, then CPU), so a GPU platform whose driver is missing or broken falls back to the CPU.
   Docking runs Vina on Meeko-typed inputs with a blind search box covering the receptor.
 * **Stereochemistry.** Each structure records where its stereo came from (`meta.stereo`): a 3D source,
   fully specified SMILES or InChI, partially specified, none, or unknown. Wedge and hash bonds are
@@ -136,7 +141,11 @@ data folder.
 
 1. `scripts/fetch_engines.py`: xtb and MOPAC (conda-forge), the Vina binary, `llama-server` built
    from a pinned llama.cpp tag, the model (sha256-verified) and the report fonts. All pins are in
-   `scripts/engines.lock.json`.
+   `scripts/engines.lock.json`. On Apple silicon, conda-forge's xtb and tblite link Apple's
+   Accelerate, whose legacy Fortran interface returns single-precision results as doubles and
+   derails xtb's optimiser, so their libraries are relinked to the prefix's OpenBLAS and signed
+   again ad hoc. The change is recorded in conda-meta and, because the libraries are LGPL,
+   described in the third-party notices.
 2. `scripts/build_elements.py`, `scripts/build_library.py`: the data sets.
 3. `pyinstaller packaging/moleculeforge-compute.spec`: the frozen sidecar. OpenMM plugin libraries
    keep their layout; LGPL components remain replaceable files.

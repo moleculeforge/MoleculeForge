@@ -49,10 +49,11 @@ FETCHED = [
     ("engines", "llama.cpp", "b12650", "MIT", [
         "https://raw.githubusercontent.com/ggml-org/llama.cpp/b12650/LICENSE"]),
 ]
-# The OpenMM wheel ships no licence file; these are the texts in its source tree at the pinned tag.
+# The OpenMM wheel ships no licence file; these are the texts in its source tree at the tag of the
+# installed version ({version}: Intel Macs ship an older OpenMM than the other platforms).
 PYTHON_EXTRA = {
-    "openmm": ["https://raw.githubusercontent.com/openmm/openmm/8.6.1/docs-source/licenses/Licenses.txt",
-               "https://raw.githubusercontent.com/openmm/openmm/8.6.1/docs-source/licenses/LGPL.txt"],
+    "openmm": ["https://raw.githubusercontent.com/openmm/openmm/{version}/docs-source/licenses/Licenses.txt",
+               "https://raw.githubusercontent.com/openmm/openmm/{version}/docs-source/licenses/LGPL.txt"],
 }
 # RDKit's WebAssembly build (MoleculeForge Lite) ships no licence file in its npm package; it is
 # built from the RDKit release of the same version, whose licence carries the copyright notice.
@@ -126,7 +127,8 @@ def python_entries() -> list[Entry]:
         entry = Entry("python", dist.metadata["Name"], dist.version, lic, source=f"{dist.metadata['Name']} {dist.version} (PyPI)")
         files = [Path(str(dist.locate_file(f))) for f in dist.files or [] if LICENSE_NAME.match(Path(str(f)).name)]
         copy_texts(entry, files)
-        for url in PYTHON_EXTRA.get(dist.metadata["Name"].lower(), []):
+        for template in PYTHON_EXTRA.get(dist.metadata["Name"].lower(), []):
+            url = template.format(version=dist.version)
             dest = OUT / "python" / f"{safe(entry.name)}-{safe(entry.version)}" / url.rsplit("/", 1)[-1]
             fetch(url, dest)
             entry.files.append(str(dest.relative_to(OUT)))
@@ -358,6 +360,21 @@ def fetched_entries() -> list[Entry]:
     return entries
 
 
+def modification_notes(engines: Path, out: Path) -> list[str]:
+    """Copy the note fetch_engines.py leaves in an engine whose libraries it relinked on this platform
+    (relink_accelerate), saying what changed and from which package, to ``out/engines/<engine>/``.
+    Returns the notices' lines pointing at each copy."""
+    lines: list[str] = []
+    for note in sorted(engines.glob("*/*/share/licenses/MODIFIED-BY-MOLECULEFORGE.txt")):
+        engine = note.parents[2].name
+        dest = out / "engines" / safe(engine) / note.name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(note, dest)
+        lines += [f"MoleculeForge relinked some of the {engine} engine's libraries on this platform; "
+                  f"`{dest.relative_to(out).as_posix()}` says which, and how.", ""]
+    return lines
+
+
 def main() -> int:
     if OUT.exists():
         shutil.rmtree(OUT)
@@ -375,6 +392,7 @@ def main() -> int:
              "the PyInstaller bootloader its own exception. LGPL components (xtb with dftd4, s-dftd3 and",
              "tblite; Meeko; libquadmath; OpenMM's GPU platforms) run as separate processes or ship as",
              "replaceable files: Meeko as plain Python source in the sidecar's `_internal/meeko/`.", ""]
+    lines += modification_notes(ROOT / "engines", OUT)
     # Components without their own file: attach the canonical SPDX text of every licence they name.
     for _, entries in groups:
         for e in entries:

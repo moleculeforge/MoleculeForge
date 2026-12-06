@@ -11,6 +11,7 @@ import contextlib
 import itertools
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -27,7 +28,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class RpcFailure(Exception):
     def __init__(self, error: dict[str, Any]) -> None:
-        super().__init__(f"{error.get('code')}: {error.get('message')}")
+        text = f"{error.get('code')}: {error.get('message')}"
+        if error.get("data"):  # an engine failure's exit code and log tail, so CI output shows the cause
+            text += "\n" + json.dumps(error["data"], indent=1, default=str)[:4000]
+        super().__init__(text)
         self.error = error
 
 
@@ -38,8 +42,9 @@ class Sidecar:
         env = dict(os.environ, MF_RESOURCE_DIR=str(ROOT), MF_DATA_DIR=str(data_dir), PYTHONUNBUFFERED="1")
         # Kept open for the sidecar's whole lifetime (its stderr log); closed in close().
         self.log = (data_dir / "sidecar.log").open("w")
+        # The protocol is UTF-8 on every platform (Windows would otherwise use its ANSI code page).
         self.proc = subprocess.Popen(cmd, cwd=ROOT / "compute", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=self.log, text=True, env=env, bufsize=1)
+                                     stderr=self.log, text=True, encoding="utf-8", env=env, bufsize=1)
         self.ids = itertools.count()
         self.responses: dict[str, Queue[dict[str, Any]]] = {}
         self.notifications: list[dict[str, Any]] = []
@@ -103,6 +108,12 @@ class Sidecar:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         self.log.close()
+        # CI keeps the sidecar's stderr log (engine and worker errors) with the test results.
+        keep = os.environ.get("MF_TEST_LOG_DIR")
+        if keep:
+            Path(keep).mkdir(parents=True, exist_ok=True)
+            # Named by the sidecar's own process id: one test can start several sidecars a second.
+            shutil.copyfile(self.log.name, Path(keep) / f"sidecar-{int(time.time())}-{self.proc.pid}.log")
 
 
 @pytest.fixture(scope="session")

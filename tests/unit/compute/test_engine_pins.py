@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -208,6 +209,100 @@ def test_a_changed_file_under_an_unchanged_record_is_detected(tmp_path: Path) ->
     assert fe.conda_prefix_problems(prefix, {url: "a" * 64}) == []
     (prefix / "bin" / "xtb").write_bytes(b"trojaned xtb")
     assert fe.conda_prefix_problems(prefix, {url: "a" * 64}) == ["file differs from its package: bin/xtb"]
+
+
+MACHO = b"\xcf\xfa\xed\xfe"
+
+
+def _macho(*install_names: str) -> bytes:
+    """A stand-in Mach-O file: the magic number, then the install names it loads."""
+    return MACHO + "\n".join(install_names).encode()
+
+
+@pytest.fixture
+def macos_tools(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """otool, install_name_tool and codesign, acting on stand-in Mach-O files."""
+    calls: list[list[str]] = []
+
+    def run_tool(cmd: list[str]) -> str:
+        calls.append(cmd)
+        path = Path(cmd[-1])
+        data = path.read_bytes()
+        if cmd[0] == "otool":
+            names = data[len(MACHO):].split(b"\0")[0].decode().splitlines()
+            return f"{path}:\n" + "".join(f"\t{n} (compatibility version 1.0.0, current version 1.0.0)\n" for n in names)
+        if cmd[0] == "install_name_tool":
+            old, new = cmd[2], cmd[3]
+            path.write_bytes(data.replace(old.encode(), new.encode()))
+        elif cmd[0] == "codesign":
+            path.write_bytes(data.split(b"\0")[0] + b"\0ad hoc signature")
+        return ""
+
+    monkeypatch.setattr(fe, "run_tool", run_tool)
+    return calls
+
+
+def _record(prefix: Path, name: str, paths: list[str]) -> str:
+    url = f"https://conda.anaconda.org/conda-forge/osx-arm64/{name}-1.0-b_0.conda"
+    entries = [{"_path": p, "sha256_in_prefix": fe.sha256_of(prefix / p)} for p in paths]
+    record = {"name": name, "version": "1.0", "build": "b_0", "url": url, "sha256": "a" * 64,
+              "paths_data": {"paths": entries}}
+    (prefix / "conda-meta" / f"{name}.json").write_text(json.dumps(record), encoding="utf-8")
+    return url
+
+
+def test_libraries_linking_accelerate_are_relinked_to_the_prefix_openblas(
+    tmp_path: Path, macos_tools: list[list[str]]
+) -> None:
+    prefix = tmp_path / "xtb"
+    lib = prefix / "lib"
+    for sub in ("lib", "bin", "conda-meta"):
+        (prefix / sub).mkdir(parents=True)
+    # micromamba can hard-link an installed file to its package cache, which must stay untouched.
+    cached = tmp_path / "pkgs" / "libxtb.6.dylib"
+    cached.parent.mkdir()
+    cached.write_bytes(_macho("@rpath/libxtb.6.dylib", fe.ACCELERATE, "/usr/lib/libSystem.B.dylib"))
+    os.link(cached, lib / "libxtb.6.dylib")
+    (lib / "libxtb.dylib").symlink_to("libxtb.6.dylib")  # recorded with the hash of the file it points to
+    (lib / "libdftd4.4.dylib").write_bytes(_macho("@rpath/libdftd4.4.dylib", "@rpath/liblapack.3.dylib"))
+    (lib / "libopenblas.0.dylib").write_bytes(_macho("@rpath/libopenblas.0.dylib"))
+    (lib / "liblapack.3.dylib").symlink_to("libopenblas.0.dylib")
+    (prefix / "bin" / "xtb").write_bytes(_macho("@rpath/libxtb.6.dylib"))
+    (prefix / "bin" / "xtb-env").write_text("#!/bin/sh\n", encoding="utf-8")  # not Mach-O: not inspected
+    pins = {_record(prefix, "xtb", ["lib/libxtb.6.dylib", "lib/libxtb.dylib", "bin/xtb", "bin/xtb-env"]): "a" * 64,
+            _record(prefix, "dftd4", ["lib/libdftd4.4.dylib"]): "a" * 64,
+            _record(prefix, "libopenblas", ["lib/libopenblas.0.dylib"]): "a" * 64}
+    original = cached.read_bytes()
+
+    assert fe.relink_accelerate(prefix) == ["lib/libxtb.6.dylib"]
+    assert fe.linked_libraries(lib / "libxtb.6.dylib") == [
+        "@rpath/libxtb.6.dylib", "@rpath/liblapack.3.dylib", "/usr/lib/libSystem.B.dylib"]
+    assert ["codesign", "--force", "--sign", "-", str(lib / "libxtb.6.dylib")] in macos_tools
+    assert not any(str(prefix / "bin" / "xtb-env") in cmd for cmd in macos_tools)
+    assert cached.read_bytes() == original
+    assert sorted(p.name for p in lib.iterdir()) == [
+        "libdftd4.4.dylib", "liblapack.3.dylib", "libopenblas.0.dylib", "libxtb.6.dylib", "libxtb.dylib"]
+    # The package record follows the relinked file, so the prefix still checks out, and a later
+    # change to that file is still caught.
+    assert fe.conda_prefix_problems(prefix, pins) == []
+    note = (prefix / fe.MODIFIED_NOTE).read_text(encoding="utf-8")
+    assert "- lib/libxtb.6.dylib, from conda-forge xtb 1.0 (b_0)\n" in note and fe.ACCELERATE in note
+    assert "libxtb.dylib," not in note  # the link itself was not changed
+    assert fe.relink_accelerate(prefix) == []
+    (lib / "libxtb.6.dylib").write_bytes(_macho("@rpath/libxtb.6.dylib", "@rpath/liblapack.3.dylib", "trojan"))
+    assert fe.conda_prefix_problems(prefix, pins) == ["file differs from its package: lib/libxtb.6.dylib",
+                                                      "file differs from its package: lib/libxtb.dylib"]
+
+
+def test_a_library_linking_accelerate_without_openblas_beside_it_is_refused(
+    tmp_path: Path, macos_tools: list[list[str]]
+) -> None:
+    lib = tmp_path / "xtb" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "libxtb.6.dylib").write_bytes(_macho("@rpath/libxtb.6.dylib", fe.ACCELERATE))
+    with pytest.raises(SystemExit, match="no OpenBLAS"):
+        fe.relink_accelerate(tmp_path / "xtb")
+    assert not any(cmd[0] == "install_name_tool" for cmd in macos_tools)
 
 
 def test_release_builds_cache_only_the_compiled_llama_cpp() -> None:

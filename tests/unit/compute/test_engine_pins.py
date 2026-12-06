@@ -263,12 +263,13 @@ def test_libraries_linking_accelerate_are_relinked_to_the_prefix_openblas(
     cached.parent.mkdir()
     cached.write_bytes(_macho("@rpath/libxtb.6.dylib", fe.ACCELERATE, "/usr/lib/libSystem.B.dylib"))
     os.link(cached, lib / "libxtb.6.dylib")
+    (lib / "libxtb.dylib").symlink_to("libxtb.6.dylib")  # recorded with the hash of the file it points to
     (lib / "libdftd4.4.dylib").write_bytes(_macho("@rpath/libdftd4.4.dylib", "@rpath/liblapack.3.dylib"))
     (lib / "libopenblas.0.dylib").write_bytes(_macho("@rpath/libopenblas.0.dylib"))
     (lib / "liblapack.3.dylib").symlink_to("libopenblas.0.dylib")
     (prefix / "bin" / "xtb").write_bytes(_macho("@rpath/libxtb.6.dylib"))
     (prefix / "bin" / "xtb-env").write_text("#!/bin/sh\n", encoding="utf-8")  # not Mach-O: not inspected
-    pins = {_record(prefix, "xtb", ["lib/libxtb.6.dylib", "bin/xtb", "bin/xtb-env"]): "a" * 64,
+    pins = {_record(prefix, "xtb", ["lib/libxtb.6.dylib", "lib/libxtb.dylib", "bin/xtb", "bin/xtb-env"]): "a" * 64,
             _record(prefix, "dftd4", ["lib/libdftd4.4.dylib"]): "a" * 64,
             _record(prefix, "libopenblas", ["lib/libopenblas.0.dylib"]): "a" * 64}
     original = cached.read_bytes()
@@ -280,15 +281,17 @@ def test_libraries_linking_accelerate_are_relinked_to_the_prefix_openblas(
     assert not any(str(prefix / "bin" / "xtb-env") in cmd for cmd in macos_tools)
     assert cached.read_bytes() == original
     assert sorted(p.name for p in lib.iterdir()) == [
-        "libdftd4.4.dylib", "liblapack.3.dylib", "libopenblas.0.dylib", "libxtb.6.dylib"]
+        "libdftd4.4.dylib", "liblapack.3.dylib", "libopenblas.0.dylib", "libxtb.6.dylib", "libxtb.dylib"]
     # The package record follows the relinked file, so the prefix still checks out, and a later
     # change to that file is still caught.
     assert fe.conda_prefix_problems(prefix, pins) == []
     note = (prefix / fe.MODIFIED_NOTE).read_text(encoding="utf-8")
     assert "- lib/libxtb.6.dylib, from conda-forge xtb 1.0 (b_0)\n" in note and fe.ACCELERATE in note
+    assert "libxtb.dylib," not in note  # the link itself was not changed
     assert fe.relink_accelerate(prefix) == []
     (lib / "libxtb.6.dylib").write_bytes(_macho("@rpath/libxtb.6.dylib", "@rpath/liblapack.3.dylib", "trojan"))
-    assert fe.conda_prefix_problems(prefix, pins) == ["file differs from its package: lib/libxtb.6.dylib"]
+    assert fe.conda_prefix_problems(prefix, pins) == ["file differs from its package: lib/libxtb.6.dylib",
+                                                      "file differs from its package: lib/libxtb.dylib"]
 
 
 def test_a_library_linking_accelerate_without_openblas_beside_it_is_refused(

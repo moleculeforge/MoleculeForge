@@ -323,14 +323,21 @@ def relink_accelerate(prefix: Path) -> list[str]:
         if ACCELERATE in linked_libraries(path):
             raise SystemExit(f"{path} still links Accelerate after install_name_tool")
     relinked = {p.relative_to(prefix).as_posix(): sha256_of(p) for p in targets}
+    by_file = {p.resolve(): relinked[p.relative_to(prefix).as_posix()] for p in targets}
     origins: dict[str, str] = {}
     for record_path in sorted((prefix / "conda-meta").glob("*.json")):
         record = json.loads(record_path.read_text(encoding="utf-8"))
-        entries = [e for e in record.get("paths_data", {}).get("paths", []) if e.get("_path") in relinked]
-        for entry in entries:
-            entry["sha256_in_prefix"] = relinked[entry["_path"]]
-            origins[entry["_path"]] = f"conda-forge {record['name']} {record['version']} ({record.get('build', '?')})"
-        if entries:
+        changed = False
+        for entry in record.get("paths_data", {}).get("paths", []):
+            # A relinked library, or a symbolic link to one (libxtb.dylib -> libxtb.6.dylib), whose
+            # recorded hash is that of the file it points to.
+            path = prefix / str(entry.get("_path", ""))
+            if path.is_file() and path.resolve() in by_file:
+                entry["sha256_in_prefix"] = by_file[path.resolve()]
+                changed = True
+                if entry["_path"] in relinked:
+                    origins[entry["_path"]] = f"conda-forge {record['name']} {record['version']} ({record.get('build', '?')})"
+        if changed:
             record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     if unrecorded := sorted(set(relinked) - set(origins)):
         raise SystemExit(f"relinked files that no package in {prefix} installed: {unrecorded}")

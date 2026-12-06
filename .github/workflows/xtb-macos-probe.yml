@@ -30,6 +30,13 @@ jobs:
 
       - name: Fresh fetch (relinks on Apple silicon), then a second fetch over it
         run: |
+          reuse_check() {  # a fetch over a relinked prefix must reuse it as it is
+            out=$(python3 scripts/fetch_engines.py --only xtb 2>&1)
+            echo "$out" | grep -E "creating|relinked|present|differs"
+            if ! echo "$out" | grep -q "present and matches" || echo "$out" | grep -q -E "relinked|creating"; then
+              echo "THE SECOND FETCH DID NOT REUSE THE PREFIX"; exit 1
+            fi
+          }
           case "$(uname -m)" in arm64) plat=macos-arm64 ;; *) plat=macos-x64 ;; esac
           python3 scripts/fetch_engines.py --only xtb 2>&1 | grep -E "creating|relinked|present|differs|licences for (xtb|tblite)"
           X="engines/$plat/xtb"
@@ -38,17 +45,24 @@ jobs:
           done
           cat "$X/share/licenses/MODIFIED-BY-MOLECULEFORGE.txt" 2>/dev/null || echo "(no MODIFIED note: nothing was relinked)"
           for f in "$X"/lib/libxtb.6.dylib "$X"/lib/libtblite.0.dylib; do codesign --verify --verbose "$f" || true; otool -L "$f" | grep -E "lapack|blas"; done
-          python3 scripts/fetch_engines.py --only xtb 2>&1 | grep -E "creating|relinked|present|differs"
+          reuse_check
 
       - name: A prefix installed before the fix is relinked in place, once
         run: |
+          reuse_check() {  # a fetch over a relinked prefix must reuse it as it is
+            out=$(python3 scripts/fetch_engines.py --only xtb 2>&1)
+            echo "$out" | grep -E "creating|relinked|present|differs"
+            if ! echo "$out" | grep -q "present and matches" || echo "$out" | grep -q -E "relinked|creating"; then
+              echo "THE SECOND FETCH DID NOT REUSE THE PREFIX"; exit 1
+            fi
+          }
           case "$(uname -m)" in arm64) plat=macos-arm64 subdir=osx-arm64 ;; *) plat=macos-x64 subdir=osx-64 ;; esac
           rm -rf "engines/$plat/xtb"
           MAMBA_ROOT_PREFIX="$PWD/engines/.mamba-root" engines/.tools/micromamba create --yes --quiet \
             --prefix "$PWD/engines/$plat/xtb" --file "scripts/conda-lock/xtb-$subdir.txt" > /dev/null
           cp -R "engines/$plat/xtb" xtb-accelerate
           python3 scripts/fetch_engines.py --only xtb 2>&1 | grep -E "creating|relinked|present|differs"
-          python3 scripts/fetch_engines.py --only xtb 2>&1 | grep -E "creating|relinked|present|differs"
+          reuse_check
 
       - name: Single-precision BLAS results, read as float and as double
         run: |

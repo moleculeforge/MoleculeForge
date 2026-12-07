@@ -10,10 +10,10 @@ Download from the project's **Releases** page on GitHub. Pick the file for your 
 
 | Computer | Download | After downloading |
 |---|---|---|
-| Windows 10 (1809 or later) or 11, 64-bit | `MoleculeForge_1.0.0_x64-setup.exe` (or the `.msi`) | Run it. Installs for the current user; the WebView2 runtime is included. Installing can take several minutes. |
-| Mac with Apple silicon (M1 or newer), macOS 14 or later | `MoleculeForge_1.0.0_aarch64.dmg`, in two parts | Join the parts (below), open the `.dmg`, drag MoleculeForge to Applications. |
-| Mac with an Intel processor, macOS 14 or later | `MoleculeForge_1.0.0_x64.dmg`, in two parts | As above. |
-| Linux, 64-bit (glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `MoleculeForge_1.0.0_amd64.deb` or `.AppImage`, in two parts each | Join the parts. `.deb`: `sudo apt install ./MoleculeForge_1.0.0_amd64.deb`. AppImage: make it executable and run it. |
+| Windows 10 (1809 or later) or 11, 64-bit | `MoleculeForge_1.0.1_x64-setup.exe` (or the `.msi`) | Run it. Installs for the current user; the WebView2 runtime is included. Installing can take several minutes. |
+| Mac with Apple silicon (M1 or newer), macOS 14 or later | `MoleculeForge_1.0.1_aarch64.dmg`, in two parts | Join the parts (below), open the `.dmg`, drag MoleculeForge to Applications. |
+| Mac with an Intel processor, macOS 14 or later | `MoleculeForge_1.0.1_x64.dmg`, in two parts | As above. |
+| Linux, 64-bit (glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `MoleculeForge_1.0.1_amd64.deb` or `.AppImage`, in two parts each | Join the parts. `.deb`: `sudo apt install ./MoleculeForge_1.0.1_amd64.deb`. AppImage: make it executable and run it. |
 
 Every installer contains all the calculation engines, the element and molecule data, and the AI
 model, so nothing has to be downloaded after installation and the app never goes online.
@@ -24,7 +24,7 @@ Put both parts in one folder, open Terminal there (for the Downloads folder, run
 and join them, for example:
 
 ```bash
-cat MoleculeForge_1.0.0_aarch64.dmg.part1 MoleculeForge_1.0.0_aarch64.dmg.part2 > MoleculeForge_1.0.0_aarch64.dmg
+cat MoleculeForge_1.0.1_aarch64.dmg.part1 MoleculeForge_1.0.1_aarch64.dmg.part2 > MoleculeForge_1.0.1_aarch64.dmg
 ```
 
 The release notes list the exact command for each file and a `SHA256SUMS.txt` to check the result.

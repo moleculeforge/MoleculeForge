@@ -1,0 +1,309 @@
+"""Molecule, SCF and correlated energies with Gaussian's defaults (runs in the worker process).
+
+The functions here import PySCF lazily: the sidecar imports this module only to describe the catalogue,
+and the calculations run in a spawned worker process.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from . import catalog
+from . import dispersion as _disp
+
+# CODATA 2010, the constants Gaussian 16 uses (and PySCF's bohr): P. J. Mohr, B. N. Taylor and D. B.
+# Newell, J. Phys. Chem. Ref. Data 41, 043109 (2012).
+BOHR = 0.52917721092  # Å
+HARTREE_EV = 27.21138503
+HARTREE_KCAL = 627.5094743
+DEBYE_AU = 0.3934302865  # 1 D in e·bohr
+
+
+class QcError(Exception):
+    """A calculation that cannot be done as asked, with a message for the user."""
+
+
+@dataclass
+class Settings:
+    method: catalog.Method
+    basis: catalog.Basis
+    charge: int = 0
+    multiplicity: int = 1
+    reference: str = "auto"  # auto | restricted | unrestricted | restricted-open
+    grid: str = "ultrafine"
+    scf: str = "tight"
+    dispersion: str = "none"  # none | gd3 | gd3bj (GD2 and ωB97X-D's term come with their methods)
+    solvent_model: str = "none"  # none | pcm | cpcm | smd
+    solvent: str = "water"
+    frozen_core: bool = True
+    stable: bool = True
+    max_memory: int = 4000  # MB
+
+    @classmethod
+    def from_payload(cls, p: dict[str, Any]) -> Settings:
+        return cls(method=catalog.method(p["method"]), basis=catalog.basis(p["basis"]), charge=int(p.get("charge", 0)),
+                   multiplicity=int(p.get("multiplicity", 1)), reference=p.get("reference", "auto"),
+                   grid=p.get("grid", "ultrafine"), scf=p.get("scf", "tight"), dispersion=p.get("dispersion", "none"),
+                   solvent_model=p.get("solventModel", "none"), solvent=p.get("solvent", "water"),
+                   frozen_core=bool(p.get("frozenCore", True)), stable=bool(p.get("stable", True)),
+                   max_memory=int(p.get("maxMemoryMb", 4000)))
+
+    @property
+    def open_shell(self) -> bool:
+        return self.multiplicity > 1
+
+    @property
+    def unrestricted(self) -> bool:
+        if self.reference == "unrestricted":
+            return True
+        if self.reference in ("restricted", "restricted-open"):
+            return False
+        return self.open_shell
+
+    def dispersion_parameters(self) -> _disp.Parameters | None:
+        return _disp.for_method(self.dispersion, self.method.d3, self.method.builtin_dispersion)
+
+    def label(self) -> str:
+        """Gaussian-style level of theory, e.g. "UB3LYP-D3BJ/6-31G(d) SCRF(SMD, water)"."""
+        m = self.method
+        prefix = ""
+        if m.family != "wavefunction" or m.keyword != "HF":
+            prefix = "U" if self.unrestricted else ("RO" if self.reference == "restricted-open" else "R")
+        name = prefix + m.keyword if m.family not in ("wavefunction",) else m.keyword
+        if self.dispersion == "gd3":
+            name += "-D3"
+        elif self.dispersion == "gd3bj":
+            name += "-D3BJ"
+        text = f"{name}/{self.basis.keyword}"
+        if self.solvent_model != "none":
+            text += f" SCRF({self.solvent_model.upper()}, {self.solvent})"
+        return text
+
+
+# Elements that take the basis set's effective core potential.
+def _ecp_elements(basis: catalog.Basis, charges: list[int]) -> set[int]:
+    if not basis.ecp:
+        return set()
+    lowest = 11 if basis.ecp == "lanl2dz" else 37
+    return {z for z in charges if z >= lowest}
+
+
+def build_mol(symbols: list[str], coords_angstrom: np.ndarray[Any, Any], s: Settings) -> Any:
+    from pyscf import gto
+    from pyscf.data import elements as pel
+
+    charges = [pel.charge(sym) for sym in symbols]
+    ecp_z = _ecp_elements(s.basis, charges)
+    ecp = {pel.ELEMENTS[z]: s.basis.ecp for z in ecp_z} if ecp_z else {}
+    try:
+        mol = gto.M(atom=[(sym, tuple(float(v) for v in xyz)) for sym, xyz in zip(symbols, coords_angstrom, strict=True)],
+                    unit="Angstrom", basis=s.basis.pyscf, ecp=ecp, cart=s.basis.cartesian, charge=s.charge,
+                    spin=s.multiplicity - 1, verbose=0, max_memory=s.max_memory)
+    except RuntimeError as exc:  # odd electron count for the multiplicity
+        raise QcError(f"charge {s.charge} and multiplicity {s.multiplicity} do not fit this molecule: {exc}") from None
+    except Exception as exc:  # BasisNotFoundError and friends
+        missing = sorted({sym for sym in symbols if not _has_basis(sym, s.basis)})
+        if missing:
+            raise QcError(f"{s.basis.keyword} has no functions for {', '.join(missing)}; choose a def2 basis set "
+                          "or LANL2DZ for heavier elements") from None
+        raise QcError(f"could not build the molecule: {exc}") from None
+    return mol
+
+
+def _has_basis(symbol: str, basis: catalog.Basis) -> bool:
+    from pyscf import gto
+
+    try:
+        return bool(gto.basis.load(basis.pyscf, symbol))
+    except Exception:
+        return False
+
+
+def make_scf(mol: Any, s: Settings) -> Any:
+    """The SCF object (not yet run) with Gaussian's grid, convergence and solvation settings."""
+    from pyscf import dft, scf
+
+    m = s.method
+    restricted_open = s.reference == "restricted-open" and s.open_shell
+    if m.xc is None:
+        mf = scf.ROHF(mol) if restricted_open else scf.UHF(mol) if s.unrestricted else scf.RHF(mol)
+    else:
+        mf = dft.ROKS(mol) if restricted_open else dft.UKS(mol) if s.unrestricted else dft.RKS(mol)
+        mf.xc = m.xc
+        mf.grids.atom_grid = catalog.GRIDS[s.grid]
+    mf.conv_tol, mf.conv_tol_grad = catalog.SCF_CONV[s.scf]
+    mf.max_cycle = 256
+    mf.diis_space = 12
+    mf.max_memory = s.max_memory
+    if s.solvent_model in ("pcm", "cpcm"):
+        from pyscf.data import radii
+
+        solvent = catalog.solvent(s.solvent)
+        mf = mf.PCM()
+        mf.with_solvent.method = "IEF-PCM" if s.solvent_model == "pcm" else "C-PCM"
+        mf.with_solvent.eps = solvent.epsilon
+        # Gaussian's cavity: UFF radii scaled by 1.1.
+        mf.with_solvent.radii_table = 1.1 * radii.UFF
+    elif s.solvent_model == "smd":
+        solvent = catalog.solvent(s.solvent)
+        mf = mf.SMD()
+        mf.with_solvent.solvent = solvent.name
+    return mf
+
+
+def run_scf(mf: Any, dm0: Any = None, *, stable: bool = False, log: Any = None) -> Any:
+    """Converge the SCF, trying harder when DIIS stalls, then (optionally) make sure the solution is a
+    minimum rather than a saddle point of the energy (Gaussian's Stable=Opt)."""
+    mf.kernel(dm0=dm0)
+    if not mf.converged:
+        if log:
+            log("SCF did not converge with DIIS; retrying with level shifting and damping")
+        dm = mf.make_rdm1()
+        mf.level_shift, mf.damp = 0.3, 0.3
+        mf.kernel(dm0=dm)
+        mf.level_shift, mf.damp = 0.0, 0.0
+        if not mf.converged:
+            if log:
+                log("retrying with second-order SCF (Newton)")
+            newton = mf.newton()
+            newton.kernel(dm0=mf.make_rdm1())
+            mf.mo_coeff, mf.mo_energy, mf.mo_occ = newton.mo_coeff, newton.mo_energy, newton.mo_occ
+            mf.e_tot, mf.converged = newton.e_tot, newton.converged
+    if stable and mf.converged:
+        for _ in range(3):
+            try:
+                mo, _, is_stable, _ = mf.stability(return_status=True)
+            except Exception:  # some solvent/ROHF combinations have no stability analysis
+                break
+            if is_stable:
+                break
+            if log:
+                log("SCF solution was unstable; following the instability to a lower solution")
+            mf.kernel(dm0=mf.make_rdm1(mo, mf.mo_occ))
+    return mf
+
+
+def frozen_orbitals(mol: Any, s: Settings) -> int:
+    """Gaussian's frozen core (FC), less the orbitals an ECP already removes."""
+    if not s.frozen_core:
+        return 0
+    n = catalog.gaussian_frozen_core([int(z) for z in mol.atom_charges()])
+    if mol.has_ecp():
+        # atom_charges() are effective charges with an ECP; count from the full nuclear charges.
+        from pyscf.data import elements as pel
+
+        full = [pel.charge(mol.atom_pure_symbol(i)) for i in range(mol.natm)]
+        n = catalog.gaussian_frozen_core(full) - sum(mol.atom_nelec_core(i) for i in range(mol.natm)) // 2
+    return max(0, n)
+
+
+@dataclass
+class Energies:
+    scf: float
+    dispersion: float = 0.0
+    correlation: float = 0.0
+    correlation_label: str = ""
+    triples: float = 0.0
+    corr_object: Any = None
+
+    @property
+    def total(self) -> float:
+        return self.scf + self.dispersion + self.correlation + self.triples
+
+
+def correlated(mf: Any, s: Settings, log: Any = None) -> Energies:
+    """The method's energy on top of a converged SCF: dispersion, MP2 share, MP2/CISD/CCSD/CCSD(T)."""
+    from pyscf import cc, ci, mp
+
+    mol = mf.mol
+    out = Energies(scf=float(mf.e_tot))
+    disp = s.dispersion_parameters()
+    if disp is not None:
+        out.dispersion = _disp.energy_gradient([int(z) for z in _nuclear_charges(mol)], mol.atom_coords(), disp)[0]
+    m = s.method
+    nfc = frozen_orbitals(mol, s)
+    frozen = nfc or None
+    if m.mp2_fraction:
+        pt = mp.MP2(mf, frozen=frozen)
+        e_corr = pt.kernel()[0]
+        out.correlation = m.mp2_fraction * float(e_corr)
+        out.correlation_label = f"{m.mp2_fraction:g} × MP2 correlation (Kohn–Sham orbitals)"
+        out.corr_object = pt
+    elif m.keyword == "MP2":
+        pt = mp.MP2(mf, frozen=frozen)
+        out.correlation = float(pt.kernel()[0])
+        out.correlation_label = "MP2 correlation"
+        out.corr_object = pt
+    elif m.keyword == "CISD":
+        cisd = ci.CISD(mf, frozen=frozen)
+        cisd.conv_tol = 1e-10
+        cisd.kernel()
+        if not cisd.converged:
+            raise QcError("CISD did not converge")
+        out.correlation = float(cisd.e_corr)
+        out.correlation_label = "CISD correlation"
+        out.corr_object = cisd
+    elif m.keyword in ("CCSD", "CCSD(T)"):
+        ccsd = cc.CCSD(mf, frozen=frozen)
+        ccsd.conv_tol = 1e-10
+        ccsd.conv_tol_normt = 1e-8
+        ccsd.max_cycle = 200
+        if log:
+            log("CCSD iterations")
+        ccsd.kernel()
+        if not ccsd.converged:
+            raise QcError("CCSD did not converge")
+        out.correlation = float(ccsd.e_corr)
+        out.correlation_label = "CCSD correlation"
+        out.corr_object = ccsd
+        if m.keyword == "CCSD(T)":
+            if log:
+                log("(T) triples correction")
+            out.triples = float(ccsd.ccsd_t())
+    return out
+
+
+def _nuclear_charges(mol: Any) -> list[int]:
+    """Real nuclear charges (with an ECP, atom_charges() would give the effective ones)."""
+    from pyscf.data import elements as pel
+
+    return [pel.charge(mol.atom_pure_symbol(i)) for i in range(mol.natm)]
+
+
+def nuclear_charges(mol: Any) -> list[int]:
+    return _nuclear_charges(mol)
+
+
+def total_gradient(mf: Any, s: Settings, energies: Energies) -> np.ndarray[Any, Any]:
+    """Analytic gradient of the method's energy (Eh/bohr), dispersion included."""
+    m = s.method
+    if m.mp2_fraction:
+        raise QcError(f"{m.keyword} has no analytic gradient here; optimise with B3LYP-D3BJ or similar and run "
+                      f"{m.keyword} as a single point")
+    if m.keyword in ("MP2", "CISD", "CCSD"):
+        grad = energies.corr_object.nuc_grad_method().kernel()
+    elif m.keyword == "CCSD(T)":
+        if s.unrestricted:
+            from pyscf.grad import uccsd_t as grad_t
+        else:
+            from pyscf.grad import ccsd_t as grad_t
+        grad = grad_t.Gradients(energies.corr_object).kernel()
+    else:
+        grad = mf.nuc_grad_method().kernel()
+    total: np.ndarray[Any, Any] = np.asarray(grad, dtype=float)
+    disp = s.dispersion_parameters()
+    if disp is not None:
+        total = total + _disp.energy_gradient(_nuclear_charges(mf.mol), mf.mol.atom_coords(), disp)[1]
+    return total
+
+
+def spin_contamination(mf: Any) -> tuple[float, float] | None:
+    """<S²> and the exact S(S+1) for unrestricted references."""
+    if not hasattr(mf, "spin_square") or np.asarray(mf.mo_occ).ndim != 2:
+        return None
+    s2, _ = mf.spin_square()
+    s = mf.mol.spin / 2
+    return float(s2), s * (s + 1)

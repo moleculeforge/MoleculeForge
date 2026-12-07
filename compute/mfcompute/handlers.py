@@ -23,6 +23,10 @@ from .models import (
     MinimizeParams,
     MoleculeParams,
     PropertiesParams,
+    QcExportParams,
+    QcImportParams,
+    QcRunParams,
+    QcVolumeParams,
     RelaxParams,
     RepairParams,
     ReportExportParams,
@@ -318,3 +322,68 @@ def ai_configure(params: AiConfigParams, ctx: JobContext) -> dict[str, Any]:
     from .ai import llm
 
     return llm.configure(params)
+
+
+# ---------------------------------------------------------------------------
+# Quantum workspace
+# ---------------------------------------------------------------------------
+
+
+def _qc_request(params: QcRunParams | QcExportParams) -> dict[str, Any]:
+    return {"symbols": [a.el for a in params.molecule.atoms],
+            "coordinates": [[a.x, a.y, a.z] for a in params.molecule.atoms],
+            "settings": params.settings.model_dump(), "task": params.task.model_dump(exclude_none=True)}
+
+
+@method("qc.catalog", kind="interactive")
+def qc_catalog(params: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
+    """Methods, basis sets, solvents and grids of the Quantum workspace (Gaussian keywords)."""
+    from .qc import catalog, engine
+
+    return {**catalog.as_json(), "available": engine.available()}
+
+
+@method("qc.run", QcRunParams, kind="job")
+def qc_run(params: QcRunParams, ctx: JobContext) -> dict[str, Any]:
+    """Run a quantum-chemistry calculation (energy, optimisation, TS, IRC, scan; frequencies, NMR, ...)."""
+    from .qc import engine
+
+    request = _qc_request(params)
+    request["threads"] = params.threads
+    request["keepWavefunction"] = params.keepWavefunction
+    return engine.run(request, ctx)
+
+
+@method("qc.volume", QcVolumeParams, kind="job")
+def qc_volume(params: QcVolumeParams, ctx: JobContext) -> dict[str, Any]:
+    """An orbital, the electron density or the electrostatic potential of a finished calculation on a grid."""
+    from .qc import engine
+
+    return engine.volume(params.model_dump(exclude={"jobId"}), ctx)
+
+
+@method("qc.exportInput", QcExportParams)
+def qc_export_input(params: QcExportParams, ctx: JobContext) -> dict[str, Any]:
+    """A Gaussian 16 input file (.gjf) that reproduces this calculation."""
+    from .qc import gaussian_io
+    from .qc.scf import Settings
+
+    request = _qc_request(params)
+    try:
+        text = gaussian_io.write_input(request["symbols"], request["coordinates"], Settings.from_payload(request["settings"]),
+                                       request["task"], title=params.title or params.molecule.name,
+                                       processors=params.processors, memory_mb=params.memoryMb)
+    except ValueError as exc:
+        raise RpcError(CHEMISTRY_ERROR, str(exc)) from None
+    return {"text": text, "route": text.split("\n\n", 1)[0].splitlines()[-1]}
+
+
+@method("qc.importOutput", QcImportParams, kind="job")
+def qc_import_output(params: QcImportParams, ctx: JobContext) -> dict[str, Any]:
+    """Read the results in a Gaussian (or ORCA, Q-Chem, NWChem, Psi4, ...) output file."""
+    from .qc import gaussian_io
+
+    try:
+        return gaussian_io.read_output(params.text, params.name)
+    except ValueError as exc:
+        raise RpcError(CHEMISTRY_ERROR, str(exc)) from None

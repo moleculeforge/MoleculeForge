@@ -14,9 +14,12 @@ dependencies = [
     # imported on an Intel Mac; 8.6.0 is the newest release with a working Intel-Mac wheel.
     "openmm==8.6.1; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     "openmm==8.6.0; sys_platform == 'darwin' and platform_machine == 'x86_64'",
-    # PySCF (and its PyBerny optimiser) are not published for Windows; DFT is reported unavailable there.
-    # 2.15.0 rather than 2.15.1: the patch release ships no Apple-silicon wheel.
-    "pyscf==2.15.0; sys_platform != 'win32'",
+    # Quantum chemistry. 2.15.0 rather than 2.15.1: the patch release ships no Apple-silicon wheel.
+    "pyscf==2.15.0",
+    # Geometry optimisation, transition states, IRC and constrained scans (BSD-3-Clause).
+    "geometric==1.1.1",
+    # Reading output files of other quantum-chemistry programs (Gaussian, ORCA, ...) (BSD-3-Clause).
+    "cclib==1.8.1",
     "numpy>=2.1,<3",
     "scipy>=1.14,<2",
     "pydantic>=2.10,<3",
@@ -25,7 +28,7 @@ dependencies = [
     "meeko==0.8.0",
     "gemmi>=0.7,<0.8",
     "uharfbuzz>=0.50",
-    "pyberny>=0.6.3; sys_platform != 'win32'",
+    "pyberny>=0.6.3",
 ]
 
 [dependency-groups]
@@ -73,7 +76,8 @@ exclude = ["build/", "dist/"]
 # most descriptor functions): treated as untyped at the boundary; our own code stays strict.
 module = ["rdkit", "rdkit.*", "openmm", "openmm.*", "pyscf", "pyscf.*", "scipy", "scipy.*", "meeko", "meeko.*",
           "reportlab", "reportlab.*", "psutil", "psutil.*", "mendeleev", "mendeleev.*", "gemmi", "gemmi.*",
-          "berny", "berny.*", "molsym", "molsym.*", "uharfbuzz"]
+          "berny", "berny.*", "molsym", "molsym.*", "uharfbuzz", "geometric", "geometric.*",
+          "cclib", "cclib.*", "h5py", "h5py.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 

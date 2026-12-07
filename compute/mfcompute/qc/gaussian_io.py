@@ -1,0 +1,317 @@
+"""Gaussian input files that reproduce a MoleculeForge calculation, and results read back from the output
+of Gaussian and other programs (with cclib: N. M. O'Boyle, A. L. Tenderholt and K. M. Langner,
+J. Comput. Chem. 29, 839 (2008)).
+
+The route states every setting that decides the numbers (basis-function type, grid, SCF convergence,
+dispersion, frozen core, cavity), so the same calculation in Gaussian 16 gives the same energy.
+"""
+
+from __future__ import annotations
+
+import io
+import math
+from typing import Any
+
+from . import catalog
+from .scf import HARTREE_EV, Settings
+
+_GRID = {"fine": "Int=FineGrid", "ultrafine": "Int=UltraFine", "superfine": "Int=SuperFineGrid"}
+_SCF = {"tight": "SCF=Tight", "verytight": "SCF=VeryTight"}
+_OPT = {"loose": "Loose", "normal": "", "tight": "Tight", "verytight": "VeryTight"}
+_ICONS = {"distance": "B", "angle": "A", "dihedral": "D", "xyz": "X"}
+
+
+def route(s: Settings, task: dict[str, Any]) -> str:
+    m = s.method
+    keyword = m.keyword
+    if m.family == "wavefunction" and keyword != "HF":
+        if not s.frozen_core:
+            keyword += "(Full)"
+        if s.unrestricted:
+            keyword = "U" + keyword
+        elif s.reference == "restricted-open":
+            keyword = "RO" + keyword
+    elif s.reference == "restricted-open":
+        keyword = "RO" + keyword
+    elif s.unrestricted and not s.open_shell:
+        keyword = "U" + keyword  # Gaussian uses U automatically for open shells
+    if m.mp2_fraction and not s.frozen_core:
+        keyword += "(Full)"
+    parts = [f"#P {keyword}/{gaussian_basis_keyword(s.basis)}"]
+    kind = task.get("type", "energy")
+    opt = task.get("optimization") or {}
+    if kind in ("opt", "ts", "scan"):
+        options = []
+        if kind == "ts":
+            options += ["TS", "CalcFC", "NoEigenTest"]
+        elif opt.get("calcfc"):
+            options.append("CalcFC")
+        if kind == "scan" or opt.get("frozen"):
+            options.append("ModRedundant")
+        if _OPT.get(str(opt.get("convergence", "normal"))):
+            options.append(_OPT[str(opt.get("convergence", "normal"))])
+        max_steps = int(opt.get("maxSteps", 100))
+        if max_steps != 100:
+            options.append(f"MaxCycles={max_steps}")
+        parts.append("Opt" + (f"=({','.join(options)})" if options else ""))
+    elif kind == "irc":
+        irc = task.get("irc") or {}
+        options = ["CalcFC", f"MaxPoints={int(irc.get('maxPoints', 30))}",
+                   f"StepSize={max(1, round(float(irc.get('stepSize', 0.1)) * 100))}"]
+        direction = irc.get("direction", "both")
+        if direction in ("forward", "backward"):
+            options.append(direction.capitalize())
+        parts.append(f"IRC=({','.join(options)})")
+    if task.get("frequencies"):
+        parts.append("Freq=Raman" if task.get("raman") else "Freq")
+    if task.get("nmr"):
+        parts.append("NMR=GIAO")
+    td = task.get("excitedStates")
+    if td:
+        options = [f"NStates={int(td.get('states', 10))}"]
+        if td.get("triplets"):
+            options.append("Triplets")
+        parts.append(("TDA" if td.get("tda") else "TD") + f"=({','.join(options)})")
+    pops = [p for p in task.get("population", []) if p in ("npa", "chelpg", "mk")]
+    if pops:
+        names = {"npa": "NPA", "chelpg": "CHelpG", "mk": "MK"}
+        parts.append(f"Pop=({','.join(names[p] for p in pops)})" if len(pops) > 1 else f"Pop={names[pops[0]]}")
+    if task.get("polarizability"):
+        parts.append("Polar")
+    if s.dispersion == "gd3":
+        parts.append("EmpiricalDispersion=GD3")
+    elif s.dispersion == "gd3bj":
+        parts.append("EmpiricalDispersion=GD3BJ")
+    if s.solvent_model != "none":
+        solvent = catalog.solvent(s.solvent)
+        model = {"pcm": "PCM", "cpcm": "CPCM", "smd": "SMD"}[s.solvent_model]
+        name = solvent.gaussian or "Generic,Read"
+        parts.append(f"SCRF=({model},Solvent={name})")
+    parts += [_GRID[s.grid], _SCF[s.scf], "6D 10F" if s.basis.cartesian else "5D 7F"]
+    return " ".join(parts)
+
+
+# Gaussian's own names where they differ from the usual spelling; the diffuse def2 sets are not built
+# into Gaussian 16 and are written out in full (Gen).
+_GAUSSIAN_BASIS = {"def2-SVP": "Def2SVP", "def2-TZVP": "Def2TZVP", "def2-TZVPP": "Def2TZVPP", "def2-QZVP": "Def2QZVP",
+                   "def2-QZVPP": "Def2QZVPP", "def2-SVPD": "Gen", "def2-TZVPD": "Gen"}
+
+
+def gaussian_basis_keyword(basis: catalog.Basis) -> str:
+    return _GAUSSIAN_BASIS.get(basis.keyword, basis.keyword)
+
+
+def _gen_basis(symbols: list[str], basis: catalog.Basis) -> str:
+    """The basis set in Gaussian's format for the elements present (PySCF's copy of the published set)."""
+    from pyscf import gto
+
+    out = io.StringIO()
+    for sym in dict.fromkeys(symbols):
+        out.write(f"{sym} 0\n")
+        for shell in gto.basis.load(basis.pyscf, sym):
+            ang = shell[0]
+            rows = shell[1:]
+            ncontr = len(rows[0]) - 1
+            for c in range(ncontr):
+                prims = [(row[0], row[1 + c]) for row in rows if row[1 + c] != 0.0]
+                out.write(f"{'SPDFGHI'[ang]} {len(prims)} 1.00\n")
+                for exp, coef in prims:
+                    out.write(f"  {exp:.10E} {coef:.10E}\n".replace("E", "D"))
+        out.write("****\n")
+    return out.getvalue()
+
+
+def write_input(symbols: list[str], coords_angstrom: list[list[float]], s: Settings, task: dict[str, Any], *,
+                title: str = "", processors: int | None = None, memory_mb: int | None = None,
+                checkpoint: str | None = None) -> str:
+    out = io.StringIO()
+    if checkpoint:
+        out.write(f"%chk={checkpoint}\n")
+    if processors:
+        out.write(f"%nprocshared={int(processors)}\n")
+    if memory_mb:
+        out.write(f"%mem={int(memory_mb)}MB\n")
+    out.write(route(s, task) + "\n\n")
+    clean_title = " ".join((title or "MoleculeForge calculation").split())[:200] or "MoleculeForge calculation"
+    out.write(f"{clean_title}\n\n")
+    out.write(f"{s.charge} {s.multiplicity}\n")
+    for sym, (x, y, z) in zip(symbols, coords_angstrom, strict=True):
+        out.write(f" {sym:<2} {x:16.8f} {y:16.8f} {z:16.8f}\n")
+    out.write("\n")
+    modredundant = _modredundant(task)
+    if modredundant:
+        out.write(modredundant + "\n")
+    if gaussian_basis_keyword(s.basis) == "Gen":
+        heavy = sorted({sym for sym in symbols if _z(sym) >= 37})
+        if heavy:
+            raise ValueError(f"{s.basis.keyword} needs an effective core potential for {', '.join(heavy)}; Gaussian "
+                             "has no built-in copy of this basis set, so export with def2-TZVP or LANL2DZ instead")
+        out.write(_gen_basis(symbols, s.basis) + "\n")
+    if s.solvent_model != "none" and not catalog.solvent(s.solvent).gaussian:
+        solvent = catalog.solvent(s.solvent)
+        out.write(f"stoichiometry=Generic\neps={solvent.epsilon:.4f}\n")
+        if s.solvent_model == "smd" and len(solvent.descriptors) >= 7:
+            n, alpha, beta, gamma, _eps, phi, psi = solvent.descriptors[:7]
+            out.write(f"epsinf={n * n:.4f}\nHbondAcidity={alpha:.4f}\nHbondBasicity={beta:.4f}\n"
+                      f"SurfaceTensionAtInterface={gamma:.4f}\nCarbonAromaticity={phi:.4f}\n"
+                      f"ElectronegativeHalogenicity={psi:.4f}\n")
+        out.write("\n")
+    return out.getvalue()
+
+
+def _modredundant(task: dict[str, Any]) -> str:
+    lines = []
+    opt = task.get("optimization") or {}
+    for item in opt.get("frozen") or []:
+        lines.append(f"{_ICONS[item['type']]} {' '.join(str(int(a)) for a in item['atoms'])} F")
+    scan = task.get("scan")
+    if task.get("type") == "scan" and scan:
+        coord = scan["coordinate"]
+        steps = int(scan["steps"])
+        size = (float(scan["stop"]) - float(scan["start"])) / steps
+        lines.append(f"{_ICONS[coord['type']]} {' '.join(str(int(a)) for a in coord['atoms'])} S {steps} {size:.6f}")
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+# -- reading output files --------------------------------------------------------------------------
+
+_HARTREE_PER_EV = 1.0 / HARTREE_EV
+
+
+def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
+    """Results from the output of Gaussian, ORCA, Q-Chem, NWChem, Psi4, Turbomole, GAMESS, Molpro, ...
+    in the shape of a MoleculeForge result (energies in hartree, lengths in Å)."""
+    import logging
+
+    import cclib
+
+    stream = io.StringIO(text)
+    stream.name = name  # cclib names the file in its messages
+    try:
+        parser = cclib.io.ccopen(stream, loglevel=logging.ERROR)
+    except Exception as exc:
+        raise ValueError(f"could not read this file: {exc}") from None
+    if parser is None:
+        raise ValueError("this file is not the output of a quantum-chemistry program that MoleculeForge can read")
+    try:
+        data = parser.parse()
+    except Exception as exc:
+        raise ValueError(f"could not read this file: {exc}") from None
+    if not hasattr(data, "atomnos") or not hasattr(data, "atomcoords"):
+        raise ValueError("the file holds no molecular structure")
+    from pyscf.data import elements
+
+    symbols = [elements.ELEMENTS[int(z)] for z in data.atomnos]
+    coords = [[float(v) for v in xyz] for xyz in data.atomcoords[-1]]
+    meta = getattr(data, "metadata", {}) or {}
+    out: dict[str, Any] = {
+        "program": f"{meta.get('package', 'unknown')} {meta.get('package_version', '')}".strip(),
+        "level": "/".join(str(v) for v in (meta.get("functional") or meta.get("methods", [""])[-1:] or [""]) if v)
+                 + (f"/{meta['basis_set']}" if meta.get("basis_set") else ""),
+        "symbols": symbols, "coordinates": coords, "imported": True,
+        "charge": int(getattr(data, "charge", 0)), "multiplicity": int(getattr(data, "mult", 1)),
+        "warnings": [],
+    }
+    if hasattr(data, "scfenergies") and len(data.scfenergies):
+        total = float(data.scfenergies[-1]) * _HARTREE_PER_EV
+        for attr in ("ccenergies", "mpenergies"):
+            values = getattr(data, attr, None)
+            if values is not None and len(values):
+                last = values[-1]
+                total = float(last[-1] if hasattr(last, "__len__") else last) * _HARTREE_PER_EV
+        out["energy"] = {"total": total, "scf": float(data.scfenergies[-1]) * _HARTREE_PER_EV}
+    if hasattr(data, "atomcoords") and len(data.atomcoords) > 1:
+        energies = [float(e) * _HARTREE_PER_EV for e in getattr(data, "scfenergies", [])]
+        out["optimization"] = {"kind": "minimum", "converged": bool(getattr(data, "optdone", False)),
+                               "steps": len(data.atomcoords),
+                               "coordinates": [[[float(v) for v in xyz] for xyz in frame] for frame in data.atomcoords],
+                               "energies": energies}
+    if hasattr(data, "moenergies"):
+        homos = list(getattr(data, "homos", []))
+        sets = []
+        for s, energies in enumerate(data.moenergies):
+            e = [float(v) * _HARTREE_PER_EV for v in energies]
+            homo = int(homos[s]) if s < len(homos) else None
+            occ = [1.0 if homo is not None and i <= homo else 0.0 for i in range(len(e))]
+            entry: dict[str, Any] = {"energies": e, "occupations": occ, "homo": homo,
+                                     "lumo": homo + 1 if homo is not None and homo + 1 < len(e) else None}
+            if entry["lumo"] is not None and homo is not None:
+                entry["gapEv"] = (e[entry["lumo"]] - e[homo]) * HARTREE_EV
+            sets.append(entry)
+        if len(sets) == 2:
+            out["orbitals"] = {"unrestricted": True, "alpha": sets[0], "beta": sets[1]}
+        elif sets:
+            sets[0]["occupations"] = [2.0 * o for o in sets[0]["occupations"]]
+            out["orbitals"] = {"unrestricted": False, **sets[0]}
+    if hasattr(data, "vibfreqs"):
+        n = len(data.vibfreqs)
+        vib: dict[str, Any] = {"frequencies": [float(f) for f in data.vibfreqs],
+                               "imaginary": int(sum(1 for f in data.vibfreqs if f < 0))}
+        if hasattr(data, "vibirs"):
+            vib["ir"] = [float(v) for v in data.vibirs]
+        if hasattr(data, "vibramans"):
+            vib["raman"] = [float(v) for v in data.vibramans]
+        if hasattr(data, "vibdisps"):
+            vib["displacements"] = [[[float(v) for v in atom] for atom in mode] for mode in data.vibdisps]
+        if hasattr(data, "vibrmasses"):
+            vib["reducedMasses"] = [float(v) for v in data.vibrmasses]
+        if hasattr(data, "vibfconsts"):
+            vib["forceConstants"] = [float(v) for v in data.vibfconsts]
+        if n:
+            out["vibrations"] = vib
+    thermo = {}
+    for attr, key in (("zpve", "zeroPointCorrection"), ("enthalpy", "sumEnthalpy"), ("freeenergy", "sumGibbs"),
+                      ("temperature", "temperature"), ("pressure", "pressure")):
+        if hasattr(data, attr):
+            thermo[key] = float(getattr(data, attr))
+    if thermo:
+        out["thermochemistry"] = thermo
+    if hasattr(data, "etenergies"):
+        states = []
+        sym = list(getattr(data, "etsyms", []))
+        oscs = list(getattr(data, "etoscs", []))
+        for i, wavenumber in enumerate(data.etenergies):
+            ev = float(wavenumber) / 8065.54393734921  # cm⁻¹ -> eV (CODATA 2010)
+            st: dict[str, Any] = {"energyEv": ev, "wavelengthNm": 1e7 / float(wavenumber) if wavenumber else None,
+                                  "oscillator": float(oscs[i]) if i < len(oscs) else 0.0,
+                                  "label": str(sym[i]) if i < len(sym) else ""}
+            secs = getattr(data, "etsecs", None)
+            if secs is not None and i < len(secs):
+                st["transitions"] = [{"from": int(a[0]) + 1, "to": int(b[0]) + 1, "spin": "B" if a[1] else "",
+                                      "coefficient": float(c), "deexcitation": False} for a, b, c in secs[i]]
+            states.append(st)
+        out["excitedStates"] = states
+    charges = getattr(data, "atomcharges", None) or {}
+    names = {"mulliken": "mulliken", "lowdin": "lowdin", "natural": "npa", "chelpg": "chelpg", "merz-kollman": "mk",
+             "hirshfeld": "hirshfeld", "cm5": "cm5"}
+    out_charges: dict[str, Any] = {}
+    for key, raw in charges.items():
+        k = names.get(str(key).lower(), str(key).lower())
+        values = [float(v) for v in raw]
+        out_charges[k] = {"charges": values} if k in ("chelpg", "mk") else values
+    if out_charges:
+        out["charges"] = out_charges
+    moments = getattr(data, "moments", None)
+    if moments is not None and len(moments) > 1:
+        dip = [float(v) for v in moments[1]]
+        out["multipoles"] = {"dipole": dip, "dipoleTotal": math.sqrt(sum(v * v for v in dip))}
+    nmr = getattr(data, "nmrtensors", None)
+    if nmr:
+        atoms = []
+        for i, tensors in sorted(nmr.items()):
+            tensor: Any = tensors.get("total") if isinstance(tensors, dict) else None
+            if tensor is None:
+                continue
+            iso = float(sum(float(tensor[k][k]) for k in range(3)) / 3)
+            atoms.append({"atom": int(i), "symbol": symbols[int(i)], "isotropic": iso, "shift": None})
+        if atoms:
+            out["nmr"] = {"atoms": atoms, "reference": None, "method": "imported"}
+    if hasattr(data, "optdone") and hasattr(data, "atomcoords") and len(data.atomcoords) > 1 and not data.optdone:
+        out["warnings"].append("the optimisation in this file did not converge")
+    return out
+
+
+def _z(symbol: str) -> int:
+    from pyscf.data import elements
+
+    return int(elements.charge(symbol))

@@ -1,0 +1,630 @@
+"""One quantum-chemistry job, run in a spawned process (engine.py starts it and relays its messages).
+
+Messages put on the channel: ("progress", percent, text), ("log", text), ("frame", {...}),
+("result", {...}) or ("error", message, kind[, traceback]).
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import math
+import os
+import time
+import traceback
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
+
+from . import analysis, dispersion, excited, nmr, optimize, vib
+from .scf import (
+    BOHR,
+    HARTREE_EV,
+    Energies,
+    QcError,
+    Settings,
+    build_mol,
+    correlated,
+    frozen_orbitals,
+    make_scf,
+    nuclear_charges,
+    run_scf,
+    spin_contamination,
+    total_gradient,
+)
+
+AU_POL_A3 = BOHR**3
+
+
+class Reporter:
+    def __init__(self, channel: Any) -> None:
+        self.channel = channel
+        self.lines: list[str] = []
+        self.span = (0.0, 100.0)
+
+    def stage(self, start: float, end: float) -> None:
+        self.span = (start, end)
+
+    def progress(self, fraction: float, text: str) -> None:
+        a, b = self.span
+        self.channel.put(("progress", a + (b - a) * max(0.0, min(1.0, fraction)), text))
+
+    def log(self, text: str) -> None:
+        self.lines.append(text)
+        self.channel.put(("log", text))
+
+    def frame(self, data: dict[str, Any]) -> None:
+        self.channel.put(("frame", data))
+
+
+class Job:
+    def __init__(self, payload: dict[str, Any], rep: Reporter) -> None:
+        self.rep = rep
+        self.symbols = [str(s) for s in payload["symbols"]]
+        if not self.symbols:
+            raise QcError("the molecule has no atoms")
+        coords = np.asarray(payload["coordinates"], dtype=float).reshape(len(self.symbols), 3)
+        self.s = Settings.from_payload(payload["settings"])
+        task = payload.get("task") or {}
+        self.kind = str(task.get("type", "energy"))  # energy | opt | ts | irc | scan
+        self.freq = bool(task.get("frequencies", False))
+        self.raman = bool(task.get("raman", False))
+        self.nmr = bool(task.get("nmr", False))
+        self.td = task.get("excitedStates") or None
+        self.population = [str(p) for p in task.get("population", ["mulliken", "npa"])]
+        self.polar = bool(task.get("polarizability", False))
+        self.opt = task.get("optimization") or {}
+        self.irc = task.get("irc") or {}
+        self.scan = task.get("scan") or None
+        self.thermo = task.get("thermo") or {}
+        self.cache_dir = payload.get("cacheDir")
+        self.checkpoint = payload.get("checkpoint")
+        self.coords = coords / BOHR
+        self.mol0 = build_mol(self.symbols, coords, self.s)
+        self.z = nuclear_charges(self.mol0)
+        self.disp = self.s.dispersion_parameters()
+        self.dm: Any = None
+        self._grids: tuple[np.ndarray[Any, Any], Any] | None = None
+        self.last: tuple[np.ndarray[Any, Any], Any, Energies, np.ndarray[Any, Any] | None] | None = None
+        self.warnings: list[str] = []
+        self.timings: dict[str, float] = {}
+        self._validate()
+
+    # -- checks ---------------------------------------------------------------------------------
+    def _validate(self) -> None:
+        m, s = self.s.method, self.s
+        if self.kind not in ("energy", "opt", "ts", "irc", "scan"):
+            raise QcError(f"unknown job type {self.kind!r}")
+        if self.disp is not None and not dispersion.supported(self.z, self.disp.kind):
+            raise QcError(f"{dispersion.describe(self.disp)} has no parameters for one of these elements")
+        needs_gradient = self.kind != "energy" or self.freq
+        if needs_gradient and m.mp2_fraction:
+            raise QcError(f"{m.keyword} has no analytic gradient here: optimise and compute frequencies with a hybrid "
+                          f"functional such as B3LYP-D3BJ, then run {m.keyword} as a single point")
+        if self.nmr:
+            if not m.nmr:
+                raise QcError(f"GIAO NMR is available for Hartree–Fock and LDA, GGA and hybrid functionals, not {m.keyword}")
+            if s.unrestricted or s.open_shell or s.reference == "restricted-open":
+                raise QcError("GIAO NMR needs a closed-shell molecule (multiplicity 1, restricted reference)")
+            if s.solvent_model != "none":
+                raise QcError("GIAO NMR is computed in the gas phase here; turn the solvent model off")
+        if self.td:
+            if m.family == "wavefunction" and m.keyword != "HF":
+                raise QcError("excited states come from TD-DFT or TD-HF: choose Hartree–Fock or a functional")
+            if m.mp2_fraction:
+                raise QcError("excited states with double hybrids are not available; use a hybrid such as CAM-B3LYP")
+        if self.kind == "scan" and not self.scan:
+            raise QcError("a scan needs a coordinate, a start, an end and a number of steps")
+        if needs_gradient and m.family == "wavefunction" and m.keyword != "HF" and s.solvent_model != "none":
+            raise QcError(f"{m.keyword} gradients with a solvent model are not available; optimise in the gas phase "
+                          "or with a functional")
+
+    # -- energies and gradients -----------------------------------------------------------------
+    def _mol(self, coords_bohr: np.ndarray[Any, Any]) -> Any:
+        mol = self.mol0.copy()
+        mol.set_geom_(np.asarray(coords_bohr), unit="Bohr")
+        return mol
+
+    def scf(self, coords_bohr: np.ndarray[Any, Any], *, stable: bool = False,
+            field: np.ndarray[Any, Any] | None = None) -> Any:
+        mf = make_scf(self._mol(coords_bohr), self.s)
+        grids = getattr(mf, "grids", None)
+        if grids is not None and self._grids is not None and np.array_equal(self._grids[0], coords_bohr):
+            mf.grids = self._grids[1]  # same geometry: reuse the integration grid
+        if field is not None:
+            _apply_field(mf, field)
+            if self.raman:  # second differences of gradients divide by F² = 1e-6: converge tighter
+                mf.conv_tol, mf.conv_tol_grad = 1e-12, 1e-8
+        mf = run_scf(mf, self.dm, stable=stable, log=self.rep.log)
+        if grids is not None:
+            self._grids = (np.array(coords_bohr, dtype=float), mf.grids)
+        if not mf.converged:
+            raise QcError("the SCF did not converge at this geometry; check the charge and multiplicity, or try a "
+                          "different reference or a smaller basis set first")
+        if field is None:
+            self.dm = mf.make_rdm1()
+        return mf
+
+    def evaluate(self, coords_bohr: np.ndarray[Any, Any], *, gradient: bool = True, stable: bool = False,
+                 field: np.ndarray[Any, Any] | None = None) -> tuple[Any, Energies, np.ndarray[Any, Any] | None]:
+        mf = self.scf(coords_bohr, stable=stable, field=field)
+        energies = correlated(mf, self.s, self.rep.log)
+        grad = total_gradient(mf, self.s, energies) if gradient else None
+        if field is not None and grad is not None:
+            grad = grad - np.outer(np.asarray(mf.mol.atom_charges(), dtype=float), field)  # nuclei in the field
+        if field is None:
+            self.last = (np.array(coords_bohr, dtype=float), mf, energies, grad)
+        return mf, energies, grad
+
+    def energy_gradient(self, coords_bohr: np.ndarray[Any, Any]) -> tuple[float, np.ndarray[Any, Any]]:
+        _, energies, grad = self.evaluate(coords_bohr)
+        assert grad is not None
+        return energies.total, grad
+
+    def gradient(self, coords_bohr: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+        return self.energy_gradient(coords_bohr)[1]
+
+    # -- the job ------------------------------------------------------------------------------------
+    def run(self) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        mol = self.mol0
+        out: dict[str, Any] = {
+            "level": self.s.label(), "symbols": self.symbols, "charge": self.s.charge,
+            "multiplicity": self.s.multiplicity, "basisFunctions": int(mol.nao), "electrons": int(mol.nelectron),
+            "frozenCoreOrbitals": frozen_orbitals(mol, self.s) if self._correlated() else 0,
+            "dispersion": dispersion.describe(self.disp) if self.disp is not None else None,
+            "jobType": self.kind, "warnings": self.warnings,
+        }
+        self.rep.log(f"{self.s.label()}: {mol.natm} atoms, {mol.nao} basis functions, {mol.nelectron} electrons")
+        coords = self.coords
+        weights = self._weights()
+        if self.kind in ("opt", "ts"):
+            self.rep.stage(0, weights[0])
+            coords = self._optimise(out)
+        elif self.kind == "irc":
+            self.rep.stage(0, 100)
+            self._irc(out)
+            return self._finish(out, t0)
+        elif self.kind == "scan":
+            self.rep.stage(0, 100)
+            self._scan(out)
+            return self._finish(out, t0)
+        self.rep.stage(weights[0], weights[1])
+        self.rep.progress(0, "SCF")
+        tick = time.perf_counter()
+        if self.last is not None and np.allclose(self.last[0], coords, atol=1e-10, rtol=0):
+            _, mf, energies, _ = self.last
+        else:
+            mf, energies, _ = self.evaluate(coords, gradient=False, stable=self.s.stable)
+        self.timings["energy"] = time.perf_counter() - tick
+        out.update(self._summary(mf, energies, coords))
+        self.rep.progress(1, "SCF done")
+        stationary = self.kind == "energy" or out.get("optimization", {}).get("converged", False)
+        if self.freq:
+            if not stationary:
+                self.warnings.append("the optimisation did not converge, so frequencies were not computed")
+            else:
+                self.rep.stage(weights[1], weights[2])
+                tick = time.perf_counter()
+                out["vibrations"], out["thermochemistry"] = self._frequencies(mf, energies, coords)
+                self.timings["frequencies"] = time.perf_counter() - tick
+        self.rep.stage(weights[2], 100)
+        if self.nmr:
+            self.rep.progress(0.0, "NMR shielding (GIAO)")
+            tick = time.perf_counter()
+            out["nmr"] = self._nmr(mf)
+            self.timings["nmr"] = time.perf_counter() - tick
+        if self.td:
+            self.rep.progress(0.4, "Excited states")
+            tick = time.perf_counter()
+            td = self.td if isinstance(self.td, dict) else {}
+            out["excitedStates"] = excited.run(mf, int(td.get("states", 10)), bool(td.get("triplets", False)),
+                                               bool(td.get("tda", False)))
+            out["excitedStatesMethod"] = ("TDA" if td.get("tda") else "TD") + ("-HF" if self.s.method.keyword == "HF" else "-DFT")
+            self.timings["excitedStates"] = time.perf_counter() - tick
+        if self.polar:
+            self.rep.progress(0.7, "Polarisability")
+            out["polarizability"] = self._polarizability(mf, coords)
+        self.rep.progress(0.85, "Population analysis")
+        out["charges"] = self._charges(mf)
+        out["bondOrders"] = [[a, b, round(o, 4)] for a, b, o in analysis.mayer_bond_orders(mf)]
+        if self.checkpoint:
+            self._save_checkpoint(mf)
+            out["checkpoint"] = True
+        return self._finish(out, t0)
+
+    def _finish(self, out: dict[str, Any], t0: float) -> dict[str, Any]:
+        self.timings["total"] = time.perf_counter() - t0
+        out["timings"] = {k: round(v, 3) for k, v in self.timings.items()}
+        out["log"] = self.rep.lines
+        self.rep.progress(1.0, "Done")
+        return out
+
+    def _weights(self) -> tuple[float, float, float]:
+        geometry = 55.0 if self.kind in ("opt", "ts") else 0.0
+        energy = geometry + (5.0 if geometry else 15.0)
+        freq = energy + (35.0 if self.freq else 0.0)
+        return geometry, energy, min(freq, 95.0)
+
+    def _correlated(self) -> bool:
+        m = self.s.method
+        return bool(m.mp2_fraction) or (m.family == "wavefunction" and m.keyword != "HF")
+
+    # -- summary of a converged point ---------------------------------------------------------------
+    def _summary(self, mf: Any, energies: Energies, coords: np.ndarray[Any, Any]) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "coordinates": (coords * BOHR).round(8).tolist(),
+            "energy": {"total": energies.total, "scf": energies.scf, "dispersion": energies.dispersion,
+                       "correlation": energies.correlation, "triples": energies.triples,
+                       "correlationLabel": energies.correlation_label},
+            "scf": {"converged": bool(mf.converged), "cycles": int(getattr(mf, "cycles", 0) or 0)},
+            "pointGroup": vib.point_group(self.symbols, coords),
+        }
+        s2 = spin_contamination(mf)
+        if s2 is not None:
+            out["scf"]["s2"], out["scf"]["s2Exact"] = s2
+            if s2[0] - s2[1] > 0.1 * max(1.0, s2[1]):
+                self.warnings.append(f"spin contamination: <S²> = {s2[0]:.4f}, expected {s2[1]:.4f}")
+        out["orbitals"] = _orbitals(mf)
+        out["multipoles"] = analysis.multipoles(mf)
+        if self._correlated():
+            out["multipoles"]["density"] = "SCF"
+        return out
+
+    # -- geometry ---------------------------------------------------------------------------------
+    def _on_step(self, kind: str, max_steps: int) -> Callable[[np.ndarray[Any, Any], float, np.ndarray[Any, Any]], None]:
+        count = {"n": 0}
+
+        def step(xyz: np.ndarray[Any, Any], energy: float, grad: np.ndarray[Any, Any]) -> None:
+            count["n"] += 1
+            g = np.asarray(grad).ravel()
+            data = {"kind": kind, "step": count["n"], "coordinates": (xyz * BOHR).round(6).tolist(), "energy": energy,
+                    "maxForce": float(np.abs(g).max()), "rmsForce": float(np.sqrt((g**2).mean()))}
+            self.rep.frame(data)
+            self.rep.log(f"{kind} step {count['n']}: E = {energy:.10f}  max force {data['maxForce']:.2e}  RMS force "
+                         f"{data['rmsForce']:.2e}")
+            self.rep.progress(1 - math.exp(-count["n"] / max(4.0, max_steps / 6)), f"{kind} step {count['n']}")
+
+        return step
+
+    def _start_hessian(self, coords: np.ndarray[Any, Any]) -> np.ndarray[Any, Any] | None:
+        """Cartesian Hessian (3N × 3N) at the start of a TS search or IRC, when it is analytic."""
+        if not self._analytic_hessian():
+            return None
+        self.rep.log("computing the analytic Hessian at the starting geometry (CalcFC)")
+        mf, energies, _ = self.evaluate(coords, gradient=False)
+        h = self._hessian(mf, energies, coords)
+        n = len(self.symbols)
+        return np.asarray(h.transpose(0, 2, 1, 3).reshape(3 * n, 3 * n))
+
+    def _optimise(self, out: dict[str, Any]) -> np.ndarray[Any, Any]:
+        opt = self.opt
+        convergence = str(opt.get("convergence", "normal"))
+        max_steps = int(opt.get("maxSteps", 100))
+        constraints = optimize.constraint_text(opt.get("frozen"))
+        hessian = None
+        if self.kind == "ts" or opt.get("calcfc"):
+            hessian = self._start_hessian(self.coords)
+        tick = time.perf_counter()
+        path = optimize.run(self.symbols, self.coords, self.energy_gradient, kind="ts" if self.kind == "ts" else "minimum",
+                            convergence=convergence, max_steps=max_steps, hessian=hessian, constraints=constraints,
+                            on_step=self._on_step("Optimization", max_steps))
+        self.timings["optimization"] = time.perf_counter() - tick
+        info: dict[str, Any] = {"kind": "ts" if self.kind == "ts" else "minimum", "converged": path.converged,
+                                "convergence": convergence, "steps": len(path.energies)}
+        if path.converged and path.coordinates:
+            coords = path.coordinates[-1] / BOHR
+            info["energies"] = path.energies
+            info["coordinates"] = [c.round(6).tolist() for c in path.coordinates]
+        else:
+            coords = self.last[0] if self.last is not None else self.coords
+            self.warnings.append(f"the optimisation did not converge in {max_steps} steps; the last geometry is reported")
+        out["optimization"] = info
+        return coords
+
+    def _irc(self, out: dict[str, Any]) -> None:
+        irc = self.irc
+        hessian = self._start_hessian(self.coords)
+        max_points = int(irc.get("maxPoints", 30))
+        path = optimize.run(self.symbols, self.coords, self.energy_gradient, kind="irc", max_steps=max_points,
+                            hessian=hessian, irc_direction=str(irc.get("direction", "both")),
+                            irc_step=float(irc.get("stepSize", 0.1)), on_step=self._on_step("IRC", 2 * max_points))
+        if not path.coordinates:
+            raise QcError("the reaction path could not be followed from this structure; it should be a transition "
+                          "state (one imaginary frequency)")
+        m = vib.masses(self.symbols)
+        xs = [c / BOHR for c in path.coordinates]
+        ts_index = int(np.argmax(path.energies))
+        arc = [0.0]
+        for a, b in itertools.pairwise(xs):
+            arc.append(arc[-1] + float(np.sqrt((m[:, None] * (b - a) ** 2).sum())))
+        s = [v - arc[ts_index] for v in arc]
+        out["irc"] = {"energies": path.energies, "coordinates": [c.round(6).tolist() for c in path.coordinates],
+                      "reactionCoordinate": s, "converged": path.converged, "transitionStateIndex": ts_index}
+        out["coordinates"] = (self.coords * BOHR).round(8).tolist()
+        out["energy"] = {"total": float(path.energies[ts_index])}
+
+    def _scan(self, out: dict[str, Any]) -> None:
+        scan = self.scan or {}
+        coordinate = scan.get("coordinate") or {}
+        start, stop, steps = float(scan["start"]), float(scan["stop"]), int(scan["steps"])
+        if steps < 1 or steps > 200:
+            raise QcError("a scan takes between 1 and 200 steps")
+        values = [start + (stop - start) * i / steps for i in range(steps + 1)]
+        coords = self.coords
+        points = []
+        for i, value in enumerate(values):
+            self.rep.stage(100 * i / len(values), 100 * (i + 1) / len(values))
+            constraints = optimize.constraint_text(self.opt.get("frozen"), coordinate, value)
+            path = optimize.run(self.symbols, coords, self.energy_gradient, convergence=str(self.opt.get("convergence", "normal")),
+                                max_steps=int(self.opt.get("maxSteps", 100)), constraints=constraints,
+                                on_step=self._on_step(f"Scan point {i + 1}", 30))
+            if path.coordinates:
+                coords = path.coordinates[-1] / BOHR
+                energy = path.energies[-1]
+            else:
+                coords = self.last[0] if self.last is not None else coords
+                energy = float(self.last[2].total) if self.last is not None else float("nan")
+            points.append({"value": value, "energy": energy, "converged": path.converged,
+                           "coordinates": (coords * BOHR).round(6).tolist()})
+            self.rep.log(f"scan point {i + 1}/{len(values)}: {value:.4f} -> E = {energy:.10f}")
+        out["scan"] = {"coordinate": coordinate, "points": points}
+
+    # -- frequencies --------------------------------------------------------------------------------
+    def _analytic_hessian(self) -> bool:
+        m, s = self.s.method, self.s
+        return bool(m.hessian) and not self._correlated() and s.reference != "restricted-open"
+
+    def _hessian(self, mf: Any, energies: Energies, coords: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+        if self._analytic_hessian():
+            try:
+                hess = np.asarray(mf.Hessian().kernel(), dtype=float)
+                if self.disp is not None:
+                    hess = hess + dispersion.hessian(self.z, coords, self.disp)
+                return hess
+            except NotImplementedError as exc:
+                self.rep.log(f"no analytic Hessian ({exc}); using finite differences of gradients")
+        self.rep.log("Hessian by central differences of analytic gradients (Freq=Numer)")
+        n3 = 3 * len(self.symbols)
+        return vib.numerical_hessian(self.gradient, coords, step=0.005,
+                                     progress=lambda i, n: self.rep.progress(0.6 * i / n3, f"Hessian {i}/{n}"))
+
+    def gradient_in_field(self, coords: np.ndarray[Any, Any], field: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+        _, _, grad = self.evaluate(coords, field=field)
+        assert grad is not None
+        return grad
+
+    def _frequencies(self, mf: Any, energies: Energies, coords: np.ndarray[Any, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        self.rep.progress(0.0, "Hessian")
+        hess = self._hessian(mf, energies, coords)
+        self.dm = mf.make_rdm1()
+        m = vib.masses(self.symbols)
+        modes = vib.harmonic(hess, coords, m)
+        self.rep.progress(0.6, "Dipole and polarisability derivatives")
+        apt, dalpha = vib.field_gradients(lambda f: self.gradient_in_field(coords, f), self.raman,
+                                          progress=lambda i, n: self.rep.progress(0.6 + 0.4 * i / n, f"field {i}/{n}"))
+        inten = vib.intensities(modes["cartesian"], apt, dalpha)
+        freqs = modes["frequencies"]
+        mu = modes["reducedMasses"]
+        # force constants in mdyn/Å, as Gaussian prints them: k = 4π²c²ν²μ
+        k = 4 * math.pi**2 * (vib.C_CM * freqs) ** 2 * mu * vib.AMU * 1e-2 * np.sign(freqs)
+        out = {"frequencies": freqs.tolist(), "reducedMasses": mu.tolist(), "forceConstants": k.tolist(),
+               "ir": inten["ir"].tolist(), "displacements": modes["displacements"].round(5).tolist(),
+               "lowFrequencies": modes["lowFrequencies"].tolist(),
+               "imaginary": int((freqs < 0).sum())}
+        if "raman" in inten:
+            out["raman"] = inten["raman"].tolist()
+            out["depolarPlane"] = inten["depolarPlane"].tolist()
+            out["depolarUnpolarized"] = inten["depolarUnpolarized"].tolist()
+        if self.kind == "ts" and out["imaginary"] != 1:
+            self.warnings.append(f"a transition state has one imaginary frequency; this structure has {out['imaginary']}")
+        elif self.kind != "ts" and out["imaginary"]:
+            self.warnings.append(f"{out['imaginary']} imaginary frequencies: this structure is not a minimum")
+        thermo = vib.thermochemistry(self.symbols, coords, freqs, energies.total, self.s.multiplicity,
+                                     temperature=float(self.thermo.get("temperature", 298.15)),
+                                     pressure_atm=float(self.thermo.get("pressure", 1.0)),
+                                     scale=float(self.thermo.get("scale", 1.0)))
+        return out, thermo
+
+    # -- NMR ----------------------------------------------------------------------------------------
+    def _nmr(self, mf: Any) -> dict[str, Any]:
+        tensors = nmr.shielding(mf)
+        atoms: list[dict[str, Any]] = [{"atom": i, "symbol": self.symbols[i], **nmr.summarize(t)} for i, t in enumerate(tensors)]
+        reference = self._nmr_reference()
+        for a in atoms:
+            ref = reference["shielding"].get(a["symbol"]) if reference else None
+            a["shift"] = (float(ref) - float(a["isotropic"])) if ref is not None else None
+        return {"atoms": atoms, "reference": reference, "method": "GIAO"}
+
+    def _nmr_reference(self) -> dict[str, Any] | None:
+        """Shielding of the reference compounds at this level of theory (cached per level)."""
+        key = f"{self.s.method.keyword}/{self.s.basis.keyword}/{self.s.grid}"
+        cache: dict[str, Any] = {}
+        path = os.path.join(self.cache_dir, "nmr-references.json") if self.cache_dir else None
+        if path and os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    cache = json.load(fh)
+            except (OSError, ValueError):
+                cache = {}
+        if key not in cache:
+            shield: dict[str, float] = {}
+            for compound, atoms in nmr.REFERENCES.items():
+                self.rep.log(f"NMR reference: {compound} at {key}")
+                symbols = [a for a, _ in atoms]
+                coords = np.array([xyz for _, xyz in atoms]) / BOHR
+                settings = Settings(method=self.s.method, basis=self.s.basis, grid=self.s.grid, scf=self.s.scf,
+                                    max_memory=self.s.max_memory)
+                try:
+                    mol = build_mol(symbols, coords * BOHR, settings)
+                except QcError:
+                    continue  # the basis set has no functions for an element of this reference
+                ref_mf = run_scf(make_scf(mol, settings))
+                tensors = nmr.shielding(ref_mf)
+                for element in nmr.REFERENCE_FOR[compound]:
+                    values = [float(np.trace(t) / 3) for t, sym in zip(tensors, symbols, strict=True) if sym == element]
+                    shield[element] = float(np.mean(values))
+            cache[key] = shield
+            if path:
+                try:
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path, "w", encoding="utf-8") as fh:
+                        json.dump(cache, fh, indent=1)
+                except OSError:
+                    pass
+        return {"level": key, "shielding": cache[key], "compounds": nmr.REFERENCE_LABELS}
+
+    # -- other properties ---------------------------------------------------------------------------
+    def _polarizability(self, mf: Any, coords: np.ndarray[Any, Any]) -> dict[str, Any]:
+        if self._correlated():
+            alpha = self._polarizability_finite_field(coords)
+            how = "finite field (second derivative of the energy)"
+        else:
+            alpha = analysis.polarizability(mf)
+            how = "coupled-perturbed SCF (analytic)"
+        iso = float(np.trace(alpha) / 3)
+        aniso = float(np.sqrt(0.5 * ((alpha[0, 0] - alpha[1, 1]) ** 2 + (alpha[1, 1] - alpha[2, 2]) ** 2
+                                     + (alpha[2, 2] - alpha[0, 0]) ** 2
+                                     + 6 * (alpha[0, 1] ** 2 + alpha[1, 2] ** 2 + alpha[0, 2] ** 2))))
+        return {"tensor": alpha.tolist(), "isotropic": iso, "anisotropy": aniso, "isotropicA3": iso * AU_POL_A3,
+                "anisotropyA3": aniso * AU_POL_A3, "method": how}
+
+    def _polarizability_finite_field(self, coords: np.ndarray[Any, Any], f: float = 0.002) -> np.ndarray[Any, Any]:
+        e = np.eye(3)
+
+        def energy(field: np.ndarray[Any, Any]) -> float:
+            return self.evaluate(coords, gradient=False, field=field)[1].total if np.any(field) else e0
+
+        e0 = self.evaluate(coords, gradient=False)[1].total
+        alpha = np.zeros((3, 3))
+        for j in range(3):
+            alpha[j, j] = -(energy(f * e[j]) - 2 * e0 + energy(-f * e[j])) / f**2
+        for j in range(3):
+            for k in range(j + 1, 3):
+                alpha[j, k] = alpha[k, j] = -(energy(f * (e[j] + e[k])) - energy(f * (e[j] - e[k]))
+                                              - energy(f * (e[k] - e[j])) + energy(-f * (e[j] + e[k]))) / (4 * f**2)
+        return alpha
+
+    def _charges(self, mf: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for scheme in self.population:
+            try:
+                if scheme == "mulliken":
+                    out["mulliken"] = analysis.mulliken(mf)
+                elif scheme == "lowdin":
+                    out["lowdin"] = analysis.lowdin(mf)
+                elif scheme == "npa":
+                    out["npa"] = analysis.natural(mf)
+                elif scheme in ("chelpg", "mk"):
+                    out[scheme] = analysis.esp_charges(mf, scheme)
+            except Exception as exc:  # one failed scheme should not lose the calculation
+                self.warnings.append(f"{scheme} charges failed: {exc}")
+        return out
+
+    def _save_checkpoint(self, mf: Any) -> None:
+        from pyscf.scf import chkfile
+
+        assert self.checkpoint
+        os.makedirs(os.path.dirname(self.checkpoint), exist_ok=True)
+        chkfile.dump_scf(mf.mol, self.checkpoint, mf.e_tot, mf.mo_energy, mf.mo_coeff, mf.mo_occ)
+
+
+def _apply_field(mf: Any, field: np.ndarray[Any, Any]) -> None:
+    """A uniform electric field: H' = F·r for the electrons (charge −1), and the matching term in the
+    derivative of the core Hamiltonian so that every gradient (SCF or correlated) includes it."""
+    mol = mf.mol
+    nao = mol.nao
+    h = mf.get_hcore() + np.einsum("x,xij->ij", field, mol.intor_symmetric("int1e_r", comp=3))
+    mf.get_hcore = lambda *args, **kwargs: h
+    irp = mol.intor("int1e_irp", comp=9).reshape(3, 3, nao, nao)  # <mu| r_j d/dk |nu>
+    aoslices = mol.aoslice_by_atom()
+    base = mf.nuc_grad_method
+
+    def nuc_grad_method() -> Any:
+        g = base()
+        inner_generator = g.hcore_generator
+
+        def hcore_generator(mol_: Any = None) -> Any:
+            inner = inner_generator(mol_)
+
+            def deriv(atom: int) -> Any:
+                p0, p1 = aoslices[atom][2:]
+                extra = np.zeros((3, nao, nao))
+                extra[:, :, p0:p1] = -np.einsum("j,jkmn->kmn", field, irp[:, :, :, p0:p1])
+                return inner(atom) + extra + extra.transpose(0, 2, 1)
+
+            return deriv
+
+        g.hcore_generator = hcore_generator
+        return g
+
+    mf.nuc_grad_method = nuc_grad_method
+
+
+def _orbitals(mf: Any) -> dict[str, Any]:
+    energies = np.asarray(mf.mo_energy, dtype=float)
+    occ = np.asarray(mf.mo_occ, dtype=float)
+
+    def frontier(e: np.ndarray[Any, Any], o: np.ndarray[Any, Any]) -> dict[str, Any]:
+        occupied = np.nonzero(o > 0)[0]
+        virtual = np.nonzero(o == 0)[0]
+        homo = int(occupied.max()) if occupied.size else None
+        lumo = int(virtual.min()) if virtual.size else None
+        out: dict[str, Any] = {"energies": e.tolist(), "occupations": o.tolist(), "homo": homo, "lumo": lumo}
+        if homo is not None and lumo is not None:
+            out["gapEv"] = float((e[lumo] - e[homo]) * HARTREE_EV)
+        return out
+
+    if energies.ndim == 2:
+        return {"unrestricted": True, "alpha": frontier(energies[0], occ[0]), "beta": frontier(energies[1], occ[1])}
+    return {"unrestricted": False, **frontier(energies, occ)}
+
+
+def volume_main(payload: dict[str, Any], channel: Any) -> None:  # pragma: no cover - runs in a child process
+    """Child-process entry point: a grid of one orbital, the density or the potential from a checkpoint."""
+    import base64
+
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull, 1)
+    os.dup2(devnull, 2)
+    try:
+        from pyscf import lib
+        from pyscf.scf import chkfile
+
+        lib.num_threads(max(1, int(payload.get("threads", 1))))
+        mol, scf = chkfile.load_scf(payload["path"])
+        index = payload.get("orbital")
+        spin = 1 if payload.get("spin") == "beta" else 0
+        grid = analysis.volume(mol, scf["mo_coeff"], scf["mo_occ"], str(payload["kind"]),
+                               None if index is None else int(index), spin, float(payload.get("spacing", 0.2)))
+        values = np.ascontiguousarray(grid.pop("values"), dtype="<f4")
+        grid["values"] = base64.b64encode(values.tobytes()).decode("ascii")
+        grid["encoding"] = "float32-le-base64"
+        grid["range"] = [float(values.min()), float(values.max())]
+        channel.put(("result", grid))
+    except (ValueError, IndexError, KeyError) as exc:
+        channel.put(("error", f"cannot compute this grid: {exc}", "input"))
+    except Exception as exc:
+        channel.put(("error", f"{type(exc).__name__}: {exc}", "internal", traceback.format_exc()))
+
+
+def main(payload: dict[str, Any], channel: Any) -> None:  # pragma: no cover - runs in a child process
+    """Child-process entry point."""
+    devnull = os.open(os.devnull, os.O_WRONLY)  # stray library output must not reach the protocol channel
+    os.dup2(devnull, 1)
+    os.dup2(devnull, 2)
+    rep = Reporter(channel)
+    try:
+        from pyscf import lib
+
+        lib.num_threads(max(1, int(payload.get("threads", 1))))
+        channel.put(("result", Job(payload, rep).run()))
+    except QcError as exc:
+        channel.put(("error", str(exc), "input"))
+    except NotImplementedError as exc:
+        channel.put(("error", str(exc) or "this combination is not available", "unsupported"))
+    except MemoryError:
+        channel.put(("error", "the calculation ran out of memory; use a smaller basis set or fewer atoms", "memory"))
+    except Exception as exc:
+        channel.put(("error", f"{type(exc).__name__}: {exc}", "internal", traceback.format_exc()))

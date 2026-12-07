@@ -156,7 +156,7 @@ def notes(opts: argparse.Namespace) -> int:
         "", "## Install", "",
         "These installers are not code-signed, so the operating system asks you to confirm the first time.", "",
         "**Windows**: run the `-setup.exe`. If Windows SmartScreen says *Windows protected your PC*, click "
-        "**More info**, then **Run anyway**. Installing can take around 15 minutes; let the installer "
+        "**More info**, then **Run anyway**. Installing can take several minutes; let the installer "
         "finish.", "",
         "**macOS**: open the `.dmg` and drag MoleculeForge into Applications, then open it from Applications. "
         "If macOS says it cannot verify the app, or that the app *is damaged*, run this in Terminal (it tells "

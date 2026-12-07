@@ -23,7 +23,7 @@ Download the installer for your system from the GitHub **Releases** page: the `-
 language model; there is nothing else to set up and the app never goes online. The macOS and Linux
 installers are larger than GitHub's 2 GB limit per file, so they are published in two parts that are
 joined with one command before installing. The installers are not code-signed, so Windows and macOS
-ask for confirmation on first launch. On Windows, installing can take around 15 minutes. Windows
+ask for confirmation on first launch. On Windows, installing can take several minutes. Windows
 installers cannot exceed 2 GB, so they bundle a smaller model, and B3LYP (PySCF) is not available on
 Windows. The [user guide](docs/USER_GUIDE.md#installing) covers all of this step by step.
 

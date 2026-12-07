@@ -32,22 +32,32 @@ def _m(keyword: str, family: Family, xc: str | None = None, **kw: object) -> Met
     return Method(keyword, family, xc, **kw)  # type: ignore[arg-type]
 
 
+# Gaussian evaluates PBE with the constants printed in the paper (Perdew, Burke and Ernzerhof, Phys. Rev.
+# Lett. 77, 3865 (1996)): μ = 0.21951, β = 0.066725, γ = 0.031091; libxc derives them to full precision.
+# The difference is about 2e-5 Eh for a small molecule. These functionals are registered with libxc's
+# parameters replaced (scf.register_functionals), giving Gaussian's PBEPBE and PBE1PBE energies to ~2e-6 Eh.
+GAUSSIAN_PBE_PARAMETERS = {101: {"_mu": 0.21951}, 130: {"_beta": 0.066725, "_gamma": 0.031091}}  # gga_x_pbe, gga_c_pbe
+CUSTOM_FUNCTIONALS = {"gaussian_pbe": "GGA_X_PBE, GGA_C_PBE", "gaussian_pbe0": "0.25*HF + 0.75*GGA_X_PBE, GGA_C_PBE"}
+
+# libxc has no B2PLYP entry: Grimme's definition (J. Chem. Phys. 124, 034108 (2006)), written out
+_B2PLYP = "0.53*HF + 0.47*B88, 0.73*LYP"
+
 METHODS: tuple[Method, ...] = (
     _m("HF", "hf", validated=True, nmr=True, note="Hartree–Fock (RHF for closed shells, UHF otherwise)"),
     # Local and semi-local functionals
-    _m("LSDA", "lda", "slater,vwn_rpa", nmr=True, aliases=("SVWN",),
+    _m("LSDA", "lda", "slater,vwn_rpa", validated=True, nmr=True, aliases=("SVWN",),
        note="Slater exchange with VWN functional III correlation, as Gaussian's SVWN"),
     _m("SVWN5", "lda", "slater,vwn5", nmr=True, note="Slater exchange with VWN5 correlation"),
-    _m("BLYP", "gga", "b88,lyp", d3="blyp", nmr=True),
+    _m("BLYP", "gga", "b88,lyp", validated=True, d3="blyp", nmr=True),
     _m("BP86", "gga", "b88,p86", d3="bp86", nmr=True),
     _m("BPW91", "gga", "b88,pw91", nmr=True),
     _m("PW91PW91", "gga", "pw91,pw91", nmr=True),
-    _m("PBEPBE", "gga", "pbe,pbe", d3="pbe", validated=True, nmr=True, aliases=("PBE",),
-       note="libxc's PBE correlation uses the modified PW92 local part; totals differ from Gaussian by about 2e-5 Eh"),
+    _m("PBEPBE", "gga", "gaussian_pbe", d3="pbe", validated=True, nmr=True, aliases=("PBE",),
+       note="with the constants as printed in the PBE paper (μ = 0.21951, β = 0.066725), as Gaussian"),
     _m("HCTH407", "gga", "hcth_407", nmr=True, aliases=("HCTH",)),
     _m("B97D", "gga", "gga_xc_b97_d", builtin_dispersion="d2", nmr=True,
        note="Grimme's B97-D with its D2 dispersion (s6 = 1.25)"),
-    _m("B97D3", "gga", "gga_xc_b97_d", builtin_dispersion="d3bj", d3="b97d", nmr=True,
+    _m("B97D3", "gga", "gga_xc_b97_d", validated=True, builtin_dispersion="d3bj", d3="b97d", nmr=True,
        note="Grimme's B97-D with D3(BJ) dispersion"),
     _m("M06L", "meta-gga", "m06_l", d3="m06l", aliases=("M06-L",)),
     _m("TPSSTPSS", "meta-gga", "tpss,tpss", d3="tpss", aliases=("TPSS",)),
@@ -55,13 +65,13 @@ METHODS: tuple[Method, ...] = (
     # Global hybrids
     _m("B3LYP", "hybrid", "b3lyp", d3="b3lyp", validated=True, nmr=True,
        note="20% HF exchange; VWN functional III in the correlation, as Gaussian"),
-    _m("B3PW91", "hybrid", "b3pw91", d3="b3pw91", nmr=True),
+    _m("B3PW91", "hybrid", "b3pw91", validated=True, d3="b3pw91", nmr=True),
     _m("B3P86", "hybrid", "b3p86", nmr=True),
-    _m("PBE1PBE", "hybrid", "pbe0", d3="pbe0", nmr=True, aliases=("PBE0",),
+    _m("PBE1PBE", "hybrid", "gaussian_pbe0", d3="pbe0", validated=True, nmr=True, aliases=("PBE0",),
        note="25% HF exchange (PBE0)"),
-    _m("mPW1PW91", "hybrid", "hyb_gga_xc_mpw1pw", d3="mpw1pw", nmr=True),
-    _m("B1B95", "meta-hybrid", "b1b95", d3="b1b95"),
-    _m("TPSSh", "meta-hybrid", "tpssh", d3="tpssh"),
+    _m("mPW1PW91", "hybrid", "hyb_gga_xc_mpw1pw", validated=True, d3="mpw1pw", nmr=True),
+    _m("B1B95", "meta-hybrid", "b1b95", validated=True, d3="b1b95"),
+    _m("TPSSh", "meta-hybrid", "tpssh", validated=True, d3="tpssh"),
     _m("X3LYP", "hybrid", "x3lyp", nmr=True),
     _m("O3LYP", "hybrid", "o3lyp", nmr=True),
     _m("BHandHLYP", "hybrid", "bhandhlyp", d3="bhlyp", nmr=True, note="50% HF exchange"),
@@ -72,7 +82,7 @@ METHODS: tuple[Method, ...] = (
     _m("MN15", "meta-hybrid", "mn15"),
     # Range-separated hybrids
     _m("HSEh1PBE", "range-separated", "hse06", d3="hse06", nmr=True, aliases=("HSE06",),
-       note="screened hybrid, ω = 0.11 bohr⁻¹"),
+       note="screened hybrid, ω = 0.11 bohr⁻¹; libxc's screened exchange differs from Gaussian's by ~2e-4 Eh"),
     _m("CAM-B3LYP", "range-separated", "camb3lyp", d3="camb3lyp", nmr=True),
     _m("LC-wPBE", "range-separated", "lc_wpbe", d3="lcwpbe", nmr=True, aliases=("LC-ωPBE",)),
     _m("wB97X", "range-separated", "wb97x", nmr=True, aliases=("ωB97X",)),
@@ -80,12 +90,13 @@ METHODS: tuple[Method, ...] = (
     _m("wB97XD", "range-separated", "hyb_gga_xc_wb97x_d", builtin_dispersion="chg", validated=True, nmr=True,
        aliases=("wB97X-D", "ωB97X-D"), note="with Chai and Head-Gordon's damped dispersion"),
     # Double hybrids: an MP2 share computed with the Kohn–Sham orbitals (frozen core, as Gaussian)
-    _m("B2PLYP", "double-hybrid", "b2plyp", d3="b2plyp", mp2_fraction=0.27, hessian=False),
-    _m("B2PLYPD3", "double-hybrid", "b2plyp", d3="b2plyp", builtin_dispersion="d3bj", mp2_fraction=0.27, hessian=False,
+    _m("B2PLYP", "double-hybrid", _B2PLYP, validated=True, d3="b2plyp", mp2_fraction=0.27, hessian=False,
+       note="Grimme's double hybrid: 53% HF exchange, 27% MP2 correlation"),
+    _m("B2PLYPD3", "double-hybrid", _B2PLYP, d3="b2plyp", builtin_dispersion="d3bj", mp2_fraction=0.27, hessian=False,
        note="B2PLYP with D3(BJ) dispersion"),
     # Correlated wavefunction methods (Gaussian's frozen core unless "full")
     _m("MP2", "wavefunction", validated=True, hessian=False, note="second-order Møller–Plesset, frozen core"),
-    _m("CISD", "wavefunction", hessian=False, note="configuration interaction, singles and doubles, frozen core"),
+    _m("CISD", "wavefunction", validated=True, hessian=False, note="configuration interaction, singles and doubles, frozen core"),
     _m("CCSD", "wavefunction", hessian=False, note="coupled cluster, singles and doubles, frozen core"),
     _m("CCSD(T)", "wavefunction", validated=True, hessian=False, note="CCSD with perturbative triples, frozen core"),
 )
@@ -124,14 +135,14 @@ def _b(keyword: str, pyscf: str, cartesian: bool, family: str, **kw: object) -> 
 
 
 BASES: tuple[Basis, ...] = (
-    _b("STO-3G", "sto-3g", True, "minimal"),
+    _b("STO-3G", "sto-3g", False, "minimal"),  # Gaussian: 5D for STO-3G (matters from K on)
     _b("3-21G", "3-21g", True, "Pople"),
-    _b("3-21G*", "3-21g*", True, "Pople", aliases=("3-21G(d)",)),
+    _b("3-21G*", "3-21g*", True, "Pople", validated=True, aliases=("3-21G(d)",)),
     _b("6-31G", "6-31g", True, "Pople"),
     _b("6-31G(d)", "6-31g*", True, "Pople", validated=True, aliases=("6-31G*",)),
     _b("6-31G(d,p)", "6-31g**", True, "Pople", aliases=("6-31G**",)),
     _b("6-31+G(d)", "6-31+g*", True, "Pople", aliases=("6-31+G*",)),
-    _b("6-31+G(d,p)", "6-31+g**", True, "Pople", aliases=("6-31+G**",)),
+    _b("6-31+G(d,p)", "6-31+g**", True, "Pople", validated=True, aliases=("6-31+G**",)),
     _b("6-31++G(d,p)", "6-31++g**", True, "Pople", aliases=("6-31++G**",)),
     # Gaussian runs 6-31G(2df,p) as 6D 7F; PySCF cannot mix Cartesian d with spherical f, so it runs 6D 10F.
     _b("6-31G(2df,p)", "6-31g(2df,p)", True, "Pople", gaussian_extra="6D 10F"),
@@ -193,34 +204,51 @@ OPT_CONVERGENCE: dict[str, tuple[float, float, float, float]] = {
 SCF_CONV = {"tight": (1e-10, 1e-6), "verytight": (1e-12, 1e-7)}
 
 
-def gaussian_frozen_core(charges: list[int]) -> int:
-    """Number of core orbitals Gaussian freezes by default (FC) for these nuclear charges.
+# Gaussian 16's default frozen core (FC) is FreezeG2 for the 6-31G and 6-311G basis sets and
+# FreezeNobleGasCore for all others (Gaussian 16 manual, FC keyword). They differ in two places, as G2
+# theory defines its core: FreezeG2 also freezes the filled d shell of the p-block atoms after a transition
+# series (3d for Ga–Kr) and leaves the outer s and p core shells of the alkali and alkaline-earth atoms from
+# K on active. Checked against Gaussian results in CCCBDB: Ga, Ge, As, Se and Br MP2 energies match with
+# 3d frozen for 6-31G*/6-311G* and correlated for 3-21G and cc-pVnZ; Ca MP2 and CCSD(T)/cc-pVTZ match with
+# 3s3p frozen, and Ca MP2/6-31G* comes ten times closer with them active.
+_ALKALI_ALKALINE_EARTH = {19, 20, 37, 38, 55, 56, 87, 88}
 
-    Gaussian freezes the inner shells: 1s for Li–Ne, 1s2s2p for Na–Ar, up to 3p for K–Zn, and also 3d
-    for Ga–Kr; for heavier atoms the full noble-gas core below the valence shell.
-    """
+
+def freezes_g2(basis_keyword: str) -> bool:
+    """Whether Gaussian's FC means FreezeG2 for this basis (the 6-31G and 6-311G families)."""
+    return basis_keyword.upper().startswith("6-31")
+
+
+def gaussian_frozen_core(charges: list[int], basis_keyword: str = "") -> int:
+    """Number of core orbitals Gaussian 16 freezes by default (FC) for these nuclear charges and basis."""
+    g2 = freezes_g2(basis_keyword)
     n = 0
     for z in charges:
         if z <= 2:
-            continue
-        if z <= 10:
-            n += 1
+            core = 0
+        elif z <= 10:
+            core = 1  # [He]
         elif z <= 18:
-            n += 5
+            core = 5  # [Ne]
         elif z <= 30:
-            n += 9
+            core = 9  # [Ar]
         elif z <= 36:
-            n += 14
+            core = 14 if g2 else 9  # [Ar]3d10 with FreezeG2
         elif z <= 48:
-            n += 18
+            core = 18  # [Kr]
         elif z <= 54:
-            n += 23
+            core = 23 if g2 else 18  # [Kr]4d10 with FreezeG2
+        elif z <= 71:
+            core = 27  # [Xe]
         elif z <= 80:
-            n += 27 if z <= 71 else 34
+            core = 34  # [Xe]4f14
         elif z <= 86:
-            n += 39  # Tl–Rn: [Xe]4f5d core
+            core = 39 if g2 else 34  # [Xe]4f14 5d10 with FreezeG2
         else:
-            n += 43
+            core = 43  # [Rn]
+        if g2 and z in _ALKALI_ALKALINE_EARTH:
+            core -= 4  # G2 correlates the outer s and p core shells
+        n += core
     return n
 
 

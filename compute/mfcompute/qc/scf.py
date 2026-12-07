@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from . import catalog
+from . import catalog, gaussian_basis
 from . import dispersion as _disp
 
 # CODATA 2010, the constants Gaussian 16 uses (and PySCF's bohr): P. J. Mohr, B. N. Taylor and D. B.
@@ -100,32 +100,62 @@ def build_mol(symbols: list[str], coords_angstrom: np.ndarray[Any, Any], s: Sett
     ecp = {pel.ELEMENTS[z]: s.basis.ecp for z in ecp_z} if ecp_z else {}
     try:
         mol = gto.M(atom=[(sym, tuple(float(v) for v in xyz)) for sym, xyz in zip(symbols, coords_angstrom, strict=True)],
-                    unit="Angstrom", basis=s.basis.pyscf, ecp=ecp, cart=s.basis.cartesian, charge=s.charge,
+                    unit="Angstrom", basis=basis_for(s.basis, symbols), ecp=ecp, cart=s.basis.cartesian, charge=s.charge,
                     spin=s.multiplicity - 1, verbose=0, max_memory=s.max_memory)
-    except RuntimeError as exc:  # odd electron count for the multiplicity
-        raise QcError(f"charge {s.charge} and multiplicity {s.multiplicity} do not fit this molecule: {exc}") from None
-    except Exception as exc:  # BasisNotFoundError and friends
+    except Exception as exc:
+        # A missing basis set is checked first: PySCF's BasisNotFoundError is a RuntimeError too.
         missing = sorted({sym for sym in symbols if not _has_basis(sym, s.basis)})
         if missing:
             raise QcError(f"{s.basis.keyword} has no functions for {', '.join(missing)}; choose a def2 basis set "
                           "or LANL2DZ for heavier elements") from None
+        if isinstance(exc, RuntimeError) and "not consistent" in str(exc):  # odd electron count for the multiplicity
+            raise QcError(f"charge {s.charge} and multiplicity {s.multiplicity} do not fit this molecule "
+                          f"({sum(charges) - s.charge} electrons)") from None
         raise QcError(f"could not build the molecule: {exc}") from None
     return mol
+
+
+def basis_for(basis: catalog.Basis, symbols: list[str]) -> dict[str, Any]:
+    """PySCF basis per element: Gaussian's own definition where it differs from PySCF's library."""
+    out: dict[str, Any] = {}
+    for sym in set(symbols):
+        override = gaussian_basis.element_basis(basis.keyword, sym)
+        out[sym] = override if override is not None else basis.pyscf
+    return out
 
 
 def _has_basis(symbol: str, basis: catalog.Basis) -> bool:
     from pyscf import gto
 
+    if gaussian_basis.element_basis(basis.keyword, symbol) is not None:
+        return True
     try:
         return bool(gto.basis.load(basis.pyscf, symbol))
     except Exception:
         return False
 
 
+_registered = False
+
+
+def register_functionals() -> None:
+    """Register the catalogue's custom functionals (Gaussian's PBE constants) with PySCF, once per process."""
+    global _registered
+    if _registered:
+        return
+    from pyscf.dft import libxc
+
+    for name, base in catalog.CUSTOM_FUNCTIONALS.items():
+        ext = {xid: params for xid, params in catalog.GAUSSIAN_PBE_PARAMETERS.items()}
+        libxc.register_custom_functional_(name, base, ext_params=ext)
+    _registered = True
+
+
 def make_scf(mol: Any, s: Settings) -> Any:
     """The SCF object (not yet run) with Gaussian's grid, convergence and solvation settings."""
     from pyscf import dft, scf
 
+    register_functionals()
     m = s.method
     restricted_open = s.reference == "restricted-open" and s.open_shell
     if m.xc is None:
@@ -190,13 +220,13 @@ def frozen_orbitals(mol: Any, s: Settings) -> int:
     """Gaussian's frozen core (FC), less the orbitals an ECP already removes."""
     if not s.frozen_core:
         return 0
-    n = catalog.gaussian_frozen_core([int(z) for z in mol.atom_charges()])
+    n = catalog.gaussian_frozen_core([int(z) for z in mol.atom_charges()], s.basis.keyword)
     if mol.has_ecp():
         # atom_charges() are effective charges with an ECP; count from the full nuclear charges.
         from pyscf.data import elements as pel
 
         full = [pel.charge(mol.atom_pure_symbol(i)) for i in range(mol.natm)]
-        n = catalog.gaussian_frozen_core(full) - sum(mol.atom_nelec_core(i) for i in range(mol.natm)) // 2
+        n = catalog.gaussian_frozen_core(full, s.basis.keyword) - sum(mol.atom_nelec_core(i) for i in range(mol.natm)) // 2
     return max(0, n)
 
 

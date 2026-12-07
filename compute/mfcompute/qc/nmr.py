@@ -180,13 +180,40 @@ def summarize(tensor: np.ndarray[Any, Any]) -> dict[str, Any]:
             "tensor": [[float(v) for v in row] for row in tensor]}
 
 
-# Tetramethylsilane, Td, the geometry GaussView's NMR references use (B3LYP/6-31G(d) optimised), Å.
-TMS = [
-    ("Si", (0.0, 0.0, 0.0)),
-    ("C", (1.0873, 1.0873, 1.0873)), ("C", (-1.0873, -1.0873, 1.0873)),
-    ("C", (-1.0873, 1.0873, -1.0873)), ("C", (1.0873, -1.0873, -1.0873)),
-    ("H", (1.7348, 0.4709, 1.7348)), ("H", (1.7348, 1.7348, 0.4709)), ("H", (0.4709, 1.7348, 1.7348)),
-    ("H", (-1.7348, -0.4709, 1.7348)), ("H", (-1.7348, -1.7348, 0.4709)), ("H", (-0.4709, -1.7348, 1.7348)),
-    ("H", (-1.7348, 0.4709, -1.7348)), ("H", (-1.7348, 1.7348, -0.4709)), ("H", (-0.4709, 1.7348, -1.7348)),
-    ("H", (1.7348, -0.4709, -1.7348)), ("H", (1.7348, -1.7348, -0.4709)), ("H", (0.4709, -1.7348, -1.7348)),
-]
+# Reference compounds for chemical shifts, δ = σ(reference) − σ(nucleus), both computed at the user's level
+# of theory (GaussView offers stored reference values for a few levels only). Geometries: B3LYP/6-31G(d)
+# equilibrium structures optimised with this program (Opt=Tight for TMS and CFCl3, VeryTight for the
+# hydrides; all frequencies real), symmetrised to Td, C3v and C2v. Å.
+REFERENCE_VERSION = "ref1"  # change when a reference geometry changes: cached shieldings are keyed by it
+REFERENCES: dict[str, list[tuple[str, tuple[float, float, float]]]] = {
+    "TMS": [
+        ("Si", (0.000000, 0.000000, 0.000000)),
+        ("C", (1.094620, 1.094620, 1.094620)), ("C", (1.094620, -1.094620, -1.094620)),
+        ("C", (-1.094620, 1.094620, -1.094620)), ("C", (-1.094620, -1.094620, 1.094620)),
+        ("H", (0.491897, 1.742684, 1.742684)), ("H", (1.742684, 0.491897, 1.742684)), ("H", (1.742684, 1.742684, 0.491897)),
+        ("H", (0.491897, -1.742684, -1.742684)), ("H", (1.742684, -1.742684, -0.491897)), ("H", (1.742684, -0.491897, -1.742684)),
+        ("H", (-1.742684, 0.491897, -1.742684)), ("H", (-1.742684, 1.742684, -0.491897)), ("H", (-0.491897, 1.742684, -1.742684)),
+        ("H", (-1.742684, -1.742684, 0.491897)), ("H", (-1.742684, -0.491897, 1.742684)), ("H", (-0.491897, -1.742684, 1.742684)),
+    ],
+    "CFCl3": [
+        ("C", (0.000000, 0.000000, 0.000000)), ("F", (0.000000, 0.000000, 1.337863)),
+        ("Cl", (1.698687, 0.000000, -0.561409)), ("Cl", (-0.849344, 1.471106, -0.561409)), ("Cl", (-0.849344, -1.471106, -0.561409)),
+    ],
+    "NH3": [
+        ("N", (0.000000, 0.000000, 0.000000)), ("H", (0.938602, 0.000000, -0.397851)),
+        ("H", (-0.469301, 0.812853, -0.397851)), ("H", (-0.469301, -0.812853, -0.397851)),
+    ],
+    "PH3": [
+        ("P", (0.000000, 0.000000, 0.000000)), ("H", (1.196602, 0.000000, -0.772571)),
+        ("H", (-0.598301, 1.036288, -0.772571)), ("H", (-0.598301, -1.036288, -0.772571)),
+    ],
+    "H2O": [
+        ("O", (0.000000, 0.000000, 0.000000)), ("H", (0.761555, 0.000000, -0.598734)), ("H", (-0.761555, 0.000000, -0.598734)),
+    ],
+}
+
+# The nuclei each compound is the reference for. TMS and CFCl3 are the experimental zero points of their
+# scales; NH3, PH3 and H2O are not (the experimental scales use nitromethane or liquid ammonia, 85 % H3PO4
+# and liquid water), so those shifts are relative to the gas-phase molecule, not on the experimental scale.
+REFERENCE_FOR: dict[str, tuple[str, ...]] = {"TMS": ("H", "C", "Si"), "CFCl3": ("F",), "NH3": ("N",), "PH3": ("P",), "H2O": ("O",)}
+REFERENCE_LABELS: dict[str, str] = {el: compound for compound, elements in REFERENCE_FOR.items() for el in elements}

@@ -163,8 +163,13 @@ def intensities(cart: np.ndarray[Any, Any], apt: np.ndarray[Any, Any] | None,
     return out
 
 
-def point_group(symbols: list[str], coords_bohr: np.ndarray[Any, Any], tol: float = 1e-3) -> str:
-    """Schoenflies symbol of the full point group (e.g. "C2v", "D3h", "Td", "Dooh")."""
+def point_group(symbols: list[str], coords_bohr: np.ndarray[Any, Any], tol: float = 1e-2) -> str:
+    """Schoenflies symbol of the full point group (e.g. "C2v", "D3h", "Td", "Dooh").
+
+    The tolerance (bohr) is loose on purpose: an optimisation stops within its convergence criteria, and
+    along soft coordinates such as methyl torsions that leaves a symmetric molecule a few thousandths of an
+    ångström from exact symmetry (TMS: 0.002 Å). Classed as C1 or C3v, TMS would get the wrong rotational
+    symmetry number (1 or 3 instead of 12) and an entropy off by R ln 4 or more."""
     from pyscf import symm
 
     old = symm.geom.TOLERANCE

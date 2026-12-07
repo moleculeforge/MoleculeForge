@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from . import analysis, dispersion, excited, nmr, optimize, vib
+from . import analysis, dispersion, excited, gaussian_basis, nmr, optimize, vib
 from .scf import (
     BOHR,
     HARTREE_EV,
@@ -176,6 +176,9 @@ class Job:
             "dispersion": dispersion.describe(self.disp) if self.disp is not None else None,
             "jobType": self.kind, "warnings": self.warnings,
         }
+        basis_note = gaussian_basis.warning(self.s.basis.keyword, self.symbols)
+        if basis_note:
+            self.warnings.append(basis_note)
         self.rep.log(f"{self.s.label()}: {mol.natm} atoms, {mol.nao} basis functions, {mol.nelectron} electrons")
         coords = self.coords
         weights = self._weights()
@@ -433,47 +436,61 @@ class Job:
         atoms: list[dict[str, Any]] = [{"atom": i, "symbol": self.symbols[i], **nmr.summarize(t)} for i, t in enumerate(tensors)]
         reference = self._nmr_reference()
         for a in atoms:
-            ref = reference["shielding"].get(a["symbol"]) if reference else None
+            ref = reference["shielding"].get(a["symbol"])
             a["shift"] = (float(ref) - float(a["isotropic"])) if ref is not None else None
         return {"atoms": atoms, "reference": reference, "method": "GIAO"}
 
-    def _nmr_reference(self) -> dict[str, Any] | None:
-        """Shielding of the reference compounds at this level of theory (cached per level)."""
-        key = f"{self.s.method.keyword}/{self.s.basis.keyword}/{self.s.grid}"
+    def _nmr_reference(self) -> dict[str, Any]:
+        """Shielding of the reference compounds for the elements of this molecule, at its level of theory.
+
+        Computed once per level and kept in the cache folder (keyed by method, basis, grid and the version of
+        the reference geometries), so later NMR runs at the same level reuse them."""
+        key = f"{nmr.REFERENCE_VERSION}/{self.s.method.keyword}/{self.s.basis.keyword}/{self.s.grid}"
         cache: dict[str, Any] = {}
         path = os.path.join(self.cache_dir, "nmr-references.json") if self.cache_dir else None
         if path and os.path.exists(path):
             try:
                 with open(path, encoding="utf-8") as fh:
-                    cache = json.load(fh)
+                    loaded = json.load(fh)
+                cache = loaded if isinstance(loaded, dict) else {}
             except (OSError, ValueError):
                 cache = {}
-        if key not in cache:
-            shield: dict[str, float] = {}
-            for compound, atoms in nmr.REFERENCES.items():
-                self.rep.log(f"NMR reference: {compound} at {key}")
-                symbols = [a for a, _ in atoms]
-                coords = np.array([xyz for _, xyz in atoms]) / BOHR
-                settings = Settings(method=self.s.method, basis=self.s.basis, grid=self.s.grid, scf=self.s.scf,
-                                    max_memory=self.s.max_memory)
-                try:
-                    mol = build_mol(symbols, coords * BOHR, settings)
-                except QcError:
-                    continue  # the basis set has no functions for an element of this reference
-                ref_mf = run_scf(make_scf(mol, settings))
-                tensors = nmr.shielding(ref_mf)
-                for element in nmr.REFERENCE_FOR[compound]:
-                    values = [float(np.trace(t) / 3) for t, sym in zip(tensors, symbols, strict=True) if sym == element]
-                    shield[element] = float(np.mean(values))
+        shield: dict[str, float] = dict(cache.get(key) or {})
+        needed = [c for c, elements in nmr.REFERENCE_FOR.items()
+                  if any(el in self.symbols and el not in shield for el in elements)]
+        for compound in needed:
+            atoms = nmr.REFERENCES[compound]
+            self.rep.log(f"NMR reference: {compound} at {self.s.method.keyword}/{self.s.basis.keyword}")
+            symbols = [a for a, _ in atoms]
+            coords = np.array([xyz for _, xyz in atoms], dtype=float)
+            settings = Settings(method=self.s.method, basis=self.s.basis, grid=self.s.grid, scf=self.s.scf,
+                                max_memory=self.s.max_memory)
+            try:
+                mol = build_mol(symbols, coords, settings)
+            except QcError:
+                continue  # the basis set has no functions for an element of this reference
+            ref_mf = run_scf(make_scf(mol, settings))
+            if not ref_mf.converged:
+                self.warnings.append(f"the SCF of the NMR reference {compound} did not converge; its shifts are omitted")
+                continue
+            tensors = nmr.shielding(ref_mf)
+            for element in nmr.REFERENCE_FOR[compound]:
+                values = [float(np.trace(t) / 3) for t, sym in zip(tensors, symbols, strict=True) if sym == element]
+                shield[element] = float(np.mean(values))
+        if needed:
             cache[key] = shield
             if path:
                 try:
                     os.makedirs(os.path.dirname(path), exist_ok=True)
-                    with open(path, "w", encoding="utf-8") as fh:
+                    tmp = path + ".tmp"
+                    with open(tmp, "w", encoding="utf-8") as fh:
                         json.dump(cache, fh, indent=1)
+                    os.replace(tmp, path)
                 except OSError:
                     pass
-        return {"level": key, "shielding": cache[key], "compounds": nmr.REFERENCE_LABELS}
+        present = {el: shield[el] for el in dict.fromkeys(self.symbols) if el in shield}
+        return {"level": f"{self.s.method.keyword}/{self.s.basis.keyword}", "shielding": present,
+                "compounds": {el: nmr.REFERENCE_LABELS[el] for el in present}}
 
     # -- other properties ---------------------------------------------------------------------------
     def _polarizability(self, mf: Any, coords: np.ndarray[Any, Any]) -> dict[str, Any]:

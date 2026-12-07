@@ -185,6 +185,11 @@ jobs:
           path: engines/${{ matrix.platform }}/llama
           key: llama-${{ matrix.platform }}-${{ hashFiles('scripts/engines.lock.json', 'scripts/fetch_engines.py') }}
 
+      # Antivirus software checks every file an installer writes: on Windows, leave out the engine
+      # files that are never loaded (runtime copies, dependencies' tools), before the tests run.
+      - name: Leave out engine files that are never loaded (Windows)
+        run: uv run --no-project python scripts/slim_engines.py --platform "$MF_PLATFORM"
+
       - name: Frozen compute sidecar
         run: cd compute && uv sync --locked --all-groups && uv run pyinstaller packaging/moleculeforge-compute.spec --noconfirm
 

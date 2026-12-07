@@ -72,6 +72,12 @@ pnpm install
 python3 scripts/fetch_engines.py
 ```
 
+On Windows, then leave out the engine files that are never loaded (elsewhere this does nothing):
+
+```bash
+python3 scripts/slim_engines.py --platform windows-x64
+```
+
 ```bash
 (cd compute && uv run pyinstaller packaging/moleculeforge-compute.spec --noconfirm)
 ```

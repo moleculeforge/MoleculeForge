@@ -185,8 +185,9 @@ jobs:
           path: engines/${{ matrix.platform }}/llama
           key: llama-${{ matrix.platform }}-${{ hashFiles('scripts/engines.lock.json', 'scripts/fetch_engines.py') }}
 
-      # Antivirus software checks every file an installer writes: on Windows, leave out the engine
-      # files that are never loaded (runtime copies, dependencies' tools), before the tests run.
+      # On Windows, leave out the engine files that are never loaded (runtime copies, dependencies'
+      # tools) before the tests run, so that the tests exercise what ships (BUILD_LOG.md, *Installer
+      # timing*).
       - name: Leave out engine files that are never loaded (Windows)
         run: uv run --no-project python scripts/slim_engines.py --platform "$MF_PLATFORM"
 

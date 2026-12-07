@@ -58,7 +58,7 @@
     },
     "windows": {
       "webviewInstallMode": { "type": "offlineInstaller", "silent": true },
-      "nsis": { "installMode": "currentUser" }
+      "nsis": { "installMode": "currentUser", "compression": "zlib" }
     },
     "macOS": { "minimumSystemVersion": "14.0", "signingIdentity": "-" }
   }

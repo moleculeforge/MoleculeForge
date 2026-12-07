@@ -146,8 +146,8 @@ data folder.
    derails xtb's optimiser, so their libraries are relinked to the prefix's OpenBLAS and signed
    again ad hoc. The change is recorded in conda-meta and, because the libraries are LGPL,
    described in the third-party notices.
-2. `scripts/slim_engines.py` (Windows): antivirus software checks every file an installer writes, so
-   the engine folders keep only the programs and libraries the engines load. Each conda engine keeps
+2. `scripts/slim_engines.py` (Windows): the engine folders keep only the programs and libraries the
+   engines load, half as many files for the installer to write. Each conda engine keeps
    its executable and the DLLs it imports, delay-loads or forwards to; the runtime copies conda
    puts in the prefix root, the API-set forwarders and app-local `ucrtbase.dll` (Windows 10 and
    later always use their own) and the command-line tools of dependencies go. llama.cpp keeps every
@@ -161,8 +161,10 @@ data folder.
 5. `scripts/collect_licenses.py`: licence texts for every bundled component, written to `LICENSES/`.
 6. `scripts/stage_resources.py`: stages the installer payload, using hard links.
 7. `tauri build`: builds the installers (`.deb` on Linux, `.msi` and NSIS `.exe` on Windows, `.dmg`
-   on macOS; see `.github/workflows/release.yml`). The Linux AppImage comes from
-   `scripts/build_appimage.py`, because Tauri's AppImage step cannot scan the engine payload.
+   on macOS; see `.github/workflows/release.yml`). The NSIS `.exe` uses zlib rather than Tauri's
+   default LZMA: unpacking LZMA took most of the time spent installing (BUILD_LOG.md, *Installer
+   timing*). The Linux AppImage comes from `scripts/build_appimage.py`, because Tauri's AppImage
+   step cannot scan the engine payload.
 
 ## MoleculeForge Lite (web trial and Android app)
 

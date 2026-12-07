@@ -7,11 +7,10 @@
 # (not inside the compiled archive), xtb is a separate executable, and OpenMM's LGPL GPU platforms
 # are separate shared libraries. Nothing GPL is linked into this process.
 #
-# Every file left out makes installing faster: antivirus software checks each file an installer
-# writes, and installing v1.0.0 took about 15 minutes on Windows (BUILD_LOG.md, *Windows hardware
-# test*). So the build leaves out what the sidecar never loads (see EXCLUDED_MODULES and
-# UNUSED_DATA), and the modules of RDKit, OpenMM, gemmi and uharfbuzz go only into the archive, not
-# also as .py files.
+# The build leaves out what the sidecar never loads (see EXCLUDED_MODULES and UNUSED_DATA), and the
+# modules of RDKit, OpenMM, gemmi and uharfbuzz go only into the archive, not also as .py files:
+# fewer files for the installer to write and for antivirus software to check (BUILD_LOG.md,
+# *Installer timing*).
 import importlib.util
 import os
 import sys

@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Remove from the Windows engine folders the programs and libraries the engines never load.
 
-Antivirus software checks every file an installer writes, programs and libraries most thoroughly,
-and installing v1.0.0 took about 15 minutes on the owner's Windows laptop (BUILD_LOG.md, *Windows
-hardware test*). Its installer held 746 programs and libraries, and the conda-forge engines (xtb and
+v1.0.0's Windows installer held 746 programs and libraries, and the conda-forge engines (xtb and
 MOPAC) brought 268 of them, although each runs one program with about twenty libraries:
 
 * the Visual C++ and Universal CRT runtime packages put every runtime DLL into the prefix root as
@@ -13,6 +11,11 @@ MOPAC) brought 268 of them, although each runs one program with about twenty lib
   Universal CRT (MoleculeForge needs Windows 10 1809 or later);
 * and command-line tools of the engines' dependencies (dftd4.exe, tblite.exe, ...), with the
   libraries only they use.
+
+With the sidecar's own exclusions this halves the files the installer writes, so no program that
+never runs is shipped and antivirus software has half as many files to check. On GitHub's runners
+it made installing only about 6% faster, because unpacking the installer takes most of the time
+(BUILD_LOG.md, *Installer timing*).
 
 In each conda engine's Library/bin this keeps the engine's program and every DLL it loads: its
 imports, its delay-loaded imports and the DLLs its libraries forward exports to (libblas.dll and

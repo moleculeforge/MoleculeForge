@@ -8,8 +8,8 @@
   molecules keep GFN2-xTB, which meets the reference tolerances there at a fraction of the cost.
 
 Running PySCF in a spawned process gives hard cancellation (the process is terminated) and
-keeps a numerical failure from taking down the sidecar. PySCF is not published for Windows; there
-``available()`` is false and every DFT step reports itself as unavailable on this platform.
+keeps a numerical failure from taking down the sidecar. Where PySCF cannot be imported,
+``available()`` is false and every DFT step reports itself as unavailable.
 """
 
 from __future__ import annotations

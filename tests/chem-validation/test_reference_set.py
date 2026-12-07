@@ -5,7 +5,7 @@ sim.properties (standard level: B3LYP/def2-SVPD dipole for small molecules). Tol
 the specification's: bond lengths ±0.03 Å, angles ±2°, molecular weight exact to 2 decimals,
 dipole moments ±0.3 D (exactly symmetric molecules: |μ| < 0.05 D).
 
-PySCF is not published for Windows, so there small polar molecules get GFN2-xTB's dipole, as the
+In a build without PySCF, small polar molecules get GFN2-xTB's dipole, as the
 user guide says, and the ±0.3 D check, which is the B3LYP dipole's, is skipped; the result must
 then name GFN2-xTB and say that DFT was skipped.
 """
@@ -115,7 +115,7 @@ def test_bond_angles(results: dict[str, Any], name: str) -> None:
 
 @pytest.fixture(scope="module")
 def dft_available(sidecar: Any) -> bool:
-    """False where PySCF is not published (Windows)."""
+    """False in a build without PySCF."""
     return sidecar.call("system.capabilities", {})["engines"]["libraries"].get("pyscf") != "unavailable"
 
 
@@ -128,14 +128,14 @@ def test_dipole_moment(results: dict[str, Any], dft_available: bool, name: str) 
         assert dipole["value"] < 0.05, f"{name} should be non-polar, got {dipole['value']} D"
         return
     if not dft_available:
-        pytest.skip("±0.3 D is the B3LYP dipole's, and PySCF is not published for this platform (Windows)")
+        pytest.skip("±0.3 D is the B3LYP dipole's, and this build has no PySCF")
     assert abs(dipole["value"] - expected) <= DIPOLE_TOL, f"{name}: {dipole['value']} D vs {expected} ± {DIPOLE_TOL}"
     assert "B3LYP" in dipole["method"], "small polar molecules use the DFT dipole"
 
 
 @pytest.mark.parametrize("name", [n for n in REFERENCE if REFERENCE[n][2]])
 def test_dipole_without_dft_names_its_method(results: dict[str, Any], dft_available: bool, name: str) -> None:
-    """Without PySCF (Windows) a polar molecule's dipole is GFN2-xTB's, and the result says so."""
+    """Without PySCF a polar molecule's dipole is GFN2-xTB's, and the result says so."""
     if dft_available:
         pytest.skip("B3LYP is available here, and test_dipole_moment checks its dipole")
     props = results[name]["props"]

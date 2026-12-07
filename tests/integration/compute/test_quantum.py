@@ -8,8 +8,7 @@ activities 7.96, 78.82 and 39.03 Å⁴/amu and depolarisation ratios (plane-pola
 and 0.75. Frequencies are compared at Gaussian's geometry: CCCBDB rounds them to 1 cm⁻¹, and two
 optimisations that stop at slightly different points can differ by another 1 cm⁻¹.
 
-PySCF is not published for Windows, where the workspace reports itself unavailable; these tests then
-check only that.
+Where PySCF is not installed the workspace reports itself unavailable; these tests then check only that.
 """
 
 from __future__ import annotations

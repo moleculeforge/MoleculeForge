@@ -8,7 +8,7 @@ pin down every Gaussian convention the catalogue follows: Cartesian d functions 
 VWN functional III in B3LYP, PBE's printed constants, the frozen core (FreezeG2 for 6-31G/6-311G,
 FreezeNobleGasCore otherwise) and Gaussian's own Pople basis sets for K, Ca and Ga–Kr.
 
-PySCF is not published for Windows; there these tests are skipped, as the quantum workspace is.
+Where PySCF is not installed these tests are skipped, as the quantum workspace reports itself unavailable.
 """
 
 from __future__ import annotations

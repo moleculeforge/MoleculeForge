@@ -28,14 +28,17 @@ if sys.platform == "win32":
     EXCLUDED_MODULES.append("tzdata")
 # RDKit's Contrib scripts and the fonts of its old sping drawing code, which the sidecar never runs.
 UNUSED_DATA = {("rdkit", "Contrib"), ("rdkit", "sping")}
-# Their modules work from the archive. PySCF, PyBerny and molsym keep their sources as files too, as
-# before (they are not built for Windows), and Meeko ships as source on purpose (see above).
+# Their modules work from the archive. PySCF, PyBerny, geomeTRIC, cclib and molsym keep their sources as
+# files (they load data files and plug-ins relative to them), and Meeko ships as source on purpose (see above).
 MODULES_ONLY = {"rdkit", "openmm", "gemmi", "uharfbuzz"}
 
 site = Path(sysconfig.get_paths()["purelib"])
 datas, binaries, hiddenimports = [], [], []
-for package in ("rdkit", "openmm", "pyscf", "meeko", "gemmi", "uharfbuzz", "berny", "molsym"):
-    if importlib.util.find_spec(package) is None:  # PySCF and PyBerny are not published for Windows
+# geomeTRIC reads its log.ini next to its modules; cclib picks its parsers by name; periodictable loads
+# its element tables from data files.
+for package in ("rdkit", "openmm", "pyscf", "meeko", "gemmi", "uharfbuzz", "berny", "molsym", "geometric", "cclib",
+                "networkx", "periodictable"):
+    if importlib.util.find_spec(package) is None:  # an optional engine missing from this build
         continue
     d, b, h = collect_all(package, include_py_files=package not in MODULES_ONLY)
     datas += [entry for entry in d if tuple(Path(entry[1]).parts[:2]) not in UNUSED_DATA]

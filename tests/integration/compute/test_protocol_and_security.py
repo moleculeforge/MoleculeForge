@@ -118,7 +118,7 @@ def test_cancelling_a_repair_stops_its_engine_process(sidecar: Any) -> None:
     from conftest import RpcFailure
 
     if sidecar.call("system.capabilities", {})["engines"]["libraries"].get("pyscf") == "unavailable":
-        pytest.skip("PySCF is not published for this platform (Windows): repair keeps the force-field geometry")
+        pytest.skip("this build has no PySCF: repair keeps the force-field geometry")
 
     def dft_workers() -> list[psutil.Process]:
         # The spawned PySCF worker; Python's long-lived multiprocessing resource tracker is not one.

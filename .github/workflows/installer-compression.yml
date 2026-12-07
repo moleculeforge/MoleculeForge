@@ -1,0 +1,165 @@
+name: Installer compression (temporary diagnostic)
+# Is unpacking the installer's LZMA data what takes the time? Each runner takes the payload of the
+# dry run's setup.exe, packs it into a minimal NSIS installer with one compressor (or uses the dry
+# run's MSI), and times silent installs of that against the dry run's own setup.exe, in turn, with
+# Defender's real-time and cloud protection on. Results are annotations. Removed after use.
+on:
+  push:
+    branches: [claude/vibrant-lovelace-yooebi]
+    paths: [.github/workflows/installer-compression.yml]
+
+permissions: {}
+
+env:
+  DRY_RUN_ID: "47779029426"
+
+jobs:
+  time:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [lzma, zlib, bzip2, none, msi]
+    runs-on: windows-2022
+    permissions:
+      actions: read
+    timeout-minutes: 120
+    steps:
+      - name: Download the dry run's installers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moleculeforge-windows-x64
+          run-id: ${{ env.DRY_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: installers
+
+      - name: Pack the payload and time silent installs
+        shell: pwsh
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Each line goes to the log at once and, at the end, into one annotation (newlines as %0A).
+          $results = [Collections.Generic.List[string]]::new()
+          function Report($text) { Write-Output $text; $results.Add($text) }
+          $setup = (Get-ChildItem installers -Recurse -Filter '*-setup.exe' | Select-Object -First 1).FullName
+          $msi = (Get-ChildItem installers -Recurse -Filter '*.msi' | Select-Object -First 1).FullName
+          $app = Join-Path $env:LOCALAPPDATA 'MoleculeForge'       # where the setup.exe installs
+          $test = Join-Path $env:LOCALAPPDATA 'MFTest'             # where the minimal installer installs
+          $programs = Join-Path $env:ProgramFiles 'MoleculeForge'  # where the MSI installs
+          $variantSetup = 'D:\out\test-setup.exe'
+
+          function Remove-Folder($path) {
+            for ($i = 0; (Test-Path $path) -and $i -lt 10; $i++) {
+              try { Remove-Item -Recurse -Force $path } catch { Start-Sleep 3 }
+            }
+            if (Test-Path $path) { throw "could not remove $path" }
+          }
+          function Uninstall-Setup {
+            if (Test-Path "$app\uninstall.exe") { Start-Process -FilePath "$app\uninstall.exe" -ArgumentList '/S' -Wait }
+            # An NSIS uninstaller runs on from a copy in %TEMP% (Au_.exe, or Un_A.exe in NSIS 3): wait for it.
+            for ($i = 0; $i -lt 1200; $i++) {
+              if (-not (Get-Process | Where-Object { $_.ProcessName -match '^(Au_|Un_[A-Z])$' })) { break }
+              Start-Sleep -Milliseconds 500
+            }
+            Remove-Folder $app
+          }
+          function Timed($label, $file, $arguments, $target) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $process = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
+            $null = $process.Handle  # keeps the exit code readable once it ends
+            $process.WaitForExit()
+            $watch.Stop()
+            $files = @(Get-ChildItem $target -Recurse -File)
+            $gb = ($files | Measure-Object Length -Sum).Sum / 1GB
+            Report ("{0}: {1:N0} s; {2} files, {3:N2} GB; exit {4}" -f $label, $watch.Elapsed.TotalSeconds, $files.Count, $gb, $process.ExitCode)
+            if ($process.ExitCode -notin 0, 3010) { throw "$label failed" }
+          }
+          function Baseline($round) {
+            Timed "dry run's setup.exe (Tauri, LZMA), round $round" $setup '/S' $app
+            Uninstall-Setup
+          }
+          function Variant($round) {
+            if ($env:VARIANT -eq 'msi') {
+              Timed "dry run's MSI, round $round" 'msiexec.exe' @('/i', "`"$msi`"", '/qn', '/norestart') $programs
+              Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/x', "`"$msi`"", '/qn', '/norestart') -Wait
+              Remove-Folder $programs
+            } else {
+              Timed "minimal NSIS installer ($env:VARIANT), round $round" $variantSetup '/S' $test
+              Remove-Folder $test
+            }
+          }
+          function Defender($when) {
+            $s = Get-MpComputerStatus
+            $p = Get-MpPreference
+            $excluded = if ($p.ExclusionPath) { $p.ExclusionPath -join ' ' } else { 'none' }
+            Report ("Defender {0}: mode {1}; real-time {2}; behaviour monitoring {3}; cloud protection {4}; excluded folders {5}" -f `
+              $when, $s.AMRunningMode, $s.RealTimeProtectionEnabled, $s.BehaviorMonitorEnabled, $p.MAPSReporting, $excluded)
+          }
+
+          try {
+            Report ("dry run's setup.exe {0:N2} GB; MSI {1:N2} GB" -f ((Get-Item $setup).Length / 1GB), ((Get-Item $msi).Length / 1GB))
+            # The payload: what the dry run's setup.exe installs, without its uninstaller.
+            Start-Process -FilePath $setup -ArgumentList '/S' -Wait
+            & robocopy $app D:\payload /E /NFL /NDL /NJH /NJS /NP /XF uninstall.exe | Out-Null
+            if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
+            $global:LASTEXITCODE = 0
+            Uninstall-Setup
+            $payload = @(Get-ChildItem D:\payload -Recurse -File)
+            Report ("payload: {0} files, {1:N2} GB" -f $payload.Count, (($payload | Measure-Object Length -Sum).Sum / 1GB))
+
+            if ($env:VARIANT -ne 'msi') {
+              $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
+              if (-not (Test-Path $makensis)) { choco install nsis -y --no-progress | Out-Null }
+              if (-not (Test-Path $makensis)) { throw "NSIS is not installed" }
+              # As Tauri's installer.nsi sets its compressor: solid, or none at all.
+              $nsi = @(
+                'Unicode true'
+                '!if "${COMPRESSION}" == "none"'
+                '  SetCompress off'
+                '!else'
+                '  SetCompressor /SOLID ${COMPRESSION}'
+                '!endif'
+                'Name "MoleculeForge compression test"'
+                'OutFile "D:\out\test-setup.exe"'
+                'RequestExecutionLevel user'
+                'InstallDir "$LOCALAPPDATA\MFTest"'
+                'SilentInstall silent'
+                'Section'
+                '  SetOutPath "$INSTDIR"'
+                '  File /r "D:\payload\*"'
+                'SectionEnd'
+              )
+              Set-Content -Path D:\test.nsi -Value $nsi -Encoding utf8
+              New-Item -ItemType Directory D:\out -Force | Out-Null
+              $watch = [Diagnostics.Stopwatch]::StartNew()
+              & $makensis /V2 "/DCOMPRESSION=$env:VARIANT" D:\test.nsi
+              if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
+              $watch.Stop()
+              $version = & $makensis /VERSION
+              Report ("minimal NSIS installer ({0}): {1:N2} GB, built in {2:N0} s with NSIS {3}" -f `
+                $env:VARIANT, ((Get-Item $variantSetup).Length / 1GB), $watch.Elapsed.TotalSeconds, $version)
+            }
+
+            # Switch real-time and cloud protection on, as on a new Windows 11 PC, without the image's exclusions.
+            $p = Get-MpPreference
+            if ($p.ExclusionPath) { Remove-MpPreference -ExclusionPath $p.ExclusionPath }
+            if ($p.ExclusionProcess) { Remove-MpPreference -ExclusionProcess $p.ExclusionProcess }
+            if ($p.ExclusionExtension) { Remove-MpPreference -ExclusionExtension $p.ExclusionExtension }
+            Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false `
+              -DisableArchiveScanning $false -DisableBlockAtFirstSeen $false -DisableScriptScanning $false `
+              -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples
+            Start-Sleep 15
+            Defender 'switched on'
+            Baseline 1
+            Variant 1
+            Variant 2
+            Baseline 2
+            Defender 'at the end'
+          } catch {
+            Report "stopped: $($_.Exception.Message)"
+            throw
+          } finally {
+            # Annotation titles may hold neither commas nor colons.
+            $lines = $results | ForEach-Object { ($_ -replace '%', '%25') -replace '[\r\n]+', ' ' }
+            Write-Output "::notice title=Installer compression $env:VARIANT::$($lines -join '%0A')"
+          }

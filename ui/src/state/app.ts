@@ -3,7 +3,7 @@ import { create } from "zustand";
 import type { Capabilities, Element } from "@/ipc/api";
 import { readPreference, writePreference } from "@/lib/preferences";
 
-export type View = "build" | "elements" | "library" | "simulate";
+export type View = "build" | "elements" | "library" | "simulate" | "quantum";
 export type Theme = "light" | "dark";
 export type ToastTone = "success" | "info" | "warning" | "danger";
 

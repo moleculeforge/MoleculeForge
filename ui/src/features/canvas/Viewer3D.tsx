@@ -15,6 +15,19 @@ import { useApp } from "@/state/app";
 
 export type RenderStyle = "ball-and-stick" | "spacefill" | "sticks";
 
+/** A triangle mesh drawn with the molecule: an orbital lobe, a density surface, a mapped potential. */
+export interface ViewerSurface {
+  id: string;
+  /** xyz per vertex, three vertices per triangle, Å. */
+  positions: Float32Array;
+  normals: Float32Array;
+  /** Per-vertex colours (linear RGB, 0–1); otherwise the single `color`. */
+  colors?: Float32Array;
+  color?: string;
+  opacity?: number;
+  wireframe?: boolean;
+}
+
 export interface Viewer3DProps {
   molecule: Molecule;
   selectedAtoms?: number[];
@@ -23,6 +36,8 @@ export interface Viewer3DProps {
   style?: RenderStyle;
   /** Normal-mode displacement vectors (Å, per atom) to animate, or null. */
   vibration?: number[][] | null;
+  /** Isosurfaces to draw around the atoms. */
+  surfaces?: readonly ViewerSurface[];
   onAtomClick?: (index: number, event: MouseEvent) => void;
   onBackgroundClick?: (point: [number, number, number], event: MouseEvent) => void;
   className?: string;
@@ -62,6 +77,7 @@ export function Viewer3D({
   warningAtoms,
   style = "ball-and-stick",
   vibration = null,
+  surfaces,
   onAtomClick,
   onBackgroundClick,
   className,
@@ -409,6 +425,47 @@ export function Viewer3D({
     }
   }, [vibration, molecule]);
 
+  // ---- isosurfaces (transparent ones are drawn after the atoms, without writing depth)
+  useEffect(() => {
+    const state = three.current;
+    if (!state || !surfaces || surfaces.length === 0) return;
+    const group = new THREE.Group();
+    for (const s of surfaces) {
+      if (s.positions.length === 0) continue;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(s.positions, 3));
+      geometry.setAttribute("normal", new THREE.BufferAttribute(s.normals, 3));
+      if (s.colors) geometry.setAttribute("color", new THREE.BufferAttribute(s.colors, 3));
+      const opacity = Math.min(1, Math.max(0.05, s.opacity ?? 0.8));
+      const material = new THREE.MeshStandardMaterial({
+        color: s.colors ? 0xffffff : new THREE.Color(s.color ?? "#2f6fdf"),
+        vertexColors: Boolean(s.colors),
+        roughness: 0.38,
+        metalness: 0,
+        transparent: opacity < 1,
+        opacity,
+        depthWrite: opacity >= 1,
+        side: THREE.DoubleSide,
+        wireframe: s.wireframe ?? false,
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = s.id;
+      mesh.renderOrder = opacity < 1 ? 2 : 0;
+      group.add(mesh);
+    }
+    state.scene.add(group);
+    state.requestRender();
+    return () => {
+      state.scene.remove(group);
+      for (const child of group.children) {
+        const mesh = child as THREE.Mesh;
+        mesh.geometry.dispose();
+        (mesh.material as THREE.Material).dispose();
+      }
+      state.requestRender();
+    };
+  }, [surfaces]);
+
   // ---- camera fit when a new molecule (or atom count change from empty) arrives
   const fitSignature = fitKey ?? `${molecule.id}:${molecule.atoms.length > 0}`;
   useEffect(() => {
@@ -451,6 +508,7 @@ export function Viewer3D({
       className={cx("relative overflow-hidden bg-viewport", className)}
       data-testid={testId}
       data-atoms={molecule.atoms.length}
+      data-surfaces={surfaces?.length ?? 0}
       role="img"
       aria-label={t("canvas.viewerLabel", { count: molecule.atoms.length, formula: formula || molecule.formula || formulaOf(molecule) })}
     >

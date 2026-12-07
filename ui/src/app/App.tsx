@@ -1,7 +1,7 @@
 /** Application shell: navigation rail, header, views, assistant drawer, command palette, toasts. */
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { motion } from "framer-motion";
-import { Bot, Command, FlaskConical, Grid3x3, Languages, Library, Moon, PenTool, Sun } from "lucide-react";
+import { Bot, Command, FlaskConical, Grid3x3, Languages, Library, Moon, PenTool, Sigma, Sun } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Toaster } from "@/design-system/overlays";
@@ -14,6 +14,7 @@ import { AssistantPanel } from "../features/assistant/AssistantPanel";
 import { CanvasView } from "../features/canvas/CanvasView";
 import { LibraryView } from "../features/library/LibraryView";
 import { PeriodicTableView } from "../features/periodic/PeriodicTableView";
+import { QuantumView } from "../features/quantum/QuantumView";
 import { SimulateView } from "../features/simulate/SimulateView";
 import { CommandPalette } from "./CommandPalette";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -27,6 +28,7 @@ const NAV: { id: View; icon: ReactNode; key: string }[] = [
   { id: "elements", icon: <Grid3x3 className="size-5" />, key: "2" },
   { id: "library", icon: <Library className="size-5" />, key: "3" },
   { id: "simulate", icon: <FlaskConical className="size-5" />, key: "4" },
+  { id: "quantum", icon: <Sigma className="size-5" />, key: "5" },
 ];
 
 function SidecarStatus() {
@@ -81,7 +83,7 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === "o") {
         e.preventDefault();
         void openMoleculeFile();
-      } else if (mod && ["1", "2", "3", "4"].includes(e.key)) {
+      } else if (mod && ["1", "2", "3", "4", "5"].includes(e.key)) {
         e.preventDefault();
         setView(NAV[Number(e.key) - 1]!.id);
       }
@@ -193,6 +195,7 @@ export function App() {
                 {view === "elements" && <PeriodicTableView />}
                 {view === "library" && <LibraryView />}
                 {view === "simulate" && <SimulateView />}
+                {view === "quantum" && <QuantumView />}
               </ErrorBoundary>
             </motion.div>
           </main>

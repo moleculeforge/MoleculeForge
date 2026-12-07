@@ -113,3 +113,19 @@ def test_unknown_method_is_rejected(sidecar: Any) -> None:
     with pytest.raises(RpcFailure) as err:
         sidecar.call("qc.run", {"molecule": water, "settings": {"method": "NOT-A-METHOD"}})
     assert "NOT-A-METHOD" in str(err.value)
+
+
+def test_structure_without_3d_coordinates_is_refused(sidecar: Any) -> None:
+    flat = _molecule([("O", 0, 0, 0), ("H", 0, 0, 0), ("H", 0, 0, 0)], "sketch")
+    for method in ("qc.run", "qc.exportInput"):
+        with pytest.raises(RpcFailure) as err:
+            sidecar.call(method, {"molecule": flat})
+        assert err.value.error["data"]["code"] == "QC_NO_3D", method
+
+
+def test_overlapping_atoms_are_refused(sidecar: Any) -> None:
+    clash = _molecule([("O", 0, 0, 0.1196), ("H", 0, 0.7616, -0.4786), ("H", 0, 0.70, -0.4786)], "clash")
+    with pytest.raises(RpcFailure) as err:
+        sidecar.call("qc.run", {"molecule": clash, "settings": {"method": "HF", "basis": "STO-3G"}})
+    assert err.value.error["data"] == {"code": "QC_ATOMS_OVERLAP", "atoms": [1, 2]}
+    assert "atoms 2 and 3" in str(err.value)

@@ -52,7 +52,7 @@ export function CommandPalette() {
                 <Command.Item className={item} onSelect={() => run(() => void addHydrogens())}>{t("canvas.addHydrogens")}<Kbd>⇧H</Kbd></Command.Item>
               </Command.Group>
               <Command.Group heading={t("palette.navigate")} className={group}>
-                {(["build", "elements", "library", "simulate"] as const).map((v, i) => (
+                {(["build", "elements", "library", "simulate", "quantum"] as const).map((v, i) => (
                   <Command.Item key={v} className={item} onSelect={() => run(() => useApp.getState().setView(v))}>
                     {t(`nav.${v}`)}
                     <Kbd>{`Ctrl ${i + 1}`}</Kbd>

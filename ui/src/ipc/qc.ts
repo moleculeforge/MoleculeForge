@@ -1,0 +1,359 @@
+/**
+ * Typed wrappers for the Quantum workspace (qc.* sidecar methods). The engine follows Gaussian 16's
+ * conventions and keywords; see compute/mfcompute/qc/catalog.py and docs/QUANTUM.md.
+ */
+import { z } from "zod";
+import { type CallOptions, rpc } from "./client";
+import type { Molecule } from "./schema";
+
+const num = z.number();
+const vec3 = z.tuple([num, num, num]);
+const matrix3 = z.array(z.array(num));
+
+export const QcMethodSchema = z.object({
+  keyword: z.string(),
+  family: z.string(),
+  validated: z.boolean(),
+  hessian: z.boolean(),
+  nmr: z.boolean(),
+  d3: z.boolean(),
+  builtinDispersion: z.string().nullable(),
+  note: z.string(),
+  aliases: z.array(z.string()),
+});
+
+export const QcBasisSchema = z.object({
+  keyword: z.string(),
+  family: z.string(),
+  cartesian: z.boolean(),
+  ecp: z.boolean(),
+  validated: z.boolean(),
+  gaussianExtra: z.boolean(),
+  aliases: z.array(z.string()),
+});
+
+export const QcCatalogSchema = z.object({
+  methods: z.array(QcMethodSchema),
+  bases: z.array(QcBasisSchema),
+  solvents: z.array(z.object({ name: z.string(), epsilon: num, gaussian: z.string() })),
+  grids: z.array(z.string()),
+  available: z.boolean(),
+});
+
+export type QcMethod = z.infer<typeof QcMethodSchema>;
+export type QcBasis = z.infer<typeof QcBasisSchema>;
+export type QcCatalog = z.infer<typeof QcCatalogSchema>;
+
+/** Requests, mirroring QcSettings / QcTask in compute/mfcompute/models.py. */
+export interface QcSettings {
+  method: string;
+  basis: string;
+  charge: number;
+  multiplicity: number;
+  reference: "auto" | "restricted" | "unrestricted" | "restricted-open";
+  grid: "fine" | "ultrafine" | "superfine";
+  scf: "tight" | "verytight";
+  dispersion: "none" | "gd3" | "gd3bj";
+  solventModel: "none" | "pcm" | "cpcm" | "smd";
+  solvent: string;
+  frozenCore: boolean;
+  stable: boolean;
+  maxMemoryMb: number;
+}
+
+export type QcCoordinateType = "distance" | "angle" | "dihedral" | "xyz";
+export interface QcCoordinate {
+  type: QcCoordinateType;
+  /** 1-based atom numbers, as in Gaussian. */
+  atoms: number[];
+}
+
+export type QcJobType = "energy" | "opt" | "ts" | "irc" | "scan";
+export type QcPopulation = "mulliken" | "lowdin" | "npa" | "chelpg" | "mk";
+
+export interface QcTask {
+  type: QcJobType;
+  frequencies: boolean;
+  raman: boolean;
+  nmr: boolean;
+  excitedStates: { states: number; triplets: boolean; tda: boolean } | null;
+  population: QcPopulation[];
+  polarizability: boolean;
+  optimization: { convergence: "loose" | "normal" | "tight" | "verytight"; maxSteps: number; calcfc: boolean; frozen: QcCoordinate[] };
+  irc: { direction: "both" | "forward" | "backward"; maxPoints: number; stepSize: number };
+  scan: { coordinate: QcCoordinate; start: number; stop: number; steps: number } | null;
+  thermo: { temperature: number; pressure: number; scale: number };
+}
+
+export const DEFAULT_SETTINGS: QcSettings = {
+  method: "B3LYP",
+  basis: "6-31G(d)",
+  charge: 0,
+  multiplicity: 1,
+  reference: "auto",
+  grid: "ultrafine",
+  scf: "tight",
+  dispersion: "none",
+  solventModel: "none",
+  solvent: "water",
+  frozenCore: true,
+  stable: true,
+  maxMemoryMb: 4000,
+};
+
+export const DEFAULT_TASK: QcTask = {
+  type: "energy",
+  frequencies: false,
+  raman: false,
+  nmr: false,
+  excitedStates: null,
+  population: ["mulliken", "npa"],
+  polarizability: false,
+  optimization: { convergence: "normal", maxSteps: 100, calcfc: false, frozen: [] },
+  irc: { direction: "both", maxPoints: 30, stepSize: 0.1 },
+  scan: null,
+  thermo: { temperature: 298.15, pressure: 1, scale: 1 },
+};
+
+/** What is sent: null members are dropped, a scan only with a scan job. */
+export function taskPayload(task: QcTask): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...task };
+  if (!task.excitedStates) delete out.excitedStates;
+  if (task.type !== "scan" || !task.scan) delete out.scan;
+  if (!task.frequencies) out.raman = false;
+  return out;
+}
+
+const Frontier = z.object({
+  energies: z.array(num),
+  occupations: z.array(num),
+  homo: z.number().nullable(),
+  lumo: z.number().nullable(),
+  gapEv: num.optional(),
+});
+
+export const QcOrbitalsSchema = z.union([
+  Frontier.extend({ unrestricted: z.literal(false) }),
+  z.object({ unrestricted: z.literal(true), alpha: Frontier, beta: Frontier }),
+]);
+export type QcOrbitals = z.infer<typeof QcOrbitalsSchema>;
+
+/** One geometry step reported while an optimisation, IRC or scan runs (progress event `data.frame`). */
+export const QcFrameSchema = z.object({
+  kind: z.string(),
+  step: num,
+  coordinates: z.array(vec3),
+  energy: num,
+  maxForce: num,
+  rmsForce: num,
+});
+export type QcFrame = z.infer<typeof QcFrameSchema>;
+
+const EspCharges = z.object({ charges: z.array(num), points: num.optional(), rms: num.optional(), rrms: num.optional() });
+
+export const QcResultSchema = z.object({
+  level: z.string(),
+  symbols: z.array(z.string()),
+  charge: num,
+  multiplicity: num,
+  basisFunctions: num.optional(),
+  electrons: num.optional(),
+  frozenCoreOrbitals: num.optional(),
+  dispersion: z.string().nullable().optional(),
+  jobType: z.string().default("imported"),
+  warnings: z.array(z.string()).default([]),
+  coordinates: z.array(vec3),
+  energy: z.object({
+    total: num,
+    scf: num.optional(),
+    dispersion: num.optional(),
+    correlation: num.optional(),
+    triples: num.optional(),
+    correlationLabel: z.string().nullable().optional(),
+  }),
+  scf: z.object({ converged: z.boolean(), cycles: num, s2: num.optional(), s2Exact: num.optional() }).optional(),
+  pointGroup: z.string().optional(),
+  orbitals: QcOrbitalsSchema.optional(),
+  multipoles: z
+    .object({
+      dipole: vec3,
+      dipoleTotal: num,
+      quadrupole: matrix3.optional(),
+      quadrupoleTraceless: matrix3.optional(),
+      density: z.string().optional(),
+    })
+    .optional(),
+  optimization: z
+    .object({
+      kind: z.string(),
+      converged: z.boolean(),
+      convergence: z.string().optional(),
+      steps: num,
+      energies: z.array(num).optional(),
+      coordinates: z.array(z.array(vec3)).optional(),
+    })
+    .optional(),
+  irc: z
+    .object({
+      energies: z.array(num),
+      coordinates: z.array(z.array(vec3)),
+      reactionCoordinate: z.array(num),
+      converged: z.boolean(),
+      transitionStateIndex: num,
+    })
+    .optional(),
+  scan: z
+    .object({
+      coordinate: z.object({ type: z.string(), atoms: z.array(num) }),
+      points: z.array(z.object({ value: num, energy: num, converged: z.boolean(), coordinates: z.array(vec3) })),
+    })
+    .optional(),
+  vibrations: z
+    .object({
+      frequencies: z.array(num),
+      imaginary: num,
+      reducedMasses: z.array(num).optional(),
+      forceConstants: z.array(num).optional(),
+      ir: z.array(num).optional(),
+      displacements: z.array(z.array(vec3)).optional(),
+      lowFrequencies: z.array(num).optional(),
+      raman: z.array(num).optional(),
+      depolarPlane: z.array(num).optional(),
+      depolarUnpolarized: z.array(num).optional(),
+    })
+    .optional(),
+  // Every member is optional: a Gaussian log read back in carries only some of them.
+  thermochemistry: z
+    .object({
+      temperature: num,
+      pressure: num,
+      frequencyScale: num,
+      pointGroup: z.string(),
+      symmetryNumber: num,
+      zeroPointCorrection: num,
+      thermalEnergyCorrection: num,
+      thermalEnthalpyCorrection: num,
+      thermalGibbsCorrection: num,
+      sumZeroPoint: num,
+      sumThermalEnergy: num,
+      sumEnthalpy: num,
+      sumGibbs: num,
+      gibbsQuasiRRHO: num,
+      entropy: z.record(z.string(), num),
+      heatCapacityCv: z.record(z.string(), num),
+      thermalEnergy: z.record(z.string(), num),
+    })
+    .partial()
+    .passthrough()
+    .optional(),
+  nmr: z
+    .object({
+      atoms: z.array(
+        z.object({
+          atom: num,
+          symbol: z.string(),
+          isotropic: num,
+          anisotropy: num.optional(),
+          eigenvalues: z.array(num).optional(),
+          shift: z.number().nullable(),
+        }),
+      ),
+      reference: z.object({ level: z.string(), shielding: z.record(z.string(), num), compounds: z.record(z.string(), z.string()) }).nullable(),
+      method: z.string(),
+    })
+    .optional(),
+  excitedStates: z
+    .array(
+      z.object({
+        energyEv: num,
+        wavelengthNm: z.number().nullable(),
+        oscillator: num,
+        multiplicity: z.number().nullable().optional(),
+        label: z.string().optional(),
+        converged: z.boolean().optional(),
+        transitions: z
+          .array(z.object({ from: num, to: num, spin: z.string().nullable().optional(), coefficient: num, deexcitation: z.boolean() }))
+          .default([]),
+      }),
+    )
+    .optional(),
+  excitedStatesMethod: z.string().optional(),
+  polarizability: z
+    .object({ tensor: matrix3, isotropic: num, anisotropy: num, isotropicA3: num, anisotropyA3: num, method: z.string() })
+    .optional(),
+  charges: z
+    .object({
+      mulliken: z.array(num).optional(),
+      lowdin: z.array(num).optional(),
+      npa: z.array(num).optional(),
+      chelpg: EspCharges.optional(),
+      mk: EspCharges.optional(),
+      hirshfeld: z.array(num).optional(),
+      cm5: z.array(num).optional(),
+    })
+    .optional(),
+  bondOrders: z.array(z.tuple([num, num, num])).optional(),
+  checkpoint: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+  timings: z.record(z.string(), num).optional(),
+  log: z.array(z.string()).optional(),
+  program: z.string().optional(),
+  imported: z.boolean().optional(),
+});
+export type QcResult = z.infer<typeof QcResultSchema>;
+
+export const QcVolumeSchema = z.object({
+  kind: z.enum(["orbital", "density", "potential"]),
+  index: z.number().nullable(),
+  spin: z.string(),
+  origin: vec3,
+  counts: z.tuple([z.number().int().positive(), z.number().int().positive(), z.number().int().positive()]),
+  spacing: z.number().positive(),
+  values: z.string(),
+  encoding: z.literal("float32-le-base64"),
+  range: z.tuple([num, num]),
+});
+export type QcVolume = z.infer<typeof QcVolumeSchema>;
+
+/** Decode a volume's values (z fastest: value[(i * ny + j) * nz + k]). Throws if the size is wrong. */
+export function decodeVolume(volume: QcVolume): Float32Array {
+  const binary = atob(volume.values);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const [nx, ny, nz] = volume.counts;
+  if (bytes.length !== nx * ny * nz * 4) throw new Error(`volume has ${bytes.length} bytes, expected ${nx * ny * nz * 4}`);
+  const view = new DataView(bytes.buffer);
+  const out = new Float32Array(nx * ny * nz);
+  for (let i = 0; i < out.length; i++) out[i] = view.getFloat32(i * 4, true);
+  return out;
+}
+
+export const qcApi = {
+  catalog: () => rpc().call("qc.catalog", {}, QcCatalogSchema),
+  run: (molecule: Molecule, settings: QcSettings, task: QcTask, options: CallOptions & { threads?: number } = {}) =>
+    rpc().call(
+      "qc.run",
+      { molecule, settings, task: taskPayload(task), keepWavefunction: true, ...(options.threads ? { threads: options.threads } : {}) },
+      QcResultSchema,
+      options,
+    ),
+  volume: (
+    checkpoint: string,
+    kind: "orbital" | "density" | "potential",
+    options: CallOptions & { orbital?: number; spin?: "alpha" | "beta"; spacing?: number } = {},
+  ) =>
+    rpc().call(
+      "qc.volume",
+      { checkpoint, kind, spin: options.spin ?? "alpha", spacing: options.spacing ?? 0.2, ...(options.orbital !== undefined ? { orbital: options.orbital } : {}) },
+      QcVolumeSchema,
+      options,
+    ),
+  exportInput: (molecule: Molecule, settings: QcSettings, task: QcTask, extra: { title?: string; processors?: number; memoryMb?: number } = {}) =>
+    rpc().call(
+      "qc.exportInput",
+      { molecule, settings, task: taskPayload(task), ...extra },
+      z.object({ text: z.string(), route: z.string() }),
+      { timeoutMs: 15_000 },
+    ),
+  importOutput: (text: string, name: string, options: CallOptions = {}) =>
+    rpc().call("qc.importOutput", { text, name }, QcResultSchema, options),
+};

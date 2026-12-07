@@ -193,7 +193,7 @@ export function Segmented<T extends string>({
 }: {
   value: T;
   onChange: (value: T) => void;
-  options: { value: T; label: ReactNode; title?: string }[];
+  options: { value: T; label: ReactNode; title?: string; disabled?: boolean }[];
   label: string;
   size?: "sm" | "md";
 }) {
@@ -210,9 +210,11 @@ export function Segmented<T extends string>({
           key={opt.value}
           value={opt.value}
           title={opt.title}
-          aria-label={opt.title}
+          // A text label names the option itself (the title is then only a tooltip); an icon needs the title as its name.
+          aria-label={typeof opt.label === "string" ? undefined : opt.title}
+          disabled={opt.disabled}
           className={cx(
-            "rounded-sm font-medium text-ink-2 transition-colors duration-1 hover:text-ink data-[state=on]:bg-surface-1 data-[state=on]:text-ink data-[state=on]:shadow-1",
+            "rounded-sm font-medium text-ink-2 transition-colors duration-1 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 data-[state=on]:bg-surface-1 data-[state=on]:text-ink data-[state=on]:shadow-1",
             size === "sm" ? "h-6 px-2 text-2xs" : "h-7 px-3 text-xs",
           )}
         >

@@ -329,7 +329,33 @@ def ai_configure(params: AiConfigParams, ctx: JobContext) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+QC_MIN_DISTANCE = 0.4  # Å; closer atoms are a drawing error, not a structure
+
+
+def _qc_structure(params: QcRunParams | QcExportParams) -> None:
+    """Refuse structures a quantum calculation cannot start from: no 3D coordinates (a fresh 2D
+    sketch) or two atoms on top of each other. Missing hydrogens are the interface's to point out:
+    a radical drawn without its hydrogen is a legitimate input."""
+    import numpy as np
+
+    from .chem import convert
+
+    molecule = params.molecule
+    if not convert.is_3d(molecule) or convert._wedge_sketch(molecule):
+        raise RpcError(CHEMISTRY_ERROR, "the structure has no 3D coordinates yet; build or clean it up in 3D first",
+                       {"code": "QC_NO_3D"})
+    xyz = np.array([[a.x, a.y, a.z] for a in molecule.atoms], dtype=float)
+    if len(xyz) > 1:
+        d = np.sqrt(((xyz[:, None, :] - xyz[None, :, :]) ** 2).sum(-1))
+        np.fill_diagonal(d, np.inf)
+        i, j = np.unravel_index(int(np.argmin(d)), d.shape)
+        if d[i, j] < QC_MIN_DISTANCE:
+            raise RpcError(CHEMISTRY_ERROR, f"atoms {i + 1} and {j + 1} are only {d[i, j]:.2f} Å apart",
+                           {"code": "QC_ATOMS_OVERLAP", "atoms": [int(i), int(j)]})
+
+
 def _qc_request(params: QcRunParams | QcExportParams) -> dict[str, Any]:
+    _qc_structure(params)
     return {"symbols": [a.el for a in params.molecule.atoms],
             "coordinates": [[a.x, a.y, a.z] for a in params.molecule.atoms],
             "settings": params.settings.model_dump(), "task": params.task.model_dump(exclude_none=True)}

@@ -18,14 +18,14 @@ your computer, with no network access at runtime, in English and Thai.
 ## Install
 
 Download the installer for your system from the GitHub **Releases** page: the `-setup.exe` (or
-`.msi`) for Windows, the `.dmg` for macOS (Apple silicon or Intel, macOS 14 or later), the `.deb`
-or `.AppImage` for Linux. Each installer already contains the calculation engines, the data and the
+`.msi`) for Windows, the `.dmg` for macOS (Apple silicon or Intel, macOS 14 or later), the `.deb` or
+`.AppImage` for Linux. Each installer already contains the calculation engines, the data and the
 language model; there is nothing else to set up and the app never goes online. The macOS and Linux
-installers are larger than GitHub's 2 GB limit per file, so they are published in two parts that
-are joined with one command before installing. The installers are not code-signed, so Windows and
-macOS ask for confirmation on first launch. Windows installers cannot exceed 2 GB, so they bundle a
-smaller model, and B3LYP (PySCF) is not available on Windows. The
-[user guide](docs/USER_GUIDE.md#installing) covers all of this step by step.
+installers are larger than GitHub's 2 GB limit per file, so they are published in two parts that are
+joined with one command before installing. The installers are not code-signed, so Windows and macOS
+ask for confirmation on first launch. On Windows, installing can take around 15 minutes. Windows
+installers cannot exceed 2 GB, so they bundle a smaller model, and B3LYP (PySCF) is not available on
+Windows. The [user guide](docs/USER_GUIDE.md#installing) covers all of this step by step.
 
 ## Try it: MoleculeForge Lite (web and Android)
 

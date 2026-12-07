@@ -10,7 +10,7 @@ Download from the project's **Releases** page on GitHub. Pick the file for your 
 
 | Computer | Download | After downloading |
 |---|---|---|
-| Windows 10 (1809 or later) or 11, 64-bit | `MoleculeForge_1.0.0_x64-setup.exe` (or the `.msi`) | Run it. Installs for the current user; the WebView2 runtime is included. |
+| Windows 10 (1809 or later) or 11, 64-bit | `MoleculeForge_1.0.0_x64-setup.exe` (or the `.msi`) | Run it. Installs for the current user; the WebView2 runtime is included. Installing can take around 15 minutes. |
 | Mac with Apple silicon (M1 or newer), macOS 14 or later | `MoleculeForge_1.0.0_aarch64.dmg`, in two parts | Join the parts (below), open the `.dmg`, drag MoleculeForge to Applications. |
 | Mac with an Intel processor, macOS 14 or later | `MoleculeForge_1.0.0_x64.dmg`, in two parts | As above. |
 | Linux, 64-bit (glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `MoleculeForge_1.0.0_amd64.deb` or `.AppImage`, in two parts each | Join the parts. `.deb`: `sudo apt install ./MoleculeForge_1.0.0_amd64.deb`. AppImage: make it executable and run it. |
@@ -41,7 +41,10 @@ The release notes list the exact command for each file and a `SHA256SUMS.txt` to
 The app needs about 7 GB of free disk space and 8 GB of memory (16 GB is more comfortable when the
 assistant and a large simulation run together).
 
-On Windows, two things differ:
+On Windows, three things differ:
+
+* Installing takes longer: around 15 minutes on a recent laptop, while the installer writes about
+  3,000 files. Let it finish.
 
 * Windows installers cannot be larger than 2 GB, so they bundle a smaller model (Qwen3-1.7B). The
   larger model used on macOS and Linux (Qwen3-4B-Instruct-2507) can be downloaded separately

@@ -1,0 +1,135 @@
+name: Installer timing (temporary diagnostic)
+# Times silent installs of v1.0.0's Windows installer and of the branch's dry-run build. Each of two
+# fresh GitHub runners installs both: first with Microsoft Defender as the runner image leaves it
+# (real-time protection off), then twice each with real-time and cloud protection switched on, as
+# on a new Windows 11 PC, alternating the order. Results are annotations. Removed after use.
+on:
+  push:
+    branches: [claude/vibrant-lovelace-yooebi]
+    paths: [.github/workflows/installer-timing.yml]
+
+permissions: {}
+
+env:
+  DRY_RUN_ID: "47779029426"
+
+jobs:
+  time:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2]
+    runs-on: windows-2022
+    permissions:
+      actions: read
+    timeout-minutes: 150
+    steps:
+      - name: Download v1.0.0's installer
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory installers/v1.0.0 | Out-Null
+          Invoke-WebRequest 'https://github.com/moleculeforge/MoleculeForge/releases/download/v1.0.0/MoleculeForge_1.0.0_x64-setup.exe' -OutFile installers/v1.0.0/MoleculeForge_1.0.0_x64-setup.exe
+
+      - name: Download the dry run's installers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moleculeforge-windows-x64
+          run-id: ${{ env.DRY_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: installers/v1.0.1
+
+      - name: Time silent installs, with Defender off and then on
+        shell: pwsh
+        env:
+          RUNNER_NUMBER: ${{ matrix.runner }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setups = [ordered]@{}
+          $dir = Join-Path $env:LOCALAPPDATA 'MoleculeForge'
+          # Each line goes to the log at once and, at the end, into one annotation (newlines as %0A).
+          $results = [Collections.Generic.List[string]]::new()
+          function Report($title, $text) { Write-Output "$title`: $text"; $results.Add("$title`: $text") }
+          function Defender($when) {
+            try {
+              $s = Get-MpComputerStatus
+              $p = Get-MpPreference
+              $excluded = if ($p.ExclusionPath) { $p.ExclusionPath -join ' ' } else { 'none' }
+              Report 'Defender' ("{0}: mode {1}; real-time {2}; on-access {3}; behaviour monitoring {4}; cloud protection {5}; excluded folders {6}" -f `
+                $when, $s.AMRunningMode, $s.RealTimeProtectionEnabled, $s.OnAccessProtectionEnabled, $s.BehaviorMonitorEnabled, $p.MAPSReporting, $excluded)
+            } catch {
+              Report 'Defender' "$when`: not available ($($_.Exception.Message))"
+            }
+          }
+          function Uninstall {
+            if (Test-Path "$dir\uninstall.exe") { Start-Process -FilePath "$dir\uninstall.exe" -ArgumentList '/S' -Wait }
+            # An NSIS uninstaller runs on from a copy in %TEMP% (Au_.exe, or Un_A.exe in NSIS 3): wait for it.
+            for ($i = 0; $i -lt 1200; $i++) {
+              if (-not (Get-Process | Where-Object { $_.ProcessName -match '^(Au_|Un_[A-Z])$' })) { break }
+              Start-Sleep -Milliseconds 500
+            }
+            for ($i = 0; (Test-Path $dir) -and $i -lt 10; $i++) {
+              try { Remove-Item -Recurse -Force $dir } catch { Start-Sleep 3 }
+            }
+            if (Test-Path $dir) { throw "could not remove $dir after uninstalling" }
+          }
+          function Install($build, $label) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $process = Start-Process -FilePath $setups[$build] -ArgumentList '/S' -PassThru
+            $null = $process.Handle  # keeps the exit code readable once it ends
+            $first = $null
+            while (-not $process.HasExited) {
+              if ($null -eq $first -and (Test-Path $dir)) { $first = $watch.Elapsed.TotalSeconds }
+              Start-Sleep -Milliseconds 200
+            }
+            $watch.Stop()
+            $total = $watch.Elapsed.TotalSeconds
+            if ($null -eq $first) { $first = $total }
+            if (-not (Test-Path "$dir\moleculeforge.exe")) { throw "$build`: nothing installed in $dir (exit $($process.ExitCode))" }
+            $files = @(Get-ChildItem $dir -Recurse -File)
+            $pe = @($files | Where-Object { $_.Extension -in '.dll', '.exe', '.pyd' })
+            $gb = ($files | Measure-Object Length -Sum).Sum / 1GB
+            Report $build ("{0}: {1:N0} s in all ({2:N0} s before the first file appeared, {3:N0} s writing files); {4} files, {5} programs and libraries, {6:N2} GB; exit {7}" -f `
+              $label, $total, $first, ($total - $first), $files.Count, $pe.Count, $gb, $process.ExitCode)
+            Uninstall
+          }
+
+          try {
+            foreach ($build in 'v1.0.0', 'v1.0.1') {
+              $setups[$build] = (Get-ChildItem "installers/$build" -Recurse -Filter '*-setup.exe' | Select-Object -First 1).FullName
+              Report $build ("installer {0}, {1:N2} GB" -f (Split-Path $setups[$build] -Leaf), ((Get-Item $setups[$build]).Length / 1GB))
+            }
+            Defender 'as the runner started'
+            foreach ($build in $setups.Keys) { Install $build 'Defender as the runner image leaves it' }
+
+            # Switch real-time and cloud protection on, as on a new Windows 11 PC, without the image's exclusions.
+            $on = $true
+            try {
+              $p = Get-MpPreference
+              if ($p.ExclusionPath) { Remove-MpPreference -ExclusionPath $p.ExclusionPath }
+              if ($p.ExclusionProcess) { Remove-MpPreference -ExclusionProcess $p.ExclusionProcess }
+              if ($p.ExclusionExtension) { Remove-MpPreference -ExclusionExtension $p.ExclusionExtension }
+              Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false `
+                -DisableArchiveScanning $false -DisableBlockAtFirstSeen $false -DisableScriptScanning $false `
+                -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples
+            } catch {
+              Report 'Defender' "could not be switched on: $($_.Exception.Message)"
+              $on = $false
+            }
+            if ($on) {
+              Start-Sleep 15
+              Defender 'after switching it on'
+              foreach ($round in 1, 2) {
+                $order = if ($round -eq 1) { 'v1.0.0', 'v1.0.1' } else { 'v1.0.1', 'v1.0.0' }
+                foreach ($build in $order) { Install $build "Defender on, round $round" }
+              }
+              Defender 'at the end'
+            }
+          } catch {
+            Report 'Stopped' $_.Exception.Message
+            throw
+          } finally {
+            # Annotation titles may hold neither commas nor colons.
+            $lines = $results | ForEach-Object { ($_ -replace '%', '%25') -replace '[\r\n]+', ' ' }
+            Write-Output "::notice title=Installer timing on runner $env:RUNNER_NUMBER::$($lines -join '%0A')"
+          }

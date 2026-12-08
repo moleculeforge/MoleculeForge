@@ -1,0 +1,3978 @@
+{
+ "requests": {
+  "energy": {
+   "molecule": {
+    "id": "water",
+    "name": "water",
+    "atoms": [
+     {
+      "i": 0,
+      "el": "O",
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.1173
+     },
+     {
+      "i": 1,
+      "el": "H",
+      "x": 0.0,
+      "y": 0.7572,
+      "z": -0.4692
+     },
+     {
+      "i": 2,
+      "el": "H",
+      "x": 0.0,
+      "y": -0.7572,
+      "z": -0.4692
+     }
+    ],
+    "bonds": [
+     {
+      "a": 0,
+      "b": 1,
+      "order": "single"
+     },
+     {
+      "a": 0,
+      "b": 2,
+      "order": "single"
+     }
+    ]
+   },
+   "settings": {
+    "method": "B3LYP",
+    "basis": "STO-3G"
+   },
+   "task": {
+    "type": "energy",
+    "frequencies": true,
+    "raman": true,
+    "nmr": true,
+    "polarizability": true,
+    "excitedStates": {
+     "states": 3
+    },
+    "population": [
+     "mulliken",
+     "lowdin",
+     "npa",
+     "chelpg",
+     "mk"
+    ]
+   }
+  },
+  "openShell": {
+   "molecule": {
+    "id": "amidogen",
+    "name": "amidogen",
+    "atoms": [
+     {
+      "i": 0,
+      "el": "N",
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.1427
+     },
+     {
+      "i": 1,
+      "el": "H",
+      "x": 0.0,
+      "y": 0.8018,
+      "z": -0.4995
+     },
+     {
+      "i": 2,
+      "el": "H",
+      "x": 0.0,
+      "y": -0.8018,
+      "z": -0.4995
+     }
+    ],
+    "bonds": [
+     {
+      "a": 0,
+      "b": 1,
+      "order": "single"
+     },
+     {
+      "a": 0,
+      "b": 2,
+      "order": "single"
+     }
+    ]
+   },
+   "settings": {
+    "method": "HF",
+    "basis": "STO-3G",
+    "multiplicity": 2
+   },
+   "task": {
+    "type": "energy",
+    "population": [
+     "mulliken"
+    ]
+   }
+  },
+  "opt": {
+   "molecule": {
+    "id": "water",
+    "name": "water",
+    "atoms": [
+     {
+      "i": 0,
+      "el": "O",
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.1173
+     },
+     {
+      "i": 1,
+      "el": "H",
+      "x": 0.0,
+      "y": 0.7572,
+      "z": -0.4692
+     },
+     {
+      "i": 2,
+      "el": "H",
+      "x": 0.0,
+      "y": -0.7572,
+      "z": -0.4692
+     }
+    ],
+    "bonds": [
+     {
+      "a": 0,
+      "b": 1,
+      "order": "single"
+     },
+     {
+      "a": 0,
+      "b": 2,
+      "order": "single"
+     }
+    ]
+   },
+   "settings": {
+    "method": "HF",
+    "basis": "STO-3G"
+   },
+   "task": {
+    "type": "opt"
+   }
+  },
+  "scan": {
+   "molecule": {
+    "id": "water",
+    "name": "water",
+    "atoms": [
+     {
+      "i": 0,
+      "el": "O",
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.1173
+     },
+     {
+      "i": 1,
+      "el": "H",
+      "x": 0.0,
+      "y": 0.7572,
+      "z": -0.4692
+     },
+     {
+      "i": 2,
+      "el": "H",
+      "x": 0.0,
+      "y": -0.7572,
+      "z": -0.4692
+     }
+    ],
+    "bonds": [
+     {
+      "a": 0,
+      "b": 1,
+      "order": "single"
+     },
+     {
+      "a": 0,
+      "b": 2,
+      "order": "single"
+     }
+    ]
+   },
+   "settings": {
+    "method": "HF",
+    "basis": "STO-3G"
+   },
+   "task": {
+    "type": "scan",
+    "scan": {
+     "coordinate": {
+      "type": "distance",
+      "atoms": [
+       1,
+       2
+      ]
+     },
+     "start": 0.95,
+     "stop": 1.05,
+     "steps": 2
+    }
+   }
+  },
+  "ts": {
+   "molecule": {
+    "id": "hcn-ts",
+    "name": "hcn-ts",
+    "atoms": [
+     {
+      "i": 0,
+      "el": "C",
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+     },
+     {
+      "i": 1,
+      "el": "N",
+      "x": 1.18,
+      "y": 0.0,
+      "z": 0.0
+     },
+     {
+      "i": 2,
+      "el": "H",
+      "x": 0.62,
+      "y": 1.12,
+      "z": 0.0
+     }
+    ],
+    "bonds": [
+     {
+      "a": 0,
+      "b": 1,
+      "order": "single"
+     },
+     {
+      "a": 0,
+      "b": 2,
+      "order": "single"
+     }
+    ]
+   },
+   "settings": {
+    "method": "HF",
+    "basis": "STO-3G"
+   },
+   "task": {
+    "type": "ts",
+    "frequencies": true
+   }
+  },
+  "irc": {
+   "molecule": {
+    "id": "hcn-ts",
+    "name": "hcn-ts",
+    "atoms": [
+     {
+      "i": 0,
+      "el": "C",
+      "x": -0.00206,
+      "y": 0.12745,
+      "z": 0.0
+     },
+     {
+      "i": 1,
+      "el": "N",
+      "x": 1.183858,
+      "y": -0.164543,
+      "z": 0.0
+     },
+     {
+      "i": 2,
+      "el": "H",
+      "x": 0.618201,
+      "y": 1.157093,
+      "z": 0.0
+     }
+    ],
+    "bonds": [
+     {
+      "a": 0,
+      "b": 1,
+      "order": "single"
+     },
+     {
+      "a": 0,
+      "b": 2,
+      "order": "single"
+     }
+    ]
+   },
+   "settings": {
+    "method": "HF",
+    "basis": "STO-3G"
+   },
+   "task": {
+    "type": "irc",
+    "irc": {
+     "maxPoints": 6,
+     "stepSize": 0.2
+    }
+   }
+  }
+ },
+ "catalog": {
+  "methods": [
+   {
+    "keyword": "HF",
+    "family": "hf",
+    "validated": true,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "Hartree–Fock (RHF for closed shells, UHF otherwise)",
+    "aliases": []
+   },
+   {
+    "keyword": "LSDA",
+    "family": "lda",
+    "validated": true,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "Slater exchange with VWN functional III correlation, as Gaussian's SVWN",
+    "aliases": [
+     "SVWN"
+    ]
+   },
+   {
+    "keyword": "SVWN5",
+    "family": "lda",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "Slater exchange with VWN5 correlation",
+    "aliases": []
+   },
+   {
+    "keyword": "BLYP",
+    "family": "gga",
+    "validated": true,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "BP86",
+    "family": "gga",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "BPW91",
+    "family": "gga",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "PW91PW91",
+    "family": "gga",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "PBEPBE",
+    "family": "gga",
+    "validated": true,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "with the constants as printed in the PBE paper (μ = 0.21951, β = 0.066725), as Gaussian",
+    "aliases": [
+     "PBE"
+    ]
+   },
+   {
+    "keyword": "HCTH407",
+    "family": "gga",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": [
+     "HCTH"
+    ]
+   },
+   {
+    "keyword": "B97D",
+    "family": "gga",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": "d2",
+    "note": "Grimme's B97-D with its D2 dispersion (s6 = 1.25)",
+    "aliases": []
+   },
+   {
+    "keyword": "B97D3",
+    "family": "gga",
+    "validated": true,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": "d3bj",
+    "note": "Grimme's B97-D with D3(BJ) dispersion",
+    "aliases": []
+   },
+   {
+    "keyword": "M06L",
+    "family": "meta-gga",
+    "validated": false,
+    "hessian": true,
+    "nmr": false,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": [
+     "M06-L"
+    ]
+   },
+   {
+    "keyword": "TPSSTPSS",
+    "family": "meta-gga",
+    "validated": false,
+    "hessian": true,
+    "nmr": false,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": [
+     "TPSS"
+    ]
+   },
+   {
+    "keyword": "MN15L",
+    "family": "meta-gga",
+    "validated": false,
+    "hessian": true,
+    "nmr": false,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": [
+     "MN15-L"
+    ]
+   },
+   {
+    "keyword": "B3LYP",
+    "family": "hybrid",
+    "validated": true,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "20% HF exchange; VWN functional III in the correlation, as Gaussian",
+    "aliases": []
+   },
+   {
+    "keyword": "B3PW91",
+    "family": "hybrid",
+    "validated": true,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "B3P86",
+    "family": "hybrid",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "PBE1PBE",
+    "family": "hybrid",
+    "validated": true,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "25% HF exchange (PBE0)",
+    "aliases": [
+     "PBE0"
+    ]
+   },
+   {
+    "keyword": "mPW1PW91",
+    "family": "hybrid",
+    "validated": true,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "B1B95",
+    "family": "meta-hybrid",
+    "validated": true,
+    "hessian": true,
+    "nmr": false,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "TPSSh",
+    "family": "meta-hybrid",
+    "validated": true,
+    "hessian": true,
+    "nmr": false,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "X3LYP",
+    "family": "hybrid",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "O3LYP",
+    "family": "hybrid",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "BHandHLYP",
+    "family": "hybrid",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "50% HF exchange",
+    "aliases": []
+   },
+   {
+    "keyword": "M06",
+    "family": "meta-hybrid",
+    "validated": false,
+    "hessian": true,
+    "nmr": false,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "M062X",
+    "family": "meta-hybrid",
+    "validated": true,
+    "hessian": true,
+    "nmr": false,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "54% HF exchange",
+    "aliases": [
+     "M06-2X"
+    ]
+   },
+   {
+    "keyword": "M06HF",
+    "family": "meta-hybrid",
+    "validated": false,
+    "hessian": true,
+    "nmr": false,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": [
+     "M06-HF"
+    ]
+   },
+   {
+    "keyword": "MN15",
+    "family": "meta-hybrid",
+    "validated": false,
+    "hessian": true,
+    "nmr": false,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "HSEh1PBE",
+    "family": "range-separated",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "screened hybrid, ω = 0.11 bohr⁻¹; libxc's screened exchange differs from Gaussian's by ~2e-4 Eh",
+    "aliases": [
+     "HSE06"
+    ]
+   },
+   {
+    "keyword": "CAM-B3LYP",
+    "family": "range-separated",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": []
+   },
+   {
+    "keyword": "LC-wPBE",
+    "family": "range-separated",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": [
+     "LC-ωPBE"
+    ]
+   },
+   {
+    "keyword": "wB97X",
+    "family": "range-separated",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": [
+     "ωB97X"
+    ]
+   },
+   {
+    "keyword": "wB97",
+    "family": "range-separated",
+    "validated": false,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "",
+    "aliases": [
+     "ωB97"
+    ]
+   },
+   {
+    "keyword": "wB97XD",
+    "family": "range-separated",
+    "validated": true,
+    "hessian": true,
+    "nmr": true,
+    "d3": false,
+    "builtinDispersion": "chg",
+    "note": "with Chai and Head-Gordon's damped dispersion",
+    "aliases": [
+     "wB97X-D",
+     "ωB97X-D"
+    ]
+   },
+   {
+    "keyword": "B2PLYP",
+    "family": "double-hybrid",
+    "validated": true,
+    "hessian": false,
+    "nmr": false,
+    "d3": true,
+    "builtinDispersion": null,
+    "note": "Grimme's double hybrid: 53% HF exchange, 27% MP2 correlation",
+    "aliases": []
+   },
+   {
+    "keyword": "B2PLYPD3",
+    "family": "double-hybrid",
+    "validated": false,
+    "hessian": false,
+    "nmr": false,
+    "d3": true,
+    "builtinDispersion": "d3bj",
+    "note": "B2PLYP with D3(BJ) dispersion",
+    "aliases": []
+   },
+   {
+    "keyword": "MP2",
+    "family": "wavefunction",
+    "validated": true,
+    "hessian": false,
+    "nmr": false,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "second-order Møller–Plesset, frozen core",
+    "aliases": []
+   },
+   {
+    "keyword": "CISD",
+    "family": "wavefunction",
+    "validated": true,
+    "hessian": false,
+    "nmr": false,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "configuration interaction, singles and doubles, frozen core",
+    "aliases": []
+   },
+   {
+    "keyword": "CCSD",
+    "family": "wavefunction",
+    "validated": false,
+    "hessian": false,
+    "nmr": false,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "coupled cluster, singles and doubles, frozen core",
+    "aliases": []
+   },
+   {
+    "keyword": "CCSD(T)",
+    "family": "wavefunction",
+    "validated": true,
+    "hessian": false,
+    "nmr": false,
+    "d3": false,
+    "builtinDispersion": null,
+    "note": "CCSD with perturbative triples, frozen core",
+    "aliases": []
+   }
+  ],
+  "bases": [
+   {
+    "keyword": "STO-3G",
+    "family": "minimal",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "3-21G",
+    "family": "Pople",
+    "cartesian": true,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "3-21G*",
+    "family": "Pople",
+    "cartesian": true,
+    "ecp": null,
+    "validated": true,
+    "gaussianExtra": "",
+    "aliases": [
+     "3-21G(d)"
+    ]
+   },
+   {
+    "keyword": "6-31G",
+    "family": "Pople",
+    "cartesian": true,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "6-31G(d)",
+    "family": "Pople",
+    "cartesian": true,
+    "ecp": null,
+    "validated": true,
+    "gaussianExtra": "",
+    "aliases": [
+     "6-31G*"
+    ]
+   },
+   {
+    "keyword": "6-31G(d,p)",
+    "family": "Pople",
+    "cartesian": true,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": [
+     "6-31G**"
+    ]
+   },
+   {
+    "keyword": "6-31+G(d)",
+    "family": "Pople",
+    "cartesian": true,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": [
+     "6-31+G*"
+    ]
+   },
+   {
+    "keyword": "6-31+G(d,p)",
+    "family": "Pople",
+    "cartesian": true,
+    "ecp": null,
+    "validated": true,
+    "gaussianExtra": "",
+    "aliases": [
+     "6-31+G**"
+    ]
+   },
+   {
+    "keyword": "6-31++G(d,p)",
+    "family": "Pople",
+    "cartesian": true,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": [
+     "6-31++G**"
+    ]
+   },
+   {
+    "keyword": "6-31G(2df,p)",
+    "family": "Pople",
+    "cartesian": true,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "6D 10F",
+    "aliases": []
+   },
+   {
+    "keyword": "6-311G",
+    "family": "Pople",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "6-311G(d)",
+    "family": "Pople",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": [
+     "6-311G*"
+    ]
+   },
+   {
+    "keyword": "6-311G(d,p)",
+    "family": "Pople",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": [
+     "6-311G**"
+    ]
+   },
+   {
+    "keyword": "6-311+G(d)",
+    "family": "Pople",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": [
+     "6-311+G*"
+    ]
+   },
+   {
+    "keyword": "6-311+G(d,p)",
+    "family": "Pople",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": [
+     "6-311+G**"
+    ]
+   },
+   {
+    "keyword": "6-311++G(d,p)",
+    "family": "Pople",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": [
+     "6-311++G**"
+    ]
+   },
+   {
+    "keyword": "6-311+G(2d,p)",
+    "family": "Pople",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "6-311++G(2d,2p)",
+    "family": "Pople",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "6-311+G(2df,2p)",
+    "family": "Pople",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "6-311+G(3df,2p)",
+    "family": "Pople",
+    "cartesian": false,
+    "ecp": null,
+    "validated": true,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "6-311++G(3df,3pd)",
+    "family": "Pople",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "cc-pVDZ",
+    "family": "Dunning",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "cc-pVTZ",
+    "family": "Dunning",
+    "cartesian": false,
+    "ecp": null,
+    "validated": true,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "cc-pVQZ",
+    "family": "Dunning",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "cc-pV5Z",
+    "family": "Dunning",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "aug-cc-pVDZ",
+    "family": "Dunning",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "aug-cc-pVTZ",
+    "family": "Dunning",
+    "cartesian": false,
+    "ecp": null,
+    "validated": true,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "aug-cc-pVQZ",
+    "family": "Dunning",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "cc-pCVDZ",
+    "family": "Dunning",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "cc-pCVTZ",
+    "family": "Dunning",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "cc-pCVQZ",
+    "family": "Dunning",
+    "cartesian": false,
+    "ecp": null,
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "def2-SVP",
+    "family": "Karlsruhe",
+    "cartesian": false,
+    "ecp": "def2-svp",
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "def2-SVPD",
+    "family": "Karlsruhe",
+    "cartesian": false,
+    "ecp": "def2-svpd",
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "def2-TZVP",
+    "family": "Karlsruhe",
+    "cartesian": false,
+    "ecp": "def2-tzvp",
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "def2-TZVPD",
+    "family": "Karlsruhe",
+    "cartesian": false,
+    "ecp": "def2-tzvpd",
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "def2-TZVPP",
+    "family": "Karlsruhe",
+    "cartesian": false,
+    "ecp": "def2-tzvpp",
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "def2-QZVP",
+    "family": "Karlsruhe",
+    "cartesian": false,
+    "ecp": "def2-qzvp",
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "def2-QZVPP",
+    "family": "Karlsruhe",
+    "cartesian": false,
+    "ecp": "def2-qzvpp",
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   },
+   {
+    "keyword": "LANL2DZ",
+    "family": "ECP",
+    "cartesian": false,
+    "ecp": "lanl2dz",
+    "validated": false,
+    "gaussianExtra": "",
+    "aliases": []
+   }
+  ],
+  "solvents": [
+   {
+    "name": "1,1,1-trichloroethane",
+    "epsilon": 7.0826,
+    "gaussian": ""
+   },
+   {
+    "name": "1,1,2-trichloroethane",
+    "epsilon": 7.1937,
+    "gaussian": ""
+   },
+   {
+    "name": "1,2,4-trimethylbenzene",
+    "epsilon": 2.3653,
+    "gaussian": ""
+   },
+   {
+    "name": "1,2-dibromoethane",
+    "epsilon": 4.9313,
+    "gaussian": ""
+   },
+   {
+    "name": "1,2-dichloroethane",
+    "epsilon": 10.125,
+    "gaussian": "1,2-DiChloroEthane"
+   },
+   {
+    "name": "1,2-ethanediol",
+    "epsilon": 40.245,
+    "gaussian": ""
+   },
+   {
+    "name": "1,4-dioxane",
+    "epsilon": 2.2099,
+    "gaussian": "1,4-Dioxane"
+   },
+   {
+    "name": "1-bromo-2-methylpropane",
+    "epsilon": 7.7792,
+    "gaussian": ""
+   },
+   {
+    "name": "1-bromooctane",
+    "epsilon": 5.0244,
+    "gaussian": ""
+   },
+   {
+    "name": "1-bromopentane",
+    "epsilon": 6.269,
+    "gaussian": ""
+   },
+   {
+    "name": "1-bromopropane",
+    "epsilon": 8.0496,
+    "gaussian": ""
+   },
+   {
+    "name": "1-butanol",
+    "epsilon": 17.332,
+    "gaussian": "1-Butanol"
+   },
+   {
+    "name": "1-chlorohexane",
+    "epsilon": 5.9491,
+    "gaussian": ""
+   },
+   {
+    "name": "1-chloropentane",
+    "epsilon": 6.5022,
+    "gaussian": ""
+   },
+   {
+    "name": "1-chloropropane",
+    "epsilon": 8.3548,
+    "gaussian": ""
+   },
+   {
+    "name": "1-decanol",
+    "epsilon": 7.5305,
+    "gaussian": ""
+   },
+   {
+    "name": "1-fluorooctane",
+    "epsilon": 3.89,
+    "gaussian": ""
+   },
+   {
+    "name": "1-heptanol",
+    "epsilon": 11.321,
+    "gaussian": ""
+   },
+   {
+    "name": "1-hexanol",
+    "epsilon": 12.51,
+    "gaussian": ""
+   },
+   {
+    "name": "1-hexene",
+    "epsilon": 2.0717,
+    "gaussian": ""
+   },
+   {
+    "name": "1-hexyne",
+    "epsilon": 2.615,
+    "gaussian": ""
+   },
+   {
+    "name": "1-iodobutane",
+    "epsilon": 6.173,
+    "gaussian": ""
+   },
+   {
+    "name": "1-iodohexadecane",
+    "epsilon": 3.5338,
+    "gaussian": ""
+   },
+   {
+    "name": "1-iodopentane",
+    "epsilon": 5.6973,
+    "gaussian": ""
+   },
+   {
+    "name": "1-iodopropane",
+    "epsilon": 6.9626,
+    "gaussian": ""
+   },
+   {
+    "name": "1-nitropropane",
+    "epsilon": 23.73,
+    "gaussian": ""
+   },
+   {
+    "name": "1-nonanol",
+    "epsilon": 8.5991,
+    "gaussian": ""
+   },
+   {
+    "name": "1-octanol",
+    "epsilon": 9.8629,
+    "gaussian": "n-Octanol"
+   },
+   {
+    "name": "1-pentanol",
+    "epsilon": 15.13,
+    "gaussian": ""
+   },
+   {
+    "name": "1-pentene",
+    "epsilon": 1.9905,
+    "gaussian": ""
+   },
+   {
+    "name": "1-propanol",
+    "epsilon": 20.524,
+    "gaussian": ""
+   },
+   {
+    "name": "2,2,2-trifluoroethanol",
+    "epsilon": 26.726,
+    "gaussian": ""
+   },
+   {
+    "name": "2,2,4-trimethylpentane",
+    "epsilon": 1.9358,
+    "gaussian": ""
+   },
+   {
+    "name": "2,4-dimethylpentane",
+    "epsilon": 1.8939,
+    "gaussian": ""
+   },
+   {
+    "name": "2,4-dimethylpyridine",
+    "epsilon": 9.4176,
+    "gaussian": ""
+   },
+   {
+    "name": "2,6-dimethylpyridine",
+    "epsilon": 7.1735,
+    "gaussian": ""
+   },
+   {
+    "name": "2-bromopropane",
+    "epsilon": 9.361,
+    "gaussian": ""
+   },
+   {
+    "name": "2-butanol",
+    "epsilon": 15.944,
+    "gaussian": ""
+   },
+   {
+    "name": "2-chlorobutane",
+    "epsilon": 8.393,
+    "gaussian": ""
+   },
+   {
+    "name": "2-heptanone",
+    "epsilon": 11.658,
+    "gaussian": ""
+   },
+   {
+    "name": "2-hexanone",
+    "epsilon": 14.136,
+    "gaussian": ""
+   },
+   {
+    "name": "2-methoxyethanol",
+    "epsilon": 17.2,
+    "gaussian": ""
+   },
+   {
+    "name": "2-methyl-1-propanol",
+    "epsilon": 16.777,
+    "gaussian": ""
+   },
+   {
+    "name": "2-methyl-2-propanol",
+    "epsilon": 12.47,
+    "gaussian": ""
+   },
+   {
+    "name": "2-methylpentane",
+    "epsilon": 1.89,
+    "gaussian": ""
+   },
+   {
+    "name": "2-methylpyridine",
+    "epsilon": 9.9533,
+    "gaussian": ""
+   },
+   {
+    "name": "2-nitropropane",
+    "epsilon": 25.654,
+    "gaussian": ""
+   },
+   {
+    "name": "2-octanone",
+    "epsilon": 9.4678,
+    "gaussian": ""
+   },
+   {
+    "name": "2-pentanone",
+    "epsilon": 15.2,
+    "gaussian": ""
+   },
+   {
+    "name": "2-propanol",
+    "epsilon": 19.264,
+    "gaussian": "2-Propanol"
+   },
+   {
+    "name": "2-propen-1-ol",
+    "epsilon": 19.011,
+    "gaussian": ""
+   },
+   {
+    "name": "3-methylpyridine",
+    "epsilon": 11.645,
+    "gaussian": ""
+   },
+   {
+    "name": "3-pentanone",
+    "epsilon": 16.78,
+    "gaussian": ""
+   },
+   {
+    "name": "4-heptanone",
+    "epsilon": 12.257,
+    "gaussian": ""
+   },
+   {
+    "name": "4-methyl-2-pentanone",
+    "epsilon": 12.887,
+    "gaussian": ""
+   },
+   {
+    "name": "4-methylpyridine",
+    "epsilon": 11.957,
+    "gaussian": ""
+   },
+   {
+    "name": "5-nonanone",
+    "epsilon": 10.6,
+    "gaussian": ""
+   },
+   {
+    "name": "a-chlorotoluene",
+    "epsilon": 6.7175,
+    "gaussian": ""
+   },
+   {
+    "name": "acetic acid",
+    "epsilon": 6.2528,
+    "gaussian": "AceticAcid"
+   },
+   {
+    "name": "acetone",
+    "epsilon": 20.493,
+    "gaussian": "Acetone"
+   },
+   {
+    "name": "acetonitrile",
+    "epsilon": 35.688,
+    "gaussian": "Acetonitrile"
+   },
+   {
+    "name": "acetophenone",
+    "epsilon": 17.44,
+    "gaussian": ""
+   },
+   {
+    "name": "aniline",
+    "epsilon": 6.8882,
+    "gaussian": "Aniline"
+   },
+   {
+    "name": "anisole",
+    "epsilon": 4.2247,
+    "gaussian": ""
+   },
+   {
+    "name": "benzaldehyde",
+    "epsilon": 18.22,
+    "gaussian": ""
+   },
+   {
+    "name": "benzene",
+    "epsilon": 2.2706,
+    "gaussian": "Benzene"
+   },
+   {
+    "name": "benzonitrile",
+    "epsilon": 25.592,
+    "gaussian": ""
+   },
+   {
+    "name": "benzylalcohol",
+    "epsilon": 12.457,
+    "gaussian": ""
+   },
+   {
+    "name": "bromobenzene",
+    "epsilon": 5.3954,
+    "gaussian": ""
+   },
+   {
+    "name": "bromoethane",
+    "epsilon": 9.01,
+    "gaussian": ""
+   },
+   {
+    "name": "bromoform",
+    "epsilon": 4.2488,
+    "gaussian": ""
+   },
+   {
+    "name": "butanal",
+    "epsilon": 13.45,
+    "gaussian": ""
+   },
+   {
+    "name": "butanoic acid",
+    "epsilon": 2.9931,
+    "gaussian": ""
+   },
+   {
+    "name": "butanone",
+    "epsilon": 18.246,
+    "gaussian": ""
+   },
+   {
+    "name": "butanonitrile",
+    "epsilon": 24.291,
+    "gaussian": ""
+   },
+   {
+    "name": "butylamine",
+    "epsilon": 4.6178,
+    "gaussian": ""
+   },
+   {
+    "name": "butylethanoate",
+    "epsilon": 4.9941,
+    "gaussian": ""
+   },
+   {
+    "name": "butylether",
+    "epsilon": 3.0473,
+    "gaussian": ""
+   },
+   {
+    "name": "carbon disulfide",
+    "epsilon": 2.6105,
+    "gaussian": "CarbonDiSulfide"
+   },
+   {
+    "name": "carbon tetrachloride",
+    "epsilon": 2.228,
+    "gaussian": "CarbonTetraChloride"
+   },
+   {
+    "name": "chlorobenzene",
+    "epsilon": 5.6968,
+    "gaussian": "ChloroBenzene"
+   },
+   {
+    "name": "chloroform",
+    "epsilon": 4.7113,
+    "gaussian": "Chloroform"
+   },
+   {
+    "name": "cis-1,2-dimethylcyclohexane",
+    "epsilon": 2.06,
+    "gaussian": ""
+   },
+   {
+    "name": "cis-decalin",
+    "epsilon": 2.2139,
+    "gaussian": ""
+   },
+   {
+    "name": "cyclohexane",
+    "epsilon": 2.0165,
+    "gaussian": "CycloHexane"
+   },
+   {
+    "name": "cyclohexanone",
+    "epsilon": 15.619,
+    "gaussian": ""
+   },
+   {
+    "name": "cyclopentane",
+    "epsilon": 1.9608,
+    "gaussian": ""
+   },
+   {
+    "name": "cyclopentanol",
+    "epsilon": 16.989,
+    "gaussian": ""
+   },
+   {
+    "name": "cyclopentanone",
+    "epsilon": 13.58,
+    "gaussian": ""
+   },
+   {
+    "name": "decalin (cis/trans mixture)",
+    "epsilon": 2.196,
+    "gaussian": ""
+   },
+   {
+    "name": "dibromomethane",
+    "epsilon": 7.2273,
+    "gaussian": ""
+   },
+   {
+    "name": "dichloromethane",
+    "epsilon": 8.93,
+    "gaussian": "Dichloromethane"
+   },
+   {
+    "name": "diethylamine",
+    "epsilon": 3.5766,
+    "gaussian": ""
+   },
+   {
+    "name": "diethylether",
+    "epsilon": 4.24,
+    "gaussian": "DiethylEther"
+   },
+   {
+    "name": "diethylsulfide",
+    "epsilon": 5.723,
+    "gaussian": ""
+   },
+   {
+    "name": "diiodomethane",
+    "epsilon": 5.32,
+    "gaussian": ""
+   },
+   {
+    "name": "diisopropyl ether",
+    "epsilon": 3.38,
+    "gaussian": ""
+   },
+   {
+    "name": "dimethyldisulfide",
+    "epsilon": 9.6,
+    "gaussian": ""
+   },
+   {
+    "name": "dimethylsulfoxide",
+    "epsilon": 46.826,
+    "gaussian": "DiMethylSulfoxide"
+   },
+   {
+    "name": "diphenylether",
+    "epsilon": 3.73,
+    "gaussian": ""
+   },
+   {
+    "name": "dipropylamine",
+    "epsilon": 2.9112,
+    "gaussian": ""
+   },
+   {
+    "name": "E-1,2-dichloroethene",
+    "epsilon": 2.14,
+    "gaussian": ""
+   },
+   {
+    "name": "E-2-pentene",
+    "epsilon": 2.051,
+    "gaussian": ""
+   },
+   {
+    "name": "ethanethiol",
+    "epsilon": 6.667,
+    "gaussian": ""
+   },
+   {
+    "name": "ethanol",
+    "epsilon": 24.852,
+    "gaussian": "Ethanol"
+   },
+   {
+    "name": "ethylbenzene",
+    "epsilon": 2.4339,
+    "gaussian": ""
+   },
+   {
+    "name": "ethylethanoate",
+    "epsilon": 5.9867,
+    "gaussian": "EthylEthanoate"
+   },
+   {
+    "name": "ethylmethanoate",
+    "epsilon": 8.331,
+    "gaussian": ""
+   },
+   {
+    "name": "ethylphenylether",
+    "epsilon": 4.1797,
+    "gaussian": ""
+   },
+   {
+    "name": "fluorobenzene",
+    "epsilon": 5.42,
+    "gaussian": ""
+   },
+   {
+    "name": "formamide",
+    "epsilon": 108.94,
+    "gaussian": "Formamide"
+   },
+   {
+    "name": "formicacid",
+    "epsilon": 51.1,
+    "gaussian": ""
+   },
+   {
+    "name": "hexanoicacid",
+    "epsilon": 2.6,
+    "gaussian": ""
+   },
+   {
+    "name": "iodobenzene",
+    "epsilon": 4.547,
+    "gaussian": ""
+   },
+   {
+    "name": "iodoethane",
+    "epsilon": 7.6177,
+    "gaussian": ""
+   },
+   {
+    "name": "iodomethane",
+    "epsilon": 6.865,
+    "gaussian": ""
+   },
+   {
+    "name": "isopropylbenzene",
+    "epsilon": 2.3712,
+    "gaussian": ""
+   },
+   {
+    "name": "m-cresol",
+    "epsilon": 12.44,
+    "gaussian": ""
+   },
+   {
+    "name": "m-xylene",
+    "epsilon": 2.3478,
+    "gaussian": ""
+   },
+   {
+    "name": "mesitylene",
+    "epsilon": 2.265,
+    "gaussian": ""
+   },
+   {
+    "name": "methanol",
+    "epsilon": 32.613,
+    "gaussian": "Methanol"
+   },
+   {
+    "name": "methylbenzoate",
+    "epsilon": 6.7367,
+    "gaussian": ""
+   },
+   {
+    "name": "methylbutanoate",
+    "epsilon": 5.5607,
+    "gaussian": ""
+   },
+   {
+    "name": "methylcyclohexane",
+    "epsilon": 2.024,
+    "gaussian": ""
+   },
+   {
+    "name": "methylethanoate",
+    "epsilon": 6.8615,
+    "gaussian": ""
+   },
+   {
+    "name": "methylmethanoate",
+    "epsilon": 8.8377,
+    "gaussian": ""
+   },
+   {
+    "name": "methylpropanoate",
+    "epsilon": 6.0777,
+    "gaussian": ""
+   },
+   {
+    "name": "N,N-dimethylacetamide",
+    "epsilon": 37.781,
+    "gaussian": ""
+   },
+   {
+    "name": "N,N-dimethylformamide",
+    "epsilon": 37.219,
+    "gaussian": "N,N-DiMethylFormamide"
+   },
+   {
+    "name": "n-butylbenzene",
+    "epsilon": 2.36,
+    "gaussian": ""
+   },
+   {
+    "name": "n-decane",
+    "epsilon": 1.9846,
+    "gaussian": ""
+   },
+   {
+    "name": "n-dodecane",
+    "epsilon": 2.006,
+    "gaussian": ""
+   },
+   {
+    "name": "n-heptane",
+    "epsilon": 1.9113,
+    "gaussian": "Heptane"
+   },
+   {
+    "name": "n-hexadecane",
+    "epsilon": 2.0402,
+    "gaussian": ""
+   },
+   {
+    "name": "n-hexane",
+    "epsilon": 1.8819,
+    "gaussian": "n-Hexane"
+   },
+   {
+    "name": "N-methylaniline",
+    "epsilon": 5.96,
+    "gaussian": ""
+   },
+   {
+    "name": "N-methylformamide(E/Zmixture)",
+    "epsilon": 181.56,
+    "gaussian": ""
+   },
+   {
+    "name": "n-nonane",
+    "epsilon": 1.9605,
+    "gaussian": ""
+   },
+   {
+    "name": "n-octane",
+    "epsilon": 1.9406,
+    "gaussian": ""
+   },
+   {
+    "name": "n-pentadecane",
+    "epsilon": 2.0333,
+    "gaussian": ""
+   },
+   {
+    "name": "n-pentane",
+    "epsilon": 1.8371,
+    "gaussian": ""
+   },
+   {
+    "name": "n-undecane",
+    "epsilon": 1.991,
+    "gaussian": ""
+   },
+   {
+    "name": "nitrobenzene",
+    "epsilon": 34.809,
+    "gaussian": ""
+   },
+   {
+    "name": "nitroethane",
+    "epsilon": 28.29,
+    "gaussian": ""
+   },
+   {
+    "name": "nitromethane",
+    "epsilon": 36.562,
+    "gaussian": "NitroMethane"
+   },
+   {
+    "name": "o-chlorotoluene",
+    "epsilon": 4.6331,
+    "gaussian": ""
+   },
+   {
+    "name": "o-cresol",
+    "epsilon": 6.76,
+    "gaussian": ""
+   },
+   {
+    "name": "o-dichlorobenzene",
+    "epsilon": 9.9949,
+    "gaussian": ""
+   },
+   {
+    "name": "o-nitrotoluene",
+    "epsilon": 25.669,
+    "gaussian": ""
+   },
+   {
+    "name": "o-xylene",
+    "epsilon": 2.5454,
+    "gaussian": ""
+   },
+   {
+    "name": "p-isopropyltoluene",
+    "epsilon": 2.2322,
+    "gaussian": ""
+   },
+   {
+    "name": "p-xylene",
+    "epsilon": 2.2705,
+    "gaussian": ""
+   },
+   {
+    "name": "pentanal",
+    "epsilon": 10.0,
+    "gaussian": ""
+   },
+   {
+    "name": "pentanoic acid",
+    "epsilon": 2.6924,
+    "gaussian": ""
+   },
+   {
+    "name": "pentyl ethanoate",
+    "epsilon": 4.7297,
+    "gaussian": ""
+   },
+   {
+    "name": "pentylamine",
+    "epsilon": 4.201,
+    "gaussian": ""
+   },
+   {
+    "name": "perfluorobenzene",
+    "epsilon": 2.029,
+    "gaussian": ""
+   },
+   {
+    "name": "propanal",
+    "epsilon": 18.5,
+    "gaussian": ""
+   },
+   {
+    "name": "propanoic acid",
+    "epsilon": 3.44,
+    "gaussian": ""
+   },
+   {
+    "name": "propanonitrile",
+    "epsilon": 29.324,
+    "gaussian": ""
+   },
+   {
+    "name": "propyl ethanoate",
+    "epsilon": 5.5205,
+    "gaussian": ""
+   },
+   {
+    "name": "propylamine",
+    "epsilon": 4.9912,
+    "gaussian": ""
+   },
+   {
+    "name": "pyridine",
+    "epsilon": 12.978,
+    "gaussian": "Pyridine"
+   },
+   {
+    "name": "sec-butylbenzene",
+    "epsilon": 2.3446,
+    "gaussian": ""
+   },
+   {
+    "name": "tert-butylbenzene",
+    "epsilon": 2.3447,
+    "gaussian": ""
+   },
+   {
+    "name": "tetrachloroethene",
+    "epsilon": 2.268,
+    "gaussian": ""
+   },
+   {
+    "name": "tetrahydrofuran",
+    "epsilon": 7.4257,
+    "gaussian": "TetraHydroFuran"
+   },
+   {
+    "name": "tetrahydrothiophene-S,S-dioxide",
+    "epsilon": 43.962,
+    "gaussian": ""
+   },
+   {
+    "name": "tetralin",
+    "epsilon": 2.771,
+    "gaussian": ""
+   },
+   {
+    "name": "thiophene",
+    "epsilon": 2.727,
+    "gaussian": ""
+   },
+   {
+    "name": "thiophenol",
+    "epsilon": 4.2728,
+    "gaussian": ""
+   },
+   {
+    "name": "toluene",
+    "epsilon": 2.3741,
+    "gaussian": "Toluene"
+   },
+   {
+    "name": "trans-decalin",
+    "epsilon": 2.1781,
+    "gaussian": ""
+   },
+   {
+    "name": "tributylphosphate",
+    "epsilon": 8.1781,
+    "gaussian": ""
+   },
+   {
+    "name": "trichloroethene",
+    "epsilon": 3.422,
+    "gaussian": ""
+   },
+   {
+    "name": "triethylamine",
+    "epsilon": 2.3832,
+    "gaussian": ""
+   },
+   {
+    "name": "water",
+    "epsilon": 78.3553,
+    "gaussian": "Water"
+   },
+   {
+    "name": "xylene (mixture)",
+    "epsilon": 2.3879,
+    "gaussian": ""
+   },
+   {
+    "name": "Z-1,2-dichloroethene",
+    "epsilon": 9.2,
+    "gaussian": ""
+   }
+  ],
+  "grids": [
+   "fine",
+   "ultrafine",
+   "superfine"
+  ],
+  "available": true
+ },
+ "results": {
+  "energy": {
+   "level": "RB3LYP/STO-3G",
+   "symbols": [
+    "O",
+    "H",
+    "H"
+   ],
+   "charge": 0,
+   "multiplicity": 1,
+   "basisFunctions": 7,
+   "electrons": 10,
+   "frozenCoreOrbitals": 0,
+   "dispersion": null,
+   "jobType": "energy",
+   "warnings": [],
+   "coordinates": [
+    [
+     0.0,
+     0.0,
+     0.1173
+    ],
+    [
+     0.0,
+     0.7572,
+     -0.4692
+    ],
+    [
+     0.0,
+     -0.7572,
+     -0.4692
+    ]
+   ],
+   "energy": {
+    "total": -75.31252176479401,
+    "scf": -75.31252176479401,
+    "dispersion": 0.0,
+    "correlation": 0.0,
+    "triples": 0.0,
+    "correlationLabel": ""
+   },
+   "scf": {
+    "converged": true,
+    "cycles": 6
+   },
+   "pointGroup": "C2v",
+   "orbitals": {
+    "unrestricted": false,
+    "energies": [
+     -18.835212033170038,
+     -0.9354562100052592,
+     -0.44356893011570026,
+     -0.23050965236735216,
+     -0.14417898252065348,
+     0.35537562062970435,
+     0.4715427190200661
+    ],
+    "occupations": [
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     0.0,
+     0.0
+    ],
+    "homo": 4,
+    "lumo": 5,
+    "gapEv": 13.593572649833238
+   },
+   "multipoles": {
+    "dipole": [
+     7.465449801448212e-16,
+     5.079429603916072e-15,
+     -1.6784696471856915
+    ],
+    "dipoleTotal": 1.6784696471856915,
+    "quadrupole": [
+     [
+      -6.098586449197728,
+      -3.0137915282550307e-16,
+      9.791470732444582e-16
+     ],
+     [
+      -3.0137915282550307e-16,
+      -4.3763124173132475,
+      -2.9679098899132026e-15
+     ],
+     [
+      9.791470732444582e-16,
+      -2.9679098899132026e-15,
+      -5.390965147012669
+     ]
+    ],
+    "quadrupoleTraceless": [
+     [
+      -0.8099651113565132,
+      -3.0137915282550307e-16,
+      9.791470732444582e-16
+     ],
+     [
+      -3.0137915282550307e-16,
+      0.9123089205279674,
+      -2.9679098899132026e-15
+     ],
+     [
+      9.791470732444582e-16,
+      -2.9679098899132026e-15,
+      -0.10234380917145426
+     ]
+    ]
+   },
+   "vibrations": {
+    "frequencies": [
+     1795.6858388463886,
+     4350.650908677426,
+     4675.133376693793
+    ],
+    "reducedMasses": [
+     1.0822794563293938,
+     1.0455365628543123,
+     1.0818361866784756
+    ],
+    "forceConstants": [
+     2.0561288756315217,
+     11.659982580850661,
+     13.93155894700311
+    ],
+    "ir": [
+     6.950669305636406,
+     60.225421873338455,
+     34.0066541140411
+    ],
+    "displacements": [
+     [
+      [
+       0.0,
+       -0.0,
+       -0.07048
+      ],
+      [
+       0.0,
+       0.42975,
+       0.55931
+      ],
+      [
+       -0.0,
+       -0.42975,
+       0.55931
+      ]
+     ],
+     [
+      [
+       -0.0,
+       -0.0,
+       -0.05016
+      ],
+      [
+       0.0,
+       -0.58335,
+       0.39806
+      ],
+      [
+       -0.0,
+       0.58335,
+       0.39806
+      ]
+     ],
+     [
+      [
+       -0.0,
+       0.07027,
+       -0.0
+      ],
+      [
+       0.0,
+       -0.55764,
+       0.43193
+      ],
+      [
+       -0.0,
+       -0.55764,
+       -0.43193
+      ]
+     ]
+    ],
+    "lowFrequencies": [
+     -1196.645240370971,
+     -1034.55034437716,
+     -934.2750445174096,
+     -5.950484543517247,
+     -4.363391949937429,
+     -1.1244107110019816,
+     1795.6858388489939,
+     4350.650908677521,
+     4675.464046963819
+    ],
+    "imaginary": 0,
+    "raman": [
+     8.0439164795105,
+     35.83071449708055,
+     14.753654508819393
+    ],
+    "depolarPlane": [
+     0.7165915853088675,
+     0.17232015946580817,
+     0.75
+    ],
+    "depolarUnpolarized": [
+     0.8349004986878468,
+     0.29398139761467446,
+     0.8571428571428571
+    ]
+   },
+   "thermochemistry": {
+    "temperature": 298.15,
+    "pressure": 1.0,
+    "frequencyScale": 1.0,
+    "pointGroup": "C2v",
+    "symmetryNumber": 2,
+    "rotationalTemperatures": [
+     39.38983994096761,
+     20.98715827832346,
+     13.691982539383375
+    ],
+    "linear": false,
+    "zeroPointCorrection": 0.024653122910963852,
+    "thermalEnergyCorrection": 0.02748708854914351,
+    "thermalEnthalpyCorrection": 0.028431273362787883,
+    "thermalGibbsCorrection": 0.0070211989344138295,
+    "sumZeroPoint": -75.28786864188305,
+    "sumThermalEnergy": -75.28503467624488,
+    "sumEnthalpy": -75.28409049143123,
+    "sumGibbs": -75.3055005658596,
+    "entropy": {
+     "total": 188.5364504850403,
+     "translational": 144.80100463008387,
+     "rotational": 43.72158494246596,
+     "vibrational": 0.013860912490446855,
+     "electronic": 0.0
+    },
+    "heatCapacityCv": {
+     "total": 25.051091736615373,
+     "translational": 12.471693218203427,
+     "rotational": 12.471693218203427,
+     "vibrational": 0.10770530020851811
+    },
+    "thermalEnergy": {
+     "total": 72.1673411007535,
+     "translational": 3.7184353330073514,
+     "rotational": 3.7184353330073514,
+     "vibrational": 64.73047043473879
+    },
+    "gibbsQuasiRRHO": -75.30550056556352,
+    "entropyQuasiRRHO": 188.53644787778916,
+    "imaginaryModes": 0
+   },
+   "nmr": {
+    "atoms": [
+     {
+      "atom": 0,
+      "symbol": "O",
+      "isotropic": 340.77566714685236,
+      "anisotropy": 5.663737039792522,
+      "eigenvalues": [
+       337.9165647987072,
+       339.8589448018025,
+       344.5514918400474
+      ],
+      "tensor": [
+       [
+        344.5514918400474,
+        -1.1500148617563286e-13,
+        1.035526081665226e-14
+       ],
+       [
+        -1.1835798290903614e-13,
+        339.8589448018025,
+        9.54709832949756e-13
+       ],
+       [
+        1.3432993282987374e-14,
+        6.703291633091345e-13,
+        337.9165647987072
+       ]
+      ],
+      "shift": -7.747180523137047
+     },
+     {
+      "atom": 1,
+      "symbol": "H",
+      "isotropic": 33.98263713614092,
+      "anisotropy": 13.499396210579668,
+      "eigenvalues": [
+       27.531840565384602,
+       31.433836233177466,
+       42.982234609860704
+      ],
+      "tensor": [
+       [
+        27.531840565384602,
+        -2.4422914490584214e-16,
+        4.207641703298662e-15
+       ],
+       [
+        8.651828231460101e-15,
+        40.86614754021737,
+        -2.719825967757108
+       ],
+       [
+        9.112500286700383e-16,
+        -6.215405868894411,
+        33.5499233028208
+       ]
+      ],
+      "shift": -1.1512461928051465
+     },
+     {
+      "atom": 2,
+      "symbol": "H",
+      "isotropic": 33.98263713614105,
+      "anisotropy": 13.499396210579611,
+      "eigenvalues": [
+       27.53184056538473,
+       31.433836233177608,
+       42.98223460986078
+      ],
+      "tensor": [
+       [
+        27.53184056538473,
+        -8.683716240974058e-16,
+        3.302444491560589e-15
+       ],
+       [
+        -8.351988595719749e-15,
+        40.866147540217476,
+        2.719825967757083
+       ],
+       [
+        -2.239616535672384e-15,
+        6.2154058688943925,
+        33.54992330282094
+       ]
+      ],
+      "shift": -1.1512461928052744
+     }
+    ],
+    "reference": {
+     "level": "B3LYP/STO-3G",
+     "shielding": {
+      "O": 333.0284866237153,
+      "H": 32.83139094333578
+     },
+     "compounds": {
+      "O": "H2O",
+      "H": "TMS"
+     }
+    },
+    "method": "GIAO"
+   },
+   "excitedStates": [
+    {
+     "energyEv": 11.659645601569514,
+     "wavelengthNm": 106.3361590325317,
+     "energyHartree": 0.4284840918135917,
+     "oscillator": 0.0023388719112052026,
+     "multiplicity": 1,
+     "converged": true,
+     "transitions": [
+      {
+       "from": 5,
+       "to": 6,
+       "spin": "",
+       "coefficient": -0.707925598958967,
+       "deexcitation": false
+      }
+     ]
+    },
+    {
+     "energyEv": 13.967498875730326,
+     "wavelengthNm": 88.76620932511987,
+     "energyHartree": 0.5132961391098411,
+     "oscillator": 4.952729072864536e-29,
+     "multiplicity": 1,
+     "converged": true,
+     "transitions": [
+      {
+       "from": 5,
+       "to": 7,
+       "spin": "",
+       "coefficient": -0.7072146009279496,
+       "deexcitation": false
+      }
+     ]
+    },
+    {
+     "energyEv": 14.50726555371149,
+     "wavelengthNm": 85.46351649530932,
+     "energyHartree": 0.5331321995450626,
+     "oscillator": 0.06389534905012606,
+     "multiplicity": 1,
+     "converged": true,
+     "transitions": [
+      {
+       "from": 4,
+       "to": 6,
+       "spin": "",
+       "coefficient": -0.6942100534225703,
+       "deexcitation": false
+      },
+      {
+       "from": 3,
+       "to": 7,
+       "spin": "",
+       "coefficient": -0.1358460925792165,
+       "deexcitation": false
+      }
+     ]
+    }
+   ],
+   "excitedStatesMethod": "TD-DFT",
+   "polarizability": {
+    "tensor": [
+     [
+      0.0382171491847989,
+      -2.2988985033805816e-16,
+      2.1619068151827298e-16
+     ],
+     [
+      -2.2988985033805816e-16,
+      5.033710139426464,
+      4.379424183745555e-15
+     ],
+     [
+      2.1619068151827298e-16,
+      4.379424183745555e-15,
+      2.210162868045371
+     ]
+    ],
+    "isotropic": 2.4273633855522116,
+    "anisotropy": 4.338474248797266,
+    "isotropicA3": 0.35969814296081315,
+    "anisotropyA3": 0.642895554849391,
+    "method": "coupled-perturbed SCF (analytic)"
+   },
+   "charges": {
+    "mulliken": [
+     -0.3681036399635804,
+     0.184051819981792,
+     0.1840518199817902
+    ],
+    "lowdin": [
+     -0.2590366161661031,
+     0.12951830808304998,
+     0.1295183080830491
+    ],
+    "npa": [
+     -0.4000388591615671,
+     0.2000194295807861,
+     0.20001942958078378
+    ],
+    "chelpg": {
+     "charges": [
+      -0.598832434011733,
+      0.2994463914451513,
+      0.29938604256658174
+     ],
+     "points": 15284,
+     "rms": 0.0004464385852461821,
+     "rrms": 0.04154868003742227
+    },
+    "mk": {
+     "charges": [
+      -0.5993036786678967,
+      0.300028526092454,
+      0.2992751525754426
+     ],
+     "points": 330,
+     "rms": 0.00073393491582522,
+     "rrms": 0.042692634897281194
+    }
+   },
+   "bondOrders": [
+    [
+     0,
+     1,
+     0.9541
+    ],
+    [
+     0,
+     2,
+     0.9541
+    ]
+   ],
+   "checkpoint": "c89fb35a45684d7690656c4b51c6a221",
+   "timings": {
+    "energy": 1.91,
+    "frequencies": 26.358,
+    "nmr": 16.514,
+    "excitedStates": 0.165,
+    "total": 45.082
+   },
+   "log": [
+    "RB3LYP/STO-3G: 3 atoms, 7 basis functions, 10 electrons",
+    "NMR reference: TMS at B3LYP/STO-3G",
+    "NMR reference: H2O at B3LYP/STO-3G"
+   ],
+   "program": "PySCF 2.15.0"
+  },
+  "openShell": {
+   "level": "UHF/STO-3G",
+   "symbols": [
+    "N",
+    "H",
+    "H"
+   ],
+   "charge": 0,
+   "multiplicity": 2,
+   "basisFunctions": 7,
+   "electrons": 9,
+   "frozenCoreOrbitals": 0,
+   "dispersion": null,
+   "jobType": "energy",
+   "warnings": [],
+   "coordinates": [
+    [
+     0.0,
+     0.0,
+     0.1427
+    ],
+    [
+     0.0,
+     0.8018,
+     -0.4995
+    ],
+    [
+     0.0,
+     -0.8018,
+     -0.4995
+    ]
+   ],
+   "energy": {
+    "total": -54.83743757161114,
+    "scf": -54.83743757161114,
+    "dispersion": 0.0,
+    "correlation": 0.0,
+    "triples": 0.0,
+    "correlationLabel": ""
+   },
+   "scf": {
+    "converged": true,
+    "cycles": 9,
+    "s2": 0.757323581866407,
+    "s2Exact": 0.75
+   },
+   "pointGroup": "C2v",
+   "orbitals": {
+    "unrestricted": true,
+    "alpha": {
+     "energies": [
+      -15.339785763148283,
+      -1.1179600843344581,
+      -0.5844717943673379,
+      -0.45140330208873514,
+      -0.42795430924335864,
+      0.6139421369318064,
+      0.6796873073803034
+     ],
+     "occupations": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     "homo": 4,
+     "lumo": 5,
+     "gapEv": 28.35144535826109
+    },
+    "beta": {
+     "energies": [
+      -15.31216175299888,
+      -0.9848735478039018,
+      -0.5605131435597556,
+      -0.3742909873715258,
+      0.3211153568780557,
+      0.6584133549009654,
+      0.7058773189028632
+     ],
+     "occupations": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "homo": 3,
+     "lumo": 4,
+     "gapEv": 18.92296978568009
+    }
+   },
+   "multipoles": {
+    "dipole": [
+     -1.5768742363820916e-15,
+     3.668476936161608e-15,
+     -1.8016178696664442
+    ],
+    "dipoleTotal": 1.8016178696664442,
+    "quadrupole": [
+     [
+      -6.138639880584604,
+      -1.640184140257851e-16,
+      -1.6285227172739868e-15
+     ],
+     [
+      -1.640184140257851e-16,
+      -5.368391874826026,
+      -1.1199659961936614e-15
+     ],
+     [
+      -1.6285227172739868e-15,
+      -1.1199659961936614e-15,
+      -6.546577934082087
+     ]
+    ],
+    "quadrupoleTraceless": [
+     [
+      -0.12076998408703163,
+      -1.640184140257851e-16,
+      -1.6285227172739868e-15
+     ],
+     [
+      -1.640184140257851e-16,
+      0.6494780216715459,
+      -1.1199659961936614e-15
+     ],
+     [
+      -1.6285227172739868e-15,
+      -1.1199659961936614e-15,
+      -0.5287080375845155
+     ]
+    ]
+   },
+   "charges": {
+    "mulliken": [
+     -0.2694948833396493,
+     0.13474744166982455,
+     0.1347474416698241
+    ]
+   },
+   "bondOrders": [
+    [
+     0,
+     1,
+     0.9659
+    ],
+    [
+     0,
+     2,
+     0.9659
+    ]
+   ],
+   "checkpoint": "01b2202ff0d34d4a92f74687d28bb5ba",
+   "timings": {
+    "energy": 0.12,
+    "total": 0.125
+   },
+   "log": [
+    "UHF/STO-3G: 3 atoms, 7 basis functions, 9 electrons"
+   ],
+   "program": "PySCF 2.15.0"
+  },
+  "opt": {
+   "level": "RHF/STO-3G",
+   "symbols": [
+    "O",
+    "H",
+    "H"
+   ],
+   "charge": 0,
+   "multiplicity": 1,
+   "basisFunctions": 7,
+   "electrons": 10,
+   "frozenCoreOrbitals": 0,
+   "dispersion": null,
+   "jobType": "opt",
+   "warnings": [],
+   "optimization": {
+    "kind": "minimum",
+    "converged": true,
+    "convergence": "normal",
+    "steps": 5,
+    "energies": [
+     -74.96302313846289,
+     -74.96572194056131,
+     -74.96586252272667,
+     -74.96590034167,
+     -74.96590118638049
+    ],
+    "coordinates": [
+     [
+      [
+       0.0,
+       0.0,
+       0.1173
+      ],
+      [
+       0.0,
+       0.7572,
+       -0.4692
+      ],
+      [
+       0.0,
+       -0.7572,
+       -0.4692
+      ]
+     ],
+     [
+      [
+       -0.0,
+       -0.0,
+       0.16017
+      ],
+      [
+       0.0,
+       0.750317,
+       -0.490635
+      ],
+      [
+       -0.0,
+       -0.750317,
+       -0.490635
+      ]
+     ],
+     [
+      [
+       -0.0,
+       -0.0,
+       0.14799
+      ],
+      [
+       0.0,
+       0.763795,
+       -0.484545
+      ],
+      [
+       0.0,
+       -0.763795,
+       -0.484545
+      ]
+     ],
+     [
+      [
+       -0.0,
+       -0.0,
+       0.149856
+      ],
+      [
+       -0.0,
+       0.757661,
+       -0.485478
+      ],
+      [
+       0.0,
+       -0.757661,
+       -0.485478
+      ]
+     ],
+     [
+      [
+       -0.0,
+       0.0,
+       0.150221
+      ],
+      [
+       0.0,
+       0.75807,
+       -0.48566
+      ],
+      [
+       0.0,
+       -0.75807,
+       -0.48566
+      ]
+     ]
+    ]
+   },
+   "coordinates": [
+    [
+     -0.0,
+     0.0,
+     0.15022075
+    ],
+    [
+     0.0,
+     0.75806968,
+     -0.48566038
+    ],
+    [
+     0.0,
+     -0.75806968,
+     -0.48566038
+    ]
+   ],
+   "energy": {
+    "total": -74.96590118638049,
+    "scf": -74.96590118638049,
+    "dispersion": 0.0,
+    "correlation": 0.0,
+    "triples": 0.0,
+    "correlationLabel": ""
+   },
+   "scf": {
+    "converged": true,
+    "cycles": 4
+   },
+   "pointGroup": "C2v",
+   "orbitals": {
+    "unrestricted": false,
+    "energies": [
+     -20.251591503462492,
+     -1.257537175320472,
+     -0.5938206132581807,
+     -0.4597429046404733,
+     -0.3926201003497476,
+     0.5817658284483997,
+     0.6926064418384393
+    ],
+    "occupations": [
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     0.0,
+     0.0
+    ],
+    "homo": 4,
+    "lumo": 5,
+    "gapEv": 26.51439067634055
+   },
+   "multipoles": {
+    "dipole": [
+     6.7216067767031016e-15,
+     1.2134192942688394e-14,
+     -1.7091927569620085
+    ],
+    "dipoleTotal": 1.7091927569620085,
+    "quadrupole": [
+     [
+      -6.1257022023302845,
+      6.566657891062428e-16,
+      -3.1260511781140976e-15
+     ],
+     [
+      6.566657891062428e-16,
+      -4.485809284707273,
+      -1.1983636159272176e-14
+     ],
+     [
+      -3.1260511781140976e-15,
+      -1.1983636159272176e-14,
+      -5.333121781433354
+     ]
+    ],
+    "quadrupoleTraceless": [
+     [
+      -0.8108244461733137,
+      6.566657891062428e-16,
+      -3.1260511781140976e-15
+     ],
+     [
+      6.566657891062428e-16,
+      0.8290684714496981,
+      -1.1983636159272176e-14
+     ],
+     [
+      -3.1260511781140976e-15,
+      -1.1983636159272176e-14,
+      -0.018244025276383212
+     ]
+    ]
+   },
+   "charges": {
+    "mulliken": [
+     -0.33048261196836926,
+     0.1652413059841883,
+     0.16524130598418307
+    ],
+    "npa": [
+     -0.3694342332226128,
+     0.18471711661131063,
+     0.18471711661130608
+    ]
+   },
+   "bondOrders": [
+    [
+     0,
+     1,
+     0.9642
+    ],
+    [
+     0,
+     2,
+     0.9642
+    ]
+   ],
+   "checkpoint": "0c19275336f64d33b0cd6ae0029e5cff",
+   "timings": {
+    "optimization": 0.352,
+    "energy": 0.0,
+    "total": 0.358
+   },
+   "log": [
+    "RHF/STO-3G: 3 atoms, 7 basis functions, 10 electrons",
+    "Optimization step 1: E = -74.9630231385  max force 6.14e-02  RMS force 2.74e-02",
+    "Optimization step 2: E = -74.9657219406  max force 1.18e-02  RMS force 4.83e-03",
+    "Optimization step 3: E = -74.9658625227  max force 3.79e-03  RMS force 1.81e-03",
+    "Optimization step 4: E = -74.9659003417  max force 9.05e-04  RMS force 4.57e-04",
+    "Optimization step 5: E = -74.9659011864  max force 8.57e-05  RMS force 3.65e-05"
+   ],
+   "program": "PySCF 2.15.0"
+  },
+  "scan": {
+   "level": "RHF/STO-3G",
+   "symbols": [
+    "O",
+    "H",
+    "H"
+   ],
+   "charge": 0,
+   "multiplicity": 1,
+   "basisFunctions": 7,
+   "electrons": 10,
+   "frozenCoreOrbitals": 0,
+   "dispersion": null,
+   "jobType": "scan",
+   "warnings": [],
+   "scan": {
+    "coordinate": {
+     "type": "distance",
+     "atoms": [
+      1,
+      2
+     ]
+    },
+    "points": [
+     {
+      "value": 0.95,
+      "energy": -74.96396784355528,
+      "converged": true,
+      "coordinates": [
+       [
+        -0.0,
+        0.013256,
+        0.138573
+       ],
+       [
+        0.0,
+        0.738787,
+        -0.474701
+       ],
+       [
+        -0.0,
+        -0.752043,
+        -0.484972
+       ]
+      ]
+     },
+     {
+      "value": 1.0,
+      "energy": -74.96577402491656,
+      "converged": true,
+      "coordinates": [
+       [
+        0.0,
+        -0.003391,
+        0.153183
+       ],
+       [
+        -0.0,
+        0.763164,
+        -0.488996
+       ],
+       [
+        0.0,
+        -0.759774,
+        -0.485287
+       ]
+      ]
+     },
+     {
+      "value": 1.05,
+      "energy": -74.96209884758993,
+      "converged": true,
+      "coordinates": [
+       [
+        0.0,
+        -0.02017,
+        0.16733
+       ],
+       [
+        0.0,
+        0.787914,
+        -0.503117
+       ],
+       [
+        0.0,
+        -0.767744,
+        -0.485312
+       ]
+      ]
+     }
+    ]
+   },
+   "coordinates": [
+    [
+     0.0,
+     -0.02017,
+     0.16733
+    ],
+    [
+     0.0,
+     0.787914,
+     -0.503117
+    ],
+    [
+     0.0,
+     -0.767744,
+     -0.485312
+    ]
+   ],
+   "energy": {
+    "total": -74.96209884758993
+   },
+   "timings": {
+    "total": 0.558
+   },
+   "log": [
+    "RHF/STO-3G: 3 atoms, 7 basis functions, 10 electrons",
+    "Scan point 1 step 1: E = -74.9630231385  max force 6.14e-02  RMS force 2.74e-02",
+    "Scan point 1 step 2: E = -74.9636602609  max force 4.66e-02  RMS force 2.57e-02",
+    "Scan point 1 step 3: E = -74.9639368619  max force 4.48e-02  RMS force 2.60e-02",
+    "Scan point 1 step 4: E = -74.9639659781  max force 4.11e-02  RMS force 2.53e-02",
+    "Scan point 1 step 5: E = -74.9639678467  max force 4.12e-02  RMS force 2.54e-02",
+    "Scan point 1 step 6: E = -74.9639678436  max force 4.11e-02  RMS force 2.54e-02",
+    "scan point 1/3: 0.9500 -> E = -74.9639678436",
+    "Scan point 2 step 1: E = -74.9639678436  max force 4.11e-02  RMS force 2.54e-02",
+    "Scan point 2 step 2: E = -74.9657422920  max force 1.25e-02  RMS force 6.32e-03",
+    "Scan point 2 step 3: E = -74.9657610000  max force 1.02e-02  RMS force 6.18e-03",
+    "Scan point 2 step 4: E = -74.9657738186  max force 9.69e-03  RMS force 5.89e-03",
+    "Scan point 2 step 5: E = -74.9657740249  max force 9.80e-03  RMS force 5.94e-03",
+    "scan point 2/3: 1.0000 -> E = -74.9657740249",
+    "Scan point 3 step 1: E = -74.9657740249  max force 9.80e-03  RMS force 5.94e-03",
+    "Scan point 3 step 2: E = -74.9620728474  max force 5.09e-02  RMS force 2.96e-02",
+    "Scan point 3 step 3: E = -74.9620881189  max force 4.79e-02  RMS force 2.98e-02",
+    "Scan point 3 step 4: E = -74.9620987084  max force 4.84e-02  RMS force 2.96e-02",
+    "Scan point 3 step 5: E = -74.9620988476  max force 4.85e-02  RMS force 2.96e-02",
+    "scan point 3/3: 1.0500 -> E = -74.9620988476"
+   ],
+   "program": "PySCF 2.15.0"
+  },
+  "ts": {
+   "level": "RHF/STO-3G",
+   "symbols": [
+    "C",
+    "N",
+    "H"
+   ],
+   "charge": 0,
+   "multiplicity": 1,
+   "basisFunctions": 11,
+   "electrons": 14,
+   "frozenCoreOrbitals": 0,
+   "dispersion": null,
+   "jobType": "ts",
+   "warnings": [],
+   "optimization": {
+    "kind": "ts",
+    "converged": true,
+    "convergence": "normal",
+    "steps": 8,
+    "energies": [
+     -91.56610058585142,
+     -91.56722506666779,
+     -91.56764330634729,
+     -91.56664432717778,
+     -91.56500183160443,
+     -91.56483347204667,
+     -91.56485076521544,
+     -91.56485102006638
+    ],
+    "coordinates": [
+     [
+      [
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       1.18,
+       0.0,
+       0.0
+      ],
+      [
+       0.62,
+       1.12,
+       0.0
+      ]
+     ],
+     [
+      [
+       -0.001191,
+       0.008211,
+       0.0
+      ],
+      [
+       1.189854,
+       -0.008235,
+       -0.0
+      ],
+      [
+       0.611337,
+       1.120023,
+       0.0
+      ]
+     ],
+     [
+      [
+       -0.001773,
+       0.020155,
+       0.0
+      ],
+      [
+       1.202855,
+       -0.01985,
+       0.0
+      ],
+      [
+       0.598918,
+       1.119695,
+       -0.0
+      ]
+     ],
+     [
+      [
+       0.001515,
+       0.037288,
+       0.0
+      ],
+      [
+       1.217992,
+       -0.037733,
+       -0.0
+      ],
+      [
+       0.580493,
+       1.120445,
+       -0.0
+      ]
+     ],
+     [
+      [
+       0.014661,
+       0.058186,
+       -0.0
+      ],
+      [
+       1.232056,
+       -0.069297,
+       0.0
+      ],
+      [
+       0.553283,
+       1.131111,
+       0.0
+      ]
+     ],
+     [
+      [
+       0.027448,
+       0.08175,
+       -0.0
+      ],
+      [
+       1.234509,
+       -0.114625,
+       0.0
+      ],
+      [
+       0.538043,
+       1.152875,
+       0.0
+      ]
+     ],
+     [
+      [
+       -0.002973,
+       0.129785,
+       -0.0
+      ],
+      [
+       1.181532,
+       -0.1672,
+       0.0
+      ],
+      [
+       0.621441,
+       1.157415,
+       0.0
+      ]
+     ],
+     [
+      [
+       -0.00206,
+       0.12745,
+       -0.0
+      ],
+      [
+       1.183858,
+       -0.164543,
+       0.0
+      ],
+      [
+       0.618201,
+       1.157093,
+       0.0
+      ]
+     ]
+    ]
+   },
+   "coordinates": [
+    [
+     -0.00205959,
+     0.12745021,
+     -0.0
+    ],
+    [
+     1.1838583,
+     -0.16454338,
+     0.0
+    ],
+    [
+     0.61820131,
+     1.15709316,
+     0.0
+    ]
+   ],
+   "energy": {
+    "total": -91.56485102006638,
+    "scf": -91.56485102006638,
+    "dispersion": 0.0,
+    "correlation": 0.0,
+    "triples": 0.0,
+    "correlationLabel": ""
+   },
+   "scf": {
+    "converged": true,
+    "cycles": 8
+   },
+   "pointGroup": "Cs",
+   "orbitals": {
+    "unrestricted": false,
+    "energies": [
+     -15.420544541085235,
+     -11.049891706788571,
+     -1.2351635145938924,
+     -0.6434397610295826,
+     -0.5429079715639407,
+     -0.4545333980422481,
+     -0.3964046390548399,
+     0.2440851668559063,
+     0.31068486168088694,
+     0.4973256820369063,
+     1.0166862805936598
+    ],
+    "occupations": [
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "homo": 6,
+    "lumo": 7,
+    "gapEv": 17.428614716427283
+   },
+   "multipoles": {
+    "dipole": [
+     0.3196604741644856,
+     1.156984750603799,
+     5.46982270473546e-10
+    ],
+    "dipoleTotal": 1.200331842397259,
+    "quadrupole": [
+     [
+      -13.679481898082267,
+      0.7152068092038566,
+      -2.165058808585586e-09
+     ],
+     [
+      0.7152068092038566,
+      -8.895556701286383,
+      9.632441980006591e-10
+     ],
+     [
+      -2.165058808585586e-09,
+      9.632441980006591e-10,
+      -10.509776141956158
+     ]
+    ],
+    "quadrupoleTraceless": [
+     [
+      -2.6512103176406643,
+      0.7152068092038566,
+      -2.165058808585586e-09
+     ],
+     [
+      0.7152068092038566,
+      2.132714879155221,
+      9.632441980006591e-10
+     ],
+     [
+      -2.165058808585586e-09,
+      9.632441980006591e-10,
+      0.5184954384854447
+     ]
+    ]
+   },
+   "vibrations": {
+    "frequencies": [
+     -1248.5947571194852,
+     2105.7904744924394,
+     3071.121344549962
+    ],
+    "reducedMasses": [
+     1.1697862435638011,
+     12.019622600631006,
+     1.0561845225056763
+    ],
+    "forceConstants": [
+     -1.074483438188249,
+     31.40301504478423,
+     5.869268178407305
+    ],
+    "ir": [
+     8.317416408399364,
+     40.46535745305589,
+     89.86233455746475
+    ],
+    "displacements": [
+     [
+      [
+       0.07221,
+       0.05761,
+       0.0
+      ],
+      [
+       0.00585,
+       -0.07218,
+       -0.0
+      ],
+      [
+       -0.94116,
+       0.31692,
+       -0.0
+      ]
+     ],
+     [
+      [
+       -0.69497,
+       0.1971,
+       -0.0
+      ],
+      [
+       0.61482,
+       -0.16724,
+       0.0
+      ],
+      [
+       -0.26769,
+       -0.02315,
+       -0.0
+      ]
+     ],
+     [
+      [
+       -0.02324,
+       -0.05873,
+       -0.0
+      ],
+      [
+       -0.00013,
+       -0.01864,
+       -0.0
+      ],
+      [
+       0.27847,
+       0.95819,
+       0.0
+      ]
+     ]
+    ],
+    "lowFrequencies": [
+     -1248.594760043704,
+     -9.027260723041673,
+     -6.1841318678469115,
+     -0.0019974925065519202,
+     -0.0011448367500647115,
+     0.00029028846413935166,
+     16.14834287500263,
+     2105.790474498831,
+     3071.1213445757885
+    ],
+    "imaginary": 1
+   },
+   "thermochemistry": {
+    "temperature": 298.15,
+    "pressure": 1.0,
+    "frequencyScale": 1.0,
+    "pointGroup": "Cs",
+    "symmetryNumber": 1,
+    "rotationalTemperatures": [
+     19.16604269164251,
+     2.489927135001713,
+     2.203644082926619
+    ],
+    "linear": false,
+    "zeroPointCorrection": 0.011793872912743563,
+    "thermalEnergyCorrection": 0.014626802988561742,
+    "thermalEnthalpyCorrection": 0.015570987802206114,
+    "thermalGibbsCorrection": -0.009275165301316696,
+    "sumZeroPoint": -91.55305714715364,
+    "sumThermalEnergy": -91.55022421707783,
+    "sumEnthalpy": -91.54928003226418,
+    "sumGibbs": -91.5741261853677,
+    "entropy": {
+     "total": 218.79445258433913,
+     "translational": 149.85555641647116,
+     "rotational": 68.93526422678782,
+     "vibrational": 0.0036319410801165077,
+     "electronic": 0.0
+    },
+    "heatCapacityCv": {
+     "total": 24.977211630625106,
+     "translational": 12.471693218203427,
+     "rotational": 12.471693218203427,
+     "vibrational": 0.03382519421825066
+    },
+    "thermalEnergy": {
+     "total": 38.40266598631624,
+     "translational": 3.7184353330073514,
+     "rotational": 3.7184353330073514,
+     "vibrational": 30.96579532030153
+    },
+    "gibbsQuasiRRHO": -91.5741261846555,
+    "entropyQuasiRRHO": 218.7944463127278,
+    "imaginaryModes": 1
+   },
+   "charges": {
+    "mulliken": [
+     -0.02115906742295426,
+     -0.1464776093750526,
+     0.16763667679799932
+    ],
+    "npa": [
+     -0.02460322724957109,
+     -0.13541578154555545,
+     0.16001900879511244
+    ]
+   },
+   "bondOrders": [
+    [
+     0,
+     1,
+     2.3401
+    ],
+    [
+     0,
+     2,
+     0.6338
+    ],
+    [
+     1,
+     2,
+     0.3381
+    ]
+   ],
+   "checkpoint": "0deba88ad86e424ea35a881a62f6d923",
+   "timings": {
+    "optimization": 0.457,
+    "energy": 0.0,
+    "frequencies": 0.291,
+    "total": 0.985
+   },
+   "log": [
+    "RHF/STO-3G: 3 atoms, 11 basis functions, 14 electrons",
+    "computing the analytic Hessian at the starting geometry (CalcFC)",
+    "Optimization step 1: E = -91.5661005859  max force 1.28e-01  RMS force 5.69e-02",
+    "Optimization step 2: E = -91.5672250667  max force 9.62e-02  RMS force 4.24e-02",
+    "Optimization step 3: E = -91.5676433063  max force 5.88e-02  RMS force 2.57e-02",
+    "Optimization step 4: E = -91.5666443272  max force 2.45e-02  RMS force 1.26e-02",
+    "Optimization step 5: E = -91.5650018316  max force 1.48e-02  RMS force 7.38e-03",
+    "Optimization step 6: E = -91.5648334720  max force 6.85e-03  RMS force 3.62e-03",
+    "Optimization step 7: E = -91.5648507652  max force 3.77e-04  RMS force 2.30e-04",
+    "Optimization step 8: E = -91.5648510201  max force 4.52e-05  RMS force 2.33e-05"
+   ],
+   "program": "PySCF 2.15.0"
+  },
+  "irc": {
+   "level": "RHF/STO-3G",
+   "symbols": [
+    "C",
+    "N",
+    "H"
+   ],
+   "charge": 0,
+   "multiplicity": 1,
+   "basisFunctions": 11,
+   "electrons": 14,
+   "frozenCoreOrbitals": 0,
+   "dispersion": null,
+   "jobType": "irc",
+   "warnings": [],
+   "irc": {
+    "energies": [
+     -91.59227977,
+     -91.59187555,
+     -91.58608737,
+     -91.58021576,
+     -91.57454334,
+     -91.56959147,
+     -91.56612705,
+     -91.56485102,
+     -91.56543828,
+     -91.56817487,
+     -91.57360819,
+     -91.58057376,
+     -91.58769985,
+     -91.59668452,
+     -91.60785158
+    ],
+    "coordinates": [
+     [
+      [
+       -0.149583,
+       -0.097349,
+       0.0
+      ],
+      [
+       1.074647,
+       0.042321,
+       0.0
+      ],
+      [
+       0.874934,
+       1.175028,
+       0.0
+      ]
+     ],
+     [
+      [
+       -0.135105,
+       -0.060454,
+       0.0
+      ],
+      [
+       1.089433,
+       0.055661,
+       0.0
+      ],
+      [
+       0.845671,
+       1.124793,
+       0.0
+      ]
+     ],
+     [
+      [
+       -0.11713,
+       -0.020816,
+       0.0
+      ],
+      [
+       1.112071,
+       0.028635,
+       0.0
+      ],
+      [
+       0.805058,
+       1.112181,
+       0.0
+      ]
+     ],
+     [
+      [
+       -0.097147,
+       0.017184,
+       0.0
+      ],
+      [
+       1.132231,
+       -0.001991,
+       0.0
+      ],
+      [
+       0.764915,
+       1.104807,
+       0.0
+      ]
+     ],
+     [
+      [
+       -0.075581,
+       0.051314,
+       0.0
+      ],
+      [
+       1.149579,
+       -0.037925,
+       0.0
+      ],
+      [
+       0.726001,
+       1.10661,
+       0.0
+      ]
+     ],
+     [
+      [
+       -0.052363,
+       0.080596,
+       0.0
+      ],
+      [
+       1.163665,
+       -0.078347,
+       0.0
+      ],
+      [
+       0.688697,
+       1.117751,
+       0.0
+      ]
+     ],
+     [
+      [
+       -0.028907,
+       0.10622,
+       0.0
+      ],
+      [
+       1.17607,
+       -0.120779,
+       0.0
+      ],
+      [
+       0.652835,
+       1.134559,
+       0.0
+      ]
+     ],
+     [
+      [
+       -0.00206,
+       0.12745,
+       0.0
+      ],
+      [
+       1.183858,
+       -0.164543,
+       0.0
+      ],
+      [
+       0.618201,
+       1.157093,
+       0.0
+      ]
+     ],
+     [
+      [
+       0.018785,
+       0.146919,
+       0.0
+      ],
+      [
+       1.188571,
+       -0.192145,
+       0.0
+      ],
+      [
+       0.592643,
+       1.165226,
+       0.0
+      ]
+     ],
+     [
+      [
+       0.041383,
+       0.154042,
+       0.0
+      ],
+      [
+       1.19309,
+       -0.23421,
+       0.0
+      ],
+      [
+       0.565526,
+       1.200168,
+       0.0
+      ]
+     ],
+     [
+      [
+       0.073364,
+       0.180763,
+       0.0
+      ],
+      [
+       1.195232,
+       -0.270103,
+       0.0
+      ],
+      [
+       0.531402,
+       1.20934,
+       0.0
+      ]
+     ],
+     [
+      [
+       0.100793,
+       0.179105,
+       0.0
+      ],
+      [
+       1.196868,
+       -0.317464,
+       0.0
+      ],
+      [
+       0.502339,
+       1.25836,
+       0.0
+      ]
+     ],
+     [
+      [
+       0.12746,
+       0.1878,
+       0.0
+      ],
+      [
+       1.196224,
+       -0.352428,
+       0.0
+      ],
+      [
+       0.476315,
+       1.284627,
+       0.0
+      ]
+     ],
+     [
+      [
+       0.1599,
+       0.227283,
+       0.0
+      ],
+      [
+       1.190908,
+       -0.370659,
+       0.0
+      ],
+      [
+       0.449191,
+       1.263376,
+       0.0
+      ]
+     ],
+     [
+      [
+       0.193048,
+       0.231431,
+       0.0
+      ],
+      [
+       1.188692,
+       -0.410508,
+       0.0
+      ],
+      [
+       0.418259,
+       1.299077,
+       0.0
+      ]
+     ]
+    ],
+    "reactionCoordinate": [
+     -2.6698257196142894,
+     -2.3546914830662677,
+     -1.9676069688352271,
+     -1.5774589962322962,
+     -1.183850134027864,
+     -0.7877074823031245,
+     -0.3938954911967891,
+     0.0,
+     0.2768783373354573,
+     0.6241551780560917,
+     1.0030682852283515,
+     1.3984762061190645,
+     1.7143648212338913,
+     2.0807057680092313,
+     2.44881725478108
+    ],
+    "converged": false,
+    "transitionStateIndex": 7
+   },
+   "coordinates": [
+    [
+     -0.00206,
+     0.12745,
+     0.0
+    ],
+    [
+     1.183858,
+     -0.164543,
+     0.0
+    ],
+    [
+     0.618201,
+     1.157093,
+     0.0
+    ]
+   ],
+   "energy": {
+    "total": -91.56485102
+   },
+   "timings": {
+    "total": 0.962
+   },
+   "log": [
+    "RHF/STO-3G: 3 atoms, 11 basis functions, 14 electrons",
+    "computing the analytic Hessian at the starting geometry (CalcFC)",
+    "IRC step 1: E = -91.5648510201  max force 4.53e-05  RMS force 2.33e-05",
+    "IRC step 2: E = -91.5661270502  max force 1.11e-02  RMS force 6.70e-03",
+    "IRC step 3: E = -91.5695914684  max force 1.90e-02  RMS force 1.14e-02",
+    "IRC step 4: E = -91.5745433373  max force 2.39e-02  RMS force 1.40e-02",
+    "IRC step 5: E = -91.5802157574  max force 2.57e-02  RMS force 1.49e-02",
+    "IRC step 6: E = -91.5860873709  max force 2.55e-02  RMS force 1.48e-02",
+    "IRC step 7: E = -91.5918755463  max force 2.47e-02  RMS force 1.43e-02",
+    "IRC step 8: E = -91.5922797713  max force 5.86e-02  RMS force 2.71e-02",
+    "IRC step 9: E = -91.5654382756  max force 1.11e-02  RMS force 5.67e-03",
+    "IRC step 10: E = -91.5681748658  max force 2.26e-02  RMS force 1.27e-02",
+    "IRC step 11: E = -91.5736081898  max force 3.19e-02  RMS force 1.81e-02",
+    "IRC step 12: E = -91.5805737608  max force 5.06e-02  RMS force 2.76e-02",
+    "IRC step 13: E = -91.5876998486  max force 5.99e-02  RMS force 3.29e-02",
+    "IRC step 14: E = -91.5966845162  max force 6.08e-02  RMS force 3.06e-02",
+    "IRC step 15: E = -91.6078515805  max force 6.68e-02  RMS force 3.16e-02"
+   ],
+   "program": "PySCF 2.15.0"
+  }
+ },
+ "volume": {
+  "kind": "orbital",
+  "index": 4,
+  "spin": "alpha",
+  "origin": [
+   -4.0,
+   -4.7572,
+   -4.4692
+  ],
+  "counts": [
+   9,
+   11,
+   10
+  ],
+  "spacing": 1.0,
+  "values": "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",
+  "encoding": "float32-le-base64",
+  "range": [
+   -0.0710262730717659,
+   0.0710262730717659
+  ]
+ },
+ "export": {
+  "text": "#P B3LYP/STO-3G Freq=Raman NMR=GIAO TD=(NStates=3) Pop=(NPA,CHelpG,MK) Polar Int=UltraFine SCF=Tight 5D 7F\n\nwater\n\n0 1\n O        0.00000000       0.00000000       0.11730000\n H        0.00000000       0.75720000      -0.46920000\n H        0.00000000      -0.75720000      -0.46920000\n\n",
+  "route": "#P B3LYP/STO-3G Freq=Raman NMR=GIAO TD=(NStates=3) Pop=(NPA,CHelpG,MK) Polar Int=UltraFine SCF=Tight 5D 7F"
+ }
+}

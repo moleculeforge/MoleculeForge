@@ -26,9 +26,11 @@ export const QcBasisSchema = z.object({
   keyword: z.string(),
   family: z.string(),
   cartesian: z.boolean(),
-  ecp: z.boolean(),
+  /** The effective core potential's PySCF name (def2 bases, LANL2DZ), or null. */
+  ecp: z.string().nullable(),
   validated: z.boolean(),
-  gaussianExtra: z.boolean(),
+  /** Extra route keywords the basis needs in Gaussian (e.g. "6D 10F"), or "". */
+  gaussianExtra: z.string(),
   aliases: z.array(z.string()),
 });
 
@@ -304,7 +306,7 @@ export type QcResult = z.infer<typeof QcResultSchema>;
 export const QcVolumeSchema = z.object({
   kind: z.enum(["orbital", "density", "potential"]),
   index: z.number().nullable(),
-  spin: z.string(),
+  spin: z.enum(["alpha", "beta"]),
   origin: vec3,
   counts: z.tuple([z.number().int().positive(), z.number().int().positive(), z.number().int().positive()]),
   spacing: z.number().positive(),

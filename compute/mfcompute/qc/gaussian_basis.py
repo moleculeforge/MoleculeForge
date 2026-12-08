@@ -9,7 +9,8 @@ with CCCBDB's Gaussian values to 3e-6 Eh or better (tests/chem-validation/test_g
 
 * 6-31G: the Binning–Curtiss [6s4p1d] basis (R. C. Binning Jr. and L. A. Curtiss, J. Comput. Chem. 11,
   1206 (1990)), with Cartesian (6D) d functions as Gaussian uses for the 6-31G family; data from the
-  Basis Set Exchange ("Binning/Curtiss 641", B. P. Pritchard et al., J. Chem. Inf. Model. 59, 4814 (2019)).
+  Basis Set Exchange 0.12 ("Binning/Curtiss 641", B. P. Pritchard et al., J. Chem. Inf. Model. 59, 4814
+  (2019); BSD-3-Clause, LICENSES/adapted/basis_set_exchange-0.12).
 * 6-31G(d) and 6-31G(d,p): plus the Binning–Curtiss d polarisation shell.
 * 6-31+G(d), 6-31+G(d,p), 6-31++G(d,p): plus one diffuse sp shell. Gaussian's exponents were identified
   from CCCBDB energies, where each reproduces the reference to 1e-6 Eh and a change of 0.1 % in the

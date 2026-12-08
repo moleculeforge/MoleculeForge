@@ -131,6 +131,51 @@ test("library: sort by molecular weight and by name", async ({ page }) => {
   await expect(first).toContainText("Adrenaline");
 });
 
+test("quantum: optimise water with frequencies, then read energies, vibrations and orbitals", async ({ page }) => {
+  await start(page);
+  await drawWater(page);
+  await expect(page.getByTestId("formula")).toHaveText("H2O");
+  await page.getByTestId("repair-button").click();
+  await expect(page.getByTestId("repair-report")).toBeVisible({ timeout: 180_000 });
+  await page.getByRole("button", { name: "Done" }).click();
+
+  await page.keyboard.press("Control+5");
+  await expect(page.getByTestId("quantum-setup")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("radio", { name: "Optimise" }).click();
+  await page.getByTestId("qc-method").selectOption("B3LYP");
+  await page.getByTestId("qc-basis").selectOption("6-31G(d)");
+  await page.getByRole("switch", { name: "Vibrational frequencies and thermochemistry" }).click();
+  await expect(page.getByTestId("qc-electrons")).toHaveText("10 electrons · singlet");
+  // The same calculation as a Gaussian 16 route, as it will be exported.
+  const route = page.getByTestId("qc-route");
+  await expect(route).toContainText("B3LYP/6-31G(d)");
+  await expect(route).toContainText("Opt");
+  await expect(route).toContainText("Freq");
+
+  await page.getByTestId("qc-run").click();
+  await expect(page.getByTestId("qc-result")).toBeVisible({ timeout: 900_000 });
+  // Gaussian 16's B3LYP/6-31G(d) minimum of water is −76.4089533 Eh, with the bend at 1713 cm⁻¹.
+  await expect(page.getByTestId("qc-total-energy")).toContainText("-76.40895");
+  await page.getByTestId("qc-tab-vibrations").click();
+  await expect(page.locator('[data-testid^="qc-mode-"]')).toHaveCount(3);
+  const bend = Number((await page.getByTestId("qc-mode-0").locator("td").nth(1).innerText()).replace(/,/g, ""));
+  expect(bend).toBeGreaterThan(1700);
+  expect(bend).toBeLessThan(1725);
+  await expect(page.getByTestId("qc-ir")).toBeVisible();
+  await expect(page.getByTestId("qc-imaginary")).toHaveCount(0);
+  await page.getByTestId("qc-tab-thermo").click();
+  await expect(page.getByText("Zero-point correction")).toBeVisible();
+
+  // The HOMO's two lobes are drawn as surfaces in the viewer.
+  await page.getByTestId("qc-tab-orbitals").click();
+  await page.getByTestId("qc-surface-toggle").click();
+  await expect(page.getByTestId("qc-viewer")).toHaveAttribute("data-surfaces", "2", { timeout: 120_000 });
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+  expect(serious.map((v) => `quantum results: ${v.id} (${v.nodes.length})`)).toEqual([]);
+});
+
 for (const [theme, locale] of [["light", "en"], ["dark", "en"], ["light", "th"]] as const) {
   test(`every main view passes an accessibility scan (${theme}, ${locale})`, async ({ page }) => {
     await start(page, theme, locale);
@@ -140,7 +185,7 @@ for (const [theme, locale] of [["light", "en"], ["dark", "en"], ["light", "th"]]
       const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
       expect(serious.map((v) => `${name}: ${v.id} (${v.nodes.length})`)).toEqual([]);
     };
-    for (const [shortcut, name] of [["Control+1", "build"], ["Control+2", "elements"], ["Control+3", "library"], ["Control+4", "simulate"]] as const) {
+    for (const [shortcut, name] of [["Control+1", "build"], ["Control+2", "elements"], ["Control+3", "library"], ["Control+4", "simulate"], ["Control+5", "quantum"]] as const) {
       await page.keyboard.press(shortcut);
       await page.waitForTimeout(800);
       await scan(name);

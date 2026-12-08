@@ -7,7 +7,7 @@
 
 Only two-body terms are included, as in Gaussian's EmpiricalDispersion. Energies are in hartree and
 gradients in hartree/bohr; coordinates in bohr. The D3 reference data (qc/data/d3.npz) come from
-s-dftd3 (LGPL-3.0-or-later; see LICENSES/data/s-dftd3 and scripts/build_d3_data.py).
+s-dftd3 1.7.0 (LGPL-3.0-or-later; see LICENSES/adapted/s-dftd3-1.7.0 and scripts/build_d3_data.py).
 """
 
 from __future__ import annotations

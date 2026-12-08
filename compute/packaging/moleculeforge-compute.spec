@@ -45,6 +45,9 @@ for package in ("rdkit", "openmm", "pyscf", "meeko", "gemmi", "uharfbuzz", "bern
     binaries += b
     hiddenimports += h
 datas += collect_data_files("reportlab")
+# MoleculeForge's own data files: the D3 dispersion tables (mfcompute/qc/data/d3.npz), read relative to
+# the modules. Without them every calculation with empirical dispersion would fail in the frozen app.
+datas += collect_data_files("mfcompute")
 # Meeko is analysed like any other package (so its dependencies are collected) but its own modules
 # are taken out of the archive below and shipped as source instead.
 datas += collect_data_files("meeko", include_py_files=True)

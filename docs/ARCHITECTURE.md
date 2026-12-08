@@ -19,8 +19,10 @@ runs the chemistry and simulation work.
      pydantic-validated methods · job pool with progress + cancellation
      ├─ RDKit (in process): parsing, sanitisation, validation, descriptors, MMFF94/UFF, ETKDG
      ├─ OpenMM (in process): MMFF94 as custom forces, Langevin dynamics, CPU/OpenCL/CUDA
-     ├─ PySCF (spawned worker process; not on Windows): B3LYP single points, finite-field
-     │     polarisability, B3LYP geometry optimisation (PyBerny) for one-heavy-atom hydrides
+     ├─ PySCF 2.15 (spawned worker processes): the quantum-chemistry engine (mfcompute.qc:
+     │     HF, DFT, MP2, CC; Opt/TS/IRC/scan with geomeTRIC; frequencies, NMR, TD-DFT, CPHF,
+     │     PCM; Gaussian 16's defaults; docs/QUANTUM.md), and the repair and property steps'
+     │     B3LYP single points, finite-field polarisability and hydride optimisation (PyBerny)
      ├─ xtb 6.8 (subprocess): GFN2-xTB / GFN-FF optimisation, Hessians, charges
      ├─ MOPAC 23 (subprocess): PM7 heats of formation
      ├─ AutoDock Vina 1.2.7 (subprocess) + Meeko: docking

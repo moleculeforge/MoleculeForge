@@ -1,0 +1,265 @@
+# Quantum chemistry engine
+
+The Quantum workspace (**Quantum**, Ctrl+5) runs ab initio and density-functional calculations on the
+molecule being built: Hartree–Fock, 40 functionals, MP2, CISD, CCSD and CCSD(T); single points,
+optimisations, transition states, reaction paths and relaxed scans; vibrational, NMR, UV-Vis and
+electrostatic properties. PySCF computes the integrals, wavefunctions, response properties and
+gradients. MoleculeForge chooses every setting the way Gaussian 16 does by default, so that the same
+level of theory gives the same numbers as Gaussian, and it can write the calculation as a Gaussian input
+file and read Gaussian's output back in.
+
+This document states what the engine computes, which of Gaussian's conventions it follows, how closely
+its results agree with Gaussian's (measured, not assumed) and where they do not. The code is in
+`compute/mfcompute/qc/`; the interface in `ui/src/features/quantum/`.
+
+## Jobs
+
+| Job | What it does | Gaussian equivalent |
+|---|---|---|
+| Energy | Wavefunction, energy and the chosen properties at the current geometry | (single point) |
+| Optimise | Minimum nearest to the current geometry | `Opt` |
+| TS | First-order saddle point; starts from the analytic Hessian when the method has one | `Opt=(TS,CalcFC,NoEigenTest)` |
+| IRC | Steepest-descent path in mass-weighted coordinates from a transition state, both directions | `IRC=(CalcFC)` |
+| Scan | Relaxed scan of one distance, angle or dihedral; every other coordinate is optimised at each point | `Opt=ModRedundant` with `S` |
+
+Optimisations use geomeTRIC (translation-rotation internal coordinates). Convergence is tested with
+Gaussian's four criteria (maximum and RMS force, maximum and RMS displacement) at Gaussian's thresholds,
+plus geomeTRIC's energy-change test, so a structure converged here is at least as tight as Gaussian's:
+
+| Convergence | Max force (Eh/bohr) | RMS force | Max displacement (bohr) | RMS displacement |
+|---|---|---|---|---|
+| Loose | 0.0025 | 0.0017 | 0.01 | 0.0067 |
+| Normal (Gaussian's default) | 0.00045 | 0.0003 | 0.0018 | 0.0012 |
+| Tight | 0.000015 | 0.00001 | 0.00006 | 0.00004 |
+| Very tight | 0.000002 | 0.000001 | 0.000006 | 0.000004 |
+
+Frequencies after an optimisation are computed only if it converged; a transition state is expected to
+have exactly one imaginary frequency and the results say so when it does not. A scan starts from the
+coordinate's present value in the structure being built (1 Å longer for a distance, 30° for an angle, a
+full turn in 30° steps for a dihedral) and its result holds the last point's structure, as Gaussian's
+checkpoint does. Each point's structure can be shown and applied to the molecule.
+
+## Methods
+
+✓ marks entries whose energies were checked against Gaussian 16 results published in NIST CCCBDB (see
+[Agreement with Gaussian](#agreement-with-gaussian)). The others follow the published definition but have
+no Gaussian reference value there.
+
+| Family | Methods |
+|---|---|
+| Hartree–Fock | HF ✓ (restricted for closed shells, unrestricted otherwise; restricted open-shell on request) |
+| LDA | LSDA ✓ (Slater + VWN functional III, Gaussian's SVWN), SVWN5 |
+| GGA | BLYP ✓, BP86, BPW91, PW91PW91, PBEPBE ✓, HCTH407, B97D (with D2), B97D3 ✓ |
+| Meta-GGA | M06L, TPSSTPSS, MN15L |
+| Hybrid | B3LYP ✓, B3PW91 ✓, B3P86, PBE1PBE ✓ (PBE0), mPW1PW91 ✓, X3LYP, O3LYP, BHandHLYP |
+| Meta-hybrid | B1B95 ✓, TPSSh ✓, M06, M062X ✓, M06HF, MN15 |
+| Range-separated hybrid | HSEh1PBE, CAM-B3LYP, LC-wPBE, wB97X, wB97, wB97XD ✓ |
+| Double hybrid | B2PLYP ✓, B2PLYPD3 |
+| Correlated wavefunction | MP2 ✓, CISD ✓, CCSD, CCSD(T) ✓ (frozen core, as Gaussian) |
+
+Analytic gradients exist for HF, every functional, MP2, CISD, CCSD and CCSD(T); double hybrids have none
+here, so they run as single points (optimise with a hybrid such as B3LYP-D3BJ first). Analytic Hessians
+exist for HF and the functionals; the correlated methods' frequencies come from finite differences of
+analytic gradients.
+
+## Basis sets
+
+| Family | Basis sets |
+|---|---|
+| Minimal | STO-3G |
+| Pople | 3-21G, 3-21G*, 6-31G, 6-31G(d) ✓, 6-31G(d,p), 6-31+G(d), 6-31+G(d,p) ✓, 6-31++G(d,p), 6-31G(2df,p), 6-311G, 6-311G(d), 6-311G(d,p), 6-311+G(d), 6-311+G(d,p), 6-311++G(d,p), 6-311+G(2d,p), 6-311++G(2d,2p), 6-311+G(2df,2p), 6-311+G(3df,2p) ✓, 6-311++G(3df,3pd) |
+| Dunning | cc-pVDZ, cc-pVTZ ✓, cc-pVQZ, cc-pV5Z, aug-cc-pVDZ, aug-cc-pVTZ ✓, aug-cc-pVQZ, cc-pCVDZ, cc-pCVTZ, cc-pCVQZ |
+| Karlsruhe | def2-SVP, def2-SVPD, def2-TZVP, def2-TZVPD, def2-TZVPP, def2-QZVP, def2-QZVPP (effective core potentials past Kr) |
+| ECP | LANL2DZ |
+
+Gaussian's names and its aliases (6-31G*, 6-31G**, ...) are accepted.
+
+## Properties
+
+* **Orbitals.** Energies and occupations (α and β separately for open shells), HOMO–LUMO gap, and
+  isosurfaces of any orbital, the electron density and the electrostatic potential mapped onto the density
+  surface (default isovalues 0.02 a.u. for orbitals and 0.0004 e/bohr³ for the density, as GaussView).
+* **Vibrations.** Harmonic frequencies from the mass-weighted Hessian with translations and rotations
+  projected out, most-abundant-isotope masses, reduced masses and force constants; IR intensities from
+  dipole derivatives and Raman activities from polarisability derivatives, both from analytic gradients in
+  finite electric fields (±0.001 a.u.), so they include every term of the energy. Spectra are broadened as
+  GaussView does: Lorentzian bands for IR and Raman, Gaussian bands in energy for UV-Vis. Raman intensities
+  for a chosen laser line and temperature follow the usual (ν₀ − ν)⁴/ν Boltzmann-corrected conversion.
+* **Thermochemistry.** Ideal gas, rigid rotor, harmonic oscillator, as in J. W. Ochterski,
+  "Thermochemistry in Gaussian" (2000), at any temperature, pressure and frequency scale factor, with
+  Gaussian's own row names; optionally Grimme's quasi-RRHO free energy (Chem. Eur. J. 18, 9955 (2012)).
+* **NMR.** GIAO shielding tensors (Gaussian's `NMR=GIAO`) for closed-shell HF and LDA, GGA and hybrid
+  references in the gas phase. Chemical shifts are δ = σ(reference) − σ(nucleus) with the reference
+  compound computed at the same level of theory: TMS for ¹H, ¹³C and ²⁹Si, CFCl₃ for ¹⁹F, NH₃ for ¹⁵N,
+  PH₃ for ³¹P and H₂O for ¹⁷O. Spectra can average symmetry-equivalent nuclei.
+* **Excited states.** TD-DFT and TD-HF (Gaussian's `TD`), or their Tamm–Dancoff forms (TDA; CIS for
+  Hartree–Fock); singlets and optionally triplets; oscillator strengths in the length gauge; the main
+  orbital contributions normalised as Gaussian prints them.
+* **Charges and bonds.** Mulliken, Löwdin, natural (NPA), CHelpG and Merz–Kollman electrostatic-potential
+  charges (with the number of fitting points and the fit's RMS), Hirshfeld and CM5 for imported results;
+  Mayer bond orders.
+* **Multipoles and polarisability.** Dipole and quadrupole moments; the static polarisability tensor by
+  coupled-perturbed SCF for HF and functionals, by finite fields (second derivative of the energy) for
+  the correlated methods.
+
+## Environment
+
+* **Solvation.** IEF-PCM (Gaussian's default `SCRF`), C-PCM and SMD, with Gaussian's cavity (UFF radii
+  scaled by 1.1) and the 179 solvents of the Minnesota solvent descriptor database, named as Gaussian
+  names them where it has a keyword. NMR is gas-phase only, and correlated-wavefunction gradients have no
+  solvent model here.
+* **Dispersion.** Grimme's D3 with zero damping (`EmpiricalDispersion=GD3`) or Becke–Johnson damping
+  (`GD3BJ`) for the functionals that have parameters; B97D carries its own D2 term and ωB97X-D its own
+  damped D2 term (Chai and Head-Gordon). Only two-body terms are included, as in Gaussian.
+
+## Gaussian's conventions, one by one
+
+Each of these changes total energies by more than the agreement reported below, so each was chosen to
+match Gaussian 16 and is checked by a test:
+
+* **Constants.** CODATA 2010 values, as Gaussian 16 uses (for example 1 Eh = 27.21138505 eV =
+  627.509474 kcal/mol, 1 bohr = 0.52917721092 Å).
+* **Basis functions.** Cartesian d functions (6D) with the 3-21G and 6-31G families, spherical harmonics
+  (5D 7F) with every other basis. Gaussian combines Cartesian d with spherical f functions in the 6-31G
+  family; PySCF applies one convention per calculation, so the two cases with f functions there,
+  6-31G(2df,p) and 6-31G(d) for Sc–Zn, use 10F here, and the exported input says `6D 10F` so that Gaussian
+  runs the same calculation.
+* **Pople basis sets for K, Ca and Ga–Kr.** Gaussian's definitions differ from the Basis Set Exchange's
+  (which PySCF's library follows): for Ga–Kr Gaussian uses the older Binning–Curtiss 6-31G basis (total
+  energies differ by about 2 Eh between the two), with its own diffuse and 3-21G* polarisation exponents;
+  for K and Ca its 6-31G(d) d exponents are 0.235 and 0.216 (not 0.2). The engine uses Gaussian's
+  definitions; the exponents that are not published were identified from CCCBDB energies, each
+  reproducing the reference to 1 × 10⁻⁶ Eh where a 0.1 % change does not.
+* **Functionals.** By Gaussian's definitions: B3LYP with VWN functional III (not VWN5); LSDA as SVWN
+  (functional III); PBE and PBE0 with the constants as printed in the PBE paper (μ = 0.21951,
+  β = 0.066725, γ = 0.031091), not the exact-expression values most libraries use.
+* **Integration grid.** (99, 590) atomic grids, as Gaussian 16's default UltraFine; Fine (75, 302) and
+  SuperFine (150, 974) are offered.
+* **SCF.** Converged to 10⁻¹⁰ Eh in the energy and 10⁻⁶ in the orbital gradient (Tight) or 10⁻¹² and
+  10⁻⁷ (Very tight); restricted for closed shells and unrestricted otherwise, as Gaussian; the
+  wavefunction's stability is checked on request (`Stable`).
+* **Frozen core.** As Gaussian's `FC`: `FreezeG2` for the 6-31G and 6-311G families (which keeps, for
+  example, Ca 3s3p correlated and freezes Br 3d), `FreezeNobleGasCore` otherwise.
+* **Optimisation criteria, masses and thermochemistry** as described above.
+
+## Agreement with Gaussian
+
+### Parity tests
+
+`tests/chem-validation/test_gaussian_parity.py` computes 28 total energies that NIST CCCBDB lists for
+Gaussian calculations, at the geometries CCCBDB gives, with the production code, and requires each to
+match within its tolerance. Together they cover every convention above. All pass:
+
+| Molecule | Level | Tolerance (Eh) | Checks |
+|---|---|---|---|
+| H₂O | HF/6-31G(d) | 2 × 10⁻⁶ | Cartesian d functions of the 6-31G family |
+| H₂O | B3LYP/6-31G(d) | 2 × 10⁻⁶ | VWN functional III, UltraFine grid |
+| CH₄ | MP2/6-31G(d) | 2 × 10⁻⁶ | frozen-core MP2 |
+| C₂H₂ | CISD/6-31G(d) | 2 × 10⁻⁶ | frozen-core CISD |
+| BH₃ | CCSD(T)/cc-pVTZ | 2 × 10⁻⁶ | spherical functions with coupled cluster |
+| C₂H₂ | PBEPBE, PBE1PBE/6-31G(d) | 5 × 10⁻⁶ | PBE's printed constants |
+| BF₃ | B2PLYP/6-31G(d) | 2 × 10⁻⁶ | double hybrid |
+| C₂H₄ | wB97XD/6-31G(d) | 1 × 10⁻⁵ | Chai–Head-Gordon dispersion |
+| C₂H₄ | M062X/6-31G(d) | 3 × 10⁻⁵ | Minnesota functional (grid-sensitive) |
+| AsH₃ | MP2/6-31G(d) | 2 × 10⁻⁶ | Binning–Curtiss basis, FreezeG2 core |
+| HBr | CCSD(T)/cc-pVTZ | 2 × 10⁻⁶ | FreezeNobleGasCore |
+| CaCl₂ | MP2/cc-pVTZ | 2 × 10⁻⁶ | Ca 3s3p frozen with cc-pVTZ |
+| KCl, CaCl₂ | HF/6-31G(d) | 2 × 10⁻⁶ | Gaussian's K and Ca d exponents |
+| GaCl₃ | HF/3-21G* | 5 × 10⁻⁶ | Gaussian's 3-21G* d shell on Ga |
+| Kr | HF/6-31+G(d,p) | 3 × 10⁻⁶ | Gaussian's diffuse shell on Kr |
+| H₂O | B3LYP/6-311+G(3df,2p), B3LYP/aug-cc-pVTZ, HF/6-31+G(d,p), MP2/cc-pVTZ | 2 × 10⁻⁶ | larger and diffuse basis sets |
+| H₂O | LSDA, BLYP, B3PW91 | 5 × 10⁻⁶ | LDA, GGA and hybrid definitions |
+| H₂O | mPW1PW91, B1B95 | 1 × 10⁻⁵ | further hybrids |
+| H₂O | TPSSh, B97D3 | 2 × 10⁻⁵ | meta-GGA hybrid, D3(BJ) |
+
+`tests/integration/compute/test_quantum.py` runs whole calculations through the sidecar: water's
+B3LYP/6-31G(d) optimisation reaches Gaussian's minimum energy (−76.408954 Eh), its harmonic frequencies
+match Gaussian's to CCCBDB's rounding (1 cm⁻¹), its IR intensities to 0.002 km/mol and its Raman
+activities to 0.01 Å⁴/amu.
+
+### Wider comparisons
+
+Beyond the fixed tests, the engine was compared with every CCCBDB Gaussian energy available for a set of
+50 small molecules (H to Br), each at CCCBDB's own geometry for that level of theory. The findings:
+
+* **ωB97X-D/6-31G(d)**, 46 molecules: median |ΔE| = 9.9 × 10⁻⁶ Eh, half of them within 1 × 10⁻⁵ Eh.
+  Molecules with almost no dispersion energy (N₂, CO, HF, F₂, O₂) differ by −4 to −7 × 10⁻⁶ Eh, a small
+  offset in the functional itself. The dispersion term was checked against alternatives (other damping
+  parameters, unscaled radii, scaled C₆ coefficients, none): each fits Gaussian's energies worse.
+* **Fourth-row atoms.** For HBr, Hartree–Fock agrees to 2 × 10⁻⁸ Eh (6-31G(d)) and 3 × 10⁻⁷ Eh
+  (6-311G(d)), so the basis set is Gaussian's; MP2/6-31G(d) differs by +1.3 × 10⁻⁵ Eh. DFT differs by
+  −3 × 10⁻⁵ (B3LYP), −4 × 10⁻⁵ (PBE) and −1.2 × 10⁻⁴ Eh (M06-2X, ωB97X-D), while this engine's energies
+  change by less than 3 × 10⁻⁶ Eh between the (99, 590) grid and far larger unpruned ones: the difference
+  most likely comes from the coarseness of Gaussian's UltraFine grid around fourth-row atoms, not from this
+  engine.
+* **Reference-data problems** found on the way, so that their apparent disagreements are not read as
+  errors of either program: CCCBDB's MP2 and ωB97X-D geometries of PF₃ have P–F 1.677 Å and F–P–F 103°
+  (experiment: 1.561 Å, 97.8°), while the energies listed belong to the proper minimum; for acetic acid,
+  the MP2 and ωB97X-D energies and geometries belong to different rotamers (HF and B3LYP agree to
+  1 × 10⁻⁷ Eh).
+* **Polarisabilities** from coupled-perturbed SCF agree with finite-field second derivatives of the energy
+  to 1 × 10⁻⁴ bohr³ or better for closed-shell molecules and for open-shell radicals with a
+  non-degenerate ground state (NH₂, CH₃, triplet O₂; HF, LDA, GGA, hybrid and range-separated
+  functionals). For a degenerate ground state (such as OH, ²Π) a finite field changes which orbital the
+  unpaired electron occupies, so neither number is meaningful there.
+
+### Known differences
+
+* **HSEh1PBE**: the screened exchange differs from Gaussian's by about 2 × 10⁻⁴ Eh.
+* **f functions with 6-31G(2df,p), and 6-31G(d) for Sc–Zn**: 10F here, 7F in Gaussian's default (the
+  exported input states 6D 10F, so a Gaussian run of it agrees).
+* **Pople basis sets past Ar that were not identified against Gaussian** (3-21G* for K and Ca; 6-31G(d)
+  and larger for Sc–Zn): the result carries a warning that the energy may differ from Gaussian's by
+  1 × 10⁻⁴ to 1 × 10⁻² Eh. Gaussian's 6-31+G diffuse exponents for Ga and Se are not yet identified, so
+  those combinations are refused rather than run with a different basis.
+* **Grid sensitivity**: meta-GGA functionals (M06-2X, TPSSh, Minnesota functionals) are sensitive to the
+  integration grid at the 10⁻⁵ Eh level, and fourth-row atoms more so (see above).
+
+## Exchanging files with Gaussian
+
+* **Export (.gjf).** The route states every setting that decides the numbers (method, basis, basis-function
+  type, grid, SCF convergence, dispersion, frozen core, cavity and solvent), so Gaussian 16 reproduces the
+  energy. The route is shown live in the set-up panel.
+* **Import.** Output files of Gaussian and other programs (ORCA, Q-Chem, NWChem, Psi4, GAMESS and others)
+  are read with cclib: energies, geometry, orbitals, frequencies with IR and Raman intensities, excited
+  states, charges and thermochemistry, as far as the file has them. An output file carries no
+  wavefunction, so surfaces cannot be drawn for imported results. The structure can be opened in Build.
+
+## Limits
+
+* No QM/MM or ONIOM, no periodic systems, no NBO analysis beyond natural population charges, no
+  relativistic Hamiltonians beyond the effective core potentials of the def2 and LANL2DZ basis sets.
+* Excited states come from TD-HF and TD-DFT only (no EOM-CCSD), NMR from closed-shell HF and DFT in the
+  gas phase only.
+* At most 500 atoms. Cost grows steeply with size and basis: as rough orders, HF and DFT scale as N³–N⁴,
+  MP2 as N⁵, CCSD as N⁶ and CCSD(T) as N⁷ in the number of basis functions N. On the same computer Gaussian
+  is usually faster for large molecules; the numbers are the same, the wait is longer.
+* A calculation runs in its own process and can be cancelled at any time. Memory is limited per
+  calculation (set-up panel, Advanced); a calculation that runs out of memory stops with a message.
+
+## Reproducing the checks
+
+```bash
+cd compute && uv run pytest ../tests/chem-validation/test_gaussian_parity.py ../tests/integration/compute/test_quantum.py
+```
+
+The contract between the engine and the interface (the exact shape of every answer) is recorded in
+`tests/fixtures/qc-contract.json` by `scripts/gen_qc_contract.py` and checked from both sides
+(`tests/unit/ui/qc-contract.test.ts`, `tests/integration/compute/test_quantum.py`).
+
+## References
+
+* Gaussian 16 documentation: the `FC` keyword (frozen core), physical constants, `SCRF`, `Int`, `Opt`,
+  `Freq`, `NMR`, `TD`, `Pop`.
+* NIST Computational Chemistry Comparison and Benchmark Database (CCCBDB), NIST Standard Reference
+  Database 101, Release 22 (May 2022), ed. R. D. Johnson III, https://cccbdb.nist.gov/.
+* Q. Sun et al., "Recent developments in the PySCF program package", J. Chem. Phys. 153, 024109 (2020).
+* L.-P. Wang and C. Song, "Geometry optimization made simple with translation and rotation coordinates",
+  J. Chem. Phys. 144, 214108 (2016).
+* J. W. Ochterski, "Thermochemistry in Gaussian", Gaussian, Inc. (2000).
+* J.-D. Chai and M. Head-Gordon, Phys. Chem. Chem. Phys. 10, 6615 (2008); S. Grimme et al., J. Chem. Phys.
+  132, 154104 (2010); S. Grimme, S. Ehrlich and L. Goerigk, J. Comput. Chem. 32, 1456 (2011).
+* K. Wolinski, J. F. Hinton and P. Pulay, J. Am. Chem. Soc. 112, 8251 (1990); J. R. Cheeseman et al.,
+  J. Chem. Phys. 104, 5497 (1996) (GIAO NMR).
+* R. C. Binning Jr. and L. A. Curtiss, J. Comput. Chem. 11, 1206 (1990) (6-31G for Ga–Kr).
+* N. M. O'Boyle, A. L. Tenderholt and K. M. Langner, "cclib", J. Comput. Chem. 29, 839 (2008).

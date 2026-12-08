@@ -93,8 +93,9 @@ function ToastCard({ toast }: { toast: Toast }) {
     const timer = window.setTimeout(() => dismiss(toast.id), toast.tone === "danger" ? 9000 : 5200);
     return () => window.clearTimeout(timer);
   }, [dismiss, expanded, toast.id, toast.tone]);
+  // Not a list item: each toast is a status (or alert) region of its own, which a list item cannot be.
   return (
-    <motion.li
+    <motion.div
       layout
       initial={{ opacity: 0, y: 16, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -141,19 +142,19 @@ function ToastCard({ toast }: { toast: Toast }) {
           <X className="size-3.5" />
         </button>
       </div>
-    </motion.li>
+    </motion.div>
   );
 }
 
 export function Toaster() {
   const toasts = useApp((s) => s.toasts);
   return (
-    <ol className="pointer-events-none fixed bottom-4 end-4 z-50 flex flex-col gap-2 max-md:inset-x-3 max-md:bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-4 end-4 z-50 flex flex-col gap-2 max-md:inset-x-3 max-md:bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" aria-live="polite">
       <AnimatePresence initial={false}>
         {toasts.map((toast) => (
           <ToastCard key={toast.id} toast={toast} />
         ))}
       </AnimatePresence>
-    </ol>
+    </div>
   );
 }

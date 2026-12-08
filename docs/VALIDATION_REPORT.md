@@ -60,10 +60,10 @@ makes: SMILES → `chem.convertFormat` → `chem.repairGeometry` (one-click repa
   0.05 kcal/mol of the refined minimum is reported as already optimal and returned unchanged; SMILES input
   arrives with an ETKDGv3 + MMFF94s geometry, and the table says where that geometry was kept.
 * **Dipole moments.** B3LYP/def2-SVPD single point (PySCF) at the GFN2-xTB geometry of the property battery.
-* **Windows.** PySCF is not published for Windows. There the three hydrides keep their force-field
-  geometry and dipole moments come from GFN2-xTB, so the ±0.3 D dipole check does not apply (assumption 9 in
-  `BUILD_LOG.md`). The chemistry tests run on every platform; on Windows they check the geometries, and that
-  each dipole names GFN2-xTB and warns that DFT was skipped.
+* **Builds without PySCF.** PySCF 2.15 is published for Windows, macOS and Linux and every installer
+  carries it. Should a build lack it, the three hydrides keep their force-field geometry and dipole moments
+  come from GFN2-xTB, so the ±0.3 D dipole check does not apply; the tests then check the geometries, and
+  that each dipole names GFN2-xTB and warns that DFT was skipped.
 * **Molecular weight, H-bond donors/acceptors, logP, Lipinski.** RDKit (IUPAC standard atomic weights,
   Lipinski definitions, Wildman–Crippen logP).
 

@@ -17,6 +17,7 @@ import { readPreference, writePreference } from "@/lib/preferences";
 import { useEditor } from "@/state/editor";
 import { commit } from "./actions";
 import { addHydrogens } from "./io";
+import { HelpButton } from "../manual/HelpButton";
 
 /** How far (Å) an atom may be from where the symmetry puts it. */
 export const TOLERANCES = { tight: 0.01, normal: 0.05, loose: 0.15 } as const;
@@ -84,7 +85,10 @@ export function SymmetryPanel({ needsHydrogens }: { needsHydrogens: boolean }) {
   return (
     <section className="border-b border-line p-4" aria-labelledby="symmetry-heading" data-testid="symmetry">
       <div className="flex items-center justify-between gap-2">
-        <h3 id="symmetry-heading" className="text-2xs font-semibold uppercase tracking-wide text-ink-3">{t("inspector.symmetry.title")}</h3>
+        <div className="flex items-center gap-1">
+          <h3 id="symmetry-heading" className="text-2xs font-semibold uppercase tracking-wide text-ink-3">{t("inspector.symmetry.title")}</h3>
+          <HelpButton anchor="symmetry" className="-my-1" />
+        </div>
         <Segmented
           size="sm"
           label={t("inspector.symmetry.tolerance")}

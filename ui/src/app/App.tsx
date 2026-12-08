@@ -1,8 +1,8 @@
 /** Application shell: navigation rail, header, views, assistant drawer, command palette, toasts. */
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { motion } from "framer-motion";
-import { Bot, Command, FlaskConical, Grid3x3, Languages, Library, Moon, PenTool, Sigma, Sun } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { BookOpen, Bot, Command, FlaskConical, Grid3x3, Languages, Library, Moon, PenTool, Sigma, Sun } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Toaster } from "@/design-system/overlays";
 import { Badge, IconButton, Kbd, TooltipProvider, cx } from "@/design-system/primitives";
@@ -19,16 +19,22 @@ import { SimulateView } from "../features/simulate/SimulateView";
 import { CommandPalette } from "./CommandPalette";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { openMoleculeFile } from "../features/canvas/io";
+import { openHelp } from "../features/manual/help";
 import { AboutLite, TrialBanner } from "./LiteNotice";
 import { Logo } from "./Logo";
 import { Onboarding } from "./Onboarding";
 
-const NAV: { id: View; icon: ReactNode; key: string }[] = [
+// The manual is its own chunk: its renderer and documents load the first time it is opened.
+const ManualView = lazy(() => import("../features/manual/ManualView").then((m) => ({ default: m.ManualView })));
+
+/** ``phone: false``: not in the phone tab bar (the manual has a header button there instead). */
+const NAV: { id: View; icon: ReactNode; key: string; phone?: false }[] = [
   { id: "build", icon: <PenTool className="size-5" />, key: "1" },
   { id: "elements", icon: <Grid3x3 className="size-5" />, key: "2" },
   { id: "library", icon: <Library className="size-5" />, key: "3" },
   { id: "simulate", icon: <FlaskConical className="size-5" />, key: "4" },
   { id: "quantum", icon: <Sigma className="size-5" />, key: "5" },
+  { id: "manual", icon: <BookOpen className="size-5" />, key: "6", phone: false },
 ];
 
 function SidecarStatus() {
@@ -83,9 +89,12 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === "o") {
         e.preventDefault();
         void openMoleculeFile();
-      } else if (mod && ["1", "2", "3", "4", "5"].includes(e.key)) {
+      } else if (mod && ["1", "2", "3", "4", "5", "6"].includes(e.key)) {
         e.preventDefault();
         setView(NAV[Number(e.key) - 1]!.id);
+      } else if (e.key === "F1" && !mod && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        openHelp();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -112,8 +121,9 @@ export function App() {
               className={cx(
                 "group relative flex w-14 flex-col items-center gap-1 rounded-lg py-2 text-2xs font-medium transition-colors duration-1 max-md:w-auto max-md:flex-1 max-md:justify-center max-md:rounded-none max-md:py-1",
                 view === item.id ? "bg-accent-soft text-accent" : "text-ink-3 hover:bg-surface-3 hover:text-ink",
+                item.phone === false && "max-md:hidden",
               )}
-              title={`${t(`nav.${item.id}`)} (Ctrl+${item.key})`}
+              title={`${t(`nav.${item.id}`)} (Ctrl+${item.key}${item.id === "manual" ? ", F1" : ""})`}
             >
               {view === item.id && (
                 <motion.span
@@ -173,6 +183,9 @@ export function App() {
                   </Dropdown.Content>
                 </Dropdown.Portal>
               </Dropdown.Root>
+              <IconButton label={t("nav.manual")} className="md:hidden" onClick={() => openHelp()} data-testid="open-manual">
+                <BookOpen className="size-4" />
+              </IconButton>
               <AboutLite />
               <IconButton label={theme === "dark" ? t("settings.light") : t("settings.dark")} onClick={() => useApp.getState().setTheme(theme === "dark" ? "light" : "dark")} data-testid="theme-toggle">
                 {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
@@ -196,6 +209,11 @@ export function App() {
                 {view === "library" && <LibraryView />}
                 {view === "simulate" && <SimulateView />}
                 {view === "quantum" && <QuantumView />}
+                {view === "manual" && (
+                  <Suspense fallback={<p className="p-8 text-sm text-ink-3">{t("manual.loading")}</p>}>
+                    <ManualView />
+                  </Suspense>
+                )}
               </ErrorBoundary>
             </motion.div>
           </main>

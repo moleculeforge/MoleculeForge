@@ -134,6 +134,29 @@ Values you set by hand (a distance, angle or dihedral, a dragged molecule) are n
 straight after you set them. Live physics relaxes the whole structure again after your next edit,
 so turn it off to keep exact values while you go on building.
 
+### Symmetry
+
+The inspector's **Symmetry** section shows the molecule's point group while you build: C₂ᵥ for
+water, T<sub>d</sub> for methane, D₆ₕ for benzene, D∞ₕ for carbon dioxide. The symbols are Schoenflies
+symbols, as Gaussian prints them. A symmetry counts when every atom is within the tolerance of the
+place the symmetry puts it: **Tight** (0.01 Å), **Normal** (0.05 Å, the default) or **Loose**
+(0.15 Å). Every point group from C₁ to Iₕ is recognised, linear molecules included.
+
+**Symmetrise** moves the atoms to where the symmetry puts them, exactly, as one undo step. No atom
+moves further than the tolerance, the centre of mass stays where it was, and the molecule is not
+turned. In an exactly symmetric structure, symmetry-equivalent bonds are identical and degenerate
+orbitals and vibrations are exactly degenerate, so results are clean to compare with tables and
+with other programs. Symmetrise before an optimisation to keep the symmetry, or with **Loose** to
+tidy a structure drawn by hand.
+
+How the point group is found: candidate rotation axes and mirror planes come from the principal
+axes of inertia and from the directions between like atoms. Each candidate is kept if it maps every
+atom onto an atom of the same element, within twice the tolerance, after the operation is fitted to
+the atoms; the operations kept are completed into a group, and the structure is averaged over that
+group. The point group is shown once every hydrogen is in place: for a structure with implicit
+hydrogens, the section offers **Add hydrogens** instead. Point groups and Symmetrise are part of the
+desktop app.
+
 ### Drawing in 2D
 
 The 2D sketch edits the same molecule; the 3D view follows it.
@@ -219,6 +242,64 @@ Every number shows its unit and the method that produced it (hover for details),
 where they are known. Export results as CSV or JSON. Long jobs show their progress and can be
 cancelled. The hardware panel shows how many CPU cores and which GPU are being used.
 
+## Quantum chemistry (Quantum)
+
+**Quantum** (Ctrl 5) runs ab initio and density-functional calculations on the molecule in Build.
+Every setting starts where Gaussian 16 starts by default, so the same level of theory gives the same
+energies as Gaussian (to within 10⁻⁵ hartree in the published comparisons; see the
+[Validation report](VALIDATION_REPORT.md)). The molecule needs 3D coordinates and all its hydrogens as
+atoms: the workspace says when something is missing and offers **Add hydrogens**. Quantum
+chemistry needs the desktop app; MoleculeForge Lite does not include the engine.
+
+Set up the calculation on the left, from top to bottom:
+
+| Setting | Choices |
+|---|---|
+| **Job** | **Energy** (a single point at this geometry), **Optimise** (the nearest minimum), **TS** (a transition state; start close to it), **Scan** (step one distance, angle or dihedral and optimise everything else at each step: click two, three or four atoms in the viewer, then **Use picked atoms**), **IRC** (the reaction path down from an optimised transition state, in both directions) |
+| **Method** | Hartree–Fock; 35 density functionals by family, from LSDA and PBE through B3LYP, PBE0, M06-2X, TPSSh, CAM-B3LYP and ωB97X-D to the double hybrid B2PLYP; MP2, CISD, CCSD and CCSD(T). ✓ marks methods whose energies were checked against Gaussian 16 |
+| **Basis set** | STO-3G; 20 Pople sets from 3-21G to 6-311++G(3df,3pd); Dunning's cc-pVDZ to cc-pV5Z, aug-cc-pVDZ to aug-cc-pVQZ and the core-valence cc-pCVXZ; Karlsruhe def2-SVP to def2-QZVPP (with effective core potentials beyond krypton); LANL2DZ. Pople sets use Cartesian or spherical d and f functions exactly as Gaussian does |
+| **Charge** and **Spin multiplicity** | An even number of electrons needs an odd multiplicity (1, 3, …) and an odd number an even one; the workspace explains any mismatch before you run |
+| **Wavefunction** | Restricted for closed shells and unrestricted otherwise (automatic, as Gaussian chooses), or restricted, unrestricted or restricted open-shell on request |
+| **Properties** | Vibrational frequencies and thermochemistry (temperature, pressure and frequency scale factor), Raman activities, NMR shielding (GIAO), excited states for UV-Vis (TD-DFT or Tamm–Dancoff, singlets or triplets), atomic charges (Mulliken, Löwdin, natural, CHelpG or Merz–Kollman; Hirshfeld and CM5 charges also appear when read from a Gaussian output file), Mayer bond orders and the polarisability. A property the chosen method cannot compute is greyed out with the reason |
+| **Solvent and dispersion** | PCM (IEF-PCM, Gaussian's default), C-PCM or SMD in any of 179 solvents; Grimme's D3 dispersion correction with zero or Becke–Johnson damping (methods that include their own dispersion, such as ωB97X-D, say so) |
+| **Advanced** | Integration grid (Fine; UltraFine, Gaussian 16's default; SuperFine), SCF convergence (tight or very tight), optimisation convergence (loose, normal as Gaussian, tight, very tight) and maximum steps, force constants at the start (CalcFC), frozen core, Cartesian or spherical functions, a wavefunction stability check (on by default: an unstable solution is followed to a stable one), and the memory limit |
+
+The **Gaussian route** box shows the same calculation as a Gaussian 16 route line. **Export .gjf**
+saves it as a Gaussian input file, to run it in Gaussian and compare; **Read output…** opens a Gaussian
+output file (`.log` or `.out`) and shows its results here, structure, energies, frequencies,
+thermochemistry and spectra included, so results from both programs can be compared side by side.
+
+Press **Run**. The calculation log streams in as it runs (each SCF cycle and optimisation step), the
+structure in the viewer follows an optimisation step by step, and **Cancel** stops the job at once.
+Results appear in tabs:
+
+* **Summary**: level of theory, total energy and its parts, SCF convergence, HOMO–LUMO gap, dipole
+  moment, point group, ⟨S²⟩ for open shells, and time taken. Warnings (an optimisation that did not
+  converge, spin contamination, a transition state without exactly one imaginary frequency) are
+  listed above the tabs. A calculation whose SCF cannot converge stops with an explanation instead.
+* **Vibrations**: every mode with its frequency, IR intensity, Raman activity, reduced mass and force
+  constant; click a mode to animate it in the viewer. The IR and Raman spectra can be broadened and
+  scaled. Imaginary frequencies are flagged: a minimum has none and a transition state exactly one.
+* **Thermochemistry**: Gaussian's table (zero-point, thermal energy, enthalpy and free energy, and E,
+  Cv and S by contribution), and Grimme's quasi-RRHO free energy beside the harmonic one.
+* **Orbitals**: the orbital energies and occupations; draw any orbital, the electron density or the
+  electrostatic potential on the density surface in the viewer, with adjustable isovalue and opacity.
+* **Charges**: atomic charges in the chosen schemes, with the fit statistics of ESP charges, and Mayer
+  bond orders.
+* **NMR**: isotropic shielding and anisotropy for each nucleus, and chemical shifts relative to a
+  reference compound computed at the same level of theory (TMS for ¹H, ¹³C and ²⁹Si, CFCl₃ for ¹⁹F;
+  NH₃, PH₃ and H₂O for ¹⁵N, ³¹P and ¹⁷O), with equivalent nuclei averaged.
+* **UV-Vis**: excitation energies, wavelengths and oscillator strengths, the main orbital transitions,
+  and the broadened spectrum.
+* **Profile** (scans and IRC): the energy along the path; move the slider to see the structure at each
+  point.
+* **Log**: the full calculation log, which **Copy** puts on the clipboard.
+
+**Use this geometry** puts an optimised (or chosen) structure back into Build as one undoable step,
+and **Open in Build** opens an imported structure there. How each method works, and which to choose,
+is explained in [How MoleculeForge works](PRINCIPLES.md); every setting and its Gaussian equivalent
+is listed in the [Quantum chemistry](QUANTUM.md) reference.
+
 ## Assistant
 
 Open the assistant with the robot button or **Ctrl J**. Ask about the molecule on the canvas, an
@@ -244,6 +325,52 @@ the light and dark themes.
 **Open** (Ctrl O, or from the command palette) reads MOL, SDF, SMILES, InChI, XYZ and PDB files of
 up to 64 MB (MoleculeForge Lite opens MOL, SDF and SMILES). Opened files are treated as untrusted and checked before use. **Export** writes the
 same formats; the round trip keeps connectivity, charges, isotopes, stereochemistry and coordinates.
+
+## The manual (Manual)
+
+**Manual** (Ctrl 6 or F1; on a phone, the book button in the top bar) holds this guide,
+[How MoleculeForge works](PRINCIPLES.md) (the system and the science behind every method), the
+[Quantum chemistry](QUANTUM.md) reference, the [Validation report](VALIDATION_REPORT.md) and the
+[Architecture](ARCHITECTURE.md), all included with the app and readable offline.
+
+* **Contents** on the left lists every chapter; the open chapter shows its sections. On a phone,
+  choose the chapter from the list at the top.
+* **Search** looks through every document at once, ignoring case and accents. Results show where the
+  words occur; open one and the matches are highlighted. Press Enter to open the first result and
+  Escape to clear the search.
+* **F1** opens the part of this guide about the screen you are on, and the **?** buttons beside
+  settings open the section about them.
+* Links between documents work as in a web browser; **Previous** and **Next** at the end of each
+  chapter read on through the whole manual.
+
+The manual follows the language of the app. A part that has not been translated yet is shown in
+English, with a note saying so.
+
+## Keyboard shortcuts
+
+On macOS, use ⌘ wherever Ctrl is written.
+
+| Anywhere | |
+|---|---|
+| Ctrl K | Command palette: every action, view and library molecule by name |
+| Ctrl 1 … Ctrl 6 | Build, Elements, Library, Simulate, Quantum, Manual |
+| F1 | Help for the screen you are on |
+| Ctrl J | Open or close the assistant |
+| Ctrl O | Open a molecule file |
+
+| Build | |
+|---|---|
+| C, H, N, O, S, P, F, I; L = Cl; B = Br | Choose an element |
+| 1, 2, 3, 4 | Single, double, triple or aromatic bond |
+| V, G, M, Q, E | Select, move, measure, charge, erase |
+| Ctrl Z; Ctrl Y or Ctrl Shift Z | Undo; redo |
+| Ctrl A | Select everything |
+| Delete or Backspace | Delete the selection |
+| Escape | Clear the selection |
+| Shift B | Show or hide the build palette (rings, groups, building blocks) |
+| Shift H | Add missing hydrogens |
+| Shift R | One-click repair |
+| Shift F | Fit the structure to the view |
 
 ## Troubleshooting
 

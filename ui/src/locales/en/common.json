@@ -440,6 +440,27 @@
       "title": "A new version of MoleculeForge is ready"
     }
   },
+  "manual": {
+    "chapter": "Chapter",
+    "contents": "Contents",
+    "doc": {
+      "architecture": "Architecture",
+      "guide": "User guide",
+      "principles": "How it works",
+      "quantum": "Quantum chemistry",
+      "validation": "Validation"
+    },
+    "fallback": "This part of the manual has not been translated into {language} yet, so it is shown in English.",
+    "help": "Help",
+    "loadFailed": "Could not load the manual",
+    "loading": "Loading the manual…",
+    "next": "Next",
+    "noResults": "Nothing in the manual matches “{query}”.",
+    "pager": "Previous and next chapters",
+    "previous": "Previous",
+    "results": "{count, plural, =0 {No results} one {# result} other {# results}}",
+    "search": "Search the manual"
+  },
   "measure": {
     "angle": "Angle",
     "dihedral": "Dihedral",
@@ -452,6 +473,7 @@
     "elements": "Elements",
     "label": "Main navigation",
     "library": "Library",
+    "manual": "Manual",
     "quantum": "Quantum",
     "simulate": "Simulate"
   },
@@ -470,6 +492,7 @@
     "empty": "No matching commands.",
     "export": "Export as {format}",
     "file": "File",
+    "help": "Help for this screen",
     "language": "Language: {language}",
     "library": "Library molecules",
     "navigate": "Go to",

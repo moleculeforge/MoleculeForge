@@ -34,6 +34,7 @@ pub const ALLOWED_METHODS: &[&str] = &[
     "chem.relax",
     "chem.repairGeometry",
     "chem.sanitize",
+    "chem.symmetrize",
     "chem.validateBonds",
     "chem.wedges",
     "elements.all",

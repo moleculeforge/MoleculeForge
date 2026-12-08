@@ -86,36 +86,76 @@ you export are downloaded by the browser; on Android, a **Save as** screen asks 
 
 The first time you open the app, a short guide builds water with you:
 
-1. Press **O**, then click the drawing area to place an oxygen atom.
-2. Press **H**, then drag outward from the oxygen. Do it twice to add two hydrogens.
-3. Each new bond is checked as soon as you draw it, and **"Bond connected correctly."** appears.
-   The 3D view on the right relaxes the molecule into its real shape, with the H–O–H angle near 104°.
+1. Press **O**, then click the 3D view to place an oxygen atom.
+2. The builder adds its two hydrogens at once, where VSEPR theory puts them. (With **Automatic
+   hydrogens** off, press **H** and click the oxygen twice instead.)
+3. Each edit is checked as soon as you make it. With **Live physics** on, the force field then
+   relaxes the molecule into its real shape, with the H–O–H angle near 104°.
 
-## Drawing (Build)
+## Building in 3D (Build)
+
+Build opens in the 3D builder: you build the molecule where it lives, in three dimensions, and the
+2D sketch follows. Every atom you add arrives with a sensible geometry, so there is nothing to
+"clean up" before a calculation.
 
 | Action | How |
 |---|---|
 | Choose an element | Click it in the toolbar, press its key (**C H N O S P F**, **L** = Cl, **B** = Br, **I**), or open the full periodic table from the grid button |
+| Place an atom | Click empty space in the 3D view. With **Automatic hydrogens** on, it comes with the hydrogens its valence needs: C gives CH₄, N gives NH₃, O gives H₂O |
+| Grow the structure | Click a hydrogen to put the chosen element in its place, or Shift-click any atom to bond a new atom to it. Clicking an atom of the chosen element also grows from it. The new atom goes on the side of the atom you click; a translucent preview shows where before you click |
+| Change an element | Click an atom of another element. Its hydrogens are adjusted to the new valence |
+| Bond order | Keys **1–4** choose single, double, triple or aromatic for the bond tool. With the bond tool, click an atom to grow a carbon with that bond, or click a bond to give it that order (click again to cycle). Hydrogens are removed or added to match |
+| Close a ring, join two molecules | With the bond tool, Shift-click an atom to bond it to the atom selected last (after growing a chain, its newest atom). Or select two atoms and press **Bond these atoms** in the inspector |
+| Rings, groups and building blocks | The build palette (**Shift B**, or the shapes button): 14 rings, 21 functional groups, the 20 amino acids and 5 nucleobases, each with a force-field geometry. Choose one, then click an atom to attach it in place of one of the atom's hydrogens, on the side you click; or click empty space to add it on its own. The drawing at the bottom of the palette shows the atom it bonds through (the dashed stub); click a circled atom to bond through that one instead, for example 2-, 3- or 4-pyridyl. The search box finds fragments by name in your language or in English |
+| Charge | **Q**, then click an atom (Shift-click lowers the charge). Hydrogens follow the charge: NH₃ becomes NH₄⁺ |
+| Move | **G**, then drag an atom to move its whole molecule, or the selection if the atom is in it. Shift-drag turns it about its centre. Each drag is one undo step |
+| Measure and set geometry | **M**, then pick 2, 3 or 4 atoms: the inspector shows the distance, angle or dihedral, and a box to type an exact value. **Set** meets the value exactly by moving the smaller side of the bond, so the bulk of the molecule stays put. Inside a ring, or between two atoms of one molecule that are not bonded, the last atom you picked moves, with the groups it carries; between two molecules, the second molecule moves whole. A decimal comma works as well as a point |
+| Select | **V**, then click atoms (Shift-click adds more). **Delete** removes the selection; with automatic hydrogens, the neighbours get their hydrogens back |
+| Erase | **E**, then click an atom or a bond |
+| Turn, zoom, pan | Drag empty space to turn the view, scroll to zoom, right-drag to pan |
+| Undo / redo | **Ctrl Z** / **Ctrl Y** (⌘ on macOS); unlimited |
+| Clean up 3D geometry | The lightning button: one force-field relaxation of the whole structure, as its own undo step |
+| Fit to view | **Shift F** (F on its own picks fluorine) |
+| 2D sketch | The layout switch at the bottom: 2D only, 2D and 3D side by side, or 3D only. The choice is remembered. Edits made in 3D while the sketch was hidden are laid out afresh when it is shown again |
+
+**How the builder places atoms.** The geometry around each atom follows VSEPR theory: the number of
+electron domains is the number of bonded neighbours plus the lone pairs left from the atom's
+valence electrons (after its charge and bonds), and the domains take the ideal arrangement for
+their number: linear, trigonal planar, tetrahedral, trigonal bipyramidal, octahedral or pentagonal
+bipyramidal (so sp³ carbon is tetrahedral, the oxygen of water bent, an amide nitrogen planar, and
+SF₆ octahedral). Bond lengths come from covalent radii for the bond order. New hydrogens are turned
+about their bond to the least crowded position (the staggered conformation of ethane, for
+example), and hydrogens that are already there stay where they are. This is a sound starting
+geometry, not an optimised one: with **Live physics** on, the force field relaxes the structure
+after every edit; for accurate geometries, optimise with a quantum-chemistry method (see
+[QUANTUM.md](QUANTUM.md)).
+
+Values you set by hand (a distance, angle or dihedral, a dragged molecule) are not relaxed away
+straight after you set them. Live physics relaxes the whole structure again after your next edit,
+so turn it off to keep exact values while you go on building.
+
+### Drawing in 2D
+
+The 2D sketch edits the same molecule; the 3D view follows it.
+
+| Action | How |
+|---|---|
 | Place an atom | Click an empty spot |
 | Grow a bond | Drag outward from an atom, or click an atom to add a bonded atom |
-| Bond order | Keys **1–4** (single, double, triple, aromatic), or click an existing bond to cycle its order |
+| Bond order | Keys **1–4**, or click an existing bond to cycle its order |
 | Change an element | With the atom tool, click an atom of a different element |
-| Charge | **Q**, then click an atom (Shift-click lowers the charge) |
-| Measure | **M**, then pick 2, 3 or 4 atoms to get a distance, angle or dihedral |
-| Select / move | **V**, then drag atoms or draw a selection box; **Delete** removes the selection |
-| Erase | **E**, then click an atom or bond |
-| Rings | Benzene, cyclohexane and cyclopentane buttons in the toolbar: click to add one beside the drawing, or drag it onto the spot where you want it |
-| Undo / redo | **Ctrl Z** / **Ctrl Y** (⌘ on macOS); unlimited |
+| Select / move | **V**, then drag atoms or draw a selection box; with **G**, drag an atom to move its molecule, or drag empty space to pan |
+| Rings | Benzene, cyclohexane and cyclopentane buttons in the toolbar: click to add one beside the drawing, or drag it onto the spot where you want it. Build palette fragments work in the sketch too |
 | Add hydrogens | **Shift H** |
 | Clean up 2D layout | The wand button |
-| Fit to view | **F** |
 
 The inspector on the right shows the formula, molecular weight, counts, live validation, and
-switches for **Live physics**, **carbon labels** and **hydrogens on carbon**. Live physics relaxes
-the 3D shape after each edit you make, for structures of up to 500 atoms; molecules you open and
-repaired structures keep their coordinates until you press **Relax now**. Molecules opened from
-files or the library are drawn as skeletal formulas, with hydrogens on carbon hidden; the switch
-shows them. Stereocentres from a file or the library appear as wedge and hash bonds.
+switches for **Automatic hydrogens**, **Live physics**, **carbon labels** and **hydrogens on
+carbon**. Live physics relaxes the 3D shape after each edit you make, for structures of up to 500
+atoms; molecules you open and repaired structures keep their coordinates until you press **Relax
+now**. Molecules opened from files or the library are drawn as skeletal formulas, with hydrogens on
+carbon hidden; the switch shows them. Stereocentres from a file or the library appear as wedge and
+hash bonds.
 
 ### Validation messages
 

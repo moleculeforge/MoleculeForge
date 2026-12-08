@@ -18,6 +18,8 @@ async function start(page: Page, locale: "en" | "th" = "en", theme: "light" | "d
       localStorage.setItem("moleculeforge.onboarding", "done");
       localStorage.setItem("moleculeforge.locale", l);
       localStorage.setItem("moleculeforge.theme", t);
+      // These tests draw in the 2D sketch, so they start with it beside the 3D view.
+      localStorage.setItem("moleculeforge.canvasLayout", "split");
     } catch {
       /* storage unavailable: defaults apply */
     }

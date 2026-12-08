@@ -1,4 +1,7 @@
-/** Build view: synchronized 2D sketcher + 3D viewer, tool rail, inspector and status bar (spec 7.2–7.4). */
+/**
+ * Build view: the 3D builder (the default), the 2D sketcher beside it or on its own, the build
+ * palette, tool rail, inspector and status bar (spec 7.2–7.4). Both views edit one document.
+ */
 import {
   Atom as AtomIcon,
   Box,
@@ -6,12 +9,15 @@ import {
   Eraser,
   FlaskConical,
   Hexagon,
+  Link2,
   Maximize,
   MousePointer2,
+  Move,
   PlusCircle,
   Redo2,
   Ruler,
   Save,
+  Shapes,
   Sparkles,
   Square,
   Undo2,
@@ -19,28 +25,97 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Formula } from "@/design-system/formula";
-import { Badge, Button, IconButton, Kbd, Segmented, Switch, Tooltip, cx } from "@/design-system/primitives";
+import { Badge, Button, IconButton, Kbd, Segmented, Switch, Tooltip, cx, inputClass } from "@/design-system/primitives";
 import { Quantity } from "@/design-system/quantity";
 import { api } from "@/ipc/api";
 import type { BondOrderT, Molecule, PropertyValue } from "@/ipc/schema";
+import { centroidOf, rotateAtoms, translateAtoms } from "@/lib/build3d";
 import { ELEMENT_KEYS, QUICK_ELEMENTS, elementInk } from "@/lib/chemistry";
-import { angle, dihedral, distance, formulaOf, removeAtoms, removeBonds, updateAtom } from "@/lib/molecule";
+import { angle, type Doc, dihedral, distance, formulaOf, type Vec3 } from "@/lib/molecule";
+import { readPreference, writePreference } from "@/lib/preferences";
 import { useIsPhone } from "@/lib/useMedia";
 import { useApp } from "@/state/app";
 import { type Tool, useEditor } from "@/state/editor";
 import { issueAtoms, useValidation } from "@/state/validation";
 import { ElementPicker } from "../periodic/ElementPicker";
-import { commit, issueText, relaxNow, scheduleWedges } from "./actions";
+import { issueText, relaxNow, scheduleWedges } from "./actions";
+import {
+  clickAtom,
+  clickBond,
+  clickSpace,
+  commitMove,
+  connectSelected,
+  deleteSelected,
+  dragGroup,
+  fragmentName,
+  type GeometryKind,
+  previewGrowth,
+  setCharge,
+  setGeometry,
+  setSketchShown,
+  takeSketchStale,
+} from "./build";
+import { BuildPalette } from "./BuildPalette";
 import { FRAGMENT_MIME, insertTemplate, RING_TEMPLATES } from "./fragments";
+import { fragment3D } from "./fragments3d";
 import { addHydrogens, relayout, saveToLibrary } from "./io";
 import { RepairDialog } from "./RepairDialog";
 import { Sketch2D } from "./Sketch2D";
-import { type RenderStyle, Viewer3D } from "./Viewer3D";
+import { SymmetryPanel } from "./SymmetryPanel";
+import { type AtomPick, type DragMotion, type HoverTarget, type RenderStyle, Viewer3D } from "./Viewer3D";
 
 type Layout = "split" | "2d" | "3d";
+const LAYOUTS: readonly Layout[] = ["split", "2d", "3d"];
+
+/** The layout chosen last time; building in 3D is the default. */
+function savedLayout(): Layout {
+  const saved = readPreference("canvasLayout");
+  return LAYOUTS.find((l) => l === saved) ?? "3d";
+}
+
+/** Tools whose click on empty space or an atom adds to the structure. */
+const BUILDING = new Set<Tool>(["atom", "bond", "fragment"]);
+
+type Ghost = { from: Vec3; to: Vec3; el: string };
+const sameGhost = (a: Ghost | null, b: Ghost | null) =>
+  a === b || (a !== null && b !== null && a.el === b.el && [0, 1, 2].every((k) => Math.abs(a.to[k]! - b.to[k]!) < 1e-3 && Math.abs(a.from[k]! - b.from[k]!) < 1e-3));
+
+/** Type a distance, angle or dihedral for the selected atoms and set it exactly. */
+function GeometryEditor({ kind, atoms, value, unit }: { kind: GeometryKind; atoms: number[]; value: number; unit: string }) {
+  const { t } = useTranslation();
+  const [text, setText] = useState(() => value.toFixed(kind === "distance" ? 3 : 1));
+  // A decimal comma is as good as a point.
+  const parsed = Number(text.trim().replace(",", "."));
+  const valid =
+    text.trim() !== "" &&
+    Number.isFinite(parsed) &&
+    (kind === "distance" ? parsed > 0.3 && parsed < 50 : kind === "angle" ? parsed > 0 && parsed <= 180 : parsed >= -360 && parsed <= 360);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (valid) setGeometry(kind, atoms, parsed);
+  };
+  return (
+    <form onSubmit={submit} className="flex items-end gap-2" data-testid="geometry-editor">
+      <label className="min-w-0 flex-1">
+        <span className="text-2xs text-ink-3">{t("inspector.setTo", { unit })}</span>
+        <input
+          inputMode="decimal"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-invalid={!valid}
+          className={cx(inputClass, "mt-0.5 h-8 font-mono")}
+          data-testid="geometry-value"
+        />
+      </label>
+      <Button size="sm" type="submit" variant="secondary" disabled={!valid} data-testid="geometry-set">
+        {t("inspector.set")}
+      </Button>
+    </form>
+  );
+}
 
 function RingIcon({ sides, aromatic }: { sides: number; aromatic?: boolean }) {
   const points = Array.from({ length: sides }, (_, k) => {
@@ -75,11 +150,35 @@ export function CanvasView() {
   const relaxing = useValidation((s) => s.relaxing);
   const hybridization = useValidation((s) => s.hybridization);
   const implicitH = useValidation((s) => s.implicitH);
-  const [layout, setLayout] = useState<Layout>("split");
-  // Phones show one pane at a time and the inspector as a bottom sheet.
+  const [layout, setLayoutState] = useState<Layout>(savedLayout);
+  const setLayout = useCallback((next: Layout) => {
+    writePreference("canvasLayout", next);
+    setLayoutState(next);
+  }, []);
+  // Phones show one pane at a time, and the inspector and build palette as bottom sheets.
   const phone = useIsPhone();
   const [sheetOpen, setSheetOpen] = useState(false);
   const shown: Layout = phone && layout === "split" ? "2d" : layout;
+  const sketchVisible = shown !== "3d";
+  // The sketch catches up with structural edits made while it was hidden (a fresh 2D layout).
+  useEffect(() => {
+    setSketchShown(sketchVisible);
+    if (sketchVisible && takeSketchStale()) void relayout({ amend: true });
+  }, [sketchVisible]);
+  useEffect(() => () => setSketchShown(true), []);
+  const [paletteOpen, setPaletteOpen] = useState(() => readPreference("buildPalette") !== "closed");
+  const [phonePalette, setPhonePalette] = useState(false);
+  const paletteShown = phone ? phonePalette : paletteOpen;
+  const showPalette = useCallback(
+    (open: boolean) => {
+      if (phone) return setPhonePalette(open);
+      writePreference("buildPalette", open ? "open" : "closed");
+      setPaletteOpen(open);
+    },
+    [phone],
+  );
+  const autoH = useEditor((s) => s.autoH);
+  const fragmentKey = useEditor((s) => s.fragment);
   const [renderStyle, setRenderStyle] = useState<RenderStyle>("ball-and-stick");
   const [repairOpen, setRepairOpen] = useState(false);
   // Descriptors are tagged with the exact structure they describe and never shown for another one.
@@ -106,16 +205,7 @@ export function CanvasView() {
   }, [m, status]);
   const quick = quickFor && quickFor.molecule === m ? quickFor.props : null;
 
-  const deleteSelection = useCallback(() => {
-    const sel = useEditor.getState().selection;
-    if (sel.atoms.length) {
-      const { doc: next } = removeAtoms(useEditor.getState().doc, new Set(sel.atoms));
-      commit(t("history.deleteAtom"), next, { atoms: [], bonds: [] });
-    } else if (sel.bonds.length) {
-      commit(t("history.deleteBond"), removeBonds(useEditor.getState().doc, new Set(sel.bonds)), { atoms: [], bonds: [] });
-    }
-    useEditor.getState().setSelection({ atoms: [], bonds: [] });
-  }, [t]);
+  const deleteSelection = deleteSelected;
 
   // Keyboard shortcuts (ignored while typing in inputs).
   useEffect(() => {
@@ -154,10 +244,17 @@ export function CanvasView() {
       if (e.shiftKey) {
         if (key === "r") setRepairOpen(true);
         if (key === "h") void addHydrogens();
+        if (key === "b") showPalette(!paletteShown);
+        // F alone picks fluorine, so fitting the view to the structure is Shift F.
+        if (key === "f") {
+          window.dispatchEvent(new Event("mf:fit2d"));
+          window.dispatchEvent(new Event("mf:fit3d"));
+        }
         return;
       }
       if (ELEMENT_KEYS[key]) editor.setElement(ELEMENT_KEYS[key]!);
       else if (key === "v") editor.setTool("select");
+      else if (key === "g") editor.setTool("move");
       else if (key === "e") editor.setTool("erase");
       else if (key === "q") editor.setTool("charge");
       else if (key === "m") editor.setTool("measure");
@@ -165,17 +262,64 @@ export function CanvasView() {
       else if (key === "2") editor.setBondOrder("double");
       else if (key === "3") editor.setBondOrder("triple");
       else if (key === "4") editor.setBondOrder("aromatic");
-      else if (key === "f") {
-        window.dispatchEvent(new Event("mf:fit2d"));
-        window.dispatchEvent(new Event("mf:fit3d"));
-      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [deleteSelection]);
+  }, [deleteSelection, showPalette, paletteShown]);
+
+  // ---- 3D building: what the pointer does in the 3D view.
+  // The preview of what a click would add, for the document and tool it was computed for.
+  const [ghostFor, setGhostFor] = useState<{ ghost: Ghost | null; doc: Doc; tool: Tool } | null>(null);
+  const ghost = ghostFor && ghostFor.doc === doc && ghostFor.tool === tool ? ghostFor.ghost : null;
+  const onHover = useCallback((target: HoverTarget) => {
+    const editor = useEditor.getState();
+    const next = target?.kind === "atom" && BUILDING.has(editor.tool) ? previewGrowth(target.index, target.pick.normal) : null;
+    setGhostFor((prev) => (prev && prev.doc === editor.doc && prev.tool === editor.tool && sameGhost(prev.ghost, next) ? prev : { ghost: next, doc: editor.doc, tool: editor.tool }));
+  }, []);
+  const onAtomClick = useCallback((i: number, e: MouseEvent, pick: AtomPick) => {
+    const editor = useEditor.getState();
+    if (editor.tool === "select" || editor.tool === "measure" || editor.tool === "move") {
+      const atoms = e.shiftKey || editor.tool === "measure" ? [...editor.selection.atoms.filter((x) => x !== i), i].slice(-4) : [i];
+      editor.setSelection({ atoms, bonds: [] });
+    } else clickAtom(i, { towards: pick.normal, shift: e.shiftKey });
+  }, []);
+  const onBondClick = useCallback((k: number) => {
+    const editor = useEditor.getState();
+    if (editor.tool === "select" || editor.tool === "move") editor.setSelection({ atoms: [], bonds: [k] });
+    else clickBond(k);
+  }, []);
+  const onBackgroundClick = useCallback((point: [number, number, number], e: MouseEvent) => {
+    const editor = useEditor.getState();
+    if (BUILDING.has(editor.tool)) clickSpace(point);
+    else if (!e.shiftKey) editor.setSelection({ atoms: [], bonds: [] });
+  }, []);
+  // Dragging with the move tool: previewed frame by frame from where it started, then one undo step.
+  const dragging = useRef<{ start: Doc; atoms: number[]; centre: Vec3 } | null>(null);
+  const onDragStart = useCallback((i: number) => {
+    const editor = useEditor.getState();
+    if (editor.tool !== "move") return null;
+    const atoms = dragGroup(i);
+    dragging.current = { start: editor.doc, atoms, centre: centroidOf(editor.doc.molecule, atoms) };
+    return atoms;
+  }, []);
+  const onDrag = useCallback((motion: DragMotion) => {
+    const d = dragging.current;
+    if (!d) return;
+    useEditor
+      .getState()
+      .preview(motion.kind === "translate" ? translateAtoms(d.start, d.atoms, motion.delta) : rotateAtoms(d.start, d.atoms, d.centre, motion.axis, motion.angle));
+  }, []);
+  const onDragEnd = useCallback((moved: boolean) => {
+    const d = dragging.current;
+    dragging.current = null;
+    if (!d) return;
+    if (moved) commitMove(d.start, useEditor.getState().doc, d.atoms);
+    else if (useEditor.getState().doc !== d.start) useEditor.getState().preview(d.start);
+  }, []);
 
   const tools: { id: Tool; icon: JSX.Element; label: string; key: string }[] = [
     { id: "select", icon: <MousePointer2 className="size-4" />, label: t("tool.select"), key: "V" },
+    { id: "move", icon: <Move className="size-4" />, label: t("tool.move"), key: "G" },
     { id: "atom", icon: <AtomIcon className="size-4" />, label: t("tool.atom"), key: "C/N/O…" },
     { id: "bond", icon: <Hexagon className="size-4" />, label: t("tool.bond"), key: "1–4" },
     { id: "charge", icon: <PlusCircle className="size-4" />, label: t("tool.charge"), key: "Q" },
@@ -193,11 +337,23 @@ export function CanvasView() {
   const selectedAtom = selection.atoms.length === 1 ? m.atoms[selection.atoms[0]!] : undefined;
   const measure = useMemo(() => {
     const a = selection.atoms;
-    if (a.length === 2) return { label: t("measure.distance"), value: distance(m, a[0]!, a[1]!), unit: "Å" };
-    if (a.length === 3) return { label: t("measure.angle"), value: angle(m, a[0]!, a[1]!, a[2]!), unit: "°" };
-    if (a.length === 4) return { label: t("measure.dihedral"), value: dihedral(m, a[0]!, a[1]!, a[2]!, a[3]!), unit: "°" };
+    if (a.length === 2) return { kind: "distance" as const, label: t("measure.distance"), value: distance(m, a[0]!, a[1]!), unit: "Å" };
+    if (a.length === 3) return { kind: "angle" as const, label: t("measure.angle"), value: angle(m, a[0]!, a[1]!, a[2]!), unit: "°" };
+    if (a.length === 4) return { kind: "dihedral" as const, label: t("measure.dihedral"), value: dihedral(m, a[0]!, a[1]!, a[2]!, a[3]!), unit: "°" };
     return null;
   }, [selection.atoms, m, t]);
+  const bondedPair =
+    selection.atoms.length === 2 &&
+    m.bonds.some((b) => (b.a === selection.atoms[0] && b.b === selection.atoms[1]) || (b.a === selection.atoms[1] && b.b === selection.atoms[0]));
+  const chosenFragment = tool === "fragment" && fragmentKey ? fragment3D(fragmentKey) : undefined;
+  const hint =
+    tool === "atom"
+      ? t("build.hint.atom", { element: t(`elements:element.${element}`) })
+      : tool === "fragment"
+        ? chosenFragment
+          ? t("build.hint.fragment", { name: fragmentName(chosenFragment) })
+          : t("build.hint.palette")
+        : t(`build.hint.${tool}`);
 
   const statusTone = status === "valid" ? "success" : status === "fixed" ? "accent" : status === "invalid" ? "danger" : "neutral";
 
@@ -261,6 +417,9 @@ export function CanvasView() {
               <RingIcon sides={tpl.sides} aromatic={tpl.aromatic} />
             </IconButton>
           ))}
+          <IconButton label={t("build.palette")} shortcut="Shift B" active={paletteShown} onClick={() => showPalette(!paletteShown)} data-testid="build-palette-toggle">
+            <Shapes className="size-4" />
+          </IconButton>
         </div>
         </div>
         <div className="ms-auto flex items-center gap-1 max-md:ms-0 max-md:w-full">
@@ -270,9 +429,16 @@ export function CanvasView() {
           <IconButton label={t("action.redo")} shortcut="Ctrl Y" disabled={!canRedo} onClick={() => useEditor.getState().redo()}>
             <Redo2 className="size-4" />
           </IconButton>
-          <IconButton label={t("canvas.cleanLayout")} onClick={() => void relayout()} disabled={m.atoms.length === 0}>
-            <Wand2 className="size-4" />
-          </IconButton>
+          {sketchVisible && (
+            <IconButton label={t("canvas.cleanLayout")} onClick={() => void relayout()} disabled={m.atoms.length === 0}>
+              <Wand2 className="size-4" />
+            </IconButton>
+          )}
+          {shown !== "2d" && (
+            <IconButton label={t("build.cleanGeometry")} onClick={() => void relaxNow({ step: t("history.relax") })} disabled={m.atoms.length < 2 || relaxing} data-testid="clean-geometry">
+              <Zap className="size-4" />
+            </IconButton>
+          )}
           <IconButton label={t("canvas.addHydrogens")} shortcut="Shift H" onClick={() => void addHydrogens()} disabled={m.atoms.length === 0}>
             <span className="font-mono text-sm font-semibold">+H</span>
           </IconButton>
@@ -308,9 +474,21 @@ export function CanvasView() {
       </div>
 
       <div className="flex min-h-0 flex-1">
+        {/* The build palette: a column beside the panes; on phones a bottom sheet. */}
+        {paletteShown && !phone && <BuildPalette className="w-[232px] shrink-0 border-e border-line" onClose={() => showPalette(false)} />}
+        {paletteShown && phone && (
+          <>
+            <div className="fixed inset-0 z-20 bg-ink/20" onClick={() => showPalette(false)} aria-hidden />
+            <BuildPalette
+              className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 max-h-[60vh] rounded-t-xl border-t border-line shadow-3"
+              onClose={() => showPalette(false)}
+              onChosen={() => showPalette(false)}
+            />
+          </>
+        )}
         {/* Panes */}
         <div className="relative flex min-w-0 flex-1">
-          {(shown === "split" || shown === "2d") && <Sketch2D className={cx("min-w-0 flex-1", shown === "split" && "border-e border-line")} />}
+          {sketchVisible && <Sketch2D className={cx("min-w-0 flex-1", shown === "split" && "border-e border-line")} />}
           {(shown === "split" || shown === "3d") && (
             <div className="relative min-w-0 flex-1">
               <Viewer3D
@@ -321,27 +499,22 @@ export function CanvasView() {
                 errorAtoms={errorAtoms}
                 warningAtoms={warningAtoms}
                 style={renderStyle}
-                onAtomClick={(i, e) => {
-                  const editor = useEditor.getState();
-                  if (editor.tool === "atom" || editor.tool === "bond") {
-                    const from = editor.doc.molecule.atoms[i]!;
-                    if (editor.tool === "atom" && from.el !== editor.element && !e.shiftKey) {
-                      commit(t("history.changeElement"), updateAtom(editor.doc, i, { el: editor.element, hCount: null }), { atoms: [i], bonds: [] });
-                    } else {
-                      void import("@/lib/molecule").then(({ addBondedAtom }) => {
-                        const doc2 = useEditor.getState().doc;
-                        const r = addBondedAtom(doc2, i, editor.tool === "atom" ? editor.element : "C", editor.tool === "bond" ? editor.bondOrder : "single");
-                        commit(t("history.addBond"), r.doc, { atoms: [i, r.index], bonds: [r.bond] }, true);
-                      });
-                    }
-                  } else if (editor.tool === "erase") {
-                    commit(t("history.deleteAtom"), removeAtoms(editor.doc, new Set([i])).doc, { atoms: [], bonds: [] });
-                  } else {
-                    const atoms = e.shiftKey || editor.tool === "measure" ? [...editor.selection.atoms.filter((x) => x !== i), i].slice(-4) : [i];
-                    editor.setSelection({ atoms, bonds: [] });
-                  }
-                }}
+                hoverHighlight
+                ghost={ghost}
+                cursor={tool === "move" ? "grab" : BUILDING.has(tool) ? "crosshair" : "default"}
+                onHover={onHover}
+                onAtomClick={onAtomClick}
+                onBondClick={onBondClick}
+                onBackgroundClick={onBackgroundClick}
+                onDragStart={onDragStart}
+                onDrag={onDrag}
+                onDragEnd={onDragEnd}
               />
+              {!phone && m.atoms.length > 0 && (
+                <p className="pointer-events-none absolute start-3 top-3 max-w-[min(26rem,55%)] rounded bg-surface-1/90 px-2 py-1 text-2xs leading-4 text-ink-2 shadow-1 hairline backdrop-blur" data-testid="build-hint">
+                  {hint}
+                </p>
+              )}
               <div className="absolute end-3 top-3 flex items-center gap-1 rounded bg-surface-1/90 p-1 shadow-1 hairline backdrop-blur">
                 <Segmented
                   size="sm"
@@ -354,7 +527,7 @@ export function CanvasView() {
                     { value: "spacefill", label: t("canvas.style.spacefill") },
                   ]}
                 />
-                <IconButton size="sm" label={t("canvas.fit")} shortcut="F" onClick={() => window.dispatchEvent(new Event("mf:fit3d"))}>
+                <IconButton size="sm" label={t("canvas.fit")} shortcut="Shift F" onClick={() => window.dispatchEvent(new Event("mf:fit3d"))}>
                   <Maximize className="size-3.5" />
                 </IconButton>
               </div>
@@ -362,7 +535,7 @@ export function CanvasView() {
                 <div className="pointer-events-none absolute inset-0 grid place-items-center" data-testid="viewer-empty">
                   <div className="flex flex-col items-center gap-2 text-center">
                     <Box className="size-7 text-ink-3/60" strokeWidth={1.4} />
-                    <p className="max-w-[220px] text-xs leading-5 text-ink-3">{t("canvas.viewerEmpty")}</p>
+                    <p className="max-w-[240px] text-xs leading-5 text-ink-3">{t("canvas.viewerEmpty")}</p>
                   </div>
                 </div>
               )}
@@ -454,6 +627,8 @@ export function CanvasView() {
             </div>
           </section>
 
+          <SymmetryPanel needsHydrogens={implicitH.some((h) => (h ?? 0) > 0)} />
+
           <section className="border-b border-line p-4" aria-live="polite">
             <div className="flex items-center justify-between">
               <h3 className="text-2xs font-semibold uppercase tracking-wide text-ink-3">{t("inspector.validation")}</h3>
@@ -497,7 +672,7 @@ export function CanvasView() {
                       key={q}
                       size="sm"
                       variant={selectedAtom.charge === q ? "primary" : "ghost"}
-                      onClick={() => commit(t("history.setCharge"), updateAtom(doc, selectedAtom.i, { charge: q }), { atoms: [selectedAtom.i], bonds: [] })}
+                      onClick={() => setCharge(selectedAtom.i, q)}
                     >
                       {q > 0 ? "+1" : q < 0 ? "−1" : "0"}
                     </Button>
@@ -505,9 +680,19 @@ export function CanvasView() {
                 </div>
               </div>
             ) : measure ? (
-              <div className="mt-2" data-testid="measurement">
-                <p className="text-xs text-ink-3">{measure.label}</p>
-                <Quantity value={measure.value} unit={measure.unit} digits={3} emphasis method={t("measure.method")} />
+              <div className="mt-2 space-y-2.5">
+                <div data-testid="measurement">
+                  <p className="text-xs text-ink-3">{measure.label}</p>
+                  <Quantity value={measure.value} unit={measure.unit} digits={3} emphasis method={t("measure.method")} />
+                </div>
+                {/* Re-created for each structure and selection, so it starts from the current value. */}
+                <GeometryEditor key={`${measure.kind}:${selection.atoms.join(",")}:${measure.value.toFixed(4)}`} kind={measure.kind} atoms={selection.atoms} value={measure.value} unit={measure.unit} />
+                {livePhysics && <p className="text-2xs leading-4 text-ink-3">{t("inspector.setNote")}</p>}
+                {selection.atoms.length === 2 && !bondedPair && (
+                  <Button size="sm" variant="secondary" icon={<Link2 className="size-3.5" />} onClick={() => connectSelected()} data-testid="connect-atoms">
+                    {t("inspector.connect")}
+                  </Button>
+                )}
               </div>
             ) : (
               <p className="mt-2 text-xs leading-5 text-ink-3">{t("inspector.selectionHint")}</p>
@@ -515,10 +700,11 @@ export function CanvasView() {
           </section>
 
           <section className="space-y-3 p-4">
+            <Switch id="auto-hydrogens" label={t("build.autoH")} checked={autoH} onChange={(on) => useEditor.getState().setAutoH(on)} />
             <Switch id="live-physics" label={t("inspector.livePhysics")} checked={livePhysics} onChange={() => useValidation.getState().toggleLivePhysics()} />
             <Switch id="show-carbon" label={t("inspector.showCarbon")} checked={showCarbon} onChange={() => useValidation.getState().toggleShowCarbon()} />
           <Switch id="show-carbon-h" label={t("inspector.showCarbonH")} checked={!hideCarbonH} onChange={() => useValidation.getState().set({ hideCarbonH: !hideCarbonH })} />
-            <Button size="sm" variant="ghost" icon={<Zap className="size-3.5" />} onClick={() => void relaxNow()} disabled={m.atoms.length < 2}>
+            <Button size="sm" variant="ghost" icon={<Zap className="size-3.5" />} onClick={() => void relaxNow({ step: t("history.relax") })} disabled={m.atoms.length < 2}>
               {t("inspector.relaxNow")}
             </Button>
           </section>

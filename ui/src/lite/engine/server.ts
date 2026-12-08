@@ -110,6 +110,8 @@ export class LiteServer {
       return { wedges: wedges(m, layout, p["explicitH"] === true) };
     });
 
+    this.on("chem.symmetrize", "interactive", () => desktopOnly("Point groups and symmetrising", "compute", "symmetry"));
+
     this.on("sim.minimize", "job", (p, ctx) => minimizeJob({ molecule: molecule(p["molecule"]), method: str(p["method"], "auto"), maxSteps: Number(p["maxSteps"] ?? 2000), streamFrames: p["streamFrames"] !== false }, ctx));
     this.on("sim.properties", "job", (p, ctx) => properties({ molecule: molecule(p["molecule"]), level: str(p["level"], "standard"), md: p["md"] === true }, ctx));
     this.on("sim.md", "job", () => desktopOnly("Molecular dynamics", "openmm", "md"));

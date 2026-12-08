@@ -13,6 +13,7 @@ import {
   deleteBonds,
   freeDirections,
   growAtom,
+  inRing,
   isFailure,
   leavingHydrogenOf,
   missingHydrogens,
@@ -22,12 +23,14 @@ import {
   setAngle,
   setDihedral,
   setDistance,
+  sideOf,
   sitesOf,
   stericNumber,
   translateAtoms,
+  trimHydrogens,
   rotateAtoms,
 } from "@/lib/build3d";
-import { angle, dihedral, distance, type Doc, emptyDoc, formulaOf, idealBondLength, type Vec3 } from "@/lib/molecule";
+import { angle, BOND_2D, dihedral, distance, type Doc, emptyDoc, formulaOf, idealBondLength, type Vec3 } from "@/lib/molecule";
 
 const TETRAHEDRAL = (Math.acos(-1 / 3) * 180) / Math.PI;
 
@@ -530,6 +533,69 @@ describe("geometry edits", () => {
     expect(dihedral(twisted.molecule, c0, c1, c2, c3)).toBeCloseTo(40, 7);
   });
 
+  it("inside a ring carries a whole substituent with its atom: methylcyclohexane, ethylbenzene", () => {
+    for (const [ringKey, groupKey] of [["cyclohexane", "methyl"], ["benzene", "ethyl"]] as const) {
+      const ring = placeFragment(emptyDoc(), fragment3D(ringKey)!, [0, 0, 0]).doc;
+      // The group goes on ring atom 1, in place of one of its hydrogens.
+      const doc = ok(attachFragment(ring, fragment3D(groupKey)!, 1, true)).doc;
+      const [c0, c1, c2, c3] = [0, 1, 2, 3];
+      const substituent = heavyOf(doc, c1).find((n) => !inRing(doc.molecule, c1, n))!;
+      expect(substituent).toBeDefined();
+      // The substituent: what is reachable from its first atom without passing through the ring atom.
+      const branch = [...sideOf(doc.molecule, substituent, [c1])];
+      expect(branch.length).toBeGreaterThan(3);
+      const pairs = branch.flatMap((i) => [c1, ...branch].map((j) => [i, j] as const));
+      for (const next of [setDistance(doc, c0, c1, 1.65), setAngle(doc, c0, c1, c2, 118), setDihedral(doc, c3, c2, c0, c1, 25)]) {
+        // The ring bond (or angle) changed; every distance within the substituent and to its ring atom did not.
+        for (const [i, j] of pairs) expect(distance(next.molecule, i, j)).toBeCloseTo(distance(doc.molecule, i, j), 9);
+      }
+      expect(distance(setDistance(doc, c0, c1, 1.65).molecule, c0, c1)).toBeCloseTo(1.65, 12);
+    }
+  });
+
+  it("moves the smaller side, whichever atom is picked first: toluene's methyl, not its ring", () => {
+    const methane = placeAtom(emptyDoc(), "C", [0, 0, 0], true) as BuildResult;
+    const toluene = ok(attachFragment(methane.doc, fragment3D("benzene")!, 0, true)).doc;
+    const methyl = 0;
+    const ipso = heavyOf(toluene, methyl)[0]!;
+    const ring = [...sideOf(toluene.molecule, ipso, [methyl])];
+    expect(ring.length).toBe(11); // C6H5
+    for (const [a, b] of [[ipso, methyl], [methyl, ipso]] as const) {
+      const next = setDistance(toluene, a, b, 1.62);
+      expect(distance(next.molecule, a, b)).toBeCloseTo(1.62, 12);
+      unchanged(toluene, next, ring);
+    }
+    // The angle and the dihedral too: the methyl group turns, the ring stays.
+    const ortho = heavyOf(toluene, ipso).find((n) => n !== methyl)!;
+    const meta = heavyOf(toluene, ortho).find((n) => n !== ipso)!;
+    const h = hydrogensOf(toluene, methyl)[0]!;
+    for (const next of [setAngle(toluene, methyl, ipso, ortho, 125), setAngle(toluene, ortho, ipso, methyl, 125)]) {
+      expect(angle(next.molecule, methyl, ipso, ortho)).toBeCloseTo(125, 9);
+      unchanged(toluene, next, ring);
+    }
+    for (const next of [setDihedral(toluene, h, methyl, ipso, ortho, 30), setDihedral(toluene, meta, ortho, ipso, methyl, 170)]) {
+      unchanged(toluene, next, ring);
+    }
+    expect(dihedral(setDihedral(toluene, h, methyl, ipso, ortho, 30).molecule, h, methyl, ipso, ortho)).toBeCloseTo(30, 7);
+  });
+
+  it("between two molecules moves the second one whole; inside one, only the atom and what it holds", () => {
+    const water = placeAtom(emptyDoc(), "O", [0, 0, 0], true) as BuildResult;
+    const pair = placeAtom(water.doc, "O", [3, 0, 0], true) as BuildResult;
+    const [o1, o2] = [0, pair.atoms[0]!];
+    const apart = setDistance(pair.doc, o1, o2, 2.9);
+    expect(distance(apart.molecule, o1, o2)).toBeCloseTo(2.9, 12);
+    for (const h of hydrogensOf(pair.doc, o2)) expect(distance(apart.molecule, o2, h)).toBeCloseTo(distance(pair.doc.molecule, o2, h), 12);
+    unchanged(pair.doc, apart, [o1, ...hydrogensOf(pair.doc, o1)]);
+    // Butane's ends (not bonded): the last end picked moves with its hydrogens; nothing else does.
+    const butane = alkane(4);
+    const chain = carbons(butane);
+    const [first, last] = [chain[0]!, chain[3]!];
+    const next = setDistance(butane, first, last, 3.5);
+    expect(distance(next.molecule, first, last)).toBeCloseTo(3.5, 12);
+    unchanged(butane, next, [...Array(butane.molecule.atoms.length).keys()].filter((i) => i !== last && !hydrogensOf(butane, last).includes(i)));
+  });
+
   it("translates and rotates a selection rigidly", () => {
     const doc = methane();
     const moved = translateAtoms(doc, [0, 1, 2, 3, 4], [1, 2, 3]);
@@ -621,5 +687,58 @@ describe("random build sequences", () => {
       expect(unsaturated(doc), `seed ${seed} step ${step}: ${label}`).toEqual([]);
       if (!doc.molecule.atoms.length) doc = methane();
     }
+  });
+});
+
+describe("the 2D drawing kept beside the 3D structure", () => {
+  const sketchDistance = (doc: Doc, a: number, b: number) =>
+    Math.hypot(doc.layout[a]![0] - doc.layout[b]![0], doc.layout[a]![1] - doc.layout[b]![1]);
+  const heavyAtoms = (doc: Doc) => doc.molecule.atoms.flatMap((a, i) => (a.el !== "H" ? [i] : []));
+
+  function wellDrawn(doc: Doc) {
+    const heavy = heavyAtoms(doc);
+    for (const b of doc.molecule.bonds) {
+      const [x, y] = [doc.molecule.atoms[b.a]!, doc.molecule.atoms[b.b]!];
+      if (x.el !== "H" && y.el !== "H") expect(sketchDistance(doc, b.a, b.b)).toBeCloseTo(BOND_2D, 1);
+    }
+    for (let i = 0; i < heavy.length; i++)
+      for (let j = i + 1; j < heavy.length; j++) expect(sketchDistance(doc, heavy[i]!, heavy[j]!)).toBeGreaterThan(BOND_2D * 0.5);
+  }
+
+  it("draws a grown chain with bond-length steps and no overlaps", () => {
+    let doc = alkane(5);
+    doc = ok(growAtom(doc, hydrogensOf(doc, carbons(doc)[2]!)[0]!, "O", "single", true)).doc;
+    wellDrawn(doc);
+  });
+
+  it("draws attached fragments from their own 2D depiction", () => {
+    const toluene = ok(attachFragment(methane(), fragment3D("benzene")!, 1, true)).doc;
+    wellDrawn(toluene);
+    const ring = carbons(toluene).filter((c) => heavyOf(toluene, c).length >= 2 || heavyOf(toluene, c).length === 3);
+    expect(ring.length).toBeGreaterThanOrEqual(6);
+    const naphthyl = ok(attachFragment(toluene, fragment3D("naphthalene")!, hydrogensOf(toluene, 0)[0]!, true)).doc;
+    wellDrawn(naphthyl);
+    const placed = placeFragment(naphthyl, fragment3D("indole")!, [8, 0, 0]).doc;
+    wellDrawn(placed);
+  });
+
+  it("trims the explicit hydrogens a 2D edit makes too many", () => {
+    // Ethane drawn onto in 2D: a new bond from carbon 1 to a new carbon (as the sketcher does it).
+    const ethane = alkane(2);
+    const [c1] = carbons(ethane);
+    const grown = {
+      molecule: {
+        ...ethane.molecule,
+        atoms: [...ethane.molecule.atoms, { i: 8, el: "C", x: 0, y: 0, z: 2.5, charge: 0, isotope: null, hCount: null }],
+        bonds: [...ethane.molecule.bonds, { a: c1!, b: 8, order: "single" as const, stereo: "none" as const }],
+      },
+      layout: [...ethane.layout, [3, 0] as [number, number]],
+    };
+    const { doc, map } = trimHydrogens(grown, [c1!, 8], [8, c1!]);
+    expect(formula(doc)).toBe("C3H5"); // one of carbon 1's hydrogens made way; the new carbon has none yet
+    expect(missingHydrogens(doc.molecule, map[c1!]!)).toBe(0);
+    expect(map[8]).toBeGreaterThanOrEqual(0);
+    // Nothing to trim: the same document back.
+    expect(trimHydrogens(ethane, [c1!]).doc).toBe(ethane);
   });
 });

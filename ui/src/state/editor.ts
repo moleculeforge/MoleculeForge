@@ -5,8 +5,10 @@
 import { create } from "zustand";
 import type { BondOrderT, Molecule } from "@/ipc/schema";
 import { type Doc, emptyDoc, type Vec2 } from "@/lib/molecule";
+import { readPreference, writePreference } from "@/lib/preferences";
 
-export type Tool = "select" | "atom" | "bond" | "erase" | "charge" | "measure";
+/** `move` drags atoms in the 3D view; `fragment` adds the fragment chosen in the build palette. */
+export type Tool = "select" | "atom" | "bond" | "erase" | "charge" | "measure" | "move" | "fragment";
 
 export interface Selection {
   atoms: number[];
@@ -28,6 +30,12 @@ interface EditorState {
   tool: Tool;
   element: string;
   bondOrder: BondOrderT;
+  /** The build palette's fragment (a fragments3d key) and the fragment atom it attaches by
+   * (null: its default attachment point). */
+  fragment: string | null;
+  fragmentAtom: number | null;
+  /** Fill every edited atom's valence with explicit hydrogens in VSEPR positions. */
+  autoH: boolean;
   dirty: boolean;
   /** Apply a change as one undoable command. */
   execute: (label: string, next: Doc, selection?: Selection) => void;
@@ -42,6 +50,8 @@ interface EditorState {
   setTool: (tool: Tool) => void;
   setElement: (element: string) => void;
   setBondOrder: (order: BondOrderT) => void;
+  setFragment: (key: string, atom?: number | null) => void;
+  setAutoH: (on: boolean) => void;
   rename: (name: string) => void;
   markSaved: (molecule?: Molecule) => void;
 }
@@ -56,6 +66,9 @@ export const useEditor = create<EditorState>((set, get) => ({
   tool: "atom",
   element: "C",
   bondOrder: "single",
+  fragment: null,
+  fragmentAtom: null,
+  autoH: readPreference("autoHydrogens") !== "off",
   dirty: false,
   execute: (label, next, selection) => {
     const before = get().doc;
@@ -104,6 +117,11 @@ export const useEditor = create<EditorState>((set, get) => ({
   setTool: (tool) => set({ tool }),
   setElement: (element) => set({ element, tool: "atom" }),
   setBondOrder: (bondOrder) => set({ bondOrder, tool: "bond" }),
+  setFragment: (fragment, atom = null) => set({ fragment, fragmentAtom: atom, tool: "fragment" }),
+  setAutoH: (autoH) => {
+    writePreference("autoHydrogens", autoH ? "on" : "off");
+    set({ autoH });
+  },
   rename: (name) => {
     const doc = get().doc;
     get().execute("rename", { ...doc, molecule: { ...doc.molecule, name } });

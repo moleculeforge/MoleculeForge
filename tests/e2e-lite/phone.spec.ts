@@ -13,6 +13,8 @@ async function start(page: Page): Promise<void> {
     try {
       localStorage.setItem("moleculeforge.onboarding", "done");
       localStorage.setItem("moleculeforge.locale", "en");
+      // These tests draw in the 2D sketch, so they start with it beside the 3D view.
+      localStorage.setItem("moleculeforge.canvasLayout", "split");
     } catch {
       /* storage unavailable: defaults apply */
     }

@@ -2,7 +2,7 @@
 import i18next from "i18next";
 import { RpcError } from "@/ipc/client";
 
-const LITE_FEATURES = new Set(["md", "dock", "assistant", "quantum", "mmff", "formats", "pdf"]);
+const LITE_FEATURES = new Set(["md", "dock", "assistant", "quantum", "mmff", "formats", "pdf", "symmetry"]);
 
 /**
  * The message to show for an error. MoleculeForge Lite answers requests that need the desktop

@@ -49,12 +49,32 @@ FETCHED = [
     ("engines", "llama.cpp", "b12650", "MIT", [
         "https://raw.githubusercontent.com/ggml-org/llama.cpp/b12650/LICENSE"]),
 ]
+# Data and code that MoleculeForge's own sources carry from other projects: licence texts at the exact
+# version each was taken from, and what it provides (scripts/build_d3_data.py, mfcompute/qc/).
+ADAPTED = [
+    ("s-dftd3", "1.7.0", "LGPL-3.0-or-later",
+     "Grimme's D3 reference data (C6 references, radii, damping parameters) in `mfcompute/qc/data/d3.npz`, "
+     "a separate, replaceable data file built by `scripts/build_d3_data.py`", [
+         "https://raw.githubusercontent.com/dftd3/simple-dftd3/v1.7.0/COPYING",
+         "https://raw.githubusercontent.com/dftd3/simple-dftd3/v1.7.0/COPYING.LESSER"]),
+    ("mctc-lib", "0.7.0", "Apache-2.0", "covalent radii in `mfcompute/qc/data/d3.npz`", [
+        "https://raw.githubusercontent.com/grimme-lab/mctc-lib/v0.7.0/LICENSE"]),
+    ("pyscf-properties", "4eee5a4", "Apache-2.0",
+     "GIAO NMR shielding code adapted in `mfcompute/qc/nmr.py` (from `pyscf/prop/nmr/rhf.py` and `rks.py`)", [
+         "https://raw.githubusercontent.com/pyscf/properties/4eee5a430fb47eca5962f36fdcaf75c2b87e7ede/LICENSE"]),
+    ("basis_set_exchange", "0.12", "BSD-3-Clause",
+     "Binning–Curtiss 641 basis set data in `mfcompute/qc/gaussian_basis.py`", [
+         "https://raw.githubusercontent.com/MolSSI-BSE/basis_set_exchange/v0.12/LICENSE"]),
+]
 # The OpenMM wheel ships no licence file; these are the texts in its source tree at the tag of the
 # installed version ({version}: Intel Macs ship an older OpenMM than the other platforms).
 PYTHON_EXTRA = {
     "openmm": ["https://raw.githubusercontent.com/openmm/openmm/{version}/docs-source/licenses/Licenses.txt",
                "https://raw.githubusercontent.com/openmm/openmm/{version}/docs-source/licenses/LGPL.txt"],
 }
+# Licences that a package's metadata does not name. geomeTRIC 1.1 adds a fourth condition to BSD-3-Clause:
+# its code may not be put in datasets for training machine-learning models (LICENSES/python/geometric-*).
+PYTHON_LICENCE = {"geometric": "LicenseRef-BSD-3-Clause-Non-AI (BSD-3-Clause plus a ban on use in AI training data)"}
 # RDKit's WebAssembly build (MoleculeForge Lite) ships no licence file in its npm package; it is
 # built from the RDKit release of the same version, whose licence carries the copyright notice.
 NPM_EXTRA = {
@@ -82,6 +102,7 @@ class Entry:
     license: str
     files: list[str] = field(default_factory=list)
     source: str = ""
+    use: str = ""  # what it provides, for data and code adapted into MoleculeForge's own sources
 
 
 def safe(name: str) -> str:
@@ -120,7 +141,8 @@ def python_entries() -> list[Entry]:
     seen.pop("moleculeforge-compute", None)
     entries = []
     for dist in sorted(seen.values(), key=lambda d: d.metadata["Name"].lower()):
-        lic = dist.metadata.get("License-Expression") or dist.metadata.get("License") or ""
+        lic = PYTHON_LICENCE.get(dist.metadata["Name"].lower()) or dist.metadata.get("License-Expression") \
+            or dist.metadata.get("License") or ""
         if not lic or len(lic) > 80:
             classifiers = [c.split("::")[-1].strip() for c in dist.metadata.get_all("Classifier") or [] if c.startswith("License ::")]
             lic = " / ".join(classifiers) or (lic[:80] + "…" if lic else "see text")
@@ -360,6 +382,19 @@ def fetched_entries() -> list[Entry]:
     return entries
 
 
+def adapted_entries() -> list[Entry]:
+    entries = []
+    for name, version, lic, use, urls in ADAPTED:
+        entry = Entry("adapted", name, version, lic, source=", ".join(urls), use=use)
+        target = OUT / "adapted" / f"{safe(name)}-{safe(version)}"
+        for url in urls:
+            dest = target / url.rsplit("/", 1)[-1]
+            fetch(url, dest)
+            entry.files.append(str(dest.relative_to(OUT)))
+        entries.append(entry)
+    return entries
+
+
 def modification_notes(engines: Path, out: Path) -> list[str]:
     """Copy the note fetch_engines.py leaves in an engine whose libraries it relinked on this platform
     (relink_accelerate), saying what changed and from which package, to ``out/engines/<engine>/``.
@@ -383,6 +418,7 @@ def main() -> int:
     android = android_entries()
     groups = [("Compute sidecar (Python)", python_entries()), ("User interface (npm)", npm),
               ("Desktop shell (Rust)", cargo_entries()), ("Engines, model and fonts", fetched_entries()),
+              ("Data and code adapted into MoleculeForge's sources", adapted_entries()),
               ("Android app (Maven)", android)]
     lines = ["# Third-party notices", "",
              "MoleculeForge bundles the components below. Each directory holds the licence text(s) as",
@@ -390,8 +426,9 @@ def main() -> int:
              "SPDX text is in `common/`. GPL-licensed code is not linked into any MoleculeForge binary:",
              "the GCC runtime libraries used by the engines carry the GCC Runtime Library Exception and",
              "the PyInstaller bootloader its own exception. LGPL components (xtb with dftd4, s-dftd3 and",
-             "tblite; Meeko; libquadmath; OpenMM's GPU platforms) run as separate processes or ship as",
-             "replaceable files: Meeko as plain Python source in the sidecar's `_internal/meeko/`.", ""]
+             "tblite; Meeko; libquadmath; OpenMM's GPU platforms; s-dftd3's D3 data) run as separate processes",
+             "or ship as replaceable files: Meeko as plain Python source in the sidecar's `_internal/meeko/`, the",
+             "D3 data as `_internal/mfcompute/qc/data/d3.npz`.", ""]
     lines += modification_notes(ROOT / "engines", OUT)
     # Components without their own file: attach the canonical SPDX text of every licence they name.
     for _, entries in groups:
@@ -409,11 +446,14 @@ def main() -> int:
                     pass
     missing = 0
     for title, entries in groups:
-        lines += [f"## {title}", "", "| Component | Version | Licence | Text |", "|---|---|---|---|"]
+        with_use = any(e.use for e in entries)
+        lines += [f"## {title}", "", "| Component | Version | Licence |" + (" Used for |" if with_use else "") + " Text |",
+                  "|---|---|---|" + ("---|" if with_use else "") + "---|"]
         for e in entries:
             text = "<br>".join(e.files) if e.files else "not shipped by the project; see its source"
             missing += 0 if e.files else 1
-            lines.append(f"| {e.name} | {e.version} | {e.license.replace('|', '/')} | {text} |")
+            use = f" {e.use.replace('|', '/')} |" if with_use else ""
+            lines.append(f"| {e.name} | {e.version} | {e.license.replace('|', '/')} |{use} {text} |")
         lines.append("")
     (OUT / "THIRD_PARTY_NOTICES.md").write_text("\n".join(lines), encoding="utf-8")
     (OUT / "lite").mkdir(exist_ok=True)

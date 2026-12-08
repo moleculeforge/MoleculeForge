@@ -3,7 +3,8 @@
 
 Every number in the report is computed here, through the same JSON-RPC calls the desktop app
 makes: SMILES → chem.convertFormat → chem.repairGeometry → sim.properties (standard level).
-Each molecule is computed twice in fresh processes to demonstrate reproducibility.
+Each molecule is computed twice in fresh processes to demonstrate reproducibility. The quantum
+workspace (qc.run) is checked against the Gaussian 16 energies in tests/fixtures/gaussian-parity.json.
 
     compute/.venv/bin/python scripts/validation_report.py
 """
@@ -11,6 +12,7 @@ Each molecule is computed twice in fresh processes to demonstrate reproducibilit
 from __future__ import annotations
 
 import itertools
+import json
 import math
 import platform
 import sys
@@ -86,6 +88,34 @@ def run_once() -> dict[str, Any]:
             client.close()
 
 
+PARITY = json.loads((ROOT / "tests" / "fixtures" / "gaussian-parity.json").read_text(encoding="utf-8"))
+SUBSCRIPT = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
+
+
+def qc_parity() -> list[dict[str, Any]] | None:
+    """Each Gaussian parity case as a single point through qc.run, at the reference geometry, with
+    Gaussian's defaults (no stability analysis, as Gaussian runs none unless asked). None when this
+    build has no PySCF."""
+    with tempfile.TemporaryDirectory() as tmp:
+        client = Sidecar(Path(tmp))
+        try:
+            if not client.call("system.capabilities", {})["engines"]["libraries"].get("pyscf"):
+                return None
+            out = []
+            for case in PARITY["cases"]:
+                molecule = {"id": case["formula"], "name": case["formula"], "bonds": [],
+                            "atoms": [{"i": i, "el": el, "x": x, "y": y, "z": z} for i, (el, x, y, z) in enumerate(case["atoms"])]}
+                settings = {"method": case["method"], "basis": case["basis"], "stable": False,
+                            "frozenCore": bool(case["options"].get("frozenCore", True))}
+                started = time.perf_counter()
+                result = client.call("qc.run", {"molecule": molecule, "settings": settings,
+                                                "task": {"type": "energy", "population": []}}, timeout=3600)
+                out.append({"case": case, "energy": result["energy"]["total"], "seconds": time.perf_counter() - started})
+            return out
+        finally:
+            client.close()
+
+
 def geometry_method(repair: dict[str, Any]) -> str:
     """Name the geometry that was actually reported. A structure already at the refined minimum
     (within the idempotency thresholds) keeps its input coordinates, which come from SMILES
@@ -102,6 +132,7 @@ def fmt(v: float | None, d: int = 3) -> str:
 
 def main() -> int:
     first, second = run_once(), run_once()
+    parity = qc_parity()
     rows, failures = [], 0
 
     def check(ok: bool) -> str:
@@ -153,6 +184,32 @@ def main() -> int:
             max_de = max(max_de, abs(ea - eb))
     reproducible = max_dev < 1e-4 and max_de < 1e-6
     failures += 0 if reproducible else 1
+
+    qc_rows = []
+    for item in parity or []:
+        case, energy = item["case"], item["energy"]
+        diff = energy - case["reference"]
+        qc_rows.append(f"| {case['formula'].translate(SUBSCRIPT)} | {case['method']}/{case['basis']} | {case['checks']} | "
+                       f"{case['reference']:.6f} | {energy:.7f} | {diff:+.1e} | {case['tolerance']:.0e} | "
+                       f"{check(abs(diff) < case['tolerance'])} |")
+    if parity is None:
+        qc_section = ["PySCF is not available in this build, so the quantum workspace was not checked.", ""]
+    else:
+        worst = max(abs(i["energy"] - i["case"]["reference"]) for i in parity)
+        qc_section = [
+            "Total energies from the Quantum workspace (`qc.run`, single points at the reference geometries) against",
+            "the Gaussian 16 values that NIST CCCBDB lists for the same molecule, geometry, method and basis",
+            "(Release 22). Each case pins down one of the Gaussian conventions the engine follows; the tolerance is",
+            "2 × 10⁻⁶ Eh where Gaussian defines the method and basis identically, a little more where its integration",
+            "grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level (`docs/QUANTUM.md`,",
+            f"*Agreement with Gaussian*). Largest difference: {worst:.1e} Eh; "
+            f"{sum(i['seconds'] for i in parity):.0f} s for all {len(parity)} cases.",
+            "",
+            "| Molecule | Level | What it checks | Gaussian 16 (Eh) | MoleculeForge (Eh) | Difference | Tolerance | |",
+            "|---|---|---|---|---|---|---|---|",
+            *qc_rows,
+            "",
+        ]
     caps = first["caps"]
     lines = [
         "# Validation report",
@@ -170,6 +227,9 @@ def main() -> int:
         "|---|---|---|---|---|---|---|",
         *rows,
         "",
+        "## Quantum chemistry against Gaussian 16",
+        "",
+        *qc_section,
         "## Methods",
         "",
         "* **Geometry.** Repair embeds with RDKit ETKDGv3 (seed 0x5EED) when needed, minimises with MMFF94, then refines:",
@@ -178,10 +238,10 @@ def main() -> int:
         "  0.05 kcal/mol of the refined minimum is reported as already optimal and returned unchanged; SMILES input",
         "  arrives with an ETKDGv3 + MMFF94s geometry, and the table says where that geometry was kept.",
         "* **Dipole moments.** B3LYP/def2-SVPD single point (PySCF) at the GFN2-xTB geometry of the property battery.",
-        "* **Windows.** PySCF is not published for Windows. There the three hydrides keep their force-field",
-        "  geometry and dipole moments come from GFN2-xTB, so the ±0.3 D dipole check does not apply (assumption 9 in",
-        "  `BUILD_LOG.md`). The chemistry tests run on every platform; on Windows they check the geometries, and that",
-        "  each dipole names GFN2-xTB and warns that DFT was skipped.",
+        "* **Builds without PySCF.** PySCF 2.15 is published for Windows, macOS and Linux and every installer",
+        "  carries it. Should a build lack it, the three hydrides keep their force-field geometry and dipole moments",
+        "  come from GFN2-xTB, so the ±0.3 D dipole check does not apply; the tests then check the geometries, and",
+        "  that each dipole names GFN2-xTB and warns that DFT was skipped.",
         "* **Molecular weight, H-bond donors/acceptors, logP, Lipinski.** RDKit (IUPAC standard atomic weights,",
         "  Lipinski definitions, Wildman–Crippen logP).",
         "",

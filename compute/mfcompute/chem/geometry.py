@@ -329,8 +329,8 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         }
     final_method = "GFN2-xTB" if use_xtb else str(ff_name)
     # Tiny molecules get a B3LYP geometry: GFN2-xTB is too coarse there (water opens to 107°).
-    # Where PySCF is not installed (Windows) they keep the force-field geometry, which is closer to
-    # experiment for these hydrides than GFN2-xTB.
+    # A build without PySCF keeps the force-field geometry, which is closer to experiment for these
+    # hydrides than GFN2-xTB.
     dft_unavailable = False
     if refine == "auto" and dft.tiny_hydride(rd_h):
         if dft.can_optimize_here():

@@ -258,11 +258,12 @@ function Orbitals({ result, onSurfaces }: { result: QcResult; onSurfaces: (s: Vi
   const job = useRef<AbortController | null>(null);
 
   const label = (i: number) => (i === homo ? "HOMO" : i === homo + 1 ? "LUMO" : i < homo ? `HOMO−${homo - i}` : `LUMO+${i - homo - 1}`);
-  const window = set.energies.map((e, i) => ({ e, i, occ: set.occupations[i] ?? 0 })).filter((o) => o.i >= homo - 8 && o.i <= homo + 9);
+  const listed = set.energies.map((e, i) => ({ e, i, occ: set.occupations[i] ?? 0 })).filter((o) => o.i >= homo - 8 && o.i <= homo + 9);
 
   useEffect(() => {
     if (!shown || !result.checkpoint) {
       onSurfaces([]);
+      setBusy(false);
       return;
     }
     job.current?.abort();
@@ -294,7 +295,7 @@ function Orbitals({ result, onSurfaces }: { result: QcResult; onSurfaces: (s: Vi
           </div>
         )}
         <Table head={["#", t("quantum.result.orbital"), "Eh", "eV", t("quantum.result.occupation")]}>
-          {window
+          {listed
             .slice()
             .reverse()
             .map((o) => (
@@ -760,6 +761,8 @@ function Profile({ result, onGeometry }: { result: QcResult; onGeometry: (c: num
     onGeometry(point !== null && data ? data.geometries[point] ?? null : null);
   }, [point, data, onGeometry]);
   if (!data) return null;
+  // The point whose structure the result itself holds: the transition state of an IRC, else the last one.
+  const resting = result.irc ? result.irc.transitionStateIndex : data.points.length - 1;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -774,7 +777,7 @@ function Profile({ result, onGeometry }: { result: QcResult; onGeometry: (c: num
           type="range"
           min={0}
           max={Math.max(0, data.points.length - 1)}
-          value={point ?? data.points.length - 1}
+          value={point ?? resting}
           onChange={(e) => setPoint(Number(e.target.value))}
           className="flex-1 accent-[hsl(var(--accent))]"
           aria-label={t("quantum.showPoint")}
@@ -782,13 +785,13 @@ function Profile({ result, onGeometry }: { result: QcResult; onGeometry: (c: num
         />
         <span className="w-48 text-end font-mono text-2xs text-ink-3">
           {(() => {
-            const p = data.points[point ?? data.points.length - 1];
+            const p = data.points[point ?? resting];
             return p ? `${formatNumber(p[0], i18n.language, 3)} · ${formatNumber(p[1], i18n.language, unit.digits, true)} ${unit.label}` : "";
           })()}
         </span>
         {point !== null && (
           <Button size="sm" variant="ghost" onClick={() => setPoint(null)}>
-            {t("quantum.showFinal")}
+            {result.irc ? t("quantum.showTransitionState") : t("quantum.showFinal")}
           </Button>
         )}
       </div>

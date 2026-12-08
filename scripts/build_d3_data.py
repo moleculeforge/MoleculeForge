@@ -2,7 +2,8 @@
 
 The data are those of the original DFT-D3 (Grimme, Antony, Ehrlich and Krieg, J. Chem. Phys. 132,
 154104 (2010); Grimme, Ehrlich and Goerigk, J. Comput. Chem. 32, 1456 (2011)) as s-dftd3 distributes
-them under the LGPL-3.0-or-later (LICENSES/data/s-dftd3). Run with the s-dftd3 source tree, read as text:
+them under the LGPL-3.0-or-later (LICENSES/adapted/s-dftd3-1.7.0), with mctc-lib 0.7.0's covalent radii
+(Apache-2.0, LICENSES/adapted/mctc-lib-0.7.0). Run with those two source trees, read as text:
 
     python3 scripts/build_d3_data.py path/to/simple-dftd3 path/to/mctc-lib
 

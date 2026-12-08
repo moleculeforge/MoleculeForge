@@ -14,7 +14,9 @@ Where PySCF is not installed the workspace reports itself unavailable; these tes
 from __future__ import annotations
 
 import importlib.util
+import json
 import math
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -101,6 +103,33 @@ def test_gaussian_input_export(sidecar: Any) -> None:
 
 
 @needs_pyscf
+def test_dispersion_comes_from_the_bundled_d3_tables(sidecar: Any) -> None:
+    """D3(BJ) through the sidecar: its tables are a data file (qc/data/d3.npz) that the frozen build has
+    to carry, so this runs against whichever sidecar is under test. The term must be the one the
+    dispersion module computes for the same structure."""
+    import numpy as np
+
+    from mfcompute.qc import catalog
+    from mfcompute.qc import dispersion as d3
+
+    result = sidecar.call("qc.run", {
+        "molecule": _molecule(WATER_B3LYP_631GD, "water"),
+        "settings": {"method": "B3LYP", "basis": "STO-3G", "dispersion": "gd3bj"},
+        "task": {"type": "energy", "population": []},
+    }, timeout=600)
+    energy = result["energy"]
+    params = d3.for_method("gd3bj", catalog.method("B3LYP").d3, None)
+    assert params is not None
+    charges = [{"H": 1, "O": 8}[s] for s in result["symbols"]]
+    bohr = np.array(result["coordinates"], dtype=float) / 0.52917721092
+    expected = d3.energy_gradient(charges, bohr, params)[0]
+    assert -1e-2 < energy["dispersion"] < 0
+    assert energy["dispersion"] == pytest.approx(expected, abs=1e-10)
+    assert energy["total"] == pytest.approx(energy["scf"] + energy["dispersion"], abs=1e-9)
+    assert result["dispersion"] == d3.describe(params) and result["dispersion"].startswith("Grimme D3(BJ)")
+
+
+@needs_pyscf
 def test_impossible_spin_state_is_explained(sidecar: Any) -> None:
     water = sidecar.molecule("O", "water")
     with pytest.raises(RpcFailure) as err:
@@ -129,3 +158,46 @@ def test_overlapping_atoms_are_refused(sidecar: Any) -> None:
         sidecar.call("qc.run", {"molecule": clash, "settings": {"method": "HF", "basis": "STO-3G"}})
     assert err.value.error["data"] == {"code": "QC_ATOMS_OVERLAP", "atoms": [1, 2]}
     assert "atoms 2 and 3" in str(err.value)
+
+
+# Answers recorded by scripts/gen_qc_contract.py; tests/unit/ui/qc-contract.test.ts parses them with the
+# interface's schemas. Here the same requests are replayed: the sidecar must still answer in those shapes.
+CONTRACT = json.loads((Path(__file__).resolve().parents[2] / "fixtures" / "qc-contract.json").read_text(encoding="utf-8"))
+
+
+def _shape(value: Any) -> Any:
+    """A value's structure: keys and kinds, with lists represented by their first element."""
+    if isinstance(value, dict):
+        return {k: _shape(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_shape(value[0])] if value else []
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, (int, float)):
+        return "number"
+    return "null" if value is None else type(value).__name__
+
+
+def _same_shape(recorded: Any, now: Any, path: str = "") -> list[str]:
+    if isinstance(recorded, dict) and isinstance(now, dict):
+        out = [f"{path}.{k}: no longer sent" for k in recorded if k not in now]
+        out += [f"{path}.{k}: new, not in the recorded answer" for k in now if k not in recorded]
+        for k in recorded.keys() & now.keys():
+            out += _same_shape(recorded[k], now[k], f"{path}.{k}")
+        return out
+    if isinstance(recorded, list) and isinstance(now, list):
+        return _same_shape(recorded[0], now[0], f"{path}[]") if recorded and now else []
+    return [] if recorded == now else [f"{path}: {recorded} became {now}"]
+
+
+@needs_pyscf
+def test_catalogue_is_the_recorded_one(sidecar: Any) -> None:
+    assert sidecar.call("qc.catalog", {}) == CONTRACT["catalog"], "the catalogue changed: run scripts/gen_qc_contract.py"
+
+
+@needs_pyscf
+@pytest.mark.parametrize("name", sorted(CONTRACT["requests"]))
+def test_answers_keep_the_recorded_shape(sidecar: Any, name: str) -> None:
+    now = sidecar.call("qc.run", CONTRACT["requests"][name], timeout=1800)
+    differences = _same_shape(_shape(CONTRACT["results"][name]), _shape(now))
+    assert not differences, "\n".join(["the answer changed shape; run scripts/gen_qc_contract.py:", *differences])

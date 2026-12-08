@@ -365,14 +365,23 @@ class Job:
                                 on_step=self._on_step(f"Scan point {i + 1}", 30))
             if path.coordinates:
                 coords = path.coordinates[-1] / BOHR
-                energy = path.energies[-1]
+                energy = float(path.energies[-1])
+            elif self.last is not None:
+                coords, energy = self.last[0], float(self.last[2].total)
             else:
-                coords = self.last[0] if self.last is not None else coords
-                energy = float(self.last[2].total) if self.last is not None else float("nan")
+                energy = float("nan")
+            if not math.isfinite(energy):  # nothing computed at this point: leave it out of the profile
+                self.warnings.append(f"scan point {i + 1} ({value:.4f}) could not be computed and is left out")
+                continue
             points.append({"value": value, "energy": energy, "converged": path.converged,
                            "coordinates": (coords * BOHR).round(6).tolist()})
             self.rep.log(f"scan point {i + 1}/{len(values)}: {value:.4f} -> E = {energy:.10f}")
+        if not points:
+            raise QcError("no point of the scan could be computed; check the structure and the coordinate's range")
         out["scan"] = {"coordinate": coordinate, "points": points}
+        # Like Gaussian's checkpoint after a scan, the result's structure is the last point's.
+        out["coordinates"] = points[-1]["coordinates"]
+        out["energy"] = {"total": points[-1]["energy"]}
 
     # -- frequencies --------------------------------------------------------------------------------
     def _analytic_hessian(self) -> bool:
@@ -616,6 +625,7 @@ def volume_main(payload: dict[str, Any], channel: Any) -> None:  # pragma: no co
         grid = analysis.volume(mol, scf["mo_coeff"], scf["mo_occ"], str(payload["kind"]),
                                None if index is None else int(index), spin, float(payload.get("spacing", 0.2)))
         values = np.ascontiguousarray(grid.pop("values"), dtype="<f4")
+        grid["spin"] = "beta" if spin else "alpha"  # as asked (the interface's QcVolumeSchema)
         grid["values"] = base64.b64encode(values.tobytes()).decode("ascii")
         grid["encoding"] = "float32-le-base64"
         grid["range"] = [float(values.min()), float(values.max())]

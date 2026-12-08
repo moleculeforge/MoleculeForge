@@ -207,7 +207,7 @@ for (const [theme, locale] of [["light", "en"], ["dark", "th"]] as const) {
       const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
       expect(serious.map((v) => `${name}: ${v.id} (${v.nodes.length})`)).toEqual([]);
     };
-    for (const [shortcut, name] of [["Control+1", "build"], ["Control+2", "elements"], ["Control+3", "library"], ["Control+4", "simulate"]] as const) {
+    for (const [shortcut, name] of [["Control+1", "build"], ["Control+2", "elements"], ["Control+3", "library"], ["Control+4", "simulate"], ["Control+5", "quantum"]] as const) {
       await page.keyboard.press(shortcut);
       await page.waitForTimeout(800);
       await scan(name);

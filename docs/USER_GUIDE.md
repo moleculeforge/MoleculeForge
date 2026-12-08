@@ -41,16 +41,11 @@ The release notes list the exact command for each file and a `SHA256SUMS.txt` to
 The app needs about 7 GB of free disk space and 8 GB of memory (16 GB is more comfortable when the
 assistant and a large simulation run together).
 
-On Windows, two things differ:
-
-* Windows installers cannot be larger than 2 GB, so they bundle a smaller model (Qwen3-1.7B). The
-  larger model used on macOS and Linux (Qwen3-4B-Instruct-2507) can be downloaded separately
-  (`Qwen3-4B-Instruct-2507-Q4_K_M.gguf` from unsloth/Qwen3-4B-Instruct-2507-GGUF on Hugging Face)
-  and loaded from **Assistant → Language model**.
-* PySCF, the density-functional (B3LYP) engine, is not available for Windows. Dipoles, orbitals
-  and charges come from GFN2-xTB there. Small hydrides such as water keep their MMFF94 geometry
-  after repair; its bond angles are within 1.5° of experiment for water, ammonia, hydrogen
-  sulfide and phosphine.
+On Windows, one thing differs: Windows installers cannot be larger than 2 GB, so they bundle a
+smaller model (Qwen3-1.7B). The larger model used on macOS and Linux (Qwen3-4B-Instruct-2507) can be
+downloaded separately (`Qwen3-4B-Instruct-2507-Q4_K_M.gguf` from unsloth/Qwen3-4B-Instruct-2507-GGUF
+on Hugging Face) and loaded from **Assistant → Language model**. The quantum-chemistry engine (PySCF)
+is the same on every platform.
 
 ## Trying MoleculeForge Lite (web browser or Android)
 

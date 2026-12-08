@@ -5,7 +5,7 @@ range-separated) functionals; coupled-perturbed equations for HF and hybrids, th
 states for pure functionals (their response kernel vanishes for a purely imaginary perturbation).
 
 Adapted from the PySCF properties extension (pyscf/prop/nmr/rhf.py and rks.py, Copyright 2014-2019 The
-PySCF Developers, Apache License 2.0, author Qiming Sun); see LICENSES/python/pyscf-properties. The
+PySCF Developers, Apache License 2.0, author Qiming Sun); see LICENSES/adapted/pyscf-properties-4eee5a4. The
 theory: K. Wolinski, J. F. Hinton and P. Pulay, J. Am. Chem. Soc. 112, 8251 (1990); J. R. Cheeseman,
 G. W. Trucks, T. A. Keith and M. J. Frisch, J. Chem. Phys. 104, 5497 (1996).
 """

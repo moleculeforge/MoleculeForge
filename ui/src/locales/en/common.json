@@ -309,7 +309,7 @@
         "title": "PDF reports are in the desktop app"
       },
       "quantum": {
-        "body": "Here you get RDKit descriptors, an MMFF94 geometry and shape. The desktop app adds GFN2-xTB, PM7 and DFT energies, orbitals, IR spectra and thermochemistry.",
+        "body": "Here you get RDKit descriptors, an MMFF94 geometry and shape. The desktop app adds Gaussian-class quantum chemistry: HF, DFT, MP2 and coupled-cluster energies, optimisations and transition states, orbitals and surfaces, IR, Raman, UV-Vis and NMR spectra, and thermochemistry.",
         "title": "Quantum chemistry is in the desktop app"
       }
     },
@@ -738,6 +738,7 @@
     "showFinal": "Show the final structure",
     "showPoint": "Show the structure at this point",
     "showSurface": "Show surface",
+    "showTransitionState": "Show the transition state",
     "solvation": "Solvation model",
     "solvent": "Solvent",
     "solventModel": {

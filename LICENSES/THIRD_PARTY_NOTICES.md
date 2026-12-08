@@ -5,31 +5,39 @@ published by the project at the shipped version; where a package ships none, the
 SPDX text is in `common/`. GPL-licensed code is not linked into any MoleculeForge binary:
 the GCC runtime libraries used by the engines carry the GCC Runtime Library Exception and
 the PyInstaller bootloader its own exception. LGPL components (xtb with dftd4, s-dftd3 and
-tblite; Meeko; libquadmath; OpenMM's GPU platforms) run as separate processes or ship as
-replaceable files: Meeko as plain Python source in the sidecar's `_internal/meeko/`.
+tblite; Meeko; libquadmath; OpenMM's GPU platforms; s-dftd3's D3 data) run as separate processes
+or ship as replaceable files: Meeko as plain Python source in the sidecar's `_internal/meeko/`, the
+D3 data as `_internal/mfcompute/qc/data/d3.npz`.
 
 ## Compute sidecar (Python)
 
 | Component | Version | Licence | Text |
 |---|---|---|---|
 | annotated-types | 0.8.0 | MIT | python/annotated-types-0.8.0/LICENSE |
+| cclib | 1.8.1 | BSD License | python/cclib-1.8.1/LICENSE |
 | charset-normalizer | 3.5.3 | MIT | python/charset-normalizer-3.5.3/LICENSE |
 | gemmi | 0.7.5 | MPL-2.0 | python/gemmi-0.7.5/LICENSE.txt |
+| geometric | 1.1.1 | LicenseRef-BSD-3-Clause-Non-AI (BSD-3-Clause plus a ban on use in AI training data) | python/geometric-1.1.1/LICENSE |
 | h5py | 3.16.0 | BSD-3-Clause | python/h5py-3.16.0/LICENSE<br>python/h5py-3.16.0/license.txt<br>python/h5py-3.16.0/LICENSE.txt |
 | meeko | 0.8.0 | LGPL-2.1 | python/meeko-0.8.0/LICENSE |
 | MolSym | 1.3.1 | MIT | python/MolSym-1.3.1/LICENSE.txt |
+| networkx | 3.7 | BSD-3-Clause | python/networkx-3.7/LICENSE.txt |
 | numpy | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | python/numpy-2.5.5/LICENSE.txt<br>python/numpy-2.5.5/LICENSE.txt<br>python/numpy-2.5.5/COPYING<br>python/numpy-2.5.5/LICENSE<br>python/numpy-2.5.5/LICENSE.md<br>python/numpy-2.5.5/LICENSE<br>python/numpy-2.5.5/LICENSE.md<br>python/numpy-2.5.5/LICENSE.txt<br>python/numpy-2.5.5/LICENSE<br>python/numpy-2.5.5/LICENSE.md<br>python/numpy-2.5.5/LICENSE.md<br>python/numpy-2.5.5/LICENSE.md<br>python/numpy-2.5.5/LICENSE.md<br>python/numpy-2.5.5/LICENSE.md<br>python/numpy-2.5.5/LICENSE.md<br>python/numpy-2.5.5/LICENSE.md<br>python/numpy-2.5.5/LICENSE.txt<br>python/numpy-2.5.5/LICENSE<br>python/numpy-2.5.5/LICENSE.md |
 | OpenMM | 8.6.1 | MIT AND LGPL-2.1 (CUDA/OpenCL platforms) | python/OpenMM-8.6.1/Licenses.txt<br>python/OpenMM-8.6.1/LGPL.txt |
+| packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | python/packaging-26.3/LICENSE<br>python/packaging-26.3/LICENSE.APACHE<br>python/packaging-26.3/LICENSE.BSD |
+| periodictable | 2.1.0 | Public Domain | python/periodictable-2.1.0/LICENSE.txt |
 | pillow | 13.0.0 | MIT-CMU | python/pillow-13.0.0/LICENSE |
 | psutil | 7.2.2 | BSD-3-Clause | python/psutil-7.2.2/LICENSE |
 | pyberny | 0.7.0 | MPL-2.0 | python/pyberny-0.7.0/LICENSE |
 | pydantic | 2.14.4 | MIT | python/pydantic-2.14.4/LICENSE |
 | pydantic_core | 2.50.5 | MIT | python/pydantic_core-2.50.5/LICENSE |
+| pyparsing | 3.3.3 | MIT | python/pyparsing-3.3.3/LICENSE |
 | pyscf | 2.15.0 | Apache-2.0 | python/pyscf-2.15.0/LICENSE<br>python/pyscf-2.15.0/NOTICE |
 | rdkit | 2026.9.2 | BSD-3-Clause | python/rdkit-2026.9.2/LICENSE.md<br>python/rdkit-2026.9.2/license.txt |
 | reportlab | 5.1.0 | BSD License | python/reportlab-5.1.0/LICENSE<br>python/reportlab-5.1.0/license.txt |
 | scipy | 1.18.1 | BSD License | python/scipy-1.18.1/LICENSE.txt<br>python/scipy-1.18.1/LICENSE<br>python/scipy-1.18.1/LICENSE.md<br>python/scipy-1.18.1/LICENSE_DOP<br>python/scipy-1.18.1/COPYING_QHULL.txt |
 | setuptools | 84.2.1 | MIT | python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/LICENSE.APACHE<br>python/setuptools-84.2.1/LICENSE.BSD<br>python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/LICENSE.txt<br>python/setuptools-84.2.1/LICENSE<br>python/setuptools-84.2.1/NOTICE<br>python/setuptools-84.2.1/NOTICE |
+| six | 1.17.0 | MIT | python/six-1.17.0/LICENSE |
 | typing-inspection | 0.4.5 | MIT | python/typing-inspection-0.4.5/LICENSE |
 | typing_extensions | 4.16.0 | PSF-2.0 | python/typing_extensions-4.16.0/LICENSE |
 | uharfbuzz | 0.57.0 | Apache License 2.0 | python/uharfbuzz-0.57.0/LICENSE |
@@ -603,6 +611,15 @@ replaceable files: Meeko as plain Python source in the sidecar's `_internal/meek
 | xtb/tblite | 0.8.0 | LGPL-3.0-or-later | engines/xtb/tblite-0.8.0/COPYING<br>engines/xtb/tblite-0.8.0/COPYING.LESSER |
 | xtb/toml-f | 0.5.2 | Apache-2.0 OR MIT | engines/xtb/toml-f-0.5.2/LICENSE-Apache<br>engines/xtb/toml-f-0.5.2/LICENSE-MIT |
 | IBM-Plex-Sans-Thai | 1.1.0 | OFL-1.1 | fonts/IBM-Plex-Sans-Thai-1.1.0/OFL.txt |
+
+## Data and code adapted into MoleculeForge's sources
+
+| Component | Version | Licence | Used for | Text |
+|---|---|---|---|---|
+| s-dftd3 | 1.7.0 | LGPL-3.0-or-later | Grimme's D3 reference data (C6 references, radii, damping parameters) in `mfcompute/qc/data/d3.npz`, a separate, replaceable data file built by `scripts/build_d3_data.py` | adapted/s-dftd3-1.7.0/COPYING<br>adapted/s-dftd3-1.7.0/COPYING.LESSER |
+| mctc-lib | 0.7.0 | Apache-2.0 | covalent radii in `mfcompute/qc/data/d3.npz` | adapted/mctc-lib-0.7.0/LICENSE |
+| pyscf-properties | 4eee5a4 | Apache-2.0 | GIAO NMR shielding code adapted in `mfcompute/qc/nmr.py` (from `pyscf/prop/nmr/rhf.py` and `rks.py`) | adapted/pyscf-properties-4eee5a4/LICENSE |
+| basis_set_exchange | 0.12 | BSD-3-Clause | Binning–Curtiss 641 basis set data in `mfcompute/qc/gaussian_basis.py` | adapted/basis_set_exchange-0.12/LICENSE |
 
 ## Android app (Maven)
 

@@ -26,6 +26,7 @@ import { type RenderStyle, Viewer3D, type ViewerSurface } from "../canvas/Viewer
 import { Log, QuantumResults } from "./QuantumResults";
 import { QuantumSetup } from "./QuantumSetup";
 import { forgetGrids } from "./surfaces";
+import { HelpButton } from "../manual/HelpButton";
 
 /** A molecule from bare symbols and coordinates (an imported output): bonds from covalent radii. */
 export function moleculeFromXyz(symbols: readonly string[], coordinates: readonly number[][], name: string): Molecule {
@@ -225,7 +226,10 @@ export function QuantumView() {
     <div className="flex h-full min-h-0 max-md:flex-col max-md:overflow-y-auto">
       <aside className="flex w-[340px] shrink-0 flex-col gap-4 overflow-y-auto border-e border-line bg-surface-1 p-4 max-md:w-full max-md:overflow-visible max-md:border-b max-md:border-e-0 max-md:p-3">
         <div>
-          <h1 className="text-lg font-semibold text-ink">{t("quantum.title")}</h1>
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-lg font-semibold text-ink">{t("quantum.title")}</h1>
+            <HelpButton anchor="quantum-chemistry-quantum" />
+          </div>
           <p className="mt-0.5 text-xs text-ink-3">
             {molecule.atoms.length > 0 ? (
               <>

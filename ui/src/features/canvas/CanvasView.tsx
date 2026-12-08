@@ -66,6 +66,7 @@ import { RepairDialog } from "./RepairDialog";
 import { Sketch2D } from "./Sketch2D";
 import { SymmetryPanel } from "./SymmetryPanel";
 import { type AtomPick, type DragMotion, type HoverTarget, type RenderStyle, Viewer3D } from "./Viewer3D";
+import { HelpButton } from "../manual/HelpButton";
 
 type Layout = "split" | "2d" | "3d";
 const LAYOUTS: readonly Layout[] = ["split", "2d", "3d"];
@@ -631,7 +632,10 @@ export function CanvasView() {
 
           <section className="border-b border-line p-4" aria-live="polite">
             <div className="flex items-center justify-between">
-              <h3 className="text-2xs font-semibold uppercase tracking-wide text-ink-3">{t("inspector.validation")}</h3>
+              <div className="flex items-center gap-1">
+                <h3 className="text-2xs font-semibold uppercase tracking-wide text-ink-3">{t("inspector.validation")}</h3>
+                <HelpButton anchor="validation-messages" className="-my-1" />
+              </div>
               {latency !== null && <span className="font-mono text-2xs text-ink-3">{latency} ms</span>}
             </div>
             <div className="mt-2" data-testid="validation-status" data-status={status}>

@@ -1,9 +1,17 @@
 /** Global application state: navigation, theme, compute status, notifications. */
 import { create } from "zustand";
+import type { DocId } from "@/features/manual/content";
 import type { Capabilities, Element } from "@/ipc/api";
 import { readPreference, writePreference } from "@/lib/preferences";
 
-export type View = "build" | "elements" | "library" | "simulate" | "quantum";
+export type View = "build" | "elements" | "library" | "simulate" | "quantum" | "manual";
+
+/** Where the manual should open (help buttons, F1). ``nonce`` makes asking for the same place again count. */
+export interface ManualTarget {
+  doc: DocId;
+  anchor?: string;
+  nonce: number;
+}
 export type Theme = "light" | "dark";
 export type ToastTone = "success" | "info" | "warning" | "danger";
 
@@ -29,7 +37,10 @@ interface AppState {
   paletteOpen: boolean;
   toasts: Toast[];
   onboardingDone: boolean;
+  manualTarget: ManualTarget | null;
   setView: (view: View) => void;
+  /** Opens the manual at a document and, optionally, a heading anchor in it. */
+  openManual: (doc: DocId, anchor?: string) => void;
   setTheme: (theme: Theme) => void;
   setSidecar: (state: AppState["sidecar"], error?: string) => void;
   setEngineProgress: (percent: number | null) => void;
@@ -60,7 +71,9 @@ export const useApp = create<AppState>((set) => ({
   paletteOpen: false,
   toasts: [],
   onboardingDone: readPreference("onboarding") === "done",
+  manualTarget: null,
   setView: (view) => set({ view }),
+  openManual: (doc, anchor) => set((s) => ({ view: "manual", manualTarget: { doc, anchor, nonce: (s.manualTarget?.nonce ?? 0) + 1 } })),
   setTheme: (theme) => {
     writePreference("theme", theme);
     document.documentElement.dataset.theme = theme;

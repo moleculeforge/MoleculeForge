@@ -9,6 +9,7 @@ import { api, type LibraryItem } from "@/ipc/api";
 import { changeLanguage, LOCALES } from "@/lib/i18n";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
+import { openHelp } from "../features/manual/help";
 import { addHydrogens, exportMolecule, newDocument, openFromLibrary, openMoleculeFile, relayout, saveToLibrary } from "../features/canvas/io";
 
 export function CommandPalette() {
@@ -52,12 +53,13 @@ export function CommandPalette() {
                 <Command.Item className={item} onSelect={() => run(() => void addHydrogens())}>{t("canvas.addHydrogens")}<Kbd>⇧H</Kbd></Command.Item>
               </Command.Group>
               <Command.Group heading={t("palette.navigate")} className={group}>
-                {(["build", "elements", "library", "simulate", "quantum"] as const).map((v, i) => (
+                {(["build", "elements", "library", "simulate", "quantum", "manual"] as const).map((v, i) => (
                   <Command.Item key={v} className={item} onSelect={() => run(() => useApp.getState().setView(v))}>
                     {t(`nav.${v}`)}
                     <Kbd>{`Ctrl ${i + 1}`}</Kbd>
                   </Command.Item>
                 ))}
+                <Command.Item className={item} onSelect={() => run(openHelp)}>{t("palette.help")}<Kbd>F1</Kbd></Command.Item>
                 <Command.Item className={item} onSelect={() => run(() => useApp.getState().toggleAssistant(true))}>{t("nav.assistant")}<Kbd>Ctrl J</Kbd></Command.Item>
               </Command.Group>
               <Command.Group heading={t("palette.preferences")} className={group}>

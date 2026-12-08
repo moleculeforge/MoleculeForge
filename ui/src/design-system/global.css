@@ -60,6 +60,154 @@
   }
 }
 
+/* The manual's long-form text (features/manual): a readable measure and size, clear headings, and
+   tables, code and equations that never push the page sideways. */
+@layer components {
+  .manual-prose {
+    font-size: 15px;
+    line-height: 1.65;
+    overflow-wrap: break-word;
+    @apply text-ink;
+  }
+  .manual-prose > :first-child {
+    margin-top: 0;
+  }
+  .manual-prose h1,
+  .manual-prose h2,
+  .manual-prose h3,
+  .manual-prose h4 {
+    font-weight: 600;
+    scroll-margin-top: 16px;
+    @apply text-ink;
+  }
+  .manual-prose h1 {
+    font-size: 26px;
+    line-height: 1.25;
+    margin: 0 0 16px;
+  }
+  .manual-prose h2 {
+    font-size: 22px;
+    line-height: 1.3;
+    margin: 40px 0 12px;
+  }
+  .manual-prose h3 {
+    font-size: 17px;
+    line-height: 1.4;
+    margin: 32px 0 8px;
+  }
+  .manual-prose h4 {
+    font-size: 15px;
+    margin: 24px 0 6px;
+  }
+  .manual-prose p {
+    margin: 0 0 14px;
+  }
+  .manual-prose ul,
+  .manual-prose ol {
+    margin: 0 0 14px;
+    padding-inline-start: 22px;
+  }
+  .manual-prose ul {
+    list-style: disc;
+  }
+  .manual-prose ol {
+    list-style: decimal;
+  }
+  .manual-prose li {
+    margin: 4px 0;
+  }
+  .manual-prose li > p {
+    margin: 0 0 6px;
+  }
+  .manual-prose strong {
+    font-weight: 600;
+  }
+  .manual-prose em {
+    font-style: italic;
+  }
+  .manual-prose a {
+    @apply text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent;
+  }
+  .manual-prose code {
+    font-size: 0.86em;
+    padding: 1px 4px;
+    overflow-wrap: anywhere;
+    @apply rounded-sm bg-surface-2 font-mono;
+  }
+  .manual-prose pre {
+    margin: 0 0 16px;
+    padding: 12px 14px;
+    font-size: 13px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    @apply rounded bg-surface-2 hairline;
+  }
+  .manual-prose pre code {
+    padding: 0;
+    font-size: inherit;
+    background: none;
+  }
+  .manual-prose table {
+    width: 100%;
+    margin: 0 0 18px;
+    border-collapse: collapse;
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+  .manual-prose th,
+  .manual-prose td {
+    padding: 6px 10px;
+    border: 1px solid hsl(var(--line));
+    text-align: start;
+    vertical-align: top;
+    /* Long words break only when they must, so a narrow column is never cut mid-word for want of space. */
+    overflow-wrap: break-word;
+    hyphens: auto;
+  }
+  .manual-prose th {
+    font-weight: 600;
+    @apply bg-surface-2;
+  }
+  .manual-prose blockquote {
+    margin: 0 0 14px;
+    padding-inline-start: 14px;
+    border-inline-start: 3px solid hsl(var(--line-strong));
+    @apply text-ink-2;
+  }
+  .manual-prose hr {
+    margin: 28px 0;
+    border: 0;
+    border-top: 1px solid hsl(var(--line));
+  }
+  .manual-prose mark {
+    @apply rounded-sm bg-warning-soft text-ink;
+  }
+  .manual-prose .manual-url {
+    overflow-wrap: anywhere;
+    @apply text-ink-3;
+  }
+  /* The equations of a display side by side, wrapping onto new lines on a narrow screen; one wider
+     than the page scrolls (safe: it starts at the edge rather than being cut off on both sides). */
+  .manual-prose .manual-equation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    justify-content: safe center;
+    gap: 10px 2em;
+    margin: 4px 0 16px;
+    padding: 6px 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-radius: var(--radius-sm);
+  }
+  .manual-prose math {
+    font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", "Noto Sans Math", math;
+    font-size: 1.08em;
+  }
+}
+
 /* Scientific notation (values with units, formulas, electron configurations, shortcuts) always
    reads left to right, even inside right-to-left text; isolation keeps the surrounding sentence intact. */
 .ltr-run {

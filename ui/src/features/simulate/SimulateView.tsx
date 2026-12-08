@@ -19,6 +19,7 @@ import { DesktopOnly } from "../../app/LiteNotice";
 import { Viewer3D } from "../canvas/Viewer3D";
 import { IrSpectrum, LineChart, OrbitalLevels } from "./charts";
 import { exportFileName, resultToCsv, resultToJson } from "./export";
+import { HelpButton } from "../manual/HelpButton";
 
 type Job = "properties" | "minimize" | "md" | "dock";
 
@@ -185,7 +186,10 @@ export function SimulateView() {
     <div className="flex h-full min-h-0 max-md:flex-col max-md:overflow-y-auto">
       <aside className="flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-e border-line bg-surface-1 p-4 max-md:w-full max-md:overflow-visible max-md:border-b max-md:border-e-0 max-md:p-3">
         <div>
-          <h1 className="text-lg font-semibold text-ink">{t("simulate.title")}</h1>
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-lg font-semibold text-ink">{t("simulate.title")}</h1>
+            <HelpButton anchor="simulate" />
+          </div>
           <p className="mt-0.5 text-xs text-ink-3">
             {molecule.name || t("inspector.untitled")} · <Formula value={molecule.formula || formulaOf(molecule)} />
           </p>

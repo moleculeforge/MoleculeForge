@@ -209,11 +209,19 @@ for (const [theme, locale] of [["light", "en"], ["dark", "th"]] as const) {
       const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
       expect(serious.map((v) => `${name}: ${v.id} (${v.nodes.length})`)).toEqual([]);
     };
-    for (const [shortcut, name] of [["Control+1", "build"], ["Control+2", "elements"], ["Control+3", "library"], ["Control+4", "simulate"], ["Control+5", "quantum"]] as const) {
+    for (const [shortcut, name] of [["Control+1", "build"], ["Control+2", "elements"], ["Control+3", "library"], ["Control+4", "simulate"], ["Control+5", "quantum"], ["Control+6", "manual"]] as const) {
       await page.keyboard.press(shortcut);
       await page.waitForTimeout(800);
       await scan(name);
     }
+    // The manual again, with equations and tables on screen, then with search results marked.
+    await page.getByTestId("manual-contents").getByRole("button", { name: "Properties from quantum chemistry", exact: true }).click();
+    await page.waitForTimeout(300);
+    await scan("manual: equations and tables");
+    await page.getByTestId("manual-search").fill("point group");
+    await page.getByTestId("manual-hit").first().click();
+    await page.waitForTimeout(300);
+    await scan("manual: search");
     await page.keyboard.press("Control+j");
     await expect(page.getByTestId("assistant-panel")).toHaveCSS("opacity", "1");
     await page.waitForTimeout(300);

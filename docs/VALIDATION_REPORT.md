@@ -52,6 +52,46 @@ makes: SMILES → `chem.convertFormat` → `chem.repairGeometry` (one-click repa
 | **Deca-alanine** | Lipinski rule of five | fails | fails (3 violations) | — | RDKit descriptors | ✅ |
 | **Benzene** (Kekulé input) | Aromaticity perceived | 6 aromatic bonds | 6 aromatic bonds | exact | RDKit aromaticity model | ✅ |
 
+## Quantum chemistry against Gaussian 16
+
+Total energies from the Quantum workspace (`qc.run`, single points at the reference geometries) against
+the Gaussian 16 values that NIST CCCBDB lists for the same molecule, geometry, method and basis
+(Release 22). Each case pins down one of the Gaussian conventions the engine follows; the tolerance is
+2 × 10⁻⁶ Eh where Gaussian defines the method and basis identically, a little more where its integration
+grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level (`docs/QUANTUM.md`,
+*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 65 s for all 28 cases.
+
+| Molecule | Level | What it checks | Gaussian 16 (Eh) | MoleculeForge (Eh) | Difference | Tolerance | |
+|---|---|---|---|---|---|---|---|
+| H₂O | HF/6-31G(d) | Cartesian 6D d functions of the 6-31G family | -76.010747 | -76.0107465 | +5.0e-07 | 2e-06 | ✅ |
+| H₂O | B3LYP/6-31G(d) | B3LYP with VWN functional III on the UltraFine grid | -76.408954 | -76.4089538 | +1.9e-07 | 2e-06 | ✅ |
+| CH₄ | MP2/6-31G(d) | frozen-core MP2 | -40.332552 | -40.3325525 | -5.0e-07 | 2e-06 | ✅ |
+| C₂H₂ | CISD/6-31G(d) | frozen-core CISD | -77.063479 | -77.0634786 | +4.0e-07 | 2e-06 | ✅ |
+| BH₃ | CCSD(T)/cc-pVTZ | CCSD(T) with spherical (5D 7F) functions | -26.537723 | -26.5377236 | -6.4e-07 | 2e-06 | ✅ |
+| C₂H₂ | PBEPBE/6-31G(d) | PBE with the paper's printed constants | -77.214564 | -77.2145652 | -1.2e-06 | 5e-06 | ✅ |
+| C₂H₂ | PBE1PBE/6-31G(d) | PBE0 with the paper's printed constants | -77.221258 | -77.2212602 | -2.2e-06 | 5e-06 | ✅ |
+| BF₃ | B2PLYP/6-31G(d) | B2PLYP double hybrid, all-electron MP2 part | -324.309105 | -324.3091042 | +7.7e-07 | 2e-06 | ✅ |
+| C₂H₄ | wB97XD/6-31G(d) | range-separated hybrid with Chai–Head-Gordon dispersion | -78.555873 | -78.5558728 | +2.2e-07 | 1e-05 | ✅ |
+| C₂H₄ | M062X/6-31G(d) | Minnesota meta-GGA hybrid (grid-sensitive) | -78.536839 | -78.5368474 | -8.4e-06 | 3e-05 | ✅ |
+| AsH₃ | MP2/6-31G(d) | Binning–Curtiss 6-31G(d) for As; FreezeG2 core (3d frozen) | -2233.806338 | -2233.8063380 | -1.9e-09 | 2e-06 | ✅ |
+| BrH | CCSD(T)/cc-pVTZ | FreezeNobleGasCore with cc-pVTZ (Br 3d correlated) | -2573.308350 | -2573.3083497 | +2.8e-07 | 2e-06 | ✅ |
+| CaCl₂ | MP2/cc-pVTZ | FreezeNobleGasCore freezes Ca 3s3p with cc-pVTZ | -1596.410523 | -1596.4105234 | -3.7e-07 | 2e-06 | ✅ |
+| KCl | HF/6-31G(d) | Gaussian's K 6-31G(d) d exponent (0.235) | -1058.681248 | -1058.6812486 | -5.9e-07 | 2e-06 | ✅ |
+| CaCl₂ | HF/6-31G(d) | Gaussian's Ca 6-31G(d) d exponent (0.216) | -1595.859590 | -1595.8595902 | -1.5e-07 | 2e-06 | ✅ |
+| GaCl₃ | HF/3-21G* | Gaussian's 3-21G* d shell on Ga | -3286.412682 | -3286.4126804 | +1.6e-06 | 5e-06 | ✅ |
+| Kr | HF/6-31+G(d,p) | Binning–Curtiss basis with Gaussian's diffuse sp shell on Kr | -2749.258315 | -2749.2583138 | +1.2e-06 | 3e-06 | ✅ |
+| H₂O | B3LYP/6-311+G(3df,2p) | spherical 6-311+G(3df,2p) | -76.463327 | -76.4633267 | +2.6e-07 | 2e-06 | ✅ |
+| H₂O | B3LYP/aug-cc-pVTZ | augmented correlation-consistent basis | -76.466198 | -76.4661983 | -3.0e-07 | 2e-06 | ✅ |
+| H₂O | HF/6-31+G(d,p) | diffuse and polarised 6-31+G(d,p) | -76.031231 | -76.0312305 | +4.6e-07 | 2e-06 | ✅ |
+| H₂O | LSDA/6-31G(d) | SVWN with VWN functional III | -76.040301 | -76.0403015 | -4.5e-07 | 5e-06 | ✅ |
+| H₂O | BLYP/6-31G(d) | GGA | -76.388544 | -76.3885443 | -3.3e-07 | 5e-06 | ✅ |
+| H₂O | B3PW91/6-31G(d) | hybrid with PW91 correlation | -76.381613 | -76.3816153 | -2.3e-06 | 5e-06 | ✅ |
+| H₂O | mPW1PW91/6-31G(d) | modified PW91 exchange hybrid | -76.388242 | -76.3882436 | -1.6e-06 | 1e-05 | ✅ |
+| H₂O | B1B95/6-31G(d) | meta-GGA hybrid | -76.378605 | -76.3786049 | +8.4e-08 | 1e-05 | ✅ |
+| H₂O | TPSSh/6-31G(d) | meta-GGA hybrid (grid-sensitive) | -76.403429 | -76.4034328 | -3.8e-06 | 2e-05 | ✅ |
+| H₂O | B97D3/6-31G(d) | B97-D with D3(BJ) dispersion | -76.369350 | -76.3693549 | -4.9e-06 | 2e-05 | ✅ |
+| H₂O | MP2/cc-pVTZ | frozen-core MP2, spherical basis | -76.318658 | -76.3186577 | +2.7e-07 | 2e-06 | ✅ |
+
 ## Methods
 
 * **Geometry.** Repair embeds with RDKit ETKDGv3 (seed 0x5EED) when needed, minimises with MMFF94, then refines:
@@ -69,5 +109,5 @@ makes: SMILES → `chem.convertFormat` → `chem.repairGeometry` (one-click repa
 
 ## Environment
 
-* MoleculeForge compute 1.0.0 on Linux x86_64, 4 physical cores; engines: xtb 6.8.0, MOPAC 23.2.5, AutoDock Vina 1.2.7; PySCF 2.15.0; OpenMM 8.6.1; RDKit 2026.09.2
-* Wall time per molecule (repair + standard properties): Water 11.0 s, Methane 15.1 s, Ammonia 12.6 s, Benzene 13.3 s, Carbon dioxide 10.8 s, Ethene 14.1 s, Ethyne 10.2 s, Ethane 22.7 s, Methanol 15.7 s, Ethanol 40.7 s
+* MoleculeForge compute 1.0.1 on Linux x86_64, 4 physical cores; engines: xtb 6.8.0, MOPAC 23.2.5, AutoDock Vina 1.2.7; PySCF 2.15.0; OpenMM 8.6.1; RDKit 2026.09.2
+* Wall time per molecule (repair + standard properties): Water 10.8 s, Methane 13.2 s, Ammonia 12.6 s, Benzene 12.6 s, Carbon dioxide 9.5 s, Ethene 12.0 s, Ethyne 8.7 s, Ethane 20.7 s, Methanol 13.2 s, Ethanol 32.6 s

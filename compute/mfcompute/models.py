@@ -180,6 +180,13 @@ class WedgesParams(Strict):
         return self
 
 
+class SymmetrizeParams(Strict):
+    molecule: Molecule
+    #: The furthest (Å) an atom may be from where the symmetry puts it.
+    tolerance: float = Field(default=0.05, gt=0, le=0.3)
+    jobId: str | None = None
+
+
 class ConvertParams(Strict):
     source: Literal["molecule", "sdf", "mol", "smiles", "inchi", "xyz", "pdb"]
     target: Literal["molecule", "sdf", "mol", "smiles", "inchi", "xyz", "pdb"]

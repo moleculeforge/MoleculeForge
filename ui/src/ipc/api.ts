@@ -154,6 +154,16 @@ export type LibraryItem = z.infer<typeof LibraryItemSchema>;
 
 const Layout2D = z.array(z.tuple([z.number(), z.number()]));
 
+/** chem.symmetrize: the point group within a tolerance and the structure with it made exact. */
+export const SymmetrySchema = z.object({
+  pointGroup: z.string().regex(/^[A-Z][0-9a-z]{0,4}$/),
+  order: z.number().int().min(0).max(120),
+  maxShift: z.number().min(0),
+  equivalent: z.array(z.array(z.number().int().min(0))),
+  molecule: MoleculeSchema,
+});
+export type Symmetry = z.infer<typeof SymmetrySchema>;
+
 export const api = {
   ping: () => rpc().call("system.ping", {}, z.object({ pong: z.literal(true), version: z.string() }), { timeoutMs: 1500 }),
   capabilities: (refresh = false) => rpc().call("system.capabilities", { refresh }, CapabilitiesSchema),
@@ -171,6 +181,8 @@ export const api = {
     ),
   descriptors: (molecule: Molecule) =>
     rpc().call("chem.descriptors", { molecule }, z.object({ properties: z.record(z.string(), PropertyValueSchema) })),
+  symmetrize: (molecule: Molecule, tolerance: number, options: CallOptions = {}) =>
+    rpc().call("chem.symmetrize", { molecule, tolerance }, SymmetrySchema, options),
   layout2d: (molecule: Molecule) => rpc().call("chem.layout2d", { molecule }, z.object({ layout2d: Layout2D })),
   convert: (params: Record<string, unknown>) =>
     rpc().call(

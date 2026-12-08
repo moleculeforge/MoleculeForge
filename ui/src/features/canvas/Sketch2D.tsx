@@ -17,15 +17,15 @@ import {
   type Doc,
   moveLayout,
   NEXT_ORDER,
-  removeAtoms,
-  removeBonds,
   setBondOrder,
   updateAtom,
   type Vec2,
 } from "@/lib/molecule";
+import { fragmentOf } from "@/lib/build3d";
 import { useEditor } from "@/state/editor";
 import { issueAtoms, issueBonds, useValidation } from "@/state/validation";
-import { commit } from "./actions";
+import { commit, commitSketchEdit } from "./actions";
+import { besideStructure, clickAtom, clickBond, clickSpace } from "./build";
 import { FRAGMENT_MIME, insertTemplate } from "./fragments";
 
 interface View {
@@ -226,6 +226,14 @@ export function Sketch2D({ className }: { className?: string }) {
       }
       return;
     }
+    if (tool === "move") {
+      // Drag an atom to move its molecule (or the selection, if the atom is in it); drag elsewhere to pan.
+      if (atom !== undefined) {
+        const atoms = selAtoms.has(atom) ? selection.atoms : [...fragmentOf(m, atom)];
+        setDrag({ kind: "move", origin: p, last: p, atoms: new Set(atoms), start: doc });
+      } else setDrag({ kind: "pan", startX: e.clientX, startY: e.clientY, view });
+      return;
+    }
     if (tool === "measure") {
       if (atom !== undefined) {
         const atoms = selection.atoms.includes(atom) ? selection.atoms.filter((i) => i !== atom) : [...selection.atoms, atom].slice(-4);
@@ -234,20 +242,30 @@ export function Sketch2D({ className }: { className?: string }) {
       return;
     }
     if (tool === "erase") {
-      if (atom !== undefined) {
-        const { doc: next } = removeAtoms(doc, new Set(withHidden([atom])));
-        act(() => commit(t("history.deleteAtom"), next, { atoms: [], bonds: [] }));
-      } else if (bond !== undefined) {
-        act(() => commit(t("history.deleteBond"), removeBonds(doc, new Set([bond])), { atoms: [], bonds: [] }));
-      }
+      // The builder's delete: an atom goes with its own hydrogens, and with automatic hydrogens its
+      // neighbours get hydrogens back where the bond was.
+      if (atom !== undefined) act(() => clickAtom(atom));
+      else if (bond !== undefined) act(() => clickBond(bond));
       return;
     }
     if (tool === "charge") {
       if (atom !== undefined) {
-        const delta = e.shiftKey ? -1 : 1;
-        const charge = Math.max(-4, Math.min(4, m.atoms[atom]!.charge + delta));
-        act(() => commit(t("history.setCharge"), updateAtom(doc, atom, { charge }), { atoms: [atom], bonds: [] }));
+        const shift = e.shiftKey;
+        if (editor.autoH) {
+          // Hydrogens follow the charge (NH3 → NH4+), as in 3D.
+          act(() => clickAtom(atom, { shift }));
+        } else {
+          const charge = Math.max(-4, Math.min(4, m.atoms[atom]!.charge + (shift ? -1 : 1)));
+          act(() => commitSketchEdit(t("history.setCharge"), updateAtom(doc, atom, { charge }), [atom], [null]));
+        }
       }
+      return;
+    }
+    if (tool === "fragment") {
+      // Attach the palette's fragment to the atom (in place of one of its hydrogens), or add it on
+      // its own where the click was.
+      if (atom !== undefined) act(() => clickAtom(atom));
+      else if (bond === undefined) act(() => clickSpace(besideStructure(doc), p));
       return;
     }
     // atom / bond tools
@@ -258,7 +276,7 @@ export function Sketch2D({ className }: { className?: string }) {
     if (bond !== undefined) {
       const current = m.bonds[bond]!;
       const order = tool === "bond" && current.order !== bondOrder ? bondOrder : NEXT_ORDER[current.order];
-      act(() => commit(t("history.bondOrder"), setBondOrder(doc, bond, order).doc, { atoms: [current.a, current.b], bonds: [bond] }, true));
+      act(() => commitSketchEdit(t("history.bondOrder"), setBondOrder(doc, bond, order).doc, [current.a, current.b], [current.b, current.a], true));
       return;
     }
     if (tool === "atom" || tool === "bond") {
@@ -334,10 +352,10 @@ export function Sketch2D({ className }: { className?: string }) {
         // Click on an atom: change its element (atom tool) or grow a bonded atom.
         const atom = m.atoms[from]!;
         if (tool === "atom" && atom.el !== element) {
-          commit(t("history.changeElement"), updateAtom(doc, from, { el: element, hCount: null }), { atoms: [from], bonds: [] });
+          commitSketchEdit(t("history.changeElement"), updateAtom(doc, from, { el: element, hCount: null }), [from], [null]);
         } else {
           const r = addBondedAtom(doc, from, newElement, order);
-          commit(t("history.addBond"), r.doc, { atoms: [from, r.index], bonds: [r.bond] }, true);
+          commitSketchEdit(t("history.addBond"), r.doc, [from, r.index], [r.index, from], true);
         }
         return;
       }
@@ -345,14 +363,14 @@ export function Sketch2D({ className }: { className?: string }) {
       if (target !== undefined) {
         const existing = bondIndex(m, from, target);
         const r = addBond(doc, from, target, order);
-        commit(existing >= 0 ? t("history.bondOrder") : t("history.addBond"), r.doc, { atoms: [from, target], bonds: [r.bond] }, true);
+        commitSketchEdit(existing >= 0 ? t("history.bondOrder") : t("history.addBond"), r.doc, [from, target], [target, from], true);
       } else {
         const dx = p[0] - doc.layout[from]![0];
         const dy = p[1] - doc.layout[from]![1];
         const len = Math.hypot(dx, dy) || 1;
         const at: Vec2 = [doc.layout[from]![0] + (dx / len) * BOND_2D, doc.layout[from]![1] + (dy / len) * BOND_2D];
         const r = addBondedAtom(doc, from, newElement, order, at);
-        commit(t("history.addBond"), r.doc, { atoms: [from, r.index], bonds: [r.bond] }, true);
+        commitSketchEdit(t("history.addBond"), r.doc, [from, r.index], [r.index, from], true);
       }
     } else if (current.kind === "move") {
       const moved = Math.hypot(current.last[0] - current.origin[0], current.last[1] - current.origin[1]) > 0.01;
@@ -401,7 +419,20 @@ export function Sketch2D({ className }: { className?: string }) {
   }, [m, doc.layout, showCarbon, hidden]);
   const wedgeByBond = useMemo(() => new Map(wedgeList.map((w) => [w.bond, w])), [wedgeList]);
   const viewBox = `${view.cx - size.w / 2 / view.scale} ${view.cy - size.h / 2 / view.scale} ${size.w / view.scale} ${size.h / view.scale}`;
-  const cursor = drag?.kind === "pan" ? "grabbing" : tool === "select" ? (hover.atom !== undefined ? "move" : "default") : tool === "erase" ? "not-allowed" : "crosshair";
+  const cursor =
+    drag?.kind === "pan" || (drag?.kind === "move" && tool === "move")
+      ? "grabbing"
+      : tool === "select"
+        ? hover.atom !== undefined
+          ? "move"
+          : "default"
+        : tool === "move"
+          ? hover.atom !== undefined
+            ? "grab"
+            : "default"
+          : tool === "erase"
+            ? "not-allowed"
+            : "crosshair";
 
   return (
     <div className={cx("relative overflow-hidden bg-surface-1 grain", className)}>

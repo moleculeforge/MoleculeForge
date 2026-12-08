@@ -309,10 +309,10 @@ function moleculeOf(d: Draft, base: Molecule): Molecule {
 /** X–H length for a new hydrogen on `el` (covalent radii; the force field refines it). */
 const hLength = (el: string) => idealBondLength(el, "H", "single");
 
-function addAtomTo(d: Draft, el: string, p: Vec3, parent: number | null, charge = 0): number {
+function addAtomTo(d: Draft, el: string, p: Vec3, at2d: Vec2 | null = null, charge = 0): number {
   const index = d.atoms.length;
   d.atoms.push({ i: index, el, x: p[0], y: p[1], z: p[2], charge, isotope: null, hCount: null });
-  d.layout.push(layoutNear(d, p, parent));
+  d.layout.push(at2d ?? projected(d, p));
   return index;
 }
 
@@ -321,24 +321,70 @@ function addBondTo(d: Draft, a: number, b: number, order: BondOrderT): number {
   return d.bonds.length - 1;
 }
 
-/** A provisional 2D position for a new atom: its 3D bond projected onto the sketch plane. */
-function layoutNear(d: Draft, p: Vec3, parent: number | null): Vec2 {
-  const k = BOND_2D / 1.4;
-  if (parent === null || !d.layout[parent]) return [p[0] * k, -p[1] * k];
-  const a = d.atoms[parent]!;
-  let dx = (p[0] - a.x) * k;
-  let dy = -(p[1] - a.y) * k;
-  const len = Math.hypot(dx, dy);
-  // A bond pointing at the viewer projects to almost nothing: spread such atoms around the parent.
-  if (len < BOND_2D * 0.35) {
-    const angle = (d.atoms.length * 2.39996) % (2 * Math.PI);
-    dx = Math.cos(angle) * BOND_2D;
-    dy = Math.sin(angle) * BOND_2D;
-  } else {
-    dx *= BOND_2D / len;
-    dy *= BOND_2D / len;
+// ---------------------------------------------------------------------------------------------
+// The 2D drawing kept beside the 3D structure
+// ---------------------------------------------------------------------------------------------
+
+/** Sketch units per ångström when a 3D point is projected onto the sketch (x right, y down). */
+const SKETCH_PER_ANGSTROM = BOND_2D / 1.4;
+
+/** A lone atom's 2D position: its 3D point seen down the z axis, nudged off any atom already there. */
+function projected(d: Draft, p: Vec3): Vec2 {
+  const at: Vec2 = [p[0] * SKETCH_PER_ANGSTROM, -p[1] * SKETCH_PER_ANGSTROM];
+  while (d.layout.some((q, i) => !d.removed.has(i) && Math.hypot(q[0] - at[0], q[1] - at[1]) < BOND_2D * 0.5)) at[0] += BOND_2D;
+  return at;
+}
+
+/**
+ * The most open 2D direction around atom `i`: the middle of the widest gap between its neighbours
+ * (those in `ignore` left out), 120° from a single neighbour, up and to the right with none.
+ */
+function open2D(d: Draft, i: number, ignore: (n: number) => boolean = () => false): Vec2 {
+  const c = d.layout[i]!;
+  const angles = neighboursIn(d, i)
+    .filter((n) => !ignore(n))
+    .map((n) => Math.atan2(d.layout[n]![1] - c[1], d.layout[n]![0] - c[0]))
+    .sort((x, y) => x - y);
+  if (!angles.length) return [Math.cos(Math.PI / 6), -Math.sin(Math.PI / 6)];
+  if (angles.length === 1) {
+    const out = angles[0]! + (2 * Math.PI) / 3;
+    return [Math.cos(out), Math.sin(out)];
   }
-  return [d.layout[parent]![0] + dx, d.layout[parent]![1] + dy];
+  let gap = -1;
+  let middle = 0;
+  angles.forEach((a, k) => {
+    const b = k + 1 < angles.length ? angles[k + 1]! : angles[0]! + 2 * Math.PI;
+    if (b - a > gap) [gap, middle] = [b - a, a + (b - a) / 2];
+  });
+  return [Math.cos(middle), Math.sin(middle)];
+}
+
+/** Spread atom `centre`'s terminal hydrogens over the open space around it in the 2D drawing. */
+function spreadHydrogens2D(d: Draft, centre: number): void {
+  const hs = terminalH(d, centre);
+  if (!hs.length || !d.layout[centre]) return;
+  const placed = new Set<number>();
+  const c = d.layout[centre]!;
+  for (const h of hs) {
+    const dir = open2D(d, centre, (n) => hs.includes(n) && !placed.has(n));
+    d.layout[h] = [c[0] + dir[0] * BOND_2D * 0.75, c[1] + dir[1] * BOND_2D * 0.75];
+    placed.add(h);
+  }
+}
+
+/** Where a new heavy atom bonded to `anchor` goes in 2D: one bond length into its most open space
+ * between heavy neighbours (or, with none, along the hydrogen it replaces). */
+function grown2D(d: Draft, anchor: number, replaced: number | null): Vec2 {
+  const c = d.layout[anchor]!;
+  const heavy = neighboursIn(d, anchor).filter((n) => !isH(d, n));
+  let dir: Vec2;
+  if (heavy.length || replaced === null || !d.layout[replaced]) dir = open2D(d, anchor, (n) => isH(d, n));
+  else {
+    const q = d.layout[replaced]!;
+    const len = Math.hypot(q[0] - c[0], q[1] - c[1]);
+    dir = len > 1e-6 ? [(q[0] - c[0]) / len, (q[1] - c[1]) / len] : open2D(d, anchor, (n) => isH(d, n));
+  }
+  return [c[0] + dir[0] * BOND_2D, c[1] + dir[1] * BOND_2D];
 }
 
 function finish(d: Draft, doc: Doc): { doc: Doc; map: number[] } {
@@ -495,14 +541,15 @@ function saturate(d: Draft, base: Molecule, centre: number): void {
   for (const k of open) {
     if (missing <= 0) break;
     if (takenSlots.has(k)) continue;
-    addBondTo(d, centre, addAtomTo(d, "H", add(c, scale(slots[k]!, len)), centre), "single");
+    addBondTo(d, centre, addAtomTo(d, "H", add(c, scale(slots[k]!, len)), d.layout[centre]!), "single");
     missing--;
   }
   // More bonds than any arrangement holds (rare: heptavalent and beyond): the emptiest directions.
   for (; missing > 0; missing--) {
     const taken = neighboursIn(d, centre).map((n) => unit(sub(posOf(d.atoms[n]!), c)));
-    addBondTo(d, centre, addAtomTo(d, "H", add(c, scale(emptiestDirection(taken), len)), centre), "single");
+    addBondTo(d, centre, addAtomTo(d, "H", add(c, scale(emptiestDirection(taken), len)), d.layout[centre]!), "single");
   }
+  spreadHydrogens2D(d, centre);
 }
 
 /** With one neighbour across a π bond, put the trigonal slots exactly in the π plane. */
@@ -592,10 +639,11 @@ function result(d: Draft, doc: Doc, atoms: number[]): BuildResult {
   return { doc: next, atoms: kept, bonds };
 }
 
-/** A new atom (with its hydrogens when `autoH`) at a point in space, bonded to nothing. */
-export function placeAtom(doc: Doc, el: string, at: Vec3, autoH: boolean): BuildResult {
+/** A new atom (with its hydrogens when `autoH`) at a point in space, bonded to nothing; in 2D at
+ * `at2d`, or where the point falls seen down the z axis. */
+export function placeAtom(doc: Doc, el: string, at: Vec3, autoH: boolean, at2d?: Vec2): BuildResult {
   const d = draftOf(doc);
-  const i = addAtomTo(d, el, at, null);
+  const i = addAtomTo(d, el, at, at2d ?? null);
   if (autoH) saturate(d, doc.molecule, i);
   return result(d, doc, [i]);
 }
@@ -628,7 +676,7 @@ export function growAtom(doc: Doc, anchor: number, el: string, order: BondOrderT
   const d = draftOf(doc);
   if (chosen.hydrogen !== null) d.removed.add(chosen.hydrogen);
   const p = add(posOf(a), scale(chosen.direction, idealBondLength(a.el, el, order)));
-  const i = addAtomTo(d, el, p, anchor);
+  const i = addAtomTo(d, el, p, grown2D(d, anchor, chosen.hydrogen));
   addBondTo(d, anchor, i, order);
   if (autoH) {
     saturate(d, m, anchor);
@@ -767,6 +815,38 @@ export function deleteBonds(doc: Doc, bonds: number[], autoH: boolean): BuildRes
   return result(d, doc, [...changed]);
 }
 
+/**
+ * After an edit made in the 2D sketch (a bond drawn, an element or charge changed) on atoms that carry
+ * explicit hydrogens, remove the hydrogens that push each listed atom past its largest valence: those
+ * nearest its partner in the edit (`partners[k]` for `atoms[k]`, when given) first. Returns the new
+ * document and where every old atom went (-1 when removed).
+ */
+export function trimHydrogens(doc: Doc, atoms: number[], partners: (number | null)[] = []): { doc: Doc; map: number[] } {
+  const d = draftOf(doc);
+  let changed = false;
+  atoms.forEach((i, k) => {
+    const a = d.atoms[i];
+    if (!a || a.el === "H") return;
+    const max = maxValence(a.el, a.charge);
+    if (!Number.isFinite(max)) return;
+    let bos = d.bonds.filter((b) => live(d)(b) && (b.a === i || b.b === i)).reduce((sum, b) => sum + ORDER_VALUE[b.order], 0);
+    const partner = partners[k];
+    const hs = terminalH(d, i);
+    if (partner !== null && partner !== undefined && d.atoms[partner]) {
+      const q = posOf(d.atoms[partner]!);
+      hs.sort((x, y) => norm(sub(posOf(d.atoms[x]!), q)) - norm(sub(posOf(d.atoms[y]!), q)));
+    }
+    for (const h of hs) {
+      if (bos <= max + 1e-9) break;
+      d.removed.add(h);
+      bos -= 1;
+      changed = true;
+    }
+  });
+  if (!changed) return { doc, map: doc.molecule.atoms.map((_a, i) => i) };
+  return finish(d, doc);
+}
+
 /** Give every heavy atom (or just `atoms`) exactly the hydrogens its valence needs. */
 export function saturateAll(doc: Doc, atoms?: number[]): BuildResult {
   const d = draftOf(doc);
@@ -786,6 +866,42 @@ export interface Fragment3D {
   bonds: { a: number; b: number; order: BondOrderT }[];
   /** The leaving hydrogen: attaching the fragment replaces it, and the target's hydrogen, with a bond. */
   attach: number;
+  /** Optional 2D drawing: the first `heavy` atoms, then the attachment point (index `heavy`). */
+  heavy?: number;
+  layout?: Vec2[];
+}
+
+/** The fragment's 2D drawing of its heavy atoms (and attachment point) in sketch units, y down. */
+export function fragmentSketch(f: Fragment3D): Vec2[] | null {
+  if (!f.layout || f.heavy === undefined || f.layout.length !== f.heavy + 1) return null;
+  // Scale the drawing so its bonds are BOND_2D long.
+  const lengths = f.bonds
+    .filter((b) => b.a < f.heavy! && b.b < f.heavy!)
+    .map((b) => Math.hypot(f.layout![b.a]![0] - f.layout![b.b]![0], f.layout![b.a]![1] - f.layout![b.b]![1]));
+  const mean = lengths.length ? lengths.reduce((x, y) => x + y, 0) / lengths.length : 1;
+  const k = mean > 1e-6 ? BOND_2D / mean : BOND_2D;
+  return f.layout.map(([x, y]) => [x * k, -y * k] as Vec2);
+}
+
+/** The 2D direction out of fragment atom `fa` towards what it will bond to (by `leaving`). */
+export function fragmentAttachDirection(f: Fragment3D, sketch: Vec2[], fa: number, leaving: number): Vec2 {
+  const at = sketch[fa]!;
+  let v: Vec2;
+  if (leaving === f.attach) v = [sketch[f.heavy!]![0] - at[0], sketch[f.heavy!]![1] - at[1]];
+  else {
+    // Away from its heavy neighbours.
+    const away = fragNeighbours(f, fa)
+      .filter((n) => n < f.heavy!)
+      .reduce<Vec2>((s, n) => {
+        const dx = at[0] - sketch[n]![0];
+        const dy = at[1] - sketch[n]![1];
+        const len = Math.hypot(dx, dy) || 1;
+        return [s[0] + dx / len, s[1] + dy / len];
+      }, [0, 0]);
+    v = Math.hypot(away[0], away[1]) > 1e-6 ? away : [1, 0];
+  }
+  const len = Math.hypot(v[0], v[1]) || 1;
+  return [v[0] / len, v[1] / len];
 }
 
 const fragNeighbours = (f: Fragment3D, i: number) => f.bonds.flatMap((b) => (b.a === i ? [b.b] : b.b === i ? [b.a] : []));
@@ -800,20 +916,29 @@ export function leavingHydrogenOf(f: Fragment3D, atom: number): number | null {
   return hs.reduce((best, h) => (dot(unit(sub(f.atoms[h]!.p, f.atoms[atom]!.p)), out) > dot(unit(sub(f.atoms[best]!.p, f.atoms[atom]!.p)), out) ? h : best));
 }
 
-/** Put a whole fragment (its leaving hydrogen included) into the document, centred at `at`. */
-export function placeFragment(doc: Doc, f: Fragment3D, at: Vec3): BuildResult {
+/**
+ * Put a whole fragment (its leaving hydrogen included) into the document, centred at `at`; in 2D,
+ * centred at `at2d` or beside what is drawn already.
+ */
+export function placeFragment(doc: Doc, f: Fragment3D, at: Vec3, at2d?: Vec2): BuildResult {
   const d = draftOf(doc);
   const centroid = scale(f.atoms.reduce<Vec3>((s, a) => add(s, a.p), [0, 0, 0]), 1 / f.atoms.length);
   const offset = d.atoms.length;
-  f.atoms.forEach((a) => addAtomTo(d, a.el, add(sub(a.p, centroid), at), null, a.charge));
-  // In 2D, beside what is drawn already.
-  const k2 = BOND_2D / 1.4;
-  const right = doc.layout.reduce((x, p) => Math.max(x, p[0]), -Infinity);
-  const left = f.atoms.reduce((x, a) => Math.min(x, a.p[0]), Infinity);
-  f.atoms.forEach((a, i) => {
-    d.layout[offset + i] = [(Number.isFinite(right) ? right + 2 * BOND_2D : 0) + (a.p[0] - left) * k2, -(a.p[1] - centroid[1]) * k2];
-  });
+  f.atoms.forEach((a) => addAtomTo(d, a.el, add(sub(a.p, centroid), at), [0, 0], a.charge));
   for (const b of f.bonds) addBondTo(d, b.a + offset, b.b + offset, b.order);
+  // 2D: the fragment's own drawing (or its 3D shape seen down z), centred where it belongs.
+  const sketch = fragmentSketch(f);
+  const heavy2D: Vec2[] = sketch
+    ? sketch.slice(0, f.heavy!)
+    : f.atoms.map((a) => [(a.p[0] - centroid[0]) * SKETCH_PER_ANGSTROM, -(a.p[1] - centroid[1]) * SKETCH_PER_ANGSTROM] as Vec2);
+  const n = sketch ? f.heavy! : f.atoms.length;
+  const mid = heavy2D.reduce<Vec2>((s, q) => [s[0] + q[0] / n, s[1] + q[1] / n], [0, 0]);
+  const xs = heavy2D.map((q) => q[0]);
+  const right = doc.layout.reduce((x, q) => Math.max(x, q[0]), -Infinity);
+  const centre: Vec2 = at2d ?? (Number.isFinite(right) ? [right + 2 * BOND_2D + (mid[0] - Math.min(...xs)), 0] : [0, 0]);
+  heavy2D.forEach((q, i) => (d.layout[offset + i] = [centre[0] + q[0] - mid[0], centre[1] + q[1] - mid[1]]));
+  // The fragment's own leaving hydrogen stays, as a hydrogen; its hydrogens spread in 2D.
+  if (sketch) for (let i = 0; i < f.heavy!; i++) spreadHydrogens2D(d, offset + i);
   return result(d, doc, f.atoms.map((_a, i) => i + offset));
 }
 
@@ -859,23 +984,35 @@ export function attachFragment(doc: Doc, f: Fragment3D, target: number, autoH: b
       crowding(d, turned(twist).filter((_p, i) => i !== leaving && i !== fa), skip),
     ),
   );
+  // 2D: the attachment atom one bond out into the anchor's open space; the fragment's drawing
+  // turned so that its attachment points back at the anchor (or its 3D shape seen down z).
+  const fa2D = grown2D(d, anchor, site.hydrogen);
+  const a2D = d.layout[anchor]!;
+  const back: Vec2 = [(a2D[0] - fa2D[0]) / BOND_2D, (a2D[1] - fa2D[1]) / BOND_2D];
+  const sketch = fragmentSketch(f);
+  // The rotation taking the drawing's attachment direction onto `back`.
+  const out = sketch ? fragmentAttachDirection(f, sketch, fa, leaving) : back;
+  const cos = out[0] * back[0] + out[1] * back[1];
+  const sin = out[0] * back[1] - out[1] * back[0];
+  const at2D = (i: number): Vec2 => {
+    if (!sketch || i >= f.heavy!) {
+      return [fa2D[0] + (placed[i]![0] - placed[fa]![0]) * SKETCH_PER_ANGSTROM, fa2D[1] - (placed[i]![1] - placed[fa]![1]) * SKETCH_PER_ANGSTROM];
+    }
+    const dx = sketch[i]![0] - sketch[fa]![0];
+    const dy = sketch[i]![1] - sketch[fa]![1];
+    return [fa2D[0] + dx * cos - dy * sin, fa2D[1] + dx * sin + dy * cos];
+  };
   const index = new Map<number, number>();
   f.atoms.forEach((x, i) => {
     if (i === leaving) return;
-    index.set(i, addAtomTo(d, x.el, placed[i]!, i === fa ? anchor : null, x.charge));
+    index.set(i, addAtomTo(d, x.el, placed[i]!, at2D(i), x.charge));
   });
-  // In 2D the fragment keeps its 3D shape, projected, around its attachment atom.
-  const k2 = BOND_2D / 1.4;
-  const origin = d.layout[index.get(fa)!]!;
-  for (const [i, j] of index) {
-    if (i === fa) continue;
-    d.layout[j] = [origin[0] + (placed[i]![0] - placed[fa]![0]) * k2, origin[1] - (placed[i]![1] - placed[fa]![1]) * k2];
-  }
   for (const b of f.bonds) {
     if (b.a === leaving || b.b === leaving) continue;
     addBondTo(d, index.get(b.a)!, index.get(b.b)!, b.order);
   }
   addBondTo(d, anchor, index.get(fa)!, "single");
+  if (sketch) for (let i = 0; i < f.heavy!; i++) if (index.has(i)) spreadHydrogens2D(d, index.get(i)!);
   if (autoH) saturate(d, m, anchor);
   return result(d, doc, [anchor, ...index.values()]);
 }
@@ -912,13 +1049,19 @@ export function inRing(m: Molecule, a: number, b: number): boolean {
   return m.bonds.some((x) => (x.a === a && x.b !== b && side.has(x.b)) || (x.b === a && x.a !== b && side.has(x.a)));
 }
 
-/** An atom and the atoms only it holds (its terminal hydrogens and halogens): what moves inside a
- * ring, where a bond has no side of its own. */
-function ownAtoms(m: Molecule, atom: number): Set<number> {
+/**
+ * `atom` and the branches hanging off it that hold none of the `keep` atoms (its hydrogens, a methyl
+ * group, a side chain; never the way round a ring back to `keep`): what moves when a change has no
+ * side of its own, as inside a ring, so that the branches move with the atom instead of stretching.
+ */
+function ownAtoms(m: Molecule, atom: number, keep: number[]): Set<number> {
   const own = new Set([atom]);
   for (const b of m.bonds) {
     const other = b.a === atom ? b.b : b.b === atom ? b.a : -1;
-    if (other >= 0 && m.bonds.filter((x) => x.a === other || x.b === other).length === 1) own.add(other);
+    if (other < 0) continue;
+    const branch = sideOf(m, other, [atom]);
+    if (keep.some((k) => branch.has(k))) continue;
+    for (const i of branch) own.add(i);
   }
   return own;
 }
@@ -939,15 +1082,21 @@ export function setDistance(doc: Doc, a: number, b: number, value: number, { onl
   const pb = posOf(m.atoms[b]!);
   const now = norm(sub(pb, pa));
   if (!(value > 0) || now < 1e-9) return doc;
-  const ring = inRing(m, a, b);
-  if (ring && onlyIfSeparable) return doc;
-  const set = ring ? ownAtoms(m, b) : sideOf(m, b, [a]);
   const shift = scale(unit(sub(pb, pa)), value - now);
-  return moveAtoms(doc, set, (p) => add(p, shift));
+  if (!sideOf(m, a, []).has(b)) return moveAtoms(doc, sideOf(m, b, []), (p) => add(p, shift)); // two molecules: b's moves
+  const bonded = m.bonds.some((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+  if (!bonded || inRing(m, a, b)) {
+    // No side of its own: b moves, with the groups only it holds.
+    if (onlyIfSeparable) return doc;
+    return moveAtoms(doc, ownAtoms(m, b, [a]), (p) => add(p, shift));
+  }
+  // A bond with two sides: the smaller one moves, so the bulk of the molecule stays where it is.
+  const [sa, sb] = [sideOf(m, a, [b]), sideOf(m, b, [a])];
+  return sa.size < sb.size ? moveAtoms(doc, sa, (p) => sub(p, shift)) : moveAtoms(doc, sb, (p) => add(p, shift));
 }
 
-/** Set the angle a–b–c (degrees) by turning `c`'s side about `b` (inside a ring through a, b and c,
- * only `c` and the atoms only it holds). */
+/** Set the angle a–b–c (degrees) by turning the smaller of `a`'s and `c`'s sides about `b`; a side
+ * whose bond to `b` is in a ring stays (with both in rings, only `c` and the groups it holds turn). */
 export function setAngle(doc: Doc, a: number, b: number, c: number, value: number): Doc {
   const m = doc.molecule;
   const [pa, pb, pc] = [posOf(m.atoms[a]!), posOf(m.atoms[b]!), posOf(m.atoms[c]!)];
@@ -956,13 +1105,20 @@ export function setAngle(doc: Doc, a: number, b: number, c: number, value: numbe
   const now = angleBetween(u, v);
   let axis = cross(u, v);
   axis = norm(axis) < 1e-6 ? perpendicular(u) : unit(axis);
-  const side = sideOf(m, c, [b]);
-  const set = side.has(a) ? ownAtoms(m, c) : side;
   const delta = (Math.max(0, Math.min(180, value)) * Math.PI) / 180 - now;
-  return moveAtoms(doc, set, (p) => rotateAbout(p, pb, axis, delta));
+  // A side can turn about b as a whole only if its bond to b is in no ring (else the ring would
+  // break at b). Turning a's side the other way opens the angle just the same; the smaller turns.
+  const sideC = inRing(m, b, c) ? null : sideOf(m, c, [b]);
+  const sideA = inRing(m, b, a) ? null : sideOf(m, a, [b]);
+  const turnA = () => moveAtoms(doc, sideA!, (p) => rotateAbout(p, pb, axis, -delta));
+  const turnC = (atoms: Set<number>) => moveAtoms(doc, atoms, (p) => rotateAbout(p, pb, axis, delta));
+  if (sideA && sideC) return sideA.size < sideC.size ? turnA() : turnC(sideC);
+  if (sideC) return turnC(sideC);
+  if (sideA) return turnA();
+  return turnC(ownAtoms(m, c, [a, b]));
 }
 
-/** Set the dihedral a–b–c–d (degrees) by turning `d`'s side about the b→c axis. */
+/** Set the dihedral a–b–c–d (degrees) by turning the smaller side of the b–c bond about it. */
 export function setDihedral(doc: Doc, a: number, b: number, c: number, d: number, value: number): Doc {
   const m = doc.molecule;
   const [pa, pb, pc, pd] = [posOf(m.atoms[a]!), posOf(m.atoms[b]!), posOf(m.atoms[c]!), posOf(m.atoms[d]!)];
@@ -973,9 +1129,13 @@ export function setDihedral(doc: Doc, a: number, b: number, c: number, d: number
   const now = Math.atan2(dot(cross(axis, v), w), dot(v, w));
   let delta = (value * Math.PI) / 180 - now;
   delta = Math.atan2(Math.sin(delta), Math.cos(delta));
-  // The side beyond c (bond b–c cut); when b–c is in a ring, only d and the atoms only it holds turn.
-  const set = inRing(m, b, c) ? ownAtoms(m, d) : sideOf(m, c, [b]);
-  return moveAtoms(doc, set, (p) => rotateAbout(p, pc, axis, delta));
+  // When b–c is in a ring, only d and the atoms only it holds turn.
+  if (inRing(m, b, c)) return moveAtoms(doc, ownAtoms(m, d, [a, b, c]), (p) => rotateAbout(p, pc, axis, delta));
+  // Otherwise the side beyond c turns, or the side beyond b the other way if that is smaller.
+  const [beyondB, beyondC] = [sideOf(m, b, [c]), sideOf(m, c, [b])];
+  return beyondB.size < beyondC.size
+    ? moveAtoms(doc, beyondB, (p) => rotateAbout(p, pc, axis, -delta))
+    : moveAtoms(doc, beyondC, (p) => rotateAbout(p, pc, axis, delta));
 }
 
 /** Move atoms by a vector (Å). */

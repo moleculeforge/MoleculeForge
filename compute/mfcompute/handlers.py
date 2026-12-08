@@ -30,6 +30,7 @@ from .models import (
     RelaxParams,
     RepairParams,
     ReportExportParams,
+    SymmetrizeParams,
     ValidateParams,
     WedgesParams,
 )
@@ -162,6 +163,26 @@ def chem_wedges(params: WedgesParams, ctx: JobContext) -> dict[str, Any]:
 
     rd = convert.to_rdkit(params.molecule)
     return {"wedges": depict.wedges(rd, [[x, y] for x, y in params.layout2d], explicit_h=params.explicitH)}
+
+
+@method("chem.symmetrize", SymmetrizeParams)
+def chem_symmetrize(params: SymmetrizeParams, ctx: JobContext) -> dict[str, Any]:
+    """The point group within a tolerance, and the geometry with that symmetry made exact."""
+    import numpy as np
+
+    from .chem import symmetry
+
+    m = params.molecule
+    coords = np.array([(a.x, a.y, a.z) for a in m.atoms], dtype=np.float64).reshape(-1, 3)
+    result = symmetry.symmetrize([a.el for a in m.atoms], coords, params.tolerance)
+    atoms = [a.model_copy(update={"x": float(x), "y": float(y), "z": float(z)}) for a, (x, y, z) in zip(m.atoms, result.coords, strict=True)]
+    return {
+        "pointGroup": result.point_group,
+        "order": result.order,
+        "maxShift": result.max_shift,
+        "equivalent": [list(e) for e in result.equivalent],
+        "molecule": m.model_copy(update={"atoms": atoms}),
+    }
 
 
 # ---------------------------------------------------------------------------

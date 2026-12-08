@@ -195,6 +195,20 @@ const layout = readFileSync(join(ui, "src/features/periodic/layout.ts"), "utf8")
 const heat = layout.slice(layout.indexOf("HEAT_PROPERTIES"), layout.indexOf("];", layout.indexOf("HEAT_PROPERTIES")));
 for (const m of heat.matchAll(/"(\w+)"/g)) requireKey("common", `periodic.prop.${m[1]}`, "heat-map property");
 
+// The 3D builder: fragment names and categories, and a hint for every editor tool.
+const fragments3d = readJson(join(ui, "src/features/canvas/fragments3d.json")).fragments;
+for (const f of fragments3d) {
+  requireKey("common", `build.fragment.${f.key}`, "build palette fragment");
+  requireKey("common", `build.category.${f.category}`, `category of fragment ${f.key}`);
+}
+for (const key of Object.keys(catalog.en.common).filter((k) => k.startsWith("build.fragment."))) {
+  if (!fragments3d.some((f) => `build.fragment.${f.key}` === key)) fail(`common:${key} names no fragment in fragments3d.json`);
+}
+const editorStore = readFileSync(join(ui, "src/state/editor.ts"), "utf8");
+const toolUnion = editorStore.match(/export type Tool = ([^;]+);/);
+if (!toolUnion) fail("state/editor.ts: the Tool union was not found");
+for (const m of (toolUnion?.[1] ?? "").matchAll(/"(\w+)"/g)) requireKey("common", `build.hint.${m[1]}`, "build hint for an editor tool");
+
 // ---- 6: hard-coded JSX text ----------------------------------------------------------------
 const ALLOWED_TEXT = new Set(["K", "°C", "°F", "Å", "kJ/mol", "eV", "kcal/mol", "MoleculeForge", "SMILES", "pKa", "logP"]);
 for (const file of sources.filter((p) => p.endsWith(".tsx"))) {

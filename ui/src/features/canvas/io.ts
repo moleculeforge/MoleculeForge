@@ -36,14 +36,21 @@ export function loadMolecule(molecule: Molecule, layout: Vec2[] | null): void {
   if (!layout) void relayout();
 }
 
-export async function relayout(): Promise<void> {
+/**
+ * Lay the 2D drawing out afresh. With `amend`, the new drawing is folded into the latest edit
+ * instead of being an undoable step of its own (the sketch catching up with edits made in 3D).
+ */
+export async function relayout({ amend = false }: { amend?: boolean } = {}): Promise<void> {
   const doc = useEditor.getState().doc;
   if (doc.molecule.atoms.length === 0) return;
   const { layout2d } = await api.layout2d(doc.molecule);
   const current = useEditor.getState().doc;
-  if (current.molecule.atoms.length !== layout2d.length) return;
+  // Only for the structure it was computed for (an edit meanwhile has its own drawing).
+  if (current.molecule.bonds !== doc.molecule.bonds || current.molecule.atoms.length !== layout2d.length) return;
   const flipped = layout2d.map(([x, y]) => [x, -y] as Vec2);
-  useEditor.getState().execute(i18next.t("history.cleanLayout"), { ...current, layout: normalizeLayout(current.molecule, flipped) });
+  const next = { ...current, layout: normalizeLayout(current.molecule, flipped) };
+  if (amend) useEditor.getState().amend(next);
+  else useEditor.getState().execute(i18next.t("history.cleanLayout"), next);
   window.dispatchEvent(new Event("mf:fit2d"));
 }
 

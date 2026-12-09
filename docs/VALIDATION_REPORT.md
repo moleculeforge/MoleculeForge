@@ -59,7 +59,7 @@ the Gaussian 16 values that NIST CCCBDB lists for the same molecule, geometry, m
 (Release 22). Each case pins down one of the Gaussian conventions the engine follows; the tolerance is
 2 × 10⁻⁶ Eh where Gaussian defines the method and basis identically, a little more where its integration
 grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level (`docs/QUANTUM.md`,
-*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 65 s for all 28 cases.
+*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 63 s for all 28 cases.
 
 | Molecule | Level | What it checks | Gaussian 16 (Eh) | MoleculeForge (Eh) | Difference | Tolerance | |
 |---|---|---|---|---|---|---|---|
@@ -109,5 +109,5 @@ grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level
 
 ## Environment
 
-* MoleculeForge compute 1.0.1 on Linux x86_64, 4 physical cores; engines: xtb 6.8.0, MOPAC 23.2.5, AutoDock Vina 1.2.7; PySCF 2.15.0; OpenMM 8.6.1; RDKit 2026.09.2
-* Wall time per molecule (repair + standard properties): Water 10.8 s, Methane 13.2 s, Ammonia 12.6 s, Benzene 12.6 s, Carbon dioxide 9.5 s, Ethene 12.0 s, Ethyne 8.7 s, Ethane 20.7 s, Methanol 13.2 s, Ethanol 32.6 s
+* MoleculeForge compute 2.0.0 on Linux x86_64, 4 physical cores; engines: xtb 6.8.0, MOPAC 23.2.5, AutoDock Vina 1.2.7; PySCF 2.15.0; OpenMM 8.6.1; RDKit 2026.09.2
+* Wall time per molecule (repair + standard properties): Water 11.0 s, Methane 12.8 s, Ammonia 12.4 s, Benzene 12.9 s, Carbon dioxide 9.3 s, Ethene 11.9 s, Ethyne 8.6 s, Ethane 20.2 s, Methanol 13.2 s, Ethanol 31.7 s

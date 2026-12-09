@@ -20,7 +20,7 @@ import { say } from "./progress";
 type PV = { value: unknown; unit: string; method: string; uncertainty?: number };
 const pv = (value: unknown, unit: string, method: string): PV => ({ value, unit, method });
 
-export const LITE_VERSION = "1.0.1-lite";
+export const LITE_VERSION = "2.0.0-lite";
 
 /** Warnings with codes, as compute/mfcompute/sim/notes.py writes them (the UI localises the codes). */
 const TEXT: Record<string, string> = {

@@ -1,6 +1,6 @@
 [project]
 name = "moleculeforge-compute"
-version = "1.0.1"
+version = "2.0.0"
 description = "MoleculeForge compute sidecar: cheminformatics, force fields, semi-empirical/DFT quantum chemistry, docking and the local AI tool host."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

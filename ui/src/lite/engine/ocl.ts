@@ -82,6 +82,14 @@ export function setPositions(b: OclBuild, pos: Vec3[]): void {
 
 export type Variant = "MMFF94" | "MMFF94s";
 
+/**
+ * The gradient tolerances a minimisation runs to in turn (descend). A run that converges hands its
+ * geometry to the next, so one that fails loses only its own work. The loose first rung clears
+ * clashes cheaply and gives a live view its first frame; the last is RDKit's default force
+ * tolerance, the one the desktop engine minimises to.
+ */
+export const GRADIENT_TOLERANCES = [1, 1e-2, 1e-4] as const;
+
 export class ForceField {
   private ff: InstanceType<typeof OCL.ForceFieldMMFF94>;
 
@@ -93,21 +101,81 @@ export class ForceField {
     this.ff = new OCL.ForceFieldMMFF94(built.mol, variant === "MMFF94s" ? OCL.ForceFieldMMFF94.MMFF94S : OCL.ForceFieldMMFF94.MMFF94);
   }
 
+  /** The energy at the minimiser's positions: the molecule's when new and after a converged run. */
   energy(): number {
     return this.ff.getTotalEnergy();
   }
 
-  /** Minimise for at most `steps` iterations; returns true when converged. */
-  minimise(steps: number, gradTol = 1e-4, funcTol = 1e-7): boolean {
-    return this.ff.minimise({ maxIts: steps, gradTol, funcTol }) === 0;
+  /**
+   * One run of OpenChemLib's BFGS minimiser (a port of RDKit's): at most `maxIts` iterations, to
+   * the relative gradient tolerance `gradTol`. Returns 0 when it converged, 1 when it ran out of
+   * iterations and 2 when its line search failed. Unlike RDKit's, every run starts from the
+   * molecule's coordinates and writes its result back only when it converged: after 1 or 2 the
+   * molecule is where it was, so a run cannot be continued in chunks, and energy() then describes
+   * the abandoned positions rather than the molecule.
+   */
+  minimise(maxIts: number, gradTol: number): number {
+    return this.ff.minimise({ maxIts, gradTol });
   }
 }
 
-/** Whether MMFF can type every atom of the structure. */
+/** Reruns that may be spent rescuing the progress of failed runs (see descend). */
+const MAX_RESCUES = 2;
+/** The least energy gain, in kcal/mol, worth a rescue: well below thermal energy (RT ≈ 0.6). */
+const RESCUE_GAIN = 0.01;
+
+/**
+ * Minimise down GRADIENT_TOLERANCES, one run (of at most `maxIts` iterations) per step of the
+ * iteration, so the caller can yield, check for cancellation and stream a frame in between; the
+ * return value is the last run's code (0 when the tightest tolerance was reached).
+ *
+ * A failed run's work need not be lost. Its path does not depend on the tolerance, and the energy
+ * only falls along it, so a rerun to a looser tolerance (halfway, on a log scale, to the last one
+ * reached) retraces the path and converges, written back, at the first point that meets it; the
+ * failed tolerance is then tried again from there. Such a rescue is made only when the failed run
+ * got at least RESCUE_GAIN lower than the molecule, and at most MAX_RESCUES times.
+ */
+export function* descend(ff: ForceField, maxIts: number): Generator<{ tolerance: number; code: number }, number, void> {
+  const pending: number[] = [...GRADIENT_TOLERANCES];
+  let reached: number | null = null;
+  let energy = ff.energy(); // the molecule's (the force field is new)
+  let rescues = 0;
+  let code = 0;
+  while (pending.length) {
+    const tolerance = pending[0]!;
+    code = ff.minimise(maxIts, tolerance);
+    yield { tolerance, code };
+    if (code === 0) {
+      reached = tolerance;
+      energy = ff.energy();
+      pending.shift();
+      continue;
+    }
+    // energy() is now that of the failed run's last point, the lowest on its path.
+    if (rescues === MAX_RESCUES || !(energy - ff.energy() >= RESCUE_GAIN)) break;
+    rescues += 1;
+    pending.unshift(reached === null ? tolerance * 10 : Math.sqrt(reached * tolerance));
+  }
+  return code;
+}
+
+/** descend() without pauses. */
+export function minimiseFully(ff: ForceField, maxIts: number): number {
+  const runs = descend(ff, maxIts);
+  for (;;) {
+    const run = runs.next();
+    if (run.done) return run.value;
+  }
+}
+
+/**
+ * Whether MMFF has a type for every atom of the structure. Only the typing decides: the energy at
+ * the coordinates given may be NaN where they are placeholders (a flat drawing's atoms all at the
+ * origin, before 3D coordinates exist) or where an angle is exactly linear.
+ */
 export function mmffCovers(b: OclBuild, variant: Variant = "MMFF94"): boolean {
   try {
-    const ff = new ForceField(b, variant);
-    return Number.isFinite(ff.energy());
+    return new ForceField(b, variant).variant === variant; // the constructor throws for an untyped atom
   } catch {
     return false;
   }

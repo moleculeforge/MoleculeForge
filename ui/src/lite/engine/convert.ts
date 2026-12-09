@@ -7,7 +7,7 @@
 import type { Atom, Bond, Molecule } from "@/ipc/schema";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import * as OCL from "openchemlib";
-import { breakSymmetry, build, ForceField, hydrogenPositions, positions, type Vec3 } from "./ocl";
+import { breakSymmetry, build, ForceField, hydrogenPositions, minimiseFully, positions, type Vec3 } from "./ocl";
 import { isThreeD, isWedgeSketch, parseWithLog, perceive, pyRound, rdkit, toMolfile, withMol, type Perception, type RDMol } from "./rdkit";
 import { SYMBOLS } from "./tables.generated";
 
@@ -349,7 +349,7 @@ export function embedFromRDKit(mol: RDMol, seed = EMBED_SEED): Vec3[] {
       bonds.map((b) => ({ a: b.a, b: b.b, order: b.type >= 1 && b.type <= 3 ? b.type : 1 })),
     );
     const ff = new ForceField(polished, "MMFF94s");
-    ff.minimise(500);
+    minimiseFully(ff, 500); // at most 500 iterations a run; the desktop uses MMFFOptimizeMolecule(maxIters=500)
     return positions(ff.built);
   } catch {
     return coords;

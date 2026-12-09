@@ -183,6 +183,16 @@ that import to a stub, so none of it is in the installers.
   provides what MinimalLib lacks: 3D conformers and the MMFF94/MMFF94s force field. Validation,
   fixes, repair, properties (descriptors, QED, Gasteiger charges, pKa estimates, shape, SASA), the
   library (IndexedDB) and Markdown reports are ports of the Python modules.
+* **Minimisation.** OpenChemLib's BFGS minimiser (a port of RDKit's) starts every run from the
+  molecule's coordinates and writes its result back only when the run converges, so it cannot be
+  run in 25-step chunks the way the sidecar streams RDKit's. `descend` in `src/lite/engine/ocl.ts`
+  runs it to a ladder of gradient tolerances instead (1, 10⁻², then RDKit's default 10⁻⁴, the
+  sidecar's), each run starting where the last converged one ended and sending one frame. A run
+  that fails is retraced to a looser tolerance, which converges on the same path and keeps its
+  progress. OpenChemLib does not count iterations, so the web edition reports convergence without
+  a step count. Its angle energy takes the arccosine of an unclamped cosine, NaN for an exactly
+  linear angle in some orientations, so atoms are moved by about 0.001 Å before minimising, and
+  whether MMFF covers a structure is decided by atom typing alone.
 * **Parity.** `scripts/gen_lite_parity.py` runs the sidecar's own functions on 38 scenarios, 400
   random structures and the 187 library molecules and stores the results; `tests/unit/lite/`
   checks the browser engine against them field by field (messages, fixes, atom maps, formulas,

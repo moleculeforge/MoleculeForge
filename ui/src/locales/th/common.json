@@ -1005,6 +1005,7 @@
       "status": "สถานะ"
     },
     "details": {
+      "convergence": "{converged, select, true {ลู่เข้าแล้ว} other {ยังไม่ลู่เข้า}}",
       "corrections": "{count, plural, other {แก้ไขอัตโนมัติ # รายการ}}",
       "cycles": "{count, plural, other {# รอบ}} {converged, select, true {ลู่เข้าแล้ว} other {ยังไม่ลู่เข้า}}",
       "desktopOnly": "ข้าม: ใช้ได้ในแอปเดสก์ท็อป MoleculeForge",
@@ -1012,7 +1013,7 @@
       "skippedDft": "ข้าม: ระบบปฏิบัติการนี้ไม่มี PySCF จึงคงรูปทรงโมเลกุลจาก {forceField} ไว้",
       "skippedForceField": "ข้าม: ไม่มีชนิดอะตอมของ MMFF94 หรือ UFF จึงใช้ GFN2-xTB โดยตรง",
       "skippedXtb": "ข้าม: ใช้ GFN2-xTB ไม่ได้ หรือมีธาตุที่อยู่นอกช่วง H–Rn",
-      "steps": "{count, plural, other {# ขั้น}} {converged, select, true {ลู่เข้าแล้ว} other {ยังไม่ลู่เข้า}}"
+      "steps": "{converged, select, true {ลู่เข้าภายใน {count, plural, other {# ขั้น}}} other {ยังไม่ลู่เข้าหลังจาก {count, plural, other {# ขั้น}}}}"
     },
     "energy": {
       "potential": "พลังงานศักย์จาก {model}",
@@ -1166,6 +1167,7 @@
     "imaginaryFrequencies": "พบความถี่จินตภาพ: โครงสร้างนี้ยังไม่ใช่จุดต่ำสุดจริงที่ระดับ GFN2-xTB",
     "liteEngines": "MoleculeForge Lite คำนวณตัวบ่งชี้โมเลกุล โครงสร้างด้วย MMFF94 และรูปร่างโมเลกุลบนอุปกรณ์นี้ ส่วน GFN2-xTB, PM7, DFT การสั่นของโมเลกุล และพลวัตเชิงโมเลกุล ทำงานในแอปเดสก์ท็อป",
     "mdGasPhase": "พลวัตของโมเลกุลเดี่ยวในสถานะแก๊ส ค่าเฉลี่ยเป็นค่าประมาณจากแคนอนิคัลเอนเซมเบิล พร้อมความไม่แน่นอนจากการเฉลี่ยแบบบล็อก",
+    "minimizeStalled": "การลดพลังงานหยุดชะงักก่อนถึงเกณฑ์เกรเดียนต์ (การค้นหาตามแนวเส้นไม่สำเร็จ)",
     "minimizeStepLimit": "หยุดหลัง {steps, number} ขั้น ก่อนถึงเกณฑ์เกรเดียนต์",
     "pm7Failed": "คำนวณความร้อนของการเกิดด้วย PM7 ไม่ได้: {reason}",
     "xtbElements": "GFN2-xTB ครอบคลุมเฉพาะธาตุ H–Rn จึงไม่ได้คำนวณสมบัติแบบไทต์ไบน์ดิง",

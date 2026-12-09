@@ -158,6 +158,84 @@ describe("lite server: chemistry", () => {
   });
 });
 
+describe("lite server: force-field minimisation", () => {
+  // OpenChemLib writes a minimisation back only when it converges, so a run split into 25-step
+  // chunks left anything needing more steps where it was, with the energy of positions it threw
+  // away; and the force field was chosen by an energy that is NaN at placeholder coordinates.
+  type Result = z.infer<typeof SimulationResultSchema>;
+  const fromSmiles = async (smiles: string, embed3d = true) =>
+    ((await call("chem.convertFormat", { source: "smiles", target: "molecule", data: smiles, embed3d })).result as { molecules: Molecule[] }).molecules[0]!;
+  // Every coordinate moved by up to ±amount Å (deterministic).
+  const shaken = (m: Molecule, amount: number): Molecule => {
+    let s = 11;
+    const r = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648 - 0.5) * 2 * amount;
+    return { ...m, atoms: m.atoms.map((a) => ({ ...a, x: a.x + r(), y: a.y + r(), z: a.z + r() })) };
+  };
+  const minimise = async (molecule: Molecule, maxSteps?: number): Promise<Result> =>
+    SimulationResultSchema.parse((await call("sim.minimize", { molecule, method: "auto", ...(maxSteps ? { maxSteps } : {}) })).result);
+  const value = (r: Result, key: string) => r.properties[key]!.value as number;
+  const energyOf = async (molecule: Molecule) => value(await minimise(molecule, 1), "initialEnergy");
+  const aspirin = "CC(=O)Oc1ccccc1C(=O)O";
+
+  it("minimises a structure that needs many steps and returns the geometry its energy belongs to", async () => {
+    const result = await minimise(shaken(await fromSmiles(aspirin), 0.3));
+    expect(result.converged).toBe(true);
+    expect(result.warningCodes).toEqual([]);
+    expect(value(result, "potentialEnergy")).toBeLessThan(value(result, "initialEnergy") - 100);
+    expect(await energyOf(result.geometry)).toBeCloseTo(value(result, "potentialEnergy"), 3);
+    // A minimum: minimising it again leaves it where it is.
+    const again = await minimise(result.geometry);
+    expect(value(again, "potentialEnergy")).toBeCloseTo(value(result, "potentialEnergy"), 3);
+    expect(value(again, "rmsdFromInput")).toBeLessThan(0.01);
+    expect(result.properties["iterations"]).toBeUndefined(); // OpenChemLib does not count them
+  });
+
+  it("repairs a slightly distorted 3D structure instead of calling it optimal", async () => {
+    const start = shaken(await fromSmiles(aspirin), 0.05);
+    const report = RepairReportSchema.parse((await call("chem.repairGeometry", { molecule: start, refine: "auto" })).result);
+    expect(report.status).toBe("repaired");
+    expect(report.methods?.find((m) => m.stage === "minimize")).toMatchObject({ method: "MMFF94", detailsKey: "convergence", detailsParams: { converged: true }, details: "converged" });
+    expect(report.convergence?.["forceField"]).toMatchObject({ converged: true, iterations: null });
+    expect(report.residualEnergy!.value!).toBeLessThan((await energyOf(start)) - 1);
+  });
+
+  it("repairs and relaxes a flat drawing", async () => {
+    const flat = await fromSmiles(aspirin, false);
+    expect(flat.atoms.every((a) => a.z === 0)).toBe(true);
+    const report = RepairReportSchema.parse((await call("chem.repairGeometry", { molecule: flat, refine: "auto" })).result);
+    expect(report.status).toBe("repaired");
+    const relaxed = z.object({ molecule: MoleculeSchema }).parse((await call("chem.relax", { molecule: flat, maxSteps: 300, addHydrogens: false })).result).molecule;
+    expect(relaxed.atoms.some((a) => Math.abs(a.z) > 0.1)).toBe(true);
+  });
+
+  it("relaxes live to the minimum, streaming the converged stages", async () => {
+    const start = shaken(await fromSmiles(aspirin), 0.3);
+    const r = await call("chem.relax", { molecule: start, maxSteps: 300, addHydrogens: false });
+    const relaxed = z.object({ molecule: MoleculeSchema }).parse(r.result).molecule;
+    const minimum = value(await minimise(start), "potentialEnergy");
+    expect(await energyOf(relaxed)).toBeCloseTo(minimum, 2);
+    expect(r.progress.filter((p) => (p["data"] as { frame?: unknown } | undefined)?.frame).length).toBeGreaterThan(0);
+  });
+
+  it("minimises exactly linear groups whatever their orientation", async () => {
+    // O=C=O laid exactly straight along a skewed axis: OpenChemLib's angle energy is NaN there.
+    const axis = [0.6569, 0.0085, 0.9598].map((c) => c / Math.hypot(0.6569, 0.0085, 0.9598));
+    for (const d of [1.1, 1.163]) {
+      const at = (el: string, i: number, k: number) => ({ i, el, x: 1.5 + k * d * axis[0]!, y: 0.7 + k * d * axis[1]!, z: -1.8 + k * d * axis[2]!, charge: 0, isotope: null, hCount: 0 });
+      const co2: Molecule = { ...water(), id: "co2", name: "carbon dioxide", atoms: [at("O", 0, -1), at("C", 1, 0), at("O", 2, 1)], bonds: [{ a: 0, b: 1, order: "double", stereo: "none" }, { a: 1, b: 2, order: "double", stereo: "none" }] };
+      const result = await minimise(co2);
+      expect(result.converged, `d = ${d}`).toBe(true);
+      expect(value(result, "potentialEnergy")).toBeCloseTo(0, 3);
+    }
+  });
+
+  it("counts a lone ion as converged", async () => {
+    const result = await minimise(await fromSmiles("[Na+]"));
+    expect(result.converged).toBe(true);
+    expect(result.warningCodes).toEqual([]);
+  });
+});
+
 describe("lite server: library", () => {
   it("lists, saves, finds duplicates, favourites, exports and deletes", async () => {
     const list = await call("library.list", { query: "", limit: 400 });

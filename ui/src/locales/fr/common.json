@@ -1005,6 +1005,7 @@
       "status": "État"
     },
     "details": {
+      "convergence": "{converged, select, true {convergé} other {non convergé}}",
       "corrections": "{count, plural, one {# correction automatique} many {# de corrections automatiques} other {# corrections automatiques}}",
       "cycles": "{count, plural, one {# cycle} many {# de cycles} other {# cycles}}, {converged, select, true {convergé} other {non convergé}}",
       "desktopOnly": "ignoré : disponible dans l'application de bureau MoleculeForge",
@@ -1012,7 +1013,7 @@
       "skippedDft": "ignoré : PySCF n'est pas disponible sur cette plateforme ; la géométrie {forceField} a été conservée",
       "skippedForceField": "ignoré : aucun type d'atome MMFF94 ou UFF ; GFN2-xTB utilisé directement",
       "skippedXtb": "ignoré : GFN2-xTB n'est pas disponible ou un élément est hors de la plage H–Rn",
-      "steps": "{count, plural, one {# pas} many {# de pas} other {# pas}}, {converged, select, true {convergé} other {non convergé}}"
+      "steps": "{converged, select, true {convergé en au plus {count, plural, one {# pas} many {# de pas} other {# pas}}} other {non convergé après {count, plural, one {# pas} many {# de pas} other {# pas}}}}"
     },
     "energy": {
       "potential": "énergie potentielle {model}",
@@ -1166,6 +1167,7 @@
     "imaginaryFrequencies": "Fréquences imaginaires détectées : la structure n'est pas un vrai minimum au niveau GFN2-xTB.",
     "liteEngines": "MoleculeForge Lite calcule sur cet appareil les descripteurs, une géométrie MMFF94 et la forme ; GFN2-xTB, PM7, la DFT, les vibrations et la dynamique moléculaire s'exécutent dans l'application de bureau.",
     "mdGasPhase": "Dynamique d'une molécule isolée en phase gazeuse ; les moyennes sont des estimations dans l'ensemble canonique, avec des incertitudes obtenues par moyennes par blocs.",
+    "minimizeStalled": "La minimisation a stagné avant d'atteindre la tolérance sur le gradient (échec de la recherche linéaire).",
     "minimizeStepLimit": "Arrêt après {steps, plural, one {# pas} many {# de pas} other {# pas}}, avant d'atteindre la tolérance sur le gradient.",
     "pm7Failed": "Enthalpie de formation PM7 indisponible : {reason}",
     "xtbElements": "GFN2-xTB ne couvre que H à Rn ; les propriétés en liaisons fortes n'ont pas été calculées.",

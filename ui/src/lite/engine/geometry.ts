@@ -8,7 +8,7 @@ import type { Molecule } from "@/ipc/schema";
 import { annotate, embedFromRDKit, moleculeFromExplicit, toRDKitStereo, toRDKitStrict, withExplicitHydrogens, EMBED_SEED, type ExplicitH } from "./convert";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import type { JobContext } from "./jobs";
-import { breakSymmetry, build, ForceField, positions, type Variant, type Vec3 } from "./ocl";
+import { breakSymmetry, build, descend, ForceField, GRADIENT_TOLERANCES, mmffCovers, positions, setPositions, type Variant, type Vec3 } from "./ocl";
 import { isThreeD, perceive, pyRound, withMol, type Perception, type RDMol } from "./rdkit";
 import { bondReference, CUMULATED_CO, VSEPR_ANGLES, vseprClass } from "./reference";
 import { closePairs, detect, geometryIssues, validate } from "./validate";
@@ -35,7 +35,7 @@ const countOf = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`
 export const DETAILS: Record<string, (p: DetailParams) => string> = {
   corrections: (p) => countOf(Number(p["count"]), "automatic correction"),
   seed: (p) => `random seed ${p["seed"]}`,
-  steps: (p) => `${countOf(Number(p["count"]), "step")}, ${p["converged"] ? "converged" : "not converged"}`,
+  convergence: (p) => (p["converged"] ? "converged" : "not converged"),
   desktopOnly: () => "skipped: available in the MoleculeForge desktop app",
 };
 /** Why a repair could not run, by key (common.json repair.reason.<key>). */
@@ -396,7 +396,8 @@ export function geometryTables(m: Molecule, perception: Perception) {
 export interface MinimizationResult {
   method: string;
   converged: boolean;
-  iterations: number;
+  /** How the last run ended: 0 converged, 1 out of iterations, 2 line search failed (ForceField.minimise). */
+  stopCode: number;
   energyInitial: number;
   energyFinal: number;
   durationMs: number;
@@ -407,28 +408,32 @@ export interface MinimizationResult {
 export function minimizationDict(r: MinimizationResult) {
   const r6 = (x: number) => pyRound(x, 6);
   return {
-    method: r.method, converged: r.converged, iterations: r.iterations, energyInitial: r6(r.energyInitial), energyFinal: r6(r.energyFinal),
+    // OpenChemLib does not say how many iterations its minimiser took.
+    method: r.method, converged: r.converged, iterations: null, energyInitial: r6(r.energyInitial), energyFinal: r6(r.energyFinal),
     energyUnit: "kcal/mol", gradientRms: null, gradientUnit: "kcal/(mol·Å)", durationMs: r.durationMs, notes: [] as string[],
   };
 }
 
-/** Which MMFF variant covers the structure (MoleculeForge Lite has no UFF), or null. */
+/**
+ * Which MMFF variant covers the structure (MoleculeForge Lite has no UFF), or null. Only the atom
+ * typing decides (mmffCovers), so placeholder coordinates do not matter.
+ */
 export function chooseForceField(explicit: ExplicitH, preference: string = "auto"): Variant | null {
   const variants: Variant[] = preference === "MMFF94s" ? ["MMFF94s", "MMFF94"] : ["MMFF94", "MMFF94s"];
-  for (const variant of variants) {
-    try {
-      const ff = new ForceField(build(explicit.atoms, explicit.bonds), variant);
-      if (Number.isFinite(ff.energy())) return preference === "auto" || preference === "UFF" ? "MMFF94" : variant;
-    } catch {
-      /* no MMFF type for some atom */
-    }
-  }
-  return null;
+  const built = build(explicit.atoms, explicit.bonds);
+  const variant = variants.find((v) => mmffCovers(built, v));
+  if (!variant) return null;
+  return preference === "auto" || preference === "UFF" ? "MMFF94" : variant;
 }
 
 const r5 = (x: number) => pyRound(x, 5);
 
-/** Minimise in chunks, streaming frames like the desktop engine (25 steps per frame below 200 atoms). */
+/**
+ * Minimise down GRADIENT_TOLERANCES (see descend), at most `maxSteps` iterations a run, streaming a
+ * frame after each run that converges. OpenChemLib cannot hand back the positions of an unfinished
+ * run (ForceField.minimise), so frames come per run rather than every 25 steps as in the desktop
+ * engine, and when the last run fails the structure is where the last converged one left it.
+ */
 export async function minimize(
   explicit: ExplicitH,
   coords: Vec3[],
@@ -442,29 +447,40 @@ export async function minimize(
   const from = options.percentFrom ?? 0;
   const to = options.percentTo ?? 100;
   const built = build(explicit.atoms.map((a, i) => ({ ...a, pos: coords[i]! })), explicit.bonds);
+  const input = new ForceField(built, variant).energy();
+  // OpenChemLib takes the arccosine of every bond angle's cosine without clamping it, so an exactly
+  // linear angle (CO2, an alkyne or nitrile built straight) can round past -1 and make the energy NaN,
+  // which stalls the minimiser. Moving each atom by about 0.001 Å bends such an angle by ~0.1°.
+  setPositions(built, breakSymmetry(coords, 1e-3));
   const ff = new ForceField(built, variant);
-  const e0 = ff.energy();
-  const chunk = explicit.atoms.length < 200 ? 25 : 10;
-  let done = 0;
-  let converged = false;
+  let energy = ff.energy();
+  const e0 = Number.isFinite(input) ? input : energy;
+  let stopCode = 0;
   let frames = 0;
-  while (done < maxSteps) {
+  // A lone atom has nothing to optimise. OpenChemLib's line search fails on its zero gradient
+  // (RDKit's reports convergence), so the minimiser is not run.
+  const runs = explicit.atoms.length > 1 ? descend(ff, maxSteps) : null;
+  while (runs) {
     await ctx.tick();
-    const steps = Math.min(chunk, maxSteps - done);
-    converged = ff.minimise(steps, 1e-4, 1e-7);
-    done += steps;
-    const fraction = converged ? 1 : Math.min(1, done / maxSteps);
+    const run = runs.next();
+    if (run.done) {
+      stopCode = run.value;
+      break;
+    }
+    if (run.value.code !== 0) continue;
+    energy = ff.energy(); // the run converged, so its positions are now the molecule's
     let data: Record<string, unknown> | undefined;
     if (options.stream !== false) {
       const frame = positions(built).slice(0, options.frameAtoms ?? explicit.atoms.length).map((p) => p.map(r5));
-      data = { frame, energy: r5(ff.energy()), unit: "kcal/mol", method: variant, step: done };
+      data = { frame, energy: r5(energy), unit: "kcal/mol", method: variant };
       frames += 1;
     }
-    ctx.progress(from + (to - from) * fraction, stage, `${variant}: step ${done}`, data);
-    if (converged) break;
+    const tolerance = run.value.tolerance;
+    const fraction = GRADIENT_TOLERANCES.filter((t) => t >= tolerance).length / GRADIENT_TOLERANCES.length;
+    ctx.progress(from + (to - from) * fraction, stage, `${variant}: gradient tolerance ${+tolerance.toPrecision(2)}`, data);
   }
   return {
-    method: variant, converged, iterations: done, energyInitial: e0, energyFinal: ff.energy(),
+    method: variant, converged: stopCode === 0, stopCode, energyInitial: e0, energyFinal: energy,
     durationMs: Math.round(performance.now() - started), frames, coords: positions(built),
   };
 }
@@ -556,7 +572,7 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
   const candidateOptimal = chemicallyClean && usable && !added.length && !embedded;
   const ffResult = await minimize(explicit, coords, ffName, ctx, { maxSteps: 5000, stage: "minimize", percentFrom: 25, percentTo: 70 });
   coords = ffResult.coords;
-  methods.push(methodEntry("minimize", { method: ffName }, ["steps", { count: ffResult.iterations, converged: ffResult.converged }]));
+  methods.push(methodEntry("minimize", { method: ffName }, ["convergence", { converged: ffResult.converged }]));
   const common = Math.min(startCoords.length, coords.length);
   const rmsd = embedded ? null : kabschRmsd(startCoords.slice(0, common), coords.slice(0, common));
   const energyChange = Math.abs(ffResult.energyFinal - ffResult.energyInitial);

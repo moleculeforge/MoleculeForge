@@ -1005,6 +1005,7 @@
       "status": "状態"
     },
     "details": {
+      "convergence": "{converged, select, true {収束} other {未収束}}",
       "corrections": "{count, plural, other {自動修正#件}}",
       "cycles": "{count, plural, other {#サイクル}}、{converged, select, true {収束} other {未収束}}",
       "desktopOnly": "スキップ：MoleculeForgeのデスクトップ版で利用可能",
@@ -1012,7 +1013,7 @@
       "skippedDft": "スキップ：このプラットフォームではPySCFを利用できないため、{forceField}の構造を維持",
       "skippedForceField": "スキップ：MMFF94とUFFのどちらにも原子タイプがないため、GFN2-xTBを直接使用",
       "skippedXtb": "スキップ：GFN2-xTBを利用できないか、H–Rnの範囲外の元素があります",
-      "steps": "{count, plural, other {#ステップ}}、{converged, select, true {収束} other {未収束}}"
+      "steps": "{converged, select, true {{count, plural, other {#ステップ}}以内に収束} other {{count, plural, other {#ステップ}}後も未収束}}"
     },
     "energy": {
       "potential": "{model}のポテンシャルエネルギー",
@@ -1166,6 +1167,7 @@
     "imaginaryFrequencies": "虚振動が見つかりました：この構造はGFN2-xTBレベルでは真の極小点ではありません。",
     "liteEngines": "MoleculeForge Liteでは、記述子、MMFF94による構造、分子の形状をこのデバイス上で計算します。GFN2-xTB、PM7、DFT、振動解析、分子動力学はデスクトップ版で実行します。",
     "mdGasPhase": "気相中の単一分子のダイナミクスです。平均値はカノニカルアンサンブルでの推定値で、不確かさはブロック平均法で求めています。",
+    "minimizeStalled": "勾配の許容値に達する前にエネルギー最小化が停滞しました（直線探索に失敗）。",
     "minimizeStepLimit": "{steps, plural, other {#ステップ}}で停止しました。勾配の許容値には達していません。",
     "pm7Failed": "PM7の生成熱を取得できません：{reason}",
     "xtbElements": "GFN2-xTBが扱えるのはHからRnまでです。タイトバインディング法による物性は計算していません。",

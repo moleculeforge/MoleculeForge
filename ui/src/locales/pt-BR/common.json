@@ -1005,6 +1005,7 @@
       "status": "Situação"
     },
     "details": {
+      "convergence": "{converged, select, true {convergiu} other {não convergiu}}",
       "corrections": "{count, plural, one {# correção automática} many {# de correções automáticas} other {# correções automáticas}}",
       "cycles": "{count, plural, one {# ciclo} many {# de ciclos} other {# ciclos}}, {converged, select, true {convergiu} other {não convergiu}}",
       "desktopOnly": "ignorado: disponível no aplicativo MoleculeForge para desktop",
@@ -1012,7 +1013,7 @@
       "skippedDft": "ignorado: o PySCF não está disponível nesta plataforma; a geometria do {forceField} foi mantida",
       "skippedForceField": "ignorado: não há tipos atômicos de MMFF94 nem de UFF; o GFN2-xTB foi usado diretamente",
       "skippedXtb": "ignorado: o GFN2-xTB não está disponível ou há um elemento fora do intervalo H–Rn",
-      "steps": "{count, plural, one {# passo} many {# de passos} other {# passos}}, {converged, select, true {convergiu} other {não convergiu}}"
+      "steps": "{converged, select, true {convergiu em até {count, plural, one {# passo} many {# de passos} other {# passos}}} other {não convergiu após {count, plural, one {# passo} many {# de passos} other {# passos}}}}"
     },
     "energy": {
       "potential": "energia potencial com {model}",
@@ -1166,6 +1167,7 @@
     "imaginaryFrequencies": "Foram encontradas frequências imaginárias: a estrutura não é um mínimo verdadeiro no nível GFN2-xTB.",
     "liteEngines": "O MoleculeForge Lite calcula descritores, uma geometria MMFF94 e a forma molecular neste dispositivo; GFN2-xTB, PM7, DFT, vibrações e dinâmica molecular são executados no aplicativo para desktop.",
     "mdGasPhase": "Dinâmica de uma única molécula em fase gasosa; as médias são estimativas no ensemble canônico, com incertezas obtidas por médias em blocos.",
+    "minimizeStalled": "A minimização estagnou antes de atingir a tolerância do gradiente (a busca linear falhou).",
     "minimizeStepLimit": "Interrompido após {steps, plural, one {# passo} many {# de passos} other {# passos}}, antes de atingir a tolerância do gradiente.",
     "pm7Failed": "Calor de formação PM7 indisponível: {reason}",
     "xtbElements": "O GFN2-xTB abrange apenas de H a Rn; as propriedades de tight-binding não foram calculadas.",

@@ -4,7 +4,7 @@ import type { RepairReport } from "@/ipc/schema";
 type Method = NonNullable<RepairReport["methods"]>[number];
 type Energy = NonNullable<RepairReport["residualEnergy"]>;
 
-const steps: Method = { stage: "minimize", method: "MMFF94s", details: "1234 steps, converged", detailsKey: "steps", detailsParams: { count: 1234, converged: true } };
+const steps: Method = { stage: "minimize", method: "MMFF94s", details: "converged within 1234 steps", detailsKey: "steps", detailsParams: { count: 1234, converged: true } };
 const xtb: Method = {
   stage: "refine", method: "GFN2-xTB (ANC optimiser, tight)", details: "1 cycle, not converged",
   methodKey: "xtbOpt", detailsKey: "cycles", detailsParams: { count: 1, converged: false },
@@ -21,18 +21,19 @@ describe("repair report text", () => {
     const i18n = await initI18n();
     const { energyMethod, methodDetails, methodName } = await import("@/features/canvas/repairText");
     await i18n.changeLanguage("en");
-    expect([methodName(steps), methodDetails(steps)]).toEqual(["MMFF94s", "1,234 steps, converged"]);
+    expect([methodName(steps), methodDetails(steps)]).toEqual(["MMFF94s", "converged within 1,234 steps"]);
     expect([methodName(xtb), methodDetails(xtb), energyMethod(energy)]).toEqual(["GFN2-xTB (ANC optimiser, tight)", "1 cycle, not converged", "GFN2-xTB total energy"]);
     await i18n.changeLanguage("de");
     expect([methodDetails(steps), methodName(xtb), methodDetails(xtb), energyMethod(energy)]).toEqual([
-      "1.234 Schritte, konvergiert", "GFN2-xTB (ANC-Optimierer, Stufe „tight“)", "1 Zyklus, nicht konvergiert", "Gesamtenergie mit GFN2-xTB",
+      "konvergiert innerhalb von 1.234 Schritten", "GFN2-xTB (ANC-Optimierer, Stufe „tight“)", "1 Zyklus, nicht konvergiert", "Gesamtenergie mit GFN2-xTB",
     ]);
     await i18n.changeLanguage("ru");
     expect([1, 3, 5].map((count) => methodDetails({ ...xtb, detailsParams: { count, converged: true } }))).toEqual([
       "1 цикл, сходимость достигнута", "3 цикла, сходимость достигнута", "5 циклов, сходимость достигнута",
     ]);
+    expect(methodDetails({ ...steps, detailsParams: { count: 5, converged: false } })).toBe("сходимость не достигнута за 5 шагов");
     await i18n.changeLanguage("ja");
-    expect([methodDetails(steps), energyMethod({ ...energy, kind: "potential", model: "MMFF94s" })]).toEqual(["1,234ステップ、収束", "MMFF94sのポテンシャルエネルギー"]);
+    expect([methodDetails(steps), energyMethod({ ...energy, kind: "potential", model: "MMFF94s" })]).toEqual(["1,234ステップ以内に収束", "MMFF94sのポテンシャルエネルギー"]);
     // A key this version does not know falls back to the engine's English.
     expect(methodName({ ...xtb, methodKey: "future" })).toBe(xtb.method);
     expect(methodDetails({ ...steps, detailsKey: "future" })).toBe(steps.details);

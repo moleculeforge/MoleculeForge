@@ -48,32 +48,88 @@ export type QcMethod = z.infer<typeof QcMethodSchema>;
 export type QcBasis = z.infer<typeof QcBasisSchema>;
 export type QcCatalog = z.infer<typeof QcCatalogSchema>;
 
+/**
+ * The values of each enumerated request member, by member name, as the engine's Literal types list them
+ * (compute/mfcompute/models.py; tests/unit/compute/test_qc_limits.py compares the two). The set-up's
+ * menus offer them in this order, and a set-up saved by another version keeps only these.
+ */
+export const QC_CHOICES = {
+  reference: ["auto", "restricted", "unrestricted", "restricted-open"],
+  grid: ["fine", "ultrafine", "superfine"],
+  scf: ["tight", "verytight"],
+  dispersion: ["none", "gd3", "gd3bj"],
+  solventModel: ["none", "pcm", "cpcm", "smd"],
+  type: ["energy", "opt", "ts", "irc", "scan"],
+  population: ["mulliken", "lowdin", "npa", "chelpg", "mk"],
+  convergence: ["loose", "normal", "tight", "verytight"],
+  direction: ["both", "forward", "backward"],
+  coordinate: ["distance", "angle", "dihedral", "xyz"],
+} as const;
+type Choice<K extends keyof typeof QC_CHOICES> = (typeof QC_CHOICES)[K][number];
+
+/** A number member's range; an `integer` member takes whole numbers only. */
+export interface QcLimit {
+  readonly min: number;
+  readonly max: number;
+  readonly integer?: boolean;
+}
+
+/**
+ * The set-up's number members and their ranges, by member name: what the engine accepts
+ * (compute/mfcompute/models.py; test_qc_limits.py tries both ends of each) or, where that is wider
+ * than makes sense, less. A scan's start and stop are in QC_SCAN_LIMITS.
+ */
+export const QC_LIMITS = {
+  charge: { min: -20, max: 20, integer: true },
+  multiplicity: { min: 1, max: 11, integer: true },
+  maxMemoryMb: { min: 256, max: 2_000_000, integer: true },
+  states: { min: 1, max: 100, integer: true },
+  maxSteps: { min: 1, max: 2000, integer: true },
+  maxPoints: { min: 1, max: 500, integer: true },
+  stepSize: { min: 0.01, max: 1 },
+  steps: { min: 1, max: 200, integer: true },
+  temperature: { min: 1, max: 10_000 },
+  pressure: { min: 0.001, max: 10_000 },
+  scale: { min: 0.5, max: 1.5 },
+} as const satisfies Record<string, QcLimit>;
+
+/** A scan's start and stop, by the kind of coordinate scanned (Å for a distance, which must be positive; degrees). */
+export const QC_SCAN_LIMITS = {
+  distance: { min: 0.01, max: 360 },
+  angle: { min: -360, max: 360 },
+  dihedral: { min: -360, max: 360 },
+} as const satisfies Record<Exclude<Choice<"coordinate">, "xyz">, QcLimit>;
+
+/** Whether `value` is a number `limit` allows. */
+export const withinLimit = (limit: QcLimit, value: number): boolean =>
+  Number.isFinite(value) && value >= limit.min && value <= limit.max && (!limit.integer || Number.isInteger(value));
+
 /** Requests, mirroring QcSettings / QcTask in compute/mfcompute/models.py. */
 export interface QcSettings {
   method: string;
   basis: string;
   charge: number;
   multiplicity: number;
-  reference: "auto" | "restricted" | "unrestricted" | "restricted-open";
-  grid: "fine" | "ultrafine" | "superfine";
-  scf: "tight" | "verytight";
-  dispersion: "none" | "gd3" | "gd3bj";
-  solventModel: "none" | "pcm" | "cpcm" | "smd";
+  reference: Choice<"reference">;
+  grid: Choice<"grid">;
+  scf: Choice<"scf">;
+  dispersion: Choice<"dispersion">;
+  solventModel: Choice<"solventModel">;
   solvent: string;
   frozenCore: boolean;
   stable: boolean;
   maxMemoryMb: number;
 }
 
-export type QcCoordinateType = "distance" | "angle" | "dihedral" | "xyz";
+export type QcCoordinateType = Choice<"coordinate">;
 export interface QcCoordinate {
   type: QcCoordinateType;
   /** 1-based atom numbers, as in Gaussian. */
   atoms: number[];
 }
 
-export type QcJobType = "energy" | "opt" | "ts" | "irc" | "scan";
-export type QcPopulation = "mulliken" | "lowdin" | "npa" | "chelpg" | "mk";
+export type QcJobType = Choice<"type">;
+export type QcPopulation = Choice<"population">;
 
 export interface QcTask {
   type: QcJobType;
@@ -83,8 +139,8 @@ export interface QcTask {
   excitedStates: { states: number; triplets: boolean; tda: boolean } | null;
   population: QcPopulation[];
   polarizability: boolean;
-  optimization: { convergence: "loose" | "normal" | "tight" | "verytight"; maxSteps: number; calcfc: boolean; frozen: QcCoordinate[] };
-  irc: { direction: "both" | "forward" | "backward"; maxPoints: number; stepSize: number };
+  optimization: { convergence: Choice<"convergence">; maxSteps: number; calcfc: boolean; frozen: QcCoordinate[] };
+  irc: { direction: Choice<"direction">; maxPoints: number; stepSize: number };
   scan: { coordinate: QcCoordinate; start: number; stop: number; steps: number } | null;
   thermo: { temperature: number; pressure: number; scale: number };
 }

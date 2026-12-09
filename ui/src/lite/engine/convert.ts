@@ -4,7 +4,7 @@
  * written by RDKit itself; XYZ and PDB are written here. Reading XYZ, PDB and InChI needs RDKit
  * functions the WebAssembly build does not include, so those stay in the desktop app.
  */
-import type { Atom, Bond, Molecule } from "@/ipc/schema";
+import { type Atom, type Bond, MAX_NAME_LENGTH, type Molecule } from "@/ipc/schema";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import * as OCL from "openchemlib";
 import { breakSymmetry, build, ForceField, hydrogenPositions, minimiseFully, positions, type Vec3 } from "./ocl";
@@ -202,7 +202,7 @@ export function fromRDKit(mol: RDMol, options: FromRDKitOptions = {}): Molecule 
     return { a, b: c, order, stereo };
   });
   const molecule: Molecule = {
-    id: options.id ?? newId(), name: options.name ?? "", formula: "", atoms, bonds, props: { ...(options.props ?? {}) },
+    id: options.id ?? newId(), name: moleculeName(options.name ?? ""), formula: "", atoms, bonds, props: { ...(options.props ?? {}) },
     meta: { smiles: "", inchi: "", inchikey: "", category: options.category ?? "", source: options.source ?? "user", created: nowIso(), stereo: "" },
   };
   return annotate(molecule, mol);
@@ -477,6 +477,17 @@ export function singleLine(text: string): string {
   // eslint-disable-next-line no-control-regex
   const flat = text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").split(/\s+/).filter(Boolean).join(" ");
   return flat.startsWith("$$$$") ? `_${flat}` : flat;
+}
+
+/**
+ * A molecule's name as kept: one line (singleLine) of at most MAX_NAME_LENGTH characters, a longer one
+ * cut short with "…". Same rule as the desktop's molecule_name (compute/mfcompute/models.py), which
+ * counts characters, not UTF-16 units.
+ */
+export function moleculeName(text: string): string {
+  const flat = singleLine(text);
+  const chars = Array.from(flat);
+  return chars.length <= MAX_NAME_LENGTH ? flat : `${chars.slice(0, MAX_NAME_LENGTH - 1).join("").trimEnd()}…`;
 }
 
 const DESKTOP_ONLY_FORMATS = new Set(["xyz", "pdb", "inchi"]);

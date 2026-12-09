@@ -31,7 +31,7 @@ import { Formula } from "@/design-system/formula";
 import { Badge, Button, IconButton, Kbd, Segmented, Switch, Tooltip, cx, inputClass } from "@/design-system/primitives";
 import { Quantity } from "@/design-system/quantity";
 import { api } from "@/ipc/api";
-import type { BondOrderT, Molecule, PropertyValue } from "@/ipc/schema";
+import { type BondOrderT, MAX_NAME_LENGTH, type Molecule, type PropertyValue } from "@/ipc/schema";
 import { centroidOf, rotateAtoms, translateAtoms } from "@/lib/build3d";
 import { ELEMENT_KEYS, QUICK_ELEMENTS, elementInk } from "@/lib/chemistry";
 import { nameInSentence } from "@/lib/i18n";
@@ -116,6 +116,41 @@ function GeometryEditor({ kind, atoms, value, unit }: { kind: GeometryKind; atom
         {t("inspector.set")}
       </Button>
     </form>
+  );
+}
+
+/**
+ * The molecule's name, renamed as one undoable step when the field is left or Enter is pressed (Escape
+ * puts the name back). The engines keep at most MAX_NAME_LENGTH characters.
+ */
+function NameField({ id, name }: { id: string; name: string }) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(name);
+  const cancelled = useRef(false);
+  // Undo, redo and opening another molecule change the name under the field.
+  useEffect(() => setDraft(name), [name]);
+  return (
+    <input
+      id={id}
+      className="mt-1 w-full rounded bg-transparent px-1 py-0.5 text-md font-semibold text-ink hover:bg-surface-2 focus:bg-surface-2 focus:outline-none"
+      placeholder={t("inspector.untitled")}
+      value={draft}
+      maxLength={MAX_NAME_LENGTH}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        else if (e.key === "Escape") {
+          cancelled.current = true;
+          setDraft(name);
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        if (cancelled.current) cancelled.current = false;
+        else if (draft !== name) useEditor.getState().rename(draft);
+      }}
+      data-testid="molecule-name"
+    />
   );
 }
 
@@ -589,14 +624,7 @@ export function CanvasView() {
             <label htmlFor="molecule-name" className="text-2xs font-semibold uppercase tracking-wide text-ink-3">
               {t("inspector.name")}
             </label>
-            <input
-              id="molecule-name"
-              className="mt-1 w-full rounded bg-transparent px-1 py-0.5 text-md font-semibold text-ink hover:bg-surface-2 focus:bg-surface-2 focus:outline-none"
-              placeholder={t("inspector.untitled")}
-              value={m.name}
-              onChange={(e) => useEditor.getState().preview({ ...doc, molecule: { ...m, name: e.target.value } })}
-              onBlur={(e) => useEditor.getState().rename(e.target.value)}
-            />
+            <NameField id="molecule-name" name={m.name} />
             <div className="mt-3 grid grid-cols-2 gap-3">
               <div>
                 <p className="text-2xs text-ink-3">{t("inspector.formula")}</p>

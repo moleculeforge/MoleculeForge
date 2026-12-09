@@ -105,6 +105,31 @@ test("the trial journey runs on the in-browser engine", async ({ page }) => {
   expect(foreign).toEqual([]);
 });
 
+test("the molecule's name is one undoable step and stays within what the engines keep", async ({ page }) => {
+  await start(page);
+  await drawWater(page);
+  await expect(page.getByTestId("formula")).toHaveText("H2O");
+  const name = page.getByTestId("molecule-name");
+  await name.fill("water");
+  await name.press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("· water"); // the title bar follows
+  // Escape puts the name back.
+  await name.fill("not this");
+  await name.press("Escape");
+  await expect(name).toHaveValue("water");
+  // One undo takes back the rename (and only the rename).
+  await page.keyboard.press("Control+z");
+  await expect(name).toHaveValue("");
+  await expect(page.getByTestId("formula")).toHaveText("H2O");
+  await page.keyboard.press("Control+y");
+  await expect(name).toHaveValue("water");
+  // A name longer than the engines keep cannot be typed.
+  await name.click();
+  await name.press("Control+a");
+  await page.keyboard.insertText("x".repeat(300));
+  await expect(name).toHaveValue("x".repeat(256));
+});
+
 test("library: 187 prebuilt molecules, sorting, and a saved molecule survives a reload", async ({ page }) => {
   await start(page);
   await page.keyboard.press("Control+3");

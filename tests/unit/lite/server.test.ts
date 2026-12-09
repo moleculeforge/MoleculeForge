@@ -10,7 +10,7 @@ import { z } from "zod";
 import { AiStatusSchema, CapabilitiesSchema, ElementSchema, LibraryItemSchema } from "@/ipc/api";
 import { MoleculeSchema, ProgressSchema, PropertyValueSchema, RepairReportSchema, SanitizeResultSchema, SimulationResultSchema, ValidationResultSchema, WedgeSchema, type Molecule } from "@/ipc/schema";
 import { setElements, type ElementsPayload } from "@/lite/engine/elements";
-import { singleLine, write as writeFormat } from "@/lite/engine/convert";
+import { moleculeName, singleLine, write as writeFormat } from "@/lite/engine/convert";
 import { DETAILS, METHOD_NAMES } from "@/lite/engine/geometry";
 import { Library } from "@/lite/engine/library";
 import { loadOCL } from "@/lite/engine/ocl";
@@ -304,7 +304,7 @@ describe("lite server: untrusted files (security review F-12, F-13)", () => {
     const cases: [string, string, Record<string, unknown>][] = [
       ["not JSON", "{molecules: [", { code: "IMPORT_NOT_JSON" }],
       ["no list", JSON.stringify({ molecules: 5 }), { code: "IMPORT_NO_MOLECULES" }],
-      ["oversized name", JSON.stringify([{ ...good, name: "x".repeat(300) }]), { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
+      ["name not text", JSON.stringify([{ ...good, name: ["not", "text"] }]), { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
       ["bad element", JSON.stringify([{ ...good, atoms: good.atoms.map((a, i) => (i === 0 ? { ...a, el: "<b>" } : a)) }]), { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
       ["bad charge", JSON.stringify([{ ...good, atoms: good.atoms.map((a, i) => (i === 0 ? { ...a, charge: 99 } : a)) }]), { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
       ["atoms not a list", JSON.stringify([{ ...good, atoms: { length: 3 } }]), { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
@@ -321,6 +321,23 @@ describe("lite server: untrusted files (security review F-12, F-13)", () => {
     }
     expect(await userCount()).toBe(before);
     expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+  });
+
+  it("cuts a long name short rather than refusing the molecule, as the desktop does", async () => {
+    const good = await uncommonAlcohol();
+    const imported = await call("library.import", { format: "json", data: JSON.stringify([{ ...good, name: "x".repeat(300) }]) });
+    const ids = (imported.result as { ids: string[] }).ids;
+    const stored = await call("library.load", { id: ids[0] });
+    expect((stored.result as { molecule: Molecule }).molecule.name).toBe(`${"x".repeat(255)}…`);
+    await call("library.delete", { id: ids[0] });
+    // A file's title line too (characters are counted, not UTF-16 units).
+    const title = "ก".repeat(150) + "😀".repeat(150);
+    const conv = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: `CCO ${title}`, embed3d: false });
+    const name = (conv.result as { molecules: Molecule[] }).molecules[0]!.name;
+    expect(Array.from(name)).toHaveLength(256);
+    expect(name).toBe(`${"ก".repeat(150)}${"😀".repeat(105)}…`);
+    expect(moleculeName("x".repeat(256))).toBe("x".repeat(256));
+    expect(moleculeName(`${"word ".repeat(100)}`)).toBe(`${"word ".repeat(51).trim()}…`);
   });
 
   it("refuses files with more molecules than the limit", async () => {

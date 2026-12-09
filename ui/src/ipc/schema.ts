@@ -44,6 +44,12 @@ export const WedgeSchema = z.object({
 });
 export type Wedge = z.infer<typeof WedgeSchema>;
 
+/**
+ * The longest molecule name the engines keep (MAX_NAME in compute/mfcompute/models.py): a longer one,
+ * such as an extended-XYZ comment line, is cut short with "…" rather than refused.
+ */
+export const MAX_NAME_LENGTH = 256;
+
 export const MoleculeSchema = z.object({
   id: z.string().min(1),
   name: z.string(),

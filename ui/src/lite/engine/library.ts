@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { BondSchema, type Molecule } from "@/ipc/schema";
 import { CATEGORIES, CATEGORY_IDS, categorize } from "./categorize";
-import { annotate, MAX_RECORDS, nowIso, parse, singleLine, toRDKitStrict, write } from "./convert";
+import { annotate, MAX_RECORDS, moleculeName, nowIso, parse, singleLine, toRDKitStrict, write } from "./convert";
 import { computeRDKit } from "./descriptors";
 import { layout2d, wedges as wedgesOf } from "./depict";
 import { CONFLICT, INVALID_PARAMS, NOT_FOUND, RpcFailure } from "./errors";
@@ -109,7 +109,8 @@ const ImportedMeta = z.object({
 const ImportedMolecule = z.object({
   // eslint-disable-next-line no-control-regex
   id: z.string().min(1).max(128).regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/, "control characters are not allowed"),
-  name: label(256),
+  // A longer name is cut short, as the desktop does (moleculeName).
+  name: z.string().default("").transform(moleculeName),
   formula: label(256),
   atoms: z.array(ImportedAtom).max(MAX_ATOMS),
   bonds: z.array(BondSchema).max(MAX_ATOMS * 4).default([]),

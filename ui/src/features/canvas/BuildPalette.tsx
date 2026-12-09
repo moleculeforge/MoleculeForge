@@ -12,6 +12,7 @@ import type { Molecule } from "@/ipc/schema";
 import { elementInk } from "@/lib/chemistry";
 import { bondSegments, bounds, labelled } from "@/lib/depict";
 import { fragmentAttachDirection, fragmentSketch, leavingHydrogenOf } from "@/lib/build3d";
+import { joinSentences, nameInSentence } from "@/lib/i18n";
 import type { Vec2 } from "@/lib/molecule";
 import { useEditor } from "@/state/editor";
 import { fragmentName } from "./build";
@@ -50,7 +51,7 @@ function FragmentDrawing({
   onPick?: (atom: number) => void;
   className?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const drawing = useMemo(() => {
     const sketch = fragmentSketch(f) ?? [];
     const molecule = heavyMolecule(f);
@@ -110,7 +111,7 @@ function FragmentDrawing({
                 r={0.42}
                 role="button"
                 tabIndex={0}
-                aria-label={t("build.attachBy", { n: i + 1, element: t(`elements:element.${a.el}`) })}
+                aria-label={t("build.attachBy", { n: i + 1, element: nameInSentence(t(`elements:element.${a.el}`), i18n.language) })}
                 aria-pressed={attach === i}
                 data-testid={`attach-atom-${i}`}
                 onClick={() => onPick?.(i)}
@@ -216,7 +217,7 @@ export function BuildPalette({ className, onClose, onChosen }: { className?: str
             className="h-28 w-full"
           />
           <p className="text-2xs leading-4 text-ink-3">
-            {fragmentAtom === null ? t("build.attachDefault") : t("build.attachChosen", { n: attach + 1 })} {t("build.attachHint")}
+            {joinSentences(fragmentAtom === null ? t("build.attachDefault") : t("build.attachChosen", { n: attach + 1 }), t("build.attachHint"))}
           </p>
           <p className="text-2xs leading-4 text-ink-3">{t("build.hint.fragment")}</p>
         </div>

@@ -433,6 +433,7 @@
       }
     },
     "hardware": "ทำงานบนอุปกรณ์นี้ด้วย WebAssembly · {cores} เธรด CPU",
+    "hardwareUnknown": "ทำงานบนอุปกรณ์นี้ด้วย WebAssembly",
     "methodDesktop": "{method} (แอปเดสก์ท็อป)",
     "offline": "โมเลกุลและผลลัพธ์อยู่บนอุปกรณ์นี้เท่านั้น",
     "update": {
@@ -1206,6 +1207,7 @@
     "stepsHint": "{ps} ps ที่ช่วงเวลา 1 fs",
     "structure": "โครงสร้าง",
     "temperature": "อุณหภูมิ",
+    "threads": "ใช้งาน {threads} เธรด",
     "title": "จำลอง"
   },
   "status": {
@@ -1215,6 +1217,7 @@
     "liteReady": "พร้อม · ทำงานบนอุปกรณ์นี้",
     "liteStarting": "กำลังโหลดระบบคำนวณ… {percent}%",
     "ready": "พร้อม · {device} · {cores} คอร์",
+    "readyDevice": "พร้อม · {device}",
     "starting": "กำลังเริ่มระบบคำนวณ…"
   },
   "tool": {

@@ -433,6 +433,7 @@
       }
     },
     "hardware": "通过 WebAssembly 在此设备上运行 · {cores} 个 CPU 线程",
+    "hardwareUnknown": "通过 WebAssembly 在此设备上运行",
     "methodDesktop": "{method}（桌面应用）",
     "offline": "分子和结果都保留在此设备上。",
     "update": {
@@ -1206,6 +1207,7 @@
     "stepsHint": "时间步长为 1 fs 时共 {ps} ps",
     "structure": "结构",
     "temperature": "温度",
+    "threads": "使用 {threads} 个线程",
     "title": "模拟"
   },
   "status": {
@@ -1215,6 +1217,7 @@
     "liteReady": "就绪 · 在此设备上运行",
     "liteStarting": "正在加载计算引擎… {percent}%",
     "ready": "就绪 · {device} · {cores} 个核心",
+    "readyDevice": "就绪 · {device}",
     "starting": "正在启动计算引擎…"
   },
   "tool": {

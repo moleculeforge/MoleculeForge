@@ -49,7 +49,9 @@ function SidecarStatus() {
     label = IS_LITE
       ? t("status.liteReady")
       : caps
-        ? t("status.ready", { device: caps.gpu.accelerated ? t("status.gpu") : t("status.cpu"), cores: caps.cpu.physicalCores ?? "?" })
+        ? caps.cpu.physicalCores
+          ? t("status.ready", { device: caps.gpu.accelerated ? t("status.gpu") : t("status.cpu"), cores: caps.cpu.physicalCores })
+          : t("status.readyDevice", { device: caps.gpu.accelerated ? t("status.gpu") : t("status.cpu") })
         : t("status.starting");
   } else if (sidecar === "starting" && IS_LITE) {
     label = t("status.liteStarting", { percent: Math.round(progress ?? 0) });

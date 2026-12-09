@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Badge, Button, Field, Segmented, Switch, cx, inputClass } from "@/design-system/primitives";
 import type { QcResult } from "@/ipc/qc";
 import { errorText } from "@/lib/errors";
-import { formatNumber } from "@/lib/i18n";
+import { formatNumber, formatNumberList } from "@/lib/i18n";
 import { useApp } from "@/state/app";
 import { useQuantum } from "@/state/quantum";
 import type { ViewerSurface } from "../canvas/Viewer3D";
@@ -215,7 +215,7 @@ function Summary({ result }: { result: QcResult }) {
             )}
             {frontier?.gapEv !== undefined && <Row label={t("quantum.result.gap")}>{`${n(frontier.gapEv, 3)} eV`}</Row>}
             {result.multipoles && (
-              <Row label={t("quantum.result.dipole")}>{`${n(result.multipoles.dipoleTotal, 4)} D (${result.multipoles.dipole.map((v) => n(v, 4)).join(", ")})`}</Row>
+              <Row label={t("quantum.result.dipole")}>{`${n(result.multipoles.dipoleTotal, 4)} D (${formatNumberList(result.multipoles.dipole.map((v) => n(v, 4)), i18n.language)})`}</Row>
             )}
             {result.polarizability && (
               <Row label={t("quantum.result.polarizability")}>{`${n(result.polarizability.isotropic, 3)} a.u. · ${n(result.polarizability.isotropicA3, 3)} Å³`}</Row>
@@ -492,7 +492,7 @@ function Vibrations({ result, onAnimate }: { result: QcResult; onAnimate: (d: nu
         ))}
       </Table>
       {vib.lowFrequencies && vib.lowFrequencies.length > 0 && (
-        <p className="text-2xs leading-4 text-ink-3">{t("quantum.lowFrequencies", { values: vib.lowFrequencies.map((v) => n(v, 2)).join(", ") })}</p>
+        <p className="text-2xs leading-4 text-ink-3">{t("quantum.lowFrequencies", { values: formatNumberList(vib.lowFrequencies.map((v) => n(v, 2)), i18n.language) })}</p>
       )}
     </div>
   );

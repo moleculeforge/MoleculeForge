@@ -1,7 +1,7 @@
 {
   "name": "moleculeforge",
   "private": true,
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "MoleculeForge: offline molecular design, validation and simulation suite",
   "license": "MIT",
   "packageManager": "pnpm@10.28.0",

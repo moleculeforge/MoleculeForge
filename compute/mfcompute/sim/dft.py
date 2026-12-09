@@ -24,7 +24,7 @@ from typing import Any
 from rdkit import Chem
 
 from ..jobs import JobContext
-from ..progress import say
+from ..progress import Param, ProgressCode, relayed, say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 FUNCTIONAL = "b3lyp"
@@ -85,7 +85,7 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
         mf.xc = FUNCTIONAL
         mf.conv_tol = 1e-9
         mf.max_cycle = 150
-        out.put(("progress", 10, "methodScf", {}))
+        _report(out, 10, "methodScf")
         energy = mf.kernel()
         if not mf.converged:
             mf = mf.newton()
@@ -116,8 +116,8 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
             for axis in range(3):
                 dips = []
                 for sign in (+1, -1):
-                    out.put(("progress", 40 + 25 * axis + (0 if sign > 0 else 12), "methodFiniteField",
-                             {"axis": "xyz"[axis], "sign": "+" if sign > 0 else "\u2212"}))
+                    _report(out, 40 + 25 * axis + (0 if sign > 0 else 12), "methodFiniteField",
+                            axis="xyz"[axis], sign="+" if sign > 0 else "\u2212")
                     mf_f = dft.RKS(mol) if payload["spin"] == 0 else dft.UKS(mol)
                     mf_f.xc = FUNCTIONAL
                     mf_f.conv_tol = 1e-10
@@ -131,6 +131,11 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
         out.put(("result", result))
     except Exception as exc:
         out.put(("error", f"{type(exc).__name__}: {exc}"))
+
+
+def _report(out: Any, percent: float, code: ProgressCode, **params: Param) -> None:
+    """Progress from a DFT worker (percent of its own span); the relay adds the method's name."""
+    out.put(("progress", percent, code, params))
 
 
 def _opt_worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - runs in a child process
@@ -196,8 +201,8 @@ def _run(target: Any, payload: dict[str, Any], ctx: JobContext, percent_from: fl
                 continue
             if kind == "progress":
                 pct, code, params = rest
-                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage, say(code, method=label, **params),
-                             force=True)
+                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage,
+                             relayed(code, {"method": label, **params}), force=True)
             elif kind == "frame":
                 coords, energy, step = rest
                 pct = min(95.0, 100.0 * step / max(1, payload.get("maxSteps", 60)) * 3)

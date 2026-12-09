@@ -96,6 +96,11 @@ describe("lite server: chemistry", () => {
     expect(angle).toBeGreaterThan(102);
     expect(angle).toBeLessThan(106);
     expect(r.progress.every((p) => ProgressSchema.safeParse(p).success)).toBe(true);
+    // Each step is said as a code the UI translates, with its English alongside.
+    const said = r.progress.map((p) => ProgressSchema.parse(p)).filter((p) => p.detail);
+    expect(said.map((p) => p.detail!.code)).toEqual(expect.arrayContaining(["detect", "perceive", "report", "repairDone"]));
+    expect(said[0]!.detail!.code).toBe("detect");
+    expect(said.at(-1)).toMatchObject({ message: "Repair complete", detail: { code: "repairDone", params: {} } });
     const md = await call("report.export", { report: r.result, format: "markdown", locale: "en", strings: {} });
     expect((md.result as { data: string }).data).toContain("# Repair report: water");
     // Each methods entry names its translation; the English is what the keys say.
@@ -215,6 +220,10 @@ describe("lite server: force-field minimisation", () => {
     const minimum = value(await minimise(start), "potentialEnergy");
     expect(await energyOf(relaxed)).toBeCloseTo(minimum, 2);
     expect(r.progress.filter((p) => (p["data"] as { frame?: unknown } | undefined)?.frame).length).toBeGreaterThan(0);
+    const tolerance = r.progress.map((p) => ProgressSchema.parse(p)).find((p) => p.detail?.code === "gradientTolerance");
+    const { method, tolerance: value_ } = tolerance!.detail!.params;
+    expect(method).toMatch(/^MMFF94s?$/);
+    expect(tolerance!.message).toBe(`${method}: gradient tolerance ${value_}`);
   });
 
   it("minimises exactly linear groups whatever their orientation", async () => {

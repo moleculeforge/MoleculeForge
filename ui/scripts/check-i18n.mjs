@@ -7,7 +7,8 @@
  *  4. a value family produced by the data or the compute sidecar has no translation
  *     (element names, categories, crystal structures, uses, notes, issue codes, fixes,
  *     library categories, pKa groups, property names, job stages, heat-map properties, simulation
- *     warnings, and the repair report's method names, details, energies and failure reasons);
+ *     warnings, progress details, and the repair report's method names, details, energies and
+ *     failure reasons);
  *  5. an issue/fix template uses a placeholder the sidecar does not send;
  *  6. JSX contains hard-coded user-facing English text;
  *  7. a plural lacks a form its language needs (Russian one/few/many/other, French one/many/other…),
@@ -290,6 +291,51 @@ for (const s of stagesIn(["ai/assistant.py"])) requireKey("common", `assistant.s
   }
   for (const key of Object.keys(catalog.en.common).filter((k) => k.startsWith("simWarning."))) {
     if (!raised.has(key.slice("simWarning.".length))) fail(`common:${key} is a warning neither engine raises`);
+  }
+}
+
+// Progress details: every code either engine sends (compute/mfcompute/progress.py, the Lite engine's
+// src/lite/engine/progress.ts) has a translation using only the parameters its English template is
+// sent with; a code both engines know has the same template in both; each code appears in its
+// engine's sources (tests/unit/compute/test_progress.py checks the Python call sites exactly); and
+// every translation belongs to a code.
+{
+  const sources = (dir, ext, skip) => {
+    const out = [];
+    const walk = (d) => {
+      for (const name of readdirSync(d)) {
+        const p = join(d, name);
+        if (statSync(p).isDirectory()) {
+          if (name !== "__pycache__") walk(p);
+        } else if (name.endsWith(ext) && name !== skip) out.push(readFileSync(p, "utf8"));
+      }
+    };
+    walk(dir);
+    return out.join("\n");
+  };
+  const tables = [
+    ["compute/mfcompute/progress.py", py("progress.py"), "TEXT: dict[ProgressCode, str] = {", sources(join(repo, "compute/mfcompute"), ".py", "progress.py")],
+    ["src/lite/engine/progress.ts", readFileSync(join(ui, "src/lite/engine/progress.ts"), "utf8"), "const TEXT = {", sources(join(ui, "src/lite/engine"), ".ts", "progress.ts")],
+  ];
+  const templates = new Map();
+  for (const [file, src, header, users] of tables) {
+    const start = src.indexOf(header);
+    const body = start < 0 ? "" : src.slice(start + header.length, src.indexOf("\n}", start));
+    const entries = [...body.matchAll(/^\s+"?(\w+)"?: "((?:[^"\\]|\\.)*)",?$/gm)];
+    if (!entries.length) fail(`${file}: progress table "${header}" not found (check-i18n.mjs needs updating)`);
+    for (const [, code, template] of entries) {
+      if (templates.has(code) && templates.get(code) !== template) fail(`progress code "${code}" has different English templates in the two engines`);
+      templates.set(code, template);
+      if (!users.includes(`"${code}"`)) fail(`${file}: progress code "${code}" is never sent`);
+      const key = `progress.${code}`;
+      requireKey("common", key, `progress detail in ${file}`);
+      if (!has("common", key)) continue;
+      const sent = placeholders(template);
+      for (const name of argNames(catalog.en.common[key], key)) if (!sent.has(name)) fail(`common:${key} uses {${name}}, which ${file} does not send`);
+    }
+  }
+  for (const key of Object.keys(catalog.en.common).filter((k) => k.startsWith("progress."))) {
+    if (!templates.has(key.slice("progress.".length))) fail(`common:${key} is a progress detail neither engine sends`);
   }
 }
 

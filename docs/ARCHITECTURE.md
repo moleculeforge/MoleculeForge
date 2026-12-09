@@ -47,13 +47,24 @@ runs the chemistry and simulation work.
 * **Sidecar.** `mfcompute/server.py` reads requests, validates parameters with strict pydantic
   models (unknown fields are rejected), and runs each method on one of three pools: interactive
   (fast queries), job (long computations) or AI. The transport field `jobId` routes progress
-  notifications (`{"method": "progress", "params": {jobId, percent, stage, message, data}}`) and
-  cancellation (`job.cancel`). Control requests are never registered as cancellable work. The
+  notifications (`{"method": "progress", "params": {jobId, percent, stage, message, detail?, data?}}`)
+  and cancellation (`job.cancel`). Control requests are never registered as cancellable work. The
   protocol reads and writes private duplicates of the real stdin and stdout. File descriptor 1 is
   redirected to stderr, so a library that prints cannot corrupt the stream, and file descriptor 0
   (with the standard input handle on Windows) becomes the null device, so neither a library nor a
   child process can read the request pipe. On Windows a read waiting on a synchronous pipe blocks
   every other use of it, so anything else touching the pipe would wait for the next request.
+* **Progress details.** A job says what it is doing as a code from `mfcompute/progress.py` with
+  its parameters (`detail: {code, params}`, such as `hessianDisplacement` with `done` and `total`)
+  and the same sentence in English as `message`, for logs. The UI shows the catalogue's
+  `progress.<code>` with those parameters (`ui/src/lib/progress.ts`), so numbers, units and word
+  order follow the interface language. A log line or frame carries no detail and keeps the last one
+  until the stage changes. The quantum worker and the DFT processes send their codes across the
+  process boundary as plain data, and the parent checks them against the table before relaying
+  them. The web edition sends the same codes from `ui/src/lite/engine/progress.ts`.
+  `check-i18n.mjs` fails if the two engines word a shared code differently, if a code is never
+  sent or has no translation, or if a translation uses a parameter its code does not send.
+  `tests/unit/compute/test_progress.py` checks the parameters at every Python call site.
 * **UI client.** `ui/src/ipc/client.ts` sends requests, validates every response with zod, supports
   per-call timeouts, and becomes ready either on the sidecar's `ready` notification or on the first
   successful `system.ping`. `ui/src/ipc/api.ts` is the typed method surface.

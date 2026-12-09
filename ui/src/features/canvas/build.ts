@@ -22,7 +22,6 @@ import {
   leavingHydrogenOf,
   placeAtom,
   placeFragment,
-  saturateAll,
   setAngle,
   setDihedral,
   setDistance,
@@ -180,6 +179,7 @@ export function previewGrowth(i: number, towards?: Vec3): { from: Vec3; to: Vec3
     const h = doc.molecule.atoms[anchor]!;
     const v: Vec3 = [atom.x - h.x, atom.y - h.y, atom.z - h.z];
     const n = Math.hypot(...v);
+    if (!(n > 1e-6)) return null; // a hydrogen on top of its holder (a broken file) points nowhere
     direction = [v[0] / n, v[1] / n, v[2] / n];
   } else {
     direction = sitesOf(doc, i, towards, tool === "bond" ? bondOrder : "single")[0]?.direction ?? null;
@@ -245,11 +245,4 @@ export function connectSelected(): void {
   const { doc, selection, bondOrder, autoH } = useEditor.getState();
   if (selection.atoms.length !== 2) return;
   apply(t("history.addBond"), connect(doc, selection.atoms[0]!, selection.atoms[1]!, bondOrder, autoH), true);
-}
-
-/** Give every atom exactly the hydrogens its valence needs (the explicit counterpart of +H). */
-export function saturateEverything(): void {
-  const doc = useEditor.getState().doc;
-  if (!doc.molecule.atoms.length) return;
-  apply(t("history.addHydrogens"), saturateAll(doc));
 }

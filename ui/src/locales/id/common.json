@@ -1005,6 +1005,7 @@
       "status": "Status"
     },
     "details": {
+      "convergence": "{converged, select, true {konvergen} other {tidak konvergen}}",
       "corrections": "{count, plural, other {# koreksi otomatis}}",
       "cycles": "{count, plural, other {# siklus}}, {converged, select, true {konvergen} other {tidak konvergen}}",
       "desktopOnly": "dilewati: tersedia di aplikasi desktop MoleculeForge",
@@ -1012,7 +1013,7 @@
       "skippedDft": "dilewati: PySCF tidak tersedia di platform ini; geometri {forceField} dipertahankan",
       "skippedForceField": "dilewati: tidak ada tipe atom MMFF94 atau UFF; GFN2-xTB langsung digunakan",
       "skippedXtb": "dilewati: GFN2-xTB tidak tersedia atau ada unsur di luar rentang H–Rn",
-      "steps": "{count, plural, other {# langkah}}, {converged, select, true {konvergen} other {tidak konvergen}}"
+      "steps": "{converged, select, true {konvergen dalam {count, plural, other {# langkah}}} other {tidak konvergen setelah {count, plural, other {# langkah}}}}"
     },
     "energy": {
       "potential": "energi potensial {model}",
@@ -1166,6 +1167,7 @@
     "imaginaryFrequencies": "Ditemukan frekuensi imajiner: struktur ini bukan minimum sejati pada tingkat GFN2-xTB.",
     "liteEngines": "MoleculeForge Lite menghitung deskriptor, geometri MMFF94, dan bentuk molekul di perangkat ini; GFN2-xTB, PM7, DFT, vibrasi, dan dinamika molekul berjalan di aplikasi desktop.",
     "mdGasPhase": "Dinamika satu molekul dalam fase gas; nilai rata-rata adalah perkiraan ansambel kanonik dengan ketidakpastian dari rata-rata blok.",
+    "minimizeStalled": "Minimisasi terhenti sebelum mencapai toleransi gradien (pencarian garis gagal).",
     "minimizeStepLimit": "Dihentikan setelah {steps, plural, other {# langkah}}, sebelum mencapai toleransi gradien.",
     "pm7Failed": "Kalor pembentukan PM7 tidak tersedia: {reason}",
     "xtbElements": "GFN2-xTB hanya mencakup H sampai Rn; sifat tight-binding tidak dihitung.",

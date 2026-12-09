@@ -1005,6 +1005,7 @@
       "status": "Trạng thái"
     },
     "details": {
+      "convergence": "{converged, select, true {đã hội tụ} other {chưa hội tụ}}",
       "corrections": "{count, plural, other {# lần sửa tự động}}",
       "cycles": "{count, plural, other {# chu kỳ}}, {converged, select, true {đã hội tụ} other {chưa hội tụ}}",
       "desktopOnly": "đã bỏ qua: có trong ứng dụng MoleculeForge cho máy tính",
@@ -1012,7 +1013,7 @@
       "skippedDft": "đã bỏ qua: PySCF không khả dụng trên nền tảng này; giữ nguyên cấu trúc hình học từ {forceField}",
       "skippedForceField": "đã bỏ qua: không có kiểu nguyên tử MMFF94 hay UFF; dùng trực tiếp GFN2-xTB",
       "skippedXtb": "đã bỏ qua: GFN2-xTB không khả dụng hoặc có nguyên tố nằm ngoài khoảng H–Rn",
-      "steps": "{count, plural, other {# bước}}, {converged, select, true {đã hội tụ} other {chưa hội tụ}}"
+      "steps": "{converged, select, true {đã hội tụ trong vòng {count, plural, other {# bước}}} other {chưa hội tụ sau {count, plural, other {# bước}}}}"
     },
     "energy": {
       "potential": "thế năng theo {model}",
@@ -1166,6 +1167,7 @@
     "imaginaryFrequencies": "Phát hiện tần số ảo: cấu trúc không phải là cực tiểu thực sự ở mức GFN2-xTB.",
     "liteEngines": "MoleculeForge Lite tính các thông số mô tả, hình học MMFF94 và hình dạng phân tử ngay trên thiết bị này; GFN2-xTB, PM7, DFT, dao động và động lực học phân tử chạy trong ứng dụng máy tính.",
     "mdGasPhase": "Động lực học của một phân tử đơn lẻ ở pha khí; các giá trị trung bình là ước tính trong tập hợp chính tắc, với độ bất định tính bằng phương pháp trung bình khối.",
+    "minimizeStalled": "Quá trình tối thiểu hóa bị đình trệ trước khi đạt ngưỡng dung sai gradient (bước tìm kiếm theo đường thất bại).",
     "minimizeStepLimit": "Đã dừng sau {steps, plural, other {# bước}}, trước khi đạt ngưỡng dung sai gradient.",
     "pm7Failed": "Không có nhiệt tạo thành PM7: {reason}",
     "xtbElements": "GFN2-xTB chỉ hỗ trợ các nguyên tố từ H đến Rn; chưa tính các tính chất bằng phương pháp liên kết chặt.",

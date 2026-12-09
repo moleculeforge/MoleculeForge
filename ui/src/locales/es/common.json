@@ -1005,6 +1005,7 @@
       "status": "Estado"
     },
     "details": {
+      "convergence": "{converged, select, true {convergido} other {no convergido}}",
       "corrections": "{count, plural, one {# corrección automática} many {# de correcciones automáticas} other {# correcciones automáticas}}",
       "cycles": "{count, plural, one {# ciclo} many {# de ciclos} other {# ciclos}}, {converged, select, true {convergido} other {no convergido}}",
       "desktopOnly": "omitido: disponible en la aplicación de escritorio de MoleculeForge",
@@ -1012,7 +1013,7 @@
       "skippedDft": "omitido: PySCF no está disponible en esta plataforma; se conservó la geometría de {forceField}",
       "skippedForceField": "omitido: no hay tipos de átomo de MMFF94 ni de UFF; se usó GFN2-xTB directamente",
       "skippedXtb": "omitido: GFN2-xTB no está disponible o hay un elemento fuera del intervalo H–Rn",
-      "steps": "{count, plural, one {# paso} many {# de pasos} other {# pasos}}, {converged, select, true {convergido} other {no convergido}}"
+      "steps": "{converged, select, true {convergido en {count, plural, one {# paso} many {# de pasos} other {# pasos}} como máximo} other {no convergido tras {count, plural, one {# paso} many {# de pasos} other {# pasos}}}}"
     },
     "energy": {
       "potential": "energía potencial con {model}",
@@ -1166,6 +1167,7 @@
     "imaginaryFrequencies": "Se encontraron frecuencias imaginarias: la estructura no es un mínimo verdadero al nivel GFN2-xTB.",
     "liteEngines": "MoleculeForge Lite calcula en este dispositivo los descriptores, una geometría MMFF94 y la forma; GFN2-xTB, PM7, DFT, las vibraciones y la dinámica molecular se ejecutan en la aplicación de escritorio.",
     "mdGasPhase": "Dinámica de una sola molécula en fase gaseosa; los promedios son estimaciones en el colectivo canónico, con incertidumbres obtenidas por promedios de bloques.",
+    "minimizeStalled": "La minimización se estancó antes de alcanzar la tolerancia del gradiente (falló la búsqueda lineal).",
     "minimizeStepLimit": "Se detuvo tras {steps, plural, one {# paso} many {# de pasos} other {# pasos}} sin alcanzar la tolerancia del gradiente.",
     "pm7Failed": "Calor de formación PM7 no disponible: {reason}",
     "xtbElements": "GFN2-xTB solo cubre de H a Rn; no se calcularon las propiedades de enlace fuerte.",

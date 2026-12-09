@@ -68,7 +68,8 @@ def _outcome(converged: bool) -> str:
 DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {
     "corrections": lambda p: _count(p["count"], "automatic correction"),
     "seed": lambda p: f"random seed {p['seed']}",
-    "steps": lambda p: f"{_count(p['count'], 'step')}, {_outcome(p['converged'])}",
+    # Steps are counted in whole chunks (forcefield.minimize), so a converged count is an upper bound.
+    "steps": lambda p: f"converged within {_count(p['count'], 'step')}" if p["converged"] else f"not converged after {_count(p['count'], 'step')}",
     "cycles": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}",
     "skippedXtb": lambda p: "skipped: GFN2-xTB is unavailable or an element lies outside H–Rn",
     "skippedForceField": lambda p: "skipped: no MMFF94 or UFF atom types; GFN2-xTB used directly",

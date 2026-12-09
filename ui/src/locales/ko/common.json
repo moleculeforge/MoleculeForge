@@ -1005,6 +1005,7 @@
       "status": "상태"
     },
     "details": {
+      "convergence": "{converged, select, true {수렴함} other {수렴하지 않음}}",
       "corrections": "{count, plural, other {자동 수정 #건}}",
       "cycles": "{count, plural, other {#사이클}}, {converged, select, true {수렴함} other {수렴하지 않음}}",
       "desktopOnly": "건너뜀: MoleculeForge 데스크톱 앱에서 사용할 수 있음",
@@ -1012,7 +1013,7 @@
       "skippedDft": "건너뜀: 이 플랫폼에서는 PySCF를 사용할 수 없어 {forceField} 구조를 유지함",
       "skippedForceField": "건너뜀: MMFF94 또는 UFF 원자 유형이 없어 GFN2-xTB를 바로 사용함",
       "skippedXtb": "건너뜀: GFN2-xTB를 사용할 수 없거나 H–Rn 범위 밖의 원소가 있음",
-      "steps": "{count, plural, other {#단계}}, {converged, select, true {수렴함} other {수렴하지 않음}}"
+      "steps": "{converged, select, true {{count, plural, other {#단계}} 이내에 수렴함} other {{count, plural, other {#단계}} 후에도 수렴하지 않음}}"
     },
     "energy": {
       "potential": "{model} 퍼텐셜 에너지",
@@ -1166,6 +1167,7 @@
     "imaginaryFrequencies": "허수 진동수가 발견되었습니다. 이 구조는 GFN2-xTB 수준에서 진정한 극소점이 아닙니다.",
     "liteEngines": "MoleculeForge Lite는 이 기기에서 기술자, MMFF94 구조, 분자 모양을 계산합니다. GFN2-xTB, PM7, DFT, 진동 분석, 분자 동역학은 데스크톱 앱에서 실행됩니다.",
     "mdGasPhase": "기체상 단일 분자 동역학입니다. 평균값은 정준 앙상블 추정치이며, 불확도는 블록 평균으로 구했습니다.",
+    "minimizeStalled": "에너지 최소화가 기울기 허용 오차에 도달하기 전에 정체되었습니다(선 탐색 실패).",
     "minimizeStepLimit": "기울기 허용 오차에 도달하기 전에 {steps, plural, other {#단계}}에서 중지했습니다.",
     "pm7Failed": "PM7 생성열을 구할 수 없음: {reason}",
     "xtbElements": "GFN2-xTB는 H부터 Rn까지만 지원합니다. 강결합 물성은 계산하지 않았습니다.",

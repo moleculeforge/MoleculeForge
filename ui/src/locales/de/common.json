@@ -1005,6 +1005,7 @@
       "status": "Status"
     },
     "details": {
+      "convergence": "{converged, select, true {konvergiert} other {nicht konvergiert}}",
       "corrections": "{count, plural, one {# automatische Korrektur} other {# automatische Korrekturen}}",
       "cycles": "{count, plural, one {# Zyklus} other {# Zyklen}}, {converged, select, true {konvergiert} other {nicht konvergiert}}",
       "desktopOnly": "übersprungen: in der Desktop-App von MoleculeForge verfügbar",
@@ -1012,7 +1013,7 @@
       "skippedDft": "übersprungen: PySCF ist auf dieser Plattform nicht verfügbar; die {forceField}-Geometrie wurde beibehalten",
       "skippedForceField": "übersprungen: keine MMFF94- oder UFF-Atomtypen; GFN2-xTB direkt verwendet",
       "skippedXtb": "übersprungen: GFN2-xTB ist nicht verfügbar oder ein Element liegt außerhalb von H–Rn",
-      "steps": "{count, plural, one {# Schritt} other {# Schritte}}, {converged, select, true {konvergiert} other {nicht konvergiert}}"
+      "steps": "{converged, select, true {konvergiert innerhalb von {count, plural, one {# Schritt} other {# Schritten}}} other {nach {count, plural, one {# Schritt} other {# Schritten}} nicht konvergiert}}"
     },
     "energy": {
       "potential": "potenzielle Energie mit {model}",
@@ -1166,6 +1167,7 @@
     "imaginaryFrequencies": "Imaginäre Frequenzen gefunden: Die Struktur ist auf GFN2-xTB-Niveau kein echtes Minimum.",
     "liteEngines": "MoleculeForge Lite berechnet auf diesem Gerät Deskriptoren, eine MMFF94-Geometrie und die Molekülform; GFN2-xTB, PM7, DFT, Schwingungen und Molekulardynamik laufen in der Desktop-App.",
     "mdGasPhase": "Dynamik eines einzelnen Moleküls in der Gasphase; die Mittelwerte sind Schätzungen im kanonischen Ensemble mit Unsicherheiten aus Blockmittelung.",
+    "minimizeStalled": "Die Minimierung stagnierte vor Erreichen der Gradiententoleranz (Liniensuche fehlgeschlagen).",
     "minimizeStepLimit": "Nach {steps, plural, one {# Schritt} other {# Schritten}} gestoppt, bevor die Gradiententoleranz erreicht war.",
     "pm7Failed": "PM7-Bildungsenthalpie nicht verfügbar: {reason}",
     "xtbElements": "GFN2-xTB deckt nur H bis Rn ab; Tight-Binding-Eigenschaften wurden nicht berechnet.",

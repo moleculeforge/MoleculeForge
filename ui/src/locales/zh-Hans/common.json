@@ -1005,6 +1005,7 @@
       "status": "状态"
     },
     "details": {
+      "convergence": "{converged, select, true {已收敛} other {未收敛}}",
       "corrections": "{count, plural, other {自动修正 # 处}}",
       "cycles": "{count, plural, other {# 个循环}}，{converged, select, true {已收敛} other {未收敛}}",
       "desktopOnly": "已跳过：此功能在 MoleculeForge 桌面应用中提供",
@@ -1012,7 +1013,7 @@
       "skippedDft": "已跳过：此平台不支持 PySCF；保留 {forceField} 优化的几何结构",
       "skippedForceField": "已跳过：没有对应的 MMFF94 或 UFF 原子类型；直接使用 GFN2-xTB",
       "skippedXtb": "已跳过：GFN2-xTB 不可用，或有元素超出 H–Rn 范围",
-      "steps": "{count, plural, other {# 步}}，{converged, select, true {已收敛} other {未收敛}}"
+      "steps": "{converged, select, true {在 {count, plural, other {# 步}}内收敛} other {{count, plural, other {# 步}}后仍未收敛}}"
     },
     "energy": {
       "potential": "{model} 势能",
@@ -1166,6 +1167,7 @@
     "imaginaryFrequencies": "发现虚频：在 GFN2-xTB 水平下，该结构不是真正的极小点。",
     "liteEngines": "MoleculeForge Lite 在此设备上计算描述符、MMFF94 几何结构和分子形状；GFN2-xTB、PM7、DFT、振动分析和分子动力学在桌面应用中运行。",
     "mdGasPhase": "气相单分子动力学；平均值为正则系综估计值，不确定度由分块平均得出。",
+    "minimizeStalled": "能量最小化在达到梯度收敛阈值前停滞（线搜索失败）。",
     "minimizeStepLimit": "在 {steps, plural, other {# 步}}后停止，尚未达到梯度收敛阈值。",
     "pm7Failed": "无法获得 PM7 生成热：{reason}",
     "xtbElements": "GFN2-xTB 仅支持 H 至 Rn 的元素；未计算紧束缚性质。",

@@ -139,7 +139,8 @@ def test_repair_methods_name_their_translations() -> None:
     assert {k: en["reason"][k] for k in geometry.REASONS} == geometry.REASONS
     assert set(geometry.DETAILS) <= set(en["details"])
     # The same words as the catalogue's ICU messages formatted with these values.
-    assert geometry.DETAILS["steps"]({"count": 1, "converged": True}) == "1 step, converged"
+    assert geometry.DETAILS["steps"]({"count": 1, "converged": True}) == "converged within 1 step"
+    assert geometry.DETAILS["steps"]({"count": 5000, "converged": False}) == "not converged after 5000 steps"
     assert geometry.DETAILS["cycles"]({"count": 12, "converged": False}) == "12 cycles, not converged"
     assert geometry.DETAILS["corrections"]({"count": 0}) == "0 automatic corrections"
     assert geometry.DETAILS["skippedDft"]({"forceField": "MMFF94s"}) == en["details"]["skippedDft"].replace("{forceField}", "MMFF94s")

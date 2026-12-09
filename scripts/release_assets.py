@@ -5,8 +5,9 @@ GitHub refuses release files of 2 GiB or more, and the macOS and Linux installer
 language model. ``split`` therefore copies small installers as they are and cuts larger ones into
 numbered parts (``<name>.part1``, ``<name>.part2``, ...) that are joined back byte for byte before
 installing; it also records each installer's size and SHA-256 in ``<platform>.json``. ``notes``
-reads those records and writes the release page: what to download for each computer, how to join
-parts, how to open an installer that is not code-signed, and ``SHA256SUMS.txt``.
+reads those records and writes the release page: what changed (the version's entry in CHANGELOG.md),
+what to download for each computer, how to join parts, how to open an installer that is not
+code-signed, and ``SHA256SUMS.txt``.
 
     python3 scripts/release_assets.py split --platform linux-x64 --out dist-release FILE...
     python3 scripts/release_assets.py notes --tag v1.0.0 --repo owner/name --meta-dir meta \\
@@ -107,6 +108,27 @@ def pages_url(repo: str) -> str:
     return f"https://{owner.lower()}.github.io/{name}/"
 
 
+def changes(changelog: Path, version: str) -> list[str]:
+    """The lines of the changelog's entry for this version (its "## <version>" section, without the
+    heading), or none. Its "###" headings sit under the notes' "## What's new"."""
+    if not changelog.is_file():
+        return []
+    entry: list[str] = []
+    inside = False
+    for line in changelog.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            if inside:
+                break
+            inside = line[3:].strip() == version
+        elif inside:
+            entry.append(line)
+    while entry and not entry[0].strip():
+        entry.pop(0)
+    while entry and not entry[-1].strip():
+        entry.pop()
+    return entry
+
+
 def notes(opts: argparse.Namespace) -> int:
     metas = {}
     for path in sorted(opts.meta_dir.rglob("*.json")):
@@ -118,9 +140,12 @@ def notes(opts: argparse.Namespace) -> int:
     lines = [f"MoleculeForge {version}: build, validate and simulate molecules on your own computer. "
              "Everything, including the AI assistant, runs offline once installed.", "",
              f"Try it first: **MoleculeForge Lite**, the free trial, runs [in your browser]({web}) and on Android "
-             "(the `.apk` below). See *MoleculeForge Lite* at the end for what it includes.", "",
-             "## Download", "", "Pick the row for your device.", "",
-             "| Device | Download | Size |", "|---|---|---|"]
+             "(the `.apk` below). See *MoleculeForge Lite* at the end for what it includes.", ""]
+    news = changes(opts.changelog, version)
+    if news:
+        lines += [f"## What's new in {version}", "", *news, ""]
+    lines += ["## Download", "", "Pick the row for your device.", "",
+              "| Device | Download | Size |", "|---|---|---|"]
     sums = []
     split_any = []
     for key, label in PLATFORMS:
@@ -230,6 +255,8 @@ def main() -> int:
     p_notes.add_argument("--sums", type=Path)
     p_notes.add_argument("--run-url")
     p_notes.add_argument("--pages-url", help="the web trial's address (default: the repository's GitHub Pages site)")
+    p_notes.add_argument("--changelog", type=Path, default=Path(__file__).resolve().parents[1] / "CHANGELOG.md",
+                         help="where the version's entry is read from (default: the repository's CHANGELOG.md)")
     opts = parser.parse_args()
     return split(opts) if opts.command == "split" else notes(opts)
 

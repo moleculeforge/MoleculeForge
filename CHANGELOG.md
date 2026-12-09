@@ -1,0 +1,69 @@
+# Changes
+
+What changed in each version of MoleculeForge, newest first. A release's notes on GitHub repeat the
+entry for its version (`scripts/release_assets.py`).
+
+## 2.0.0
+
+### New
+
+* **Quantum workspace** (**Quantum**, Ctrl+5): Gaussian-style calculations on the molecule you are
+  building. Hartree–Fock, 40 density functionals, MP2, CISD, CCSD and CCSD(T); energies,
+  optimisations, transition states, reaction paths (IRC) and relaxed scans; frequencies with IR and
+  Raman intensities, thermochemistry, NMR shielding and shifts, UV-Vis spectra (TD-DFT),
+  polarisabilities, atomic charges, orbitals and electrostatic-potential surfaces. Every setting
+  follows Gaussian 16's defaults: on 28 reference calculations with the same method and basis set,
+  the energies agree with Gaussian 16's to within 1 × 10⁻⁵ hartree (largest difference
+  8.4 × 10⁻⁶; see the validation report). A calculation can be saved as a Gaussian input file, and
+  Gaussian output files can be opened.
+* **A 3D-first builder.** The canvas opens in 3D: click to place and grow atoms with VSEPR
+  geometry, attach rings, groups and biomolecular fragments from the build palette, type exact
+  distances, angles and dihedrals, and move atoms with one undoable drag. **Symmetry** finds the
+  point group and makes a structure exactly symmetric. The 2D sketch is still there and follows
+  every 3D edit.
+* **The manual** (F1 or Ctrl+6, and a help button on each screen): the user guide, how
+  MoleculeForge and its science work, the quantum-chemistry reference, the validation report and the
+  architecture, with equations and search.
+* **12 languages:** Bahasa Indonesia, Deutsch, English, Español, Français, Português (Brasil),
+  Tiếng Việt, Русский, ไทย, 日本語, 简体中文 and 한국어, with each language's number formats,
+  plural forms and line breaking. PDF reports print every one of them, and the assistant answers in
+  the language you choose.
+
+### Improved
+
+* Every engine's results, warnings, progress details and error messages appear in your language.
+* Frequencies computed at a geometry that is not a stationary point are flagged.
+* DFT and the Quantum workspace are in the Windows installers too.
+* Animations follow the system's reduced-motion setting.
+
+### Fixed
+
+* The web edition's force-field minimisation often returned the input geometry; it now converges
+  on any drawing.
+* The assistant declined some ordinary questions ("What makes sarin so toxic?", bomb calorimeters,
+  castor oil) and misread numbers such as "3,657" when checking them against the tools' results.
+* Undoing a rename did not bring the old name back.
+* A file whose title is longer than 256 characters could not be opened; the name is now shortened.
+* A molecule's name could add links, images or HTML to an exported Markdown report.
+* The desktop library's JSON import did not check the molecules it read.
+
+### Known limits
+
+* The Quantum workspace has no QM/MM (ONIOM), periodic systems or NBO analysis beyond natural
+  population charges, takes structures of up to 500 atoms, and is slower than Gaussian on large
+  molecules.
+* The translations into the ten new languages have not yet been reviewed by native speakers, and
+  the manual is in English in every language.
+* PDF reports in Chinese, Japanese and Korean use the PDF reader's own fonts for those scripts,
+  which are not embedded in the file.
+
+## 1.0.1
+
+* The Windows installer writes half as many files and is packed with zlib instead of LZMA; on
+  GitHub's Windows machines it installs in 28–39 seconds instead of 112–169.
+* serde_json 1.0.157 in the desktop app, which fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+* A release is published only from a tag that names the version the code states.
+
+## 1.0.0
+
+The first release (2026-12-07).

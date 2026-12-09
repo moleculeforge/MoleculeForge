@@ -17,7 +17,11 @@ with no network access at runtime, in 12 languages.
 * **For users:** see [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 * **For developers:** see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [BUILD_LOG.md](BUILD_LOG.md).
 * **Scientific validation:** see [docs/VALIDATION_REPORT.md](docs/VALIDATION_REPORT.md).
+* **What changed in each version:** see [CHANGELOG.md](CHANGELOG.md).
 * **Licences:** MoleculeForge is MIT-licensed. Bundled third-party components keep their own licences; see [LICENSES/THIRD_PARTY_NOTICES.md](LICENSES/THIRD_PARTY_NOTICES.md).
+  One of them, geomeTRIC (the Quantum workspace's geometry optimiser), adds to its BSD licence a
+  condition that it may not be included in datasets for training AI or machine-learning models;
+  whoever redistributes the installers passes that condition on.
 
 ## Install
 

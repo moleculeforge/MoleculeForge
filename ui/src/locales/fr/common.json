@@ -432,7 +432,8 @@
         "title": "La chimie quantique est dans l'application de bureau"
       }
     },
-    "hardware": "S'exécute sur cet appareil avec WebAssembly · {cores} threads processeur",
+    "hardware": "S'exécute sur cet appareil avec WebAssembly · {cores, plural, one {# thread processeur} many {# de threads processeur} other {# threads processeur}}",
+    "hardwareUnknown": "S'exécute sur cet appareil avec WebAssembly",
     "methodDesktop": "{method} (application de bureau)",
     "offline": "Les molécules et les résultats restent sur cet appareil.",
     "update": {
@@ -1206,6 +1207,7 @@
     "stepsHint": "{ps} ps avec un pas de temps de 1 fs",
     "structure": "Structure",
     "temperature": "Température",
+    "threads": "Threads utilisés : {threads}",
     "title": "Simuler"
   },
   "status": {
@@ -1215,6 +1217,7 @@
     "liteReady": "Prêt · s'exécute sur cet appareil",
     "liteStarting": "Chargement du moteur de calcul… {percent} %",
     "ready": "Prêt · {device} · cœurs : {cores}",
+    "readyDevice": "Prêt · {device}",
     "starting": "Démarrage du moteur de calcul…"
   },
   "tool": {

@@ -432,7 +432,8 @@
         "title": "A química quântica está no aplicativo para desktop"
       }
     },
-    "hardware": "Executado neste dispositivo com WebAssembly · {cores} threads de CPU",
+    "hardware": "Executado neste dispositivo com WebAssembly · {cores, plural, one {# thread de CPU} many {# de threads de CPU} other {# threads de CPU}}",
+    "hardwareUnknown": "Executado neste dispositivo com WebAssembly",
     "methodDesktop": "{method} (aplicativo para desktop)",
     "offline": "As moléculas e os resultados ficam neste dispositivo.",
     "update": {
@@ -1206,6 +1207,7 @@
     "stepsHint": "{ps} ps com passo de tempo de 1 fs",
     "structure": "Estrutura",
     "temperature": "Temperatura",
+    "threads": "Threads em uso: {threads}",
     "title": "Simular"
   },
   "status": {
@@ -1215,6 +1217,7 @@
     "liteReady": "Pronto · executando neste dispositivo",
     "liteStarting": "Carregando o mecanismo de cálculo… {percent}%",
     "ready": "Pronto · {device} · núcleos: {cores}",
+    "readyDevice": "Pronto · {device}",
     "starting": "Iniciando o mecanismo de cálculo…"
   },
   "tool": {

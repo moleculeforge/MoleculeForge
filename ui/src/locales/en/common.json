@@ -432,7 +432,8 @@
         "title": "Quantum chemistry is in the desktop app"
       }
     },
-    "hardware": "Runs on this device with WebAssembly · {cores} CPU threads",
+    "hardware": "Runs on this device with WebAssembly · {cores, plural, one {# CPU thread} other {# CPU threads}}",
+    "hardwareUnknown": "Runs on this device with WebAssembly",
     "methodDesktop": "{method} (desktop app)",
     "offline": "Molecules and results stay on this device.",
     "update": {
@@ -1146,7 +1147,7 @@
     "auto": "Automatic",
     "chooseReceptor": "Choose a receptor…",
     "converged": "Converged",
-    "cpu": "{cores} cores · {threads} threads in use",
+    "cpu": "{cores, plural, one {# core} other {# cores}} · {threads, plural, one {# thread} other {# threads}} in use",
     "emptyBody": "Draw or open a molecule in Build, then come back here.",
     "emptyTitle": "Nothing to simulate yet",
     "exported": "Saved {name}",
@@ -1206,6 +1207,7 @@
     "stepsHint": "{ps} ps at a 1 fs time step",
     "structure": "Structure",
     "temperature": "Temperature",
+    "threads": "{threads, plural, one {# thread} other {# threads}} in use",
     "title": "Simulate"
   },
   "status": {
@@ -1214,7 +1216,8 @@
     "gpu": "GPU",
     "liteReady": "Ready · runs on this device",
     "liteStarting": "Loading the compute engine… {percent}%",
-    "ready": "Ready · {device} · {cores} cores",
+    "ready": "Ready · {device} · {cores, plural, one {# core} other {# cores}}",
+    "readyDevice": "Ready · {device}",
     "starting": "Starting the compute engine…"
   },
   "tool": {

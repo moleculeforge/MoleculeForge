@@ -433,6 +433,7 @@
       }
     },
     "hardware": "Работает на этом устройстве через WebAssembly · потоков ЦП: {cores}",
+    "hardwareUnknown": "Работает на этом устройстве через WebAssembly",
     "methodDesktop": "{method} (настольное приложение)",
     "offline": "Молекулы и результаты остаются на этом устройстве.",
     "update": {
@@ -1206,6 +1207,7 @@
     "stepsHint": "{ps} пс при шаге 1 фс",
     "structure": "Структура",
     "temperature": "Температура",
+    "threads": "Используется потоков: {threads}",
     "title": "Моделирование"
   },
   "status": {
@@ -1215,6 +1217,7 @@
     "liteReady": "Готово · работает на этом устройстве",
     "liteStarting": "Загрузка вычислительного модуля… {percent} %",
     "ready": "Готово · {device} · ядер: {cores}",
+    "readyDevice": "Готово · {device}",
     "starting": "Запуск вычислительного модуля…"
   },
   "tool": {

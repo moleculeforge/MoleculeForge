@@ -12,6 +12,7 @@ import type { Molecule, PropertyValue, SimulationResult } from "@/ipc/schema";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { saveFile } from "@/lib/files";
+import { formatNumber } from "@/lib/i18n";
 import { withCoordinates, formulaOf } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
@@ -84,7 +85,7 @@ function RuleCard({ title, pv }: { title: string; pv?: PropertyValue }) {
 }
 
 export function SimulateView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const doc = useEditor((s) => s.doc);
   const capabilities = useApp((s) => s.capabilities);
   const pushToast = useApp((s) => s.pushToast);
@@ -235,7 +236,7 @@ export function SimulateView() {
             <Field label={t("simulate.temperature")} htmlFor="md-t" hint="K">
               <input id="md-t" type="number" min={10} max={2000} className={inputClass} value={temperature} onChange={(e) => setTemperature(Number(e.target.value))} />
             </Field>
-            <Field label={t("simulate.steps")} htmlFor="md-steps" hint={t("simulate.stepsHint", { ps: steps / 1000 })}>
+            <Field label={t("simulate.steps")} htmlFor="md-steps" hint={t("simulate.stepsHint", { ps: formatNumber(steps / 1000, i18n.language, 3) })}>
               <input id="md-steps" type="number" min={1000} max={1000000} step={1000} className={inputClass} value={steps} onChange={(e) => setSteps(Number(e.target.value))} />
             </Field>
           </div>
@@ -270,10 +271,16 @@ export function SimulateView() {
         <div className="mt-auto space-y-1 rounded bg-surface-2/70 p-3 text-2xs text-ink-3 hairline">
           <p className="flex items-center gap-1.5 font-medium text-ink-2"><Cpu className="size-3.5" />{t("simulate.hardware")}</p>
           {IS_LITE ? (
-            <p>{t("lite.hardware", { cores: capabilities?.cpu.logicalCores ?? "?" })}</p>
+            <p>{capabilities?.cpu.logicalCores ? t("lite.hardware", { cores: capabilities.cpu.logicalCores }) : t("lite.hardwareUnknown")}</p>
           ) : (
             <>
-              <p>{capabilities ? t("simulate.cpu", { cores: capabilities.cpu.physicalCores ?? "?", threads: capabilities.selected.threads }) : "…"}</p>
+              <p>
+                {capabilities
+                  ? capabilities.cpu.physicalCores
+                    ? t("simulate.cpu", { cores: capabilities.cpu.physicalCores, threads: capabilities.selected.threads })
+                    : t("simulate.threads", { threads: capabilities.selected.threads })
+                  : "…"}
+              </p>
               <p>{capabilities ? t("simulate.gpu", { platform: capabilities.selected.openmmPlatform ?? "CPU", llm: capabilities.selected.llmOffload.toUpperCase() }) : ""}</p>
             </>
           )}
@@ -492,7 +499,7 @@ export function SimulateView() {
           </div>
           <div className="space-y-4 xl:sticky xl:top-5 xl:self-start">
             <Panel className="overflow-hidden">
-              <PanelHeader title={running ? t("simulate.live") : t("simulate.structure")} subtitle={mode !== null && freq ? t("results.animatingMode", { freq: freq[mode]?.toFixed(1) }) : undefined} />
+              <PanelHeader title={running ? t("simulate.live") : t("simulate.structure")} subtitle={mode !== null && freq?.[mode] !== undefined ? t("results.animatingMode", { freq: formatNumber(freq[mode], i18n.language, 1, true) }) : undefined} />
               <Viewer3D className="h-[380px] max-md:h-[300px]" molecule={shown} vibration={vibration} testId="sim-viewer" fitKey={`${shown.id}:${shown.atoms.length}`} />
             </Panel>
           </div>

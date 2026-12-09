@@ -433,6 +433,7 @@
       }
     },
     "hardware": "このデバイス上でWebAssemblyにより動作 · CPUスレッド数：{cores}",
+    "hardwareUnknown": "このデバイス上でWebAssemblyにより動作",
     "methodDesktop": "{method}（デスクトップ版）",
     "offline": "分子と計算結果はこのデバイス内にとどまります。",
     "update": {
@@ -1206,6 +1207,7 @@
     "stepsHint": "時間刻み1 fsで{ps} ps",
     "structure": "構造",
     "temperature": "温度",
+    "threads": "使用中のスレッド数：{threads}",
     "title": "シミュレーション"
   },
   "status": {
@@ -1215,6 +1217,7 @@
     "liteReady": "準備完了 · このデバイス上で動作",
     "liteStarting": "計算エンジンを読み込んでいます…{percent}%",
     "ready": "準備完了 · {device} · コア数：{cores}",
+    "readyDevice": "準備完了 · {device}",
     "starting": "計算エンジンを起動しています…"
   },
   "tool": {

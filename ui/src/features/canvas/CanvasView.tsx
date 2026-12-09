@@ -34,6 +34,7 @@ import { api } from "@/ipc/api";
 import type { BondOrderT, Molecule, PropertyValue } from "@/ipc/schema";
 import { centroidOf, rotateAtoms, translateAtoms } from "@/lib/build3d";
 import { ELEMENT_KEYS, QUICK_ELEMENTS, elementInk } from "@/lib/chemistry";
+import { nameInSentence } from "@/lib/i18n";
 import { angle, type Doc, dihedral, distance, formulaOf, type Vec3 } from "@/lib/molecule";
 import { readPreference, writePreference } from "@/lib/preferences";
 import { useIsPhone } from "@/lib/useMedia";
@@ -132,7 +133,7 @@ function RingIcon({ sides, aromatic }: { sides: number; aromatic?: boolean }) {
 }
 
 export function CanvasView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const doc = useEditor((s) => s.doc);
   const tool = useEditor((s) => s.tool);
   const element = useEditor((s) => s.element);
@@ -349,7 +350,7 @@ export function CanvasView() {
   const chosenFragment = tool === "fragment" && fragmentKey ? fragment3D(fragmentKey) : undefined;
   const hint =
     tool === "atom"
-      ? t("build.hint.atom", { element: t(`elements:element.${element}`) })
+      ? t("build.hint.atom", { element: nameInSentence(t(`elements:element.${element}`), i18n.language) })
       : tool === "fragment"
         ? chosenFragment
           ? t("build.hint.fragment", { name: fragmentName(chosenFragment) })

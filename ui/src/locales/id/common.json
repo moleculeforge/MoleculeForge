@@ -433,6 +433,7 @@
       }
     },
     "hardware": "Berjalan di perangkat ini dengan WebAssembly · {cores} utas CPU",
+    "hardwareUnknown": "Berjalan di perangkat ini dengan WebAssembly",
     "methodDesktop": "{method} (aplikasi desktop)",
     "offline": "Molekul dan hasil tetap berada di perangkat ini.",
     "update": {
@@ -1206,6 +1207,7 @@
     "stepsHint": "{ps} ps dengan langkah waktu 1 fs",
     "structure": "Struktur",
     "temperature": "Suhu",
+    "threads": "{threads} utas digunakan",
     "title": "Simulasi"
   },
   "status": {
@@ -1215,6 +1217,7 @@
     "liteReady": "Siap · berjalan di perangkat ini",
     "liteStarting": "Memuat mesin komputasi… {percent}%",
     "ready": "Siap · {device} · {cores} inti",
+    "readyDevice": "Siap · {device}",
     "starting": "Memulai mesin komputasi…"
   },
   "tool": {

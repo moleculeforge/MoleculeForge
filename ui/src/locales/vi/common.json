@@ -433,6 +433,7 @@
       }
     },
     "hardware": "Chạy trên thiết bị này bằng WebAssembly · {cores} luồng CPU",
+    "hardwareUnknown": "Chạy trên thiết bị này bằng WebAssembly",
     "methodDesktop": "{method} (ứng dụng máy tính)",
     "offline": "Phân tử và kết quả được giữ trên thiết bị này.",
     "update": {
@@ -1206,6 +1207,7 @@
     "stepsHint": "{ps} ps với bước thời gian 1 fs",
     "structure": "Cấu trúc",
     "temperature": "Nhiệt độ",
+    "threads": "Đang dùng {threads} luồng",
     "title": "Mô phỏng"
   },
   "status": {
@@ -1215,6 +1217,7 @@
     "liteReady": "Sẵn sàng · chạy trên thiết bị này",
     "liteStarting": "Đang tải bộ tính toán… {percent}%",
     "ready": "Sẵn sàng · {device} · {cores} nhân",
+    "readyDevice": "Sẵn sàng · {device}",
     "starting": "Đang khởi động bộ tính toán…"
   },
   "tool": {

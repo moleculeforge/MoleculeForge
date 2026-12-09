@@ -140,3 +140,39 @@ export function formatNumber(value: number, lng: string, maximumFractionDigits =
   }
   return new Intl.NumberFormat(lng, { maximumFractionDigits, minimumFractionDigits: fixed ? maximumFractionDigits : 0 }).format(value);
 }
+
+/**
+ * Already formatted numbers as a list. Where the decimal mark is a comma, a comma between the
+ * numbers would be ambiguous ("0,12, 0,34"), so those languages separate them with semicolons.
+ */
+export function formatNumberList(values: string[], lng: string): string {
+  let decimal = ".";
+  try {
+    decimal = new Intl.NumberFormat(lng).formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ".";
+  } catch {
+    // An unknown language tag: keep the English separator.
+  }
+  return values.join(decimal === "," ? "; " : ", ");
+}
+
+/**
+ * An element name used as a word inside a sentence ("Click empty space to place carbon").
+ * Element names are common nouns: lower case in running text in every interface language except
+ * German, which capitalises every noun. Scripts without letter case (Thai, CJK) are unchanged.
+ */
+export function nameInSentence(name: string, lng: string): string {
+  if (lng.split("-")[0] === "de") return name;
+  try {
+    return name.toLocaleLowerCase(lng);
+  } catch {
+    return name.toLowerCase();
+  }
+}
+
+/**
+ * Translated sentences shown as one paragraph: a space between them, except after a full-width
+ * full stop, exclamation or question mark (Chinese and Japanese leave no space after 。！？).
+ */
+export function joinSentences(...sentences: string[]): string {
+  return sentences.filter(Boolean).reduce((text, s) => (!text ? s : /[。！？]$/.test(text) ? text + s : `${text} ${s}`), "");
+}

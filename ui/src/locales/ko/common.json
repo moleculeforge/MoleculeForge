@@ -433,6 +433,7 @@
       }
     },
     "hardware": "WebAssembly로 이 기기에서 실행 · CPU 스레드 {cores}개",
+    "hardwareUnknown": "WebAssembly로 이 기기에서 실행",
     "methodDesktop": "{method}(데스크톱 앱)",
     "offline": "분자와 결과는 이 기기에만 저장됩니다.",
     "update": {
@@ -1206,6 +1207,7 @@
     "stepsHint": "시간 간격 1 fs 기준 {ps} ps",
     "structure": "구조",
     "temperature": "온도",
+    "threads": "사용 중인 스레드 {threads}개",
     "title": "시뮬레이션"
   },
   "status": {
@@ -1215,6 +1217,7 @@
     "liteReady": "준비됨 · 이 기기에서 실행",
     "liteStarting": "계산 엔진 불러오는 중… {percent}%",
     "ready": "준비됨 · {device} · 코어 {cores}개",
+    "readyDevice": "준비됨 · {device}",
     "starting": "계산 엔진 시작하는 중…"
   },
   "tool": {

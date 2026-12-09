@@ -432,7 +432,8 @@
         "title": "Quantenchemie gibt es in der Desktop-App"
       }
     },
-    "hardware": "Läuft auf diesem Gerät mit WebAssembly · {cores} CPU-Threads",
+    "hardware": "Läuft auf diesem Gerät mit WebAssembly · {cores, plural, one {# CPU-Thread} other {# CPU-Threads}}",
+    "hardwareUnknown": "Läuft auf diesem Gerät mit WebAssembly",
     "methodDesktop": "{method} (Desktop-App)",
     "offline": "Moleküle und Ergebnisse bleiben auf diesem Gerät.",
     "update": {
@@ -1206,6 +1207,7 @@
     "stepsHint": "{ps} ps bei einem Zeitschritt von 1 fs",
     "structure": "Struktur",
     "temperature": "Temperatur",
+    "threads": "Genutzte Threads: {threads}",
     "title": "Simulieren"
   },
   "status": {
@@ -1215,6 +1217,7 @@
     "liteReady": "Bereit · läuft auf diesem Gerät",
     "liteStarting": "Rechen-Engine wird geladen… {percent} %",
     "ready": "Bereit · {device} · Kerne: {cores}",
+    "readyDevice": "Bereit · {device}",
     "starting": "Rechen-Engine wird gestartet…"
   },
   "tool": {

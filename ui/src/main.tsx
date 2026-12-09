@@ -1,4 +1,5 @@
 import "@/design-system/global.css";
+import { MotionConfig } from "framer-motion";
 import i18next from "i18next";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -37,7 +38,10 @@ async function bootstrap(): Promise<void> {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <ErrorBoundary area="app">
-        <App />
+        {/* Slides and springs stand still when the system asks for reduced motion; fades remain. */}
+        <MotionConfig reducedMotion="user">
+          <App />
+        </MotionConfig>
       </ErrorBoundary>
     </StrictMode>,
   );

@@ -16,6 +16,7 @@ from rdkit.Chem import AllChem, rdMolDescriptors
 from ..chem import convert
 from ..jobs import JobContext
 from ..models import MdParams
+from ..progress import say
 from . import forcefield, openmm_mmff
 from .notes import single
 
@@ -101,7 +102,7 @@ def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
     properties = {key: {"value": val["value"], "unit": val["unit"], "method": f"{ff} Langevin MD ({engine})",
                         **({"uncertainty": val["uncertainty"]} if val.get("uncertainty") is not None else {})}
                   for key, val in summary.items() if key != "timeSeries"}
-    ctx.progress(100, "done", "Dynamics complete", force=True)
+    ctx.progress(100, "done", say("mdDone"), force=True)
     return {
         "jobId": ctx.job_id,
         "method": "Langevin molecular dynamics",
@@ -153,7 +154,7 @@ def _run_openmm(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.nda
         rgs.append(_rg(pos, masses))
         if report % stride == 0:
             frames.append(np.round(pos, 4).tolist())
-            ctx.progress(100 * done / params.steps, "md", f"{times[-1]:.2f} ps", {"frame": frames[-1], "timePs": times[-1],
+            ctx.progress(100 * done / params.steps, "md", say("mdTime", time=round(times[-1], 2)), {"frame": frames[-1], "timePs": times[-1],
                                                                               "temperature": round(temps[-1], 1), "energy": round(pe, 3)})
         report += 1
     final = np.asarray(context.getState(getPositions=True).getPositions(asNumpy=True).value_in_unit(unit.angstrom))
@@ -204,7 +205,7 @@ def _run_uff(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.ndarra
             rgs.append(_rg(x, masses))
             if report % stride == 0:
                 frames.append(np.round(x, 4).tolist())
-                ctx.progress(100 * step / params.steps, "md", f"{times[-1]:.2f} ps", {"frame": frames[-1], "timePs": times[-1],
+                ctx.progress(100 * step / params.steps, "md", say("mdTime", time=round(times[-1], 2)), {"frame": frames[-1], "timePs": times[-1],
                                                                                  "temperature": round(temps[-1], 1), "energy": round(pe, 3)})
             report += 1
     return frames, times, epot, ekin, temps, rgs, x, None

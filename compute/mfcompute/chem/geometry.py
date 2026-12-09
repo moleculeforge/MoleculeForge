@@ -26,6 +26,7 @@ from rdkit.Chem import AllChem
 from .. import capabilities
 from ..jobs import JobContext
 from ..models import Molecule
+from ..progress import say
 from ..rpc import RpcError
 from ..sim import dft, forcefield, xtb
 from . import convert, reference, validate
@@ -332,7 +333,7 @@ def geometry_tables(mol: Chem.Mol) -> dict[str, Any]:
 def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext) -> dict[str, Any]:
     started = time.perf_counter()
     methods: list[dict[str, Any]] = []
-    ctx.progress(2, "detect", "Checking valence, charges and aromaticity", force=True)
+    ctx.progress(2, "detect", say("detect"), force=True)
     initial_issues, _ = validate.detect(molecule)
     fix = validate.validate(molecule, [], [], True)
     fixed: Molecule = fix["molecule"]
@@ -349,7 +350,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     methods.append(_method("sanitize", name="sanitize", details=("corrections", {"count": len(fix["fixes"])})))
     atom_map = {old: new for old, new in enumerate(fix["atomMap"]) if new >= 0}
 
-    ctx.progress(8, "perceive", "Perceiving hybridisation and VSEPR geometry", force=True)
+    ctx.progress(8, "perceive", say("perceive"), force=True)
     rd = convert.to_rdkit(fixed)
     before_measure: dict[str, list[dict[str, Any]]] = {"bonds": [], "angles": [], "dihedrals": []}
     if molecule.atoms and not any(i.code in ("SELF_BOND", "DUPLICATE_BOND", "UNKNOWN_ELEMENT") for i in initial_issues):
@@ -397,7 +398,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     start_coords = rd_h.GetConformer().GetPositions().copy()
     embedded = False
     if not (usable and not added) and (not usable or not rd_h.GetConformer().Is3D()):
-        ctx.progress(15, "embed", "Generating 3D coordinates (ETKDGv3)", force=True)
+        ctx.progress(15, "embed", say("embed", method="ETKDGv3"), force=True)
         rd_h = convert.embed_3d(rd_h, keep_existing=False)
         embedded = True
         added = list(range(n_before, rd_h.GetNumAtoms()))
@@ -464,7 +465,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         kept = molecule.meta.stereo if not fix["fixes"] else ""
         final_molecule = final_molecule.model_copy(update={"meta": final_molecule.meta.model_copy(update={"stereo": kept})})
         rd_report = rd_h
-    ctx.progress(97, "report", "Writing repair report", force=True)
+    ctx.progress(97, "report", say("report"), force=True)
     after_measure = measure(rd_report)
     changes = {"bonds": [], "angles": [], "dihedrals": [], "bondsTotal": 0, "anglesTotal": 0, "dihedralsTotal": 0}
     if not already_optimal and before_measure["bonds"]:
@@ -510,7 +511,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         "atomMap": fix["atomMap"],
         "durationMs": int((time.perf_counter() - started) * 1000),
     }
-    ctx.progress(100, "done", "Repair complete", force=True)
+    ctx.progress(100, "done", say("repairDone"), force=True)
     return report
 
 

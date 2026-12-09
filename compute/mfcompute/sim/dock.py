@@ -21,6 +21,7 @@ from .. import capabilities, paths
 from ..chem import convert
 from ..jobs import JobContext, run_process
 from ..models import DockParams
+from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, ENGINE_UNAVAILABLE, RpcError
 from .notes import single
 
@@ -114,7 +115,7 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
     exe = paths.executable("vina", "vina")
     if exe is None:
         raise RpcError(ENGINE_UNAVAILABLE, "AutoDock Vina is not bundled on this platform", {"engine": "vina"})
-    ctx.progress(3, "prepare", "Preparing receptor and ligand", force=True)
+    ctx.progress(3, "prepare", say("dockPrepare"), force=True)
     rec = _prepared(params.receptor, "receptor")
     lig = _prepared(params.ligand, "ligand")
     rec_pos = rec.GetConformer().GetPositions()
@@ -136,7 +137,7 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
         def on_line(line: str) -> None:
             nonlocal stars
             stars += line.count("*")
-            ctx.progress(5 + min(85, stars * 85 / 51), "dock", "Searching poses (Monte Carlo + BFGS)")
+            ctx.progress(5 + min(85, stars * 85 / 51), "dock", say("dockSearch"))
 
         code, output = run_process(ctx, args, cwd=str(work), env=capabilities.engine_env("vina"), timeout=3600, on_line=on_line)
         modes = _parse_modes(output)
@@ -145,7 +146,7 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
         out_text = (work / "out.pdbqt").read_text(encoding="utf-8")
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    ctx.progress(92, "analyse", "Analysing interactions", force=True)
+    ctx.progress(92, "analyse", say("dockAnalyse"), force=True)
     from meeko import PDBQTMolecule, RDKitMolCreate
 
     docked = RDKitMolCreate.from_pdbqt_mol(PDBQTMolecule(out_text, skip_typing=True))[0]
@@ -166,7 +167,7 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
     }
     if inter is not None:
         properties["interactionEnergy"] = inter
-    ctx.progress(100, "done", "Docking complete", force=True)
+    ctx.progress(100, "done", say("dockDone"), force=True)
     pose_coords = [np.round(conf.GetPositions(), 4).tolist() for conf in docked.GetConformers()]
     return {
         "jobId": ctx.job_id,

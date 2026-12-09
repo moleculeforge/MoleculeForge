@@ -31,6 +31,7 @@ from ..chem import convert, descriptors
 from ..data import elements
 from ..jobs import JobContext
 from ..models import MdParams, PropertiesParams
+from ..progress import say
 from ..rpc import RpcError
 from . import dft, forcefield, md, mopac, thermo, xtb
 from .notes import Notes, single
@@ -93,7 +94,7 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     notes = Notes()
     failed_steps: list[str] = []
     methods_used: list[str] = []
-    ctx.progress(1, "prepare", "Preparing structure", force=True)
+    ctx.progress(1, "prepare", say("prepare"), force=True)
     mol = convert.to_rdkit(params.molecule)
     mol = convert.embed_3d(mol) if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D() else Chem.AddHs(mol, addCoords=True)
     inchikey = convert.annotate(params.molecule).meta.inchikey
@@ -108,7 +109,7 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
             served = single("cached")
             cached["warnings"] = [*cached.get("warnings", []), *served["warnings"]]
             cached["warningCodes"] = [*cached.get("warningCodes", []), *served["warningCodes"]]
-            ctx.progress(100, "done", "Loaded cached result", force=True)
+            ctx.progress(100, "done", say("cached"), force=True)
             result_cached: dict[str, Any] = cached
             return result_cached
 
@@ -118,11 +119,11 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     n_heavy = mol.GetNumHeavyAtoms()
     multiplicity = sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms()) + 1
 
-    ctx.progress(4, "descriptors", "Cheminformatics descriptors")
+    ctx.progress(4, "descriptors", say("descriptors"))
     props.update(descriptors.compute_rdkit(mol))
     methods_used.append("RDKit descriptors")
 
-    ctx.progress(8, "forcefield", "Force-field optimisation")
+    ctx.progress(8, "forcefield", say("forcefield"))
     ff_name = forcefield.choose_force_field(mol)
     ff_res = forcefield.minimize(mol, ff_name, ctx, max_steps=4000, stream=True, stage="forcefield", percent_from=8, percent_to=20)
     props["potentialEnergy"] = _pv(round(ff_res.energy_final, 4), "kcal/mol", f"{ff_name} (RDKit)")
@@ -216,11 +217,11 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     elif limits["dft"] and n_heavy > limits["dft"]:
         notes.add("dftSizeLimit", heavy=n_heavy, level=params.level, limit=limits["dft"])
 
-    ctx.progress(93, "surface", "Surface area, volume and shape")
+    ctx.progress(93, "surface", say("surface"))
     props.update(_surface_and_shape(mol))
 
     if params.md:
-        ctx.progress(94, "md", "Molecular dynamics (10 ps, 300 K)")
+        ctx.progress(94, "md", say("propertiesMd", ps=10, kelvin=300))
         geometry = convert.from_rdkit(mol, mol_id=params.molecule.id, name=params.molecule.name)
         md_res = md.run(MdParams(molecule=geometry, steps=10_000, reportEvery=100, jobId=None), ctx)
         for k, v in md_res["properties"].items():
@@ -251,5 +252,5 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
             conn.execute("INSERT OR REPLACE INTO results VALUES (?, ?, ?)",
                          (key, time.time(), json.dumps(result, default=lambda o: o.model_dump(mode="json") if hasattr(o, "model_dump") else str(o))))
             conn.commit()
-    ctx.progress(100, "done", "Properties complete", force=True)
+    ctx.progress(100, "done", say("propertiesDone"), force=True)
     return result

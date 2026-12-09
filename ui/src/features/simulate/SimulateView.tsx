@@ -8,12 +8,13 @@ import { Badge, Button, EmptyState, Field, Panel, PanelHeader, ProgressBar, Segm
 import { Quantity } from "@/design-system/quantity";
 import { api, type LibraryItem } from "@/ipc/api";
 import { RpcError } from "@/ipc/client";
-import type { Molecule, PropertyValue, SimulationResult } from "@/ipc/schema";
+import type { Molecule, Progress, PropertyValue, SimulationResult } from "@/ipc/schema";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { saveFile } from "@/lib/files";
 import { formatNumber } from "@/lib/i18n";
 import { withCoordinates, formulaOf } from "@/lib/molecule";
+import { advance, progressText, type RunningJob } from "@/lib/progress";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { DesktopOnly } from "../../app/LiteNotice";
@@ -97,7 +98,7 @@ export function SimulateView() {
   const [steps, setSteps] = useState(10000);
   const [receptorId, setReceptorId] = useState<string>("");
   const [library, setLibrary] = useState<LibraryItem[]>([]);
-  const [running, setRunning] = useState<{ percent: number; stage: string; message: string } | null>(null);
+  const [running, setRunning] = useState<RunningJob | null>(null);
   const [controller, setController] = useState<AbortController | null>(null);
   const [result, setResult] = useState<SimulationResult | null>(null);
   const [preview, setPreview] = useState<Molecule | null>(null);
@@ -118,8 +119,8 @@ export function SimulateView() {
     setResult(null);
     setMode(null);
     let streamBase: Molecule | null = null;
-    const onProgress = (p: { percent: number; stage: string; message: string; data?: Record<string, unknown> }) => {
-      setRunning({ percent: p.percent, stage: p.stage, message: p.message });
+    const onProgress = (p: Progress) => {
+      setRunning((prev) => advance(prev, p));
       const frame = p.data?.frame;
       if (Array.isArray(frame)) {
         streamBase ??= molecule;
@@ -258,7 +259,7 @@ export function SimulateView() {
               <span className="font-mono text-ink-3">{Math.round(running.percent)}%</span>
             </div>
             <ProgressBar value={running.percent} label={t("simulate.progress")} />
-            <p className="truncate text-2xs text-ink-3">{running.message}</p>
+            <p className="truncate text-2xs text-ink-3" data-testid="sim-progress-detail">{progressText(running)}</p>
             <Button variant="secondary" icon={<Square className="size-3.5" />} onClick={() => controller?.abort()} className="w-full">
               {t("action.cancel")}
             </Button>

@@ -16,6 +16,7 @@ from .. import paths
 from ..chem import convert
 from ..jobs import JobContext
 from ..models import LibraryExportParams, LibraryImportParams, LibraryListParams, LibrarySaveParams, Molecule
+from ..progress import say
 from ..rpc import CONFLICT, NOT_FOUND, RpcError
 from .categorize import CATEGORIES, CATEGORY_IDS, categorize
 
@@ -218,7 +219,7 @@ class LibraryStore:
         duplicates: list[Any] = []
         for idx, molecule in enumerate(molecules):
             ctx.check()
-            ctx.progress(100 * idx / max(1, len(molecules)), "import", molecule.name or molecule.id)
+            ctx.progress(100 * idx / max(1, len(molecules)), "import", say("importing", name=molecule.name or molecule.id))
             fresh = molecule.model_copy(update={"id": f"user-import-{idx}-{int(time.time() * 1000)}"})
             layout, stereo = None, []
             try:  # imported files carry real stereo (3D, or 2D wedges kept through embedding)

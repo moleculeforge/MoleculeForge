@@ -1,45 +1,96 @@
 /**
  * Internationalisation: i18next + ICU MessageFormat (plurals, select/gender, number formatting,
- * word order). All user-facing strings live in src/locales/<lng>/*.json.
+ * word order). All user-facing strings live in src/locales/<lng>/*.json. English, the fallback, is
+ * bundled; every other language is loaded when it is chosen, so each user downloads only their own.
  */
-import i18next from "i18next";
+import i18next, { type BackendModule, type ReadCallback } from "i18next";
 import ICUModule from "i18next-icu";
 import { initReactI18next } from "react-i18next";
 import enCommon from "@/locales/en/common.json";
 import enElements from "@/locales/en/elements.json";
 import enIssues from "@/locales/en/issues.json";
-import thCommon from "@/locales/th/common.json";
-import thElements from "@/locales/th/elements.json";
-import thIssues from "@/locales/th/issues.json";
 import { readPreference, writePreference } from "./preferences";
 
 // Under some module loaders (Vitest's CommonJS interop) the default import arrives wrapped;
 // i18next would then silently ignore the plugin and return raw ICU text.
 const ICU = ((ICUModule as unknown as { default?: typeof ICUModule }).default ?? ICUModule) as typeof ICUModule;
 
+/** The interface languages, each named in itself, in the order of those names. */
 export const LOCALES = [
+  { code: "id", label: "Bahasa Indonesia", dir: "ltr" },
+  { code: "de", label: "Deutsch", dir: "ltr" },
   { code: "en", label: "English", dir: "ltr" },
+  { code: "es", label: "Español", dir: "ltr" },
+  { code: "fr", label: "Français", dir: "ltr" },
+  { code: "pt-BR", label: "Português (Brasil)", dir: "ltr" },
+  { code: "vi", label: "Tiếng Việt", dir: "ltr" },
+  { code: "ru", label: "Русский", dir: "ltr" },
   { code: "th", label: "ไทย", dir: "ltr" },
+  { code: "ja", label: "日本語", dir: "ltr" },
+  { code: "zh-Hans", label: "简体中文", dir: "ltr" },
+  { code: "ko", label: "한국어", dir: "ltr" },
 ] as const;
 export type LocaleCode = (typeof LOCALES)[number]["code"];
 
+const NAMESPACES = ["common", "elements", "issues"] as const;
 const RTL = new Set(["ar", "he", "fa", "ur"]);
 
+/** The bundled catalogues: English only. */
 export const resources = {
   en: { common: enCommon, elements: enElements, issues: enIssues },
-  th: { common: thCommon, elements: thElements, issues: thIssues },
 } as const;
 
-/** A supported locale: an own key of ``resources`` (``in`` would also accept "constructor" or "__proto__", Q-10). */
-function isLocale(value: string | null): value is LocaleCode {
-  return value !== null && Object.prototype.hasOwnProperty.call(resources, value);
+// Every other catalogue becomes its own file, fetched the first time its language is used.
+const CATALOGUES = import.meta.glob<{ default: Record<string, unknown> }>(["../locales/*/*.json", "!../locales/en/*.json"]);
+
+/** Loads a language's catalogues on demand (i18next calls it when a language is first used). */
+const lazyCatalogues: BackendModule = {
+  type: "backend",
+  init: () => undefined,
+  read(language: string, namespace: string, callback: ReadCallback) {
+    const load = CATALOGUES[`../locales/${language}/${namespace}.json`];
+    if (!load) {
+      callback(null, {});
+      return;
+    }
+    load().then(
+      (module) => callback(null, module.default),
+      (err: unknown) => callback(err instanceof Error ? err : new Error(String(err)), false),
+    );
+  },
+};
+
+const CODES = new Set<string>(LOCALES.map((l) => l.code));
+
+/** A supported locale (a Set lookup: "constructor" or "__proto__" never match, Q-10). */
+function isLocale(value: string | null | undefined): value is LocaleCode {
+  return typeof value === "string" && CODES.has(value);
+}
+
+/**
+ * The supported locale for a browser language tag: the same tag, else the same language (de-AT is
+ * German, pt-PT and pt are Brazilian Portuguese, in-ID is Indonesian under its old code). Chinese
+ * maps to Simplified Chinese except where Traditional characters are written (Hant, TW, HK, MO),
+ * whose readers are shown English rather than a script that is not theirs.
+ */
+export function matchLocale(tag: string): LocaleCode | null {
+  const parts = tag.trim().toLowerCase().split(/[-_]/);
+  const exact = LOCALES.find((l) => l.code.toLowerCase() === parts.join("-"));
+  if (exact) return exact.code;
+  const language = parts[0] === "in" ? "id" : parts[0];
+  if (language === "zh") return parts.slice(1).some((p) => ["hant", "tw", "hk", "mo"].includes(p)) ? null : "zh-Hans";
+  return LOCALES.find((l) => l.code.split("-")[0] === language)?.code ?? null;
 }
 
 export function initialLanguage(): LocaleCode {
   const saved = readPreference("locale");
   if (isLocale(saved)) return saved;
-  const nav = typeof navigator !== "undefined" ? navigator.language.slice(0, 2) : "en";
-  return isLocale(nav) ? nav : "en";
+  const wanted = typeof navigator !== "undefined" ? [...(navigator.languages ?? []), navigator.language] : [];
+  for (const tag of wanted) {
+    const match = typeof tag === "string" ? matchLocale(tag) : null;
+    if (match) return match;
+  }
+  return "en";
 }
 
 export function applyDirection(lng: string): void {
@@ -51,13 +102,19 @@ export function applyDirection(lng: string): void {
 export async function initI18n(): Promise<typeof i18next> {
   const lng = initialLanguage();
   await i18next
+    .use(lazyCatalogues)
     .use(ICU)
     .use(initReactI18next)
     .init({
       resources,
+      // English is bundled; other languages come from lazyCatalogues.
+      partialBundledLanguages: true,
       lng,
       fallbackLng: "en",
-      ns: ["common", "elements", "issues"],
+      supportedLngs: LOCALES.map((l) => l.code),
+      // Load "pt-BR", not "pt-BR" and then "pt": only whole codes have catalogues.
+      load: "currentOnly",
+      ns: [...NAMESPACES],
       defaultNS: "common",
       interpolation: { escapeValue: false },
       returnNull: false,

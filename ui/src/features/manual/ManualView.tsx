@@ -9,7 +9,6 @@ import { type KeyboardEvent, type MouseEvent, useCallback, useDeferredValue, use
 import { useTranslation } from "react-i18next";
 import { EmptyState, cx, inputClass } from "@/design-system/primitives";
 import { errorText } from "@/lib/errors";
-import { LOCALES } from "@/lib/i18n";
 import { readPreference, writePreference } from "@/lib/preferences";
 import { useIsPhone } from "@/lib/useMedia";
 import { useApp } from "@/state/app";
@@ -155,7 +154,6 @@ export function ManualView() {
   if (error) return <EmptyState icon={<BookOpen className="size-5" />} title={t("manual.loadFailed")} body={error} />;
   if (!docs || !doc || !chapter || !place) return <EmptyState icon={<BookOpen className="size-5" />} title={t("manual.loading")} />;
 
-  const languageName = LOCALES.find((l) => l.code === i18n.language)?.label ?? i18n.language;
   const fallback = !i18n.language.startsWith("en") && doc.language === "en";
 
   const searchBox = (
@@ -285,7 +283,7 @@ export function ManualView() {
               <p className="mb-3 text-2xs font-semibold uppercase tracking-wide text-ink-3">{label(doc.id)}</p>
               {fallback && (
                 <p role="note" className="mb-4 rounded bg-info-soft px-3 py-2 text-xs leading-5 text-ink-2" data-testid="manual-fallback">
-                  {t("manual.fallback", { language: languageName })}
+                  {t("manual.fallback")}
                 </p>
               )}
               <article ref={article} lang={doc.language} className="manual-prose" onClick={onArticleClick} data-testid="manual-article" />

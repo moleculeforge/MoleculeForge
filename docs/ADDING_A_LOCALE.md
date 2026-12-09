@@ -15,16 +15,25 @@ English (`en`) is the reference. A language is shipped only when it is complete.
 1. Copy `ui/src/locales/en/` to `ui/src/locales/<code>/` (for example `ar`, `ja`, `pt-BR`) and
    translate every value. Keep keys and `{placeholders}` exactly as they are; reorder them freely
    if the language's word order needs it.
-2. Use ICU syntax for anything that varies. Plurals use your language's categories, for example
-   Arabic `zero/one/two/few/many/other` and Thai `other` only:
-   `"{count, plural, one {# molecule} other {# molecules}}"`. Use `select` for grammatical
-   gender, and `{n, number}` for locale-aware digits. Never build a sentence by concatenating
-   fragments in code.
-3. Register the language in `ui/src/lib/i18n.ts`: import the three files, add them to `resources`,
-   and add `{ code, label, dir }` to `LOCALES`. The label is the language's own name. Right-to-left
-   languages (ar, he, fa, ur) are detected automatically: `applyDirection` sets
-   `<html dir="rtl">`, and every layout uses logical CSS properties (`ms-*`, `ps-*`, `start-*`,
-   `text-start`), so the interface mirrors without further changes.
+2. Use ICU syntax for anything that varies. Plurals use exactly your language's CLDR categories
+   (the check compares them with `Intl.PluralRules`), for example Arabic
+   `zero/one/two/few/many/other`, Russian `one/few/many/other`, French, Spanish and Portuguese
+   `one/many/other` (`many` is the "1 000 000 de …" form) and Thai, Chinese, Japanese and Korean
+   `other` only: `"{count, plural, one {# molecule} other {# molecules}}"`. Use `select` for
+   grammatical gender. Never build a sentence by concatenating fragments in code; where a value
+   would need a case ending or an article, rephrase ("Element selected: {element}"). Numbers that
+   code passes in are already formatted for the language; element names inside sentences arrive
+   in lower case, except in German.
+3. Register the language in `ui/src/lib/i18n.ts` by adding `{ code, label, dir }` to `LOCALES`; the
+   label is the language's own name. Only English is bundled: the other catalogues are found by
+   their folder name and downloaded the first time the language is used, so nothing needs
+   importing. If browsers announce the language under other tags (`in` for Indonesian, `zh-CN`
+   for Simplified Chinese), extend `matchLocale` and its test. Right-to-left languages (ar, he,
+   fa, ur) are detected automatically: `applyDirection` sets `<html dir="rtl">`, and every layout
+   uses logical CSS properties (`ms-*`, `ps-*`, `start-*`, `text-start`), so the interface mirrors
+   without further changes. A script with its own fonts or line-breaking rules gets a
+   `:root:lang(…)` block in `ui/src/design-system/tokens.css` (as Chinese, Japanese and Korean have:
+   font stack, `line-break: strict` for Japanese, `word-break: keep-all` for Korean).
 4. Run the coverage gate:
 
    ```bash
@@ -40,6 +49,9 @@ English (`en`) is the reference. A language is shipped only when it is complete.
 5. Run the unit tests (`pnpm --dir ui test`), then switch to the new language in the app and walk
    through every view. Long words can wrap differently; check the toolbar and the inspector.
 
-The PDF repair report uses IBM Plex Sans Thai, which covers Latin and Thai. A script outside those
-ranges (Arabic, CJK) needs a matching OFL font added to `scripts/engines.lock.json` (`fonts`) and
-registered in `compute/mfcompute/chem/report.py`.
+The PDF repair report embeds IBM Plex Sans (Latin with Vietnamese, Greek, Cyrillic) and IBM Plex
+Sans Thai, and prints Chinese, Japanese and Korean with the standard CJK fonts that PDF readers
+supply. A script outside those (Arabic, Hebrew, Devanagari, …) needs an OFL font with TrueType
+outlines added to `scripts/engines.lock.json` (`fonts`) and to `_EMBEDDED` in
+`compute/mfcompute/chem/report.py`; `tests/unit/compute/test_descriptors_and_depiction.py` fails
+while any character of a locale's report text has no face.

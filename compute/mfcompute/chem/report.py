@@ -5,15 +5,18 @@ stay the single source of truth; the English defaults below are used for anythin
 (and are checked against ``ui/src/locales`` by ``ui/scripts/check-i18n.mjs``). Numbers are
 rendered from the report itself, never re-computed or rounded beyond the stated digits.
 
-The PDF embeds IBM Plex Sans Thai (Latin + Thai, SIL OFL 1.1), shapes text with HarfBuzz so
-Thai vowels and tone marks stack correctly, and includes a 2D depiction whose atom numbers
-match the 1-based labels used throughout the report.
+The PDF embeds IBM Plex Sans (Latin with Vietnamese, Greek, Cyrillic) and IBM Plex Sans Thai
+(SIL OFL 1.1), shapes text with HarfBuzz so Thai vowels and tone marks stack correctly, and
+includes a 2D depiction whose atom numbers match the 1-based labels used throughout the report.
+Chinese, Japanese and Korean text uses the Adobe standard CJK fonts that PDF readers supply (not
+embedded: a CJK font is 10-20 MB); Han characters take the forms of the report's language.
 """
 
 from __future__ import annotations
 
 import base64
 import io
+import itertools
 import re
 import time
 import unicodedata
@@ -272,25 +275,86 @@ def _depiction_png(molecule: dict[str, Any], width: int = 520, height: int = 300
         return None
 
 
-_FONTS_READY = False
+#: Embedded faces: family -> (regular name, bold name, regular file, bold file).
+_EMBEDDED = {
+    "sans": ("PlexSans", "PlexSans-SemiBold", "IBMPlexSans-Regular.ttf", "IBMPlexSans-SemiBold.ttf"),
+    "thai": ("PlexSansThai", "PlexSansThai-SemiBold", "IBMPlexSansThai-Regular.ttf", "IBMPlexSansThai-SemiBold.ttf"),
+}
+#: Adobe standard CJK fonts (reportlab has their metrics; readers supply the glyphs). No bold faces.
+_CJK = {"ja": "HeiseiKakuGo-W5", "ko": "HYGothic-Medium", "zh": "STSong-Light"}
 
 
-def _register_fonts() -> tuple[str, str]:
-    global _FONTS_READY
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
+class _Fonts:
+    """The report's fonts and, for each character, the face that can print it."""
 
-    regular, bold = "PlexSansThai", "PlexSansThai-SemiBold"
-    if not _FONTS_READY:
+    def __init__(self) -> None:
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        from reportlab.pdfbase.ttfonts import TTFont
+
         font_dir = paths.data_dir() / "fonts"
-        pdfmetrics.registerFont(TTFont(regular, str(font_dir / "IBMPlexSansThai-Regular.ttf")))
-        pdfmetrics.registerFont(TTFont(bold, str(font_dir / "IBMPlexSansThai-SemiBold.ttf")))
-        pdfmetrics.registerFontFamily(regular, normal=regular, bold=bold, italic=regular, boldItalic=bold)
-        _FONTS_READY = True
-    return regular, bold
+        self.faces: dict[str, tuple[str, str]] = {}
+        self.cmaps: dict[str, Any] = {}
+        for family, (regular, bold, regular_file, bold_file) in _EMBEDDED.items():
+            if not (font_dir / regular_file).exists():
+                continue
+            face = TTFont(regular, str(font_dir / regular_file))
+            pdfmetrics.registerFont(face)
+            pdfmetrics.registerFont(TTFont(bold, str(font_dir / bold_file)))
+            pdfmetrics.registerFontFamily(regular, normal=regular, bold=bold, italic=regular, boldItalic=bold)
+            self.faces[family] = (regular, bold)
+            self.cmaps[family] = face.face.charToGlyph
+        if "thai" not in self.faces:
+            raise FileNotFoundError(f"report fonts missing from {font_dir}")
+        if "sans" not in self.faces:  # an install from before 2.0: Plex Sans Thai alone (no Cyrillic, no Vietnamese)
+            self.faces["sans"], self.cmaps["sans"] = self.faces["thai"], self.cmaps["thai"]
+        for lang, name in _CJK.items():
+            pdfmetrics.registerFont(UnicodeCIDFont(name))
+            self.faces[lang] = (name, name)
+
+    def family(self, ch: str, primary: str, cjk: str) -> str:
+        cp = ord(ch)
+        if 0x0E00 <= cp <= 0x0E7F:
+            return "thai"
+        if 0x3040 <= cp <= 0x30FF or 0x31F0 <= cp <= 0x31FF or 0xFF66 <= cp <= 0xFF9F:
+            return "ja"  # kana
+        if 0xAC00 <= cp <= 0xD7AF or 0x1100 <= cp <= 0x11FF or 0x3130 <= cp <= 0x318F:
+            return "ko"  # hangul
+        if (0x2E80 <= cp <= 0x2FDF or 0x3000 <= cp <= 0x303F or 0x3400 <= cp <= 0x4DBF or 0x4E00 <= cp <= 0x9FFF
+                or 0xF900 <= cp <= 0xFAFF or 0xFF00 <= cp <= 0xFF65 or 0xFFE0 <= cp <= 0xFFEF or 0x20000 <= cp <= 0x3FFFF):
+            return cjk  # Han and CJK punctuation, in the forms of the report's language
+        if cp in self.cmaps[primary]:
+            return primary
+        return next((f for f in ("sans", "thai") if cp in self.cmaps[f]), primary)
+
+    def markup(self, text: str, *, primary: str, cjk: str, bold: bool) -> str:
+        """Escaped paragraph markup: runs the paragraph's own face cannot print get a <font> tag."""
+        out = []
+        for family, chars in itertools.groupby(text, key=lambda c: self.family(c, primary, cjk)):
+            chunk = escape("".join(chars))
+            if family == primary:
+                out.append(chunk)
+            else:
+                out.append(f'<font name="{self.faces[family][1 if bold else 0]}">{chunk}</font>')
+        return "".join(out)
+
+    @staticmethod
+    def needs_cjk(markup: str) -> bool:
+        """Whether the markup uses a reader-supplied CJK font (HarfBuzz shaping cannot handle those)."""
+        return any(f'name="{name}"' in markup for name in _CJK.values())
 
 
-def to_pdf(model: _Model) -> bytes:
+_FONTS: _Fonts | None = None
+
+
+def _register_fonts() -> _Fonts:
+    global _FONTS
+    if _FONTS is None:
+        _FONTS = _Fonts()
+    return _FONTS
+
+
+def to_pdf(model: _Model, locale: str = "en") -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_RIGHT
     from reportlab.lib.pagesizes import A4
@@ -306,7 +370,11 @@ def to_pdf(model: _Model) -> bytes:
         TableStyle,
     )
 
-    regular, bold = _register_fonts()
+    fonts = _register_fonts()
+    language = locale.split("-")[0].lower()
+    primary = "thai" if language == "th" else "sans"
+    cjk = language if language in _CJK else "zh"
+    regular, bold = fonts.faces[primary]
     ink, muted, line, accent = colors.HexColor("#1B1F24"), colors.HexColor("#5B636E"), colors.HexColor("#D9DDE3"), colors.HexColor("#C2410C")
     base = ParagraphStyle("base", fontName=regular, fontSize=9.5, leading=14, textColor=ink, shaping=1)
     small = ParagraphStyle("small", parent=base, fontSize=8, leading=11, textColor=muted)
@@ -316,8 +384,13 @@ def to_pdf(model: _Model) -> bytes:
     head_r = ParagraphStyle("headR", parent=head, alignment=TA_RIGHT)
     h1 = ParagraphStyle("h1", parent=base, fontName=bold, fontSize=17, leading=22, spaceAfter=2)
     h2 = ParagraphStyle("h2", parent=base, fontName=bold, fontSize=11.5, leading=15, spaceBefore=10, spaceAfter=4, textColor=accent)
+    unshaped: dict[str, Any] = {}
+
     def p(text: str, style: Any = base) -> Any:
-        return Paragraph(escape(text), style)
+        markup = fonts.markup(text, primary=primary, cjk=cjk, bold=style.fontName == bold)
+        if fonts.needs_cjk(markup):  # CJK needs no shaping, and the CJK fonts do not support it
+            style = unshaped.setdefault(style.name, ParagraphStyle(f"{style.name}-cjk", parent=style, shaping=0))
+        return Paragraph(markup, style)
 
     L = model.label
 
@@ -400,6 +473,6 @@ def export(report: dict[str, Any], fmt: str, locale: str = "en", strings: dict[s
     stem = f"{_slug(model.name)}-repair-report"
     if fmt == "markdown":
         return {"format": "markdown", "data": to_markdown(model), "encoding": "utf-8", "filename": f"{stem}.md", "locale": locale}
-    pdf = to_pdf(model)
+    pdf = to_pdf(model, locale)
     return {"format": "pdf", "data": base64.b64encode(pdf).decode("ascii"), "encoding": "base64", "filename": f"{stem}.pdf",
             "locale": locale, "bytes": len(pdf)}

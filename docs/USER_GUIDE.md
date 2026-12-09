@@ -316,9 +316,30 @@ better but need more memory. The choice is remembered; **Use the bundled model**
 
 ## Language and appearance
 
-Use the language button in the top bar or the command palette (**Ctrl K**) to switch between
-English and ไทย (Thai) at any time; no restart is needed. The moon and sun button switches between
-the light and dark themes.
+MoleculeForge is available in 12 languages: Bahasa Indonesia, Deutsch, English, Español, Français,
+Português (Brasil), Tiếng Việt, Русский, ไทย, 日本語, 简体中文 and 한국어. On first start it uses
+the first of your browser's or system's preferred languages that it has: Austrian German opens in
+German, European Portuguese in Brazilian Portuguese, and Chinese for mainland China or Singapore in
+Simplified Chinese (Traditional Chinese is not available yet, so it opens in English unless you
+also prefer one of the others). Switch at any time with the language button in the top bar or the
+command palette (**Ctrl K**); no restart is needed and the choice is remembered. The web edition
+downloads only the language you use.
+
+Numbers follow the language you choose (1,54 Å in German or Russian, for example), and where the
+decimal mark is a comma, lists of decimals are separated by semicolons so that 0,12; 3,40 cannot be
+misread. Files you export (MOL, SDF, XYZ, PDB, CSV, JSON and Gaussian input) always use the decimal
+point, so other programs can read them. Element names follow each language's chemical
+nomenclature; Vietnamese uses the names of the 2018 general-education programme (IUPAC names, with
+13 traditional ones kept, such as nitơ, natri and sắt). Names of molecules, from the library or
+from your files, are shown as written. The PDF repair report embeds its fonts for every language
+except Chinese, Japanese and Korean, which use the standard CJK fonts that PDF readers provide; if a
+reader shows empty boxes, export the report as Markdown instead.
+
+The translations follow each language's grammar and typographic conventions, but have not yet been
+reviewed by native-speaking chemists; corrections are welcome. The chapters of this manual are in
+English for now; its menus and search follow your language.
+
+The moon and sun button switches between the light and dark themes.
 
 ## Files
 

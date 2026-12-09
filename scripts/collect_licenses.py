@@ -375,10 +375,13 @@ def fetched_entries() -> list[Entry]:
             shutil.copyfile(path, dest)
             entry.files.append(str(dest.relative_to(OUT)))
         entries.append(entry)
-    fonts = ROOT / "data" / "fonts" / "OFL.txt"
-    font = Entry("fonts", "IBM-Plex-Sans-Thai", "1.1.0", "OFL-1.1", source="@ibm/plex-sans-thai 1.1.0 (PDF reports)")
-    copy_texts(font, [fonts])
-    entries.append(font)
+    lock = json.loads((ROOT / "scripts" / "engines.lock.json").read_text(encoding="utf-8"))
+    for spec in lock["fonts"]:
+        package = spec["tarball"].split("/-/")[0].removeprefix("https://registry.npmjs.org/")
+        font = Entry("fonts", spec["name"].replace(" ", "-"), spec["version"], spec["license"],
+                     source=f"{package} {spec['version']} (PDF reports)")
+        copy_texts(font, [ROOT / "data" / "fonts" / "OFL.txt"])
+        entries.append(font)
     return entries
 
 

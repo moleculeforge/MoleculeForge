@@ -215,30 +215,37 @@ def woff_to_ttf(woff: bytes) -> bytes:
 
 
 def fetch_fonts() -> None:
-    """PDF report fonts: IBM Plex Sans Thai covers Latin and Thai in one face (OFL-1.1)."""
-    spec = LOCK["fonts"]
+    """PDF report fonts (OFL-1.1): IBM Plex Sans for Latin (Vietnamese included), Greek and Cyrillic,
+    IBM Plex Sans Thai for Thai. Chinese, Japanese and Korean use the readers' standard CJK fonts."""
     dest = ROOT / "data" / "fonts"
-    if all((dest / name).exists() for name in spec["files"]) and (dest / "OFL.txt").exists():
-        log("fonts already present")
-        return
-    with tempfile.TemporaryDirectory() as tmp:
-        tarball = Path(tmp) / "fonts.tgz"
-        download(spec["tarball"], tarball)
-        actual = sha256_of(tarball)
-        if actual != spec["sha256"]:
-            raise SystemExit(f"font package sha256 mismatch: {actual}")
-        dest.mkdir(parents=True, exist_ok=True)
-        with tarfile.open(tarball) as tar:
-            for ttf_name, member in spec["files"].items():
-                extracted = tar.extractfile(member)
-                if extracted is None:
-                    raise SystemExit(f"{member} missing from font package")
-                (dest / ttf_name).write_bytes(woff_to_ttf(extracted.read()))
-            license_file = tar.extractfile(spec["licenseFile"])
-            if license_file is None:
-                raise SystemExit("font licence missing from package")
-            (dest / "OFL.txt").write_bytes(license_file.read())
-    log(f"fonts written to {dest.relative_to(ROOT)}")
+    for spec in LOCK["fonts"]:
+        if all((dest / name).exists() for name in spec["files"]) and (dest / "OFL.txt").exists():
+            log(f"{spec['name']} already present")
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            tarball = Path(tmp) / "fonts.tgz"
+            download(spec["tarball"], tarball)
+            actual = sha256_of(tarball)
+            if actual != spec["sha256"]:
+                raise SystemExit(f"{spec['name']} package sha256 mismatch: {actual}")
+            dest.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(tarball) as tar:
+                for ttf_name, member in spec["files"].items():
+                    extracted = tar.extractfile(member)
+                    if extracted is None:
+                        raise SystemExit(f"{member} missing from the {spec['name']} package")
+                    (dest / ttf_name).write_bytes(woff_to_ttf(extracted.read()))
+                license_file = tar.extractfile(spec["licenseFile"])
+                if license_file is None:
+                    raise SystemExit(f"licence missing from the {spec['name']} package")
+                text = license_file.read()
+            # Every IBM Plex family ships the same OFL text; one copy serves them all, but a family
+            # with a different licence must not silently share it.
+            licence = dest / "OFL.txt"
+            if licence.exists() and licence.read_bytes() != text:
+                raise SystemExit(f"{spec['name']} has a licence text that differs from data/fonts/OFL.txt")
+            licence.write_bytes(text)
+        log(f"{spec['name']} written to {dest.relative_to(ROOT)}")
 
 
 def micromamba(plat: str) -> Path:

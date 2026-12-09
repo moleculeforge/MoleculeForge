@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from ..progress import Param, say
+from ..progress import Param, ProgressCode, say
 from . import analysis, dispersion, excited, gaussian_basis, nmr, optimize, vib
 from .scf import (
     BOHR,
@@ -47,7 +47,7 @@ class Reporter:
     def stage(self, start: float, end: float) -> None:
         self.span = (start, end)
 
-    def progress(self, fraction: float, code: str, **params: Param) -> None:
+    def progress(self, fraction: float, code: ProgressCode, **params: Param) -> None:
         """Progress within the current span, said as a ``progress.py`` code (checked here, in the worker)."""
         a, b = self.span
         detail = say(code, **params)
@@ -232,7 +232,7 @@ class Job:
         if self.polar:
             self.rep.progress(0.7, "polarisability")
             out["polarizability"] = self._polarizability(mf, coords)
-        self.rep.progress(0.85, "population")
+        self.rep.progress(0.85, "charges")
         out["charges"] = self._charges(mf)
         out["bondOrders"] = [[a, b, round(o, 4)] for a, b, o in analysis.mayer_bond_orders(mf)]
         if self.checkpoint:
@@ -279,7 +279,7 @@ class Job:
         return out
 
     # -- geometry ---------------------------------------------------------------------------------
-    def _on_step(self, kind: str, max_steps: int, code: str, **params: Param) -> Callable[[np.ndarray[Any, Any], float, np.ndarray[Any, Any]], None]:
+    def _on_step(self, kind: str, max_steps: int, code: ProgressCode, **params: Param) -> Callable[[np.ndarray[Any, Any], float, np.ndarray[Any, Any]], None]:
         """Report each geometry step: a frame, a log line, and progress said as ``code`` (with ``step``)."""
         count = {"n": 0}
 
@@ -419,7 +419,7 @@ class Job:
         modes = vib.harmonic(hess, coords, m)
         self.rep.progress(0.6, "derivatives")
         apt, dalpha = vib.field_gradients(lambda f: self.gradient_in_field(coords, f), self.raman,
-                                          progress=lambda i, n: self.rep.progress(0.6 + 0.4 * i / n, "fieldDisplacement", done=i, total=n))
+                                          progress=lambda i, n: self.rep.progress(0.6 + 0.4 * i / n, "fieldGradient", done=i, total=n))
         inten = vib.intensities(modes["cartesian"], apt, dalpha)
         freqs = modes["frequencies"]
         mu = modes["reducedMasses"]

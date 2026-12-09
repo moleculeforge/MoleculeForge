@@ -14,7 +14,7 @@ from typing import Any
 
 from .. import capabilities, paths
 from ..jobs import JobContext
-from ..progress import say
+from ..progress import relayed
 from ..rpc import CHEMISTRY_ERROR, ENGINE_UNAVAILABLE, INVALID_PARAMS, NOT_FOUND, TIMEOUT, RpcError
 
 KEEP_CHECKPOINTS = 30
@@ -73,7 +73,7 @@ def _spawn(target: Any, payload: dict[str, Any], ctx: JobContext, timeout: float
             if kind == "progress":
                 # Forced: the worker reports rarely, and the log line just before must not crowd it out.
                 percent = float(rest[0])
-                ctx.progress(percent, stage, say(str(rest[1]), **dict(rest[2])), force=True)
+                ctx.progress(percent, stage, relayed(str(rest[1]), dict(rest[2])), force=True)
             elif kind == "log":
                 ctx.progress(percent, stage, None, {"log": rest[0]}, force=True)
             elif kind == "frame":

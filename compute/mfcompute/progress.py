@@ -9,9 +9,56 @@ engines send has the same English template in both (``ui/scripts/check-i18n.mjs`
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
-TEXT: dict[str, str] = {
+ProgressCode = Literal[
+    "detect",
+    "perceive",
+    "embed",
+    "report",
+    "repairDone",
+    "prepare",
+    "cached",
+    "descriptors",
+    "forcefield",
+    "surface",
+    "propertiesMd",
+    "propertiesDone",
+    "methodStep",
+    "methodIteration",
+    "methodCycle",
+    "methodOptimisation",
+    "methodSinglePoint",
+    "methodDone",
+    "methodScf",
+    "methodFiniteField",
+    "vibrationalHessian",
+    "minimizeDone",
+    "mdTime",
+    "mdDone",
+    "dockPrepare",
+    "dockSearch",
+    "dockAnalyse",
+    "dockDone",
+    "scf",
+    "scfDone",
+    "nmr",
+    "excitedStates",
+    "polarisability",
+    "charges",
+    "optimisationStep",
+    "ircStep",
+    "scanStep",
+    "hessian",
+    "hessianDisplacement",
+    "derivatives",
+    "fieldGradient",
+    "done",
+    "importing",
+    "modelLoading",
+]
+
+TEXT: dict[ProgressCode, str] = {
     # Repair
     "detect": "Checking valence, charges and aromaticity",
     "perceive": "Perceiving hybridisation and VSEPR geometry",
@@ -34,7 +81,7 @@ TEXT: dict[str, str] = {
     "methodSinglePoint": "{method}: single-point energy",
     "methodDone": "{method}: complete",
     "methodScf": "{method}: SCF",
-    "methodFiniteField": "{method}: finite field along {sign}{axis}",
+    "methodFiniteField": "{method}: SCF in a finite field along {sign}{axis}",
     "vibrationalHessian": "Computing the Hessian (vibrational analysis)",
     "minimizeDone": "Minimisation complete",
     # Dynamics and docking
@@ -45,19 +92,19 @@ TEXT: dict[str, str] = {
     "dockAnalyse": "Analysing interactions",
     "dockDone": "Docking complete",
     # Quantum chemistry workspace
-    "scf": "SCF",
+    "scf": "Solving the SCF equations",
     "scfDone": "SCF finished",
-    "nmr": "NMR shielding (GIAO)",
-    "excitedStates": "Excited states",
-    "polarisability": "Polarisability",
-    "population": "Population analysis",
+    "nmr": "Computing NMR shielding (GIAO)",
+    "excitedStates": "Computing excited states",
+    "polarisability": "Computing the polarisability",
+    "charges": "Computing atomic charges and bond orders",
     "optimisationStep": "Optimisation step {step}",
     "ircStep": "IRC step {step}",
     "scanStep": "Scan point {point}, step {step}",
-    "hessian": "Hessian",
+    "hessian": "Computing the Hessian",
     "hessianDisplacement": "Hessian: displacement {done} of {total}",
-    "derivatives": "Dipole and polarisability derivatives",
-    "fieldDisplacement": "Finite field {done} of {total}",
+    "derivatives": "Computing dipole and polarisability derivatives",
+    "fieldGradient": "Finite-field gradient {done} of {total}",
     "done": "Done",
     # Library and assistant
     "importing": "{name}",
@@ -70,7 +117,7 @@ Param = str | int | float
 class Say(NamedTuple):
     """What a job is doing: a ``TEXT`` code and the values of its placeholders."""
 
-    code: str
+    code: ProgressCode
     params: dict[str, Param]
 
     @property
@@ -81,8 +128,15 @@ class Say(NamedTuple):
         return {"code": self.code, "params": dict(self.params)}
 
 
-def say(code: str, **params: Param) -> Say:
-    """A progress detail; an unknown code fails here, where the call is, not in the UI."""
+def say(code: ProgressCode, **params: Param) -> Say:
+    """A progress detail. mypy checks the code; the check here covers callers it cannot see."""
     if code not in TEXT:
         raise KeyError(f"unknown progress code {code!r}")
     return Say(code, params)
+
+
+def relayed(code: str, params: dict[str, Param]) -> Say:
+    """A detail that crossed a process boundary as plain data, checked against ``TEXT`` here."""
+    if code not in TEXT:
+        raise KeyError(f"unknown progress code {code!r}")
+    return Say(code, dict(params))

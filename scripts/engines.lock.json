@@ -123,19 +123,34 @@
     "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
     "licenseUrl": "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/raw/main/LICENSE"
   },
-  "fonts": {
-    "name": "IBM Plex Sans Thai",
-    "version": "1.1.0",
-    "license": "OFL-1.1",
-    "homepage": "https://github.com/IBM/plex",
-    "tarball": "https://registry.npmjs.org/@ibm/plex-sans-thai/-/plex-sans-thai-1.1.0.tgz",
-    "sha256": "9ddc70a54f7992646989fbc981f0bfeca32b3adceaa9bdf425ece7f0fbfd6565",
-    "files": {
-      "IBMPlexSansThai-Regular.ttf": "package/fonts/complete/woff/IBMPlexSansThai-Regular.woff",
-      "IBMPlexSansThai-SemiBold.ttf": "package/fonts/complete/woff/IBMPlexSansThai-SemiBold.woff"
+  "fonts": [
+    {
+      "name": "IBM Plex Sans Thai",
+      "version": "1.1.0",
+      "license": "OFL-1.1",
+      "homepage": "https://github.com/IBM/plex",
+      "tarball": "https://registry.npmjs.org/@ibm/plex-sans-thai/-/plex-sans-thai-1.1.0.tgz",
+      "sha256": "9ddc70a54f7992646989fbc981f0bfeca32b3adceaa9bdf425ece7f0fbfd6565",
+      "files": {
+        "IBMPlexSansThai-Regular.ttf": "package/fonts/complete/woff/IBMPlexSansThai-Regular.woff",
+        "IBMPlexSansThai-SemiBold.ttf": "package/fonts/complete/woff/IBMPlexSansThai-SemiBold.woff"
+      },
+      "licenseFile": "package/LICENSE.txt"
     },
-    "licenseFile": "package/LICENSE.txt"
-  },
+    {
+      "name": "IBM Plex Sans",
+      "version": "2.0.0",
+      "license": "OFL-1.1",
+      "homepage": "https://github.com/IBM/plex",
+      "tarball": "https://registry.npmjs.org/@ibm/plex-sans/-/plex-sans-2.0.0.tgz",
+      "sha256": "2d3fe0bd0261a1941562bf9b793436ca66d97e334759ca316178d1b84cd2cf59",
+      "files": {
+        "IBMPlexSans-Regular.ttf": "package/fonts/complete/woff/IBMPlexSans-Regular.woff",
+        "IBMPlexSans-SemiBold.ttf": "package/fonts/complete/woff/IBMPlexSans-SemiBold.woff"
+      },
+      "licenseFile": "package/LICENSE.txt"
+    }
+  ],
   "modelByPlatform": {
     "windows-x64": {
       "name": "Qwen3-1.7B",

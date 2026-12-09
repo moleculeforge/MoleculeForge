@@ -127,3 +127,63 @@ def test_report_file_name_keeps_non_latin_names() -> None:
     assert _slug("กรดแอซีติก") == "กรดแอซีติก"
     assert _slug("Acetic acid / glacial") == "acetic-acid-glacial"
     assert _slug("") == "molecule"
+
+
+def _report_texts(lang: str) -> tuple[dict[str, str], str]:
+    """A locale's report labels (as the UI sends them) and every text the PDF can show in it."""
+    locales = ROOT / "ui" / "src" / "locales" / lang
+    labels = json.loads((locales / "common.json").read_text(encoding="utf-8"))["report"]
+    issues = json.loads((locales / "issues.json").read_text(encoding="utf-8"))
+    texts = list(labels.values()) + list(issues["code"].values()) + list(issues["fix"].values())
+    return labels, "".join(texts)
+
+
+def test_report_pdf_prints_every_interface_language() -> None:
+    """Each character of each locale's report labels and messages goes to a face that has it.
+
+    Latin (Vietnamese included) and Cyrillic come from IBM Plex Sans, Thai from IBM Plex Sans Thai,
+    Chinese, Japanese and Korean from the readers' standard CJK fonts in the report's own forms.
+    """
+    import shutil
+    import subprocess
+
+    from mfcompute.chem import geometry
+    from mfcompute.jobs import JobContext
+
+    fonts = report._register_fonts()
+    assert fonts.faces["sans"] != fonts.faces["thai"], "IBM Plex Sans is installed (scripts/fetch_engines.py --only fonts)"
+    rep = geometry.repair(convert.parse("smiles", "CC(=O)O", name="acetic acid")[0], refine="auto", force_field="auto", ctx=JobContext("r"))
+    data = json.loads(json.dumps(rep, default=lambda o: o.model_dump(mode="json")))
+    languages = sorted(p.name for p in (ROOT / "ui" / "src" / "locales").iterdir() if (p / "common.json").exists())
+    assert len(languages) >= 12
+    for lang in languages:
+        labels, text = _report_texts(lang)
+        language = lang.split("-")[0]
+        primary, cjk = ("thai" if language == "th" else "sans"), (language if language in report._CJK else "zh")
+        for ch in sorted(set(text) - set(" \n{}#")):
+            family = fonts.family(ch, primary, cjk)
+            if family in report._CJK:
+                assert family == cjk or family in ("ja", "ko"), (lang, ch)
+            else:
+                assert ord(ch) in fonts.cmaps[family], f"{lang}: {ch!r} (U+{ord(ch):04X}) is not in {family}"
+        pdf = report.export(data, "pdf", lang, labels)
+        raw = base64.b64decode(pdf["data"])
+        assert raw.startswith(b"%PDF"), lang
+        if language in report._CJK:
+            assert report._CJK[language].encode() in raw, f"{lang}: the report uses the {language} CJK font"
+        elif language != "th" and shutil.which("pdftotext"):  # shaped Thai does not extract back to plain text
+            out = subprocess.run(["pdftotext", "-", "-"], input=raw, capture_output=True, check=True).stdout.decode("utf-8")
+            assert labels["title"] in out and labels["remainingIssues"] in out, lang
+
+
+def test_report_fonts_split_mixed_scripts() -> None:
+    """A run of text in another script is wrapped in that script's face; the paragraph's own stays bare."""
+    fonts = report._register_fonts()
+    sans, thai, ja = fonts.faces["sans"][0], fonts.faces["thai"][0], report._CJK["ja"]
+    assert fonts.markup("Углерод <C>", primary="sans", cjk="zh", bold=False) == "Углерод &lt;C&gt;"
+    assert fonts.markup("กรด acetic", primary="sans", cjk="zh", bold=False) == f'<font name="{thai}">กรด</font> acetic'
+    assert fonts.markup("acetic กรด", primary="thai", cjk="zh", bold=False) == "acetic กรด"
+    assert fonts.markup("酢酸 1", primary="sans", cjk="ja", bold=True) == f'<font name="{ja}">酢酸</font> 1'
+    assert fonts.markup("Углерод", primary="thai", cjk="zh", bold=True) == f'<font name="{fonts.faces["sans"][1]}">Углерод</font>'
+    assert fonts.family("漢", "sans", "ko") == "ko" and fonts.family("한", "sans", "ja") == "ko" and fonts.family("か", "sans", "zh") == "ja"
+    assert sans != thai

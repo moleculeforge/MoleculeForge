@@ -14,6 +14,7 @@ from rdkit import Chem
 
 from .. import capabilities, paths
 from ..jobs import JobContext, run_process
+from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 HARTREE_TO_EV = 27.211386245988
@@ -119,9 +120,9 @@ def run(
             if match:
                 cycles = int(match.group(1))
                 frac = min(0.95, cycles / expected_cycles)
-                ctx.progress(percent_from + (percent_to - percent_from) * frac, stage, f"GFN{gfn}-xTB optimisation cycle {cycles}")
+                ctx.progress(percent_from + (percent_to - percent_from) * frac, stage, say("methodCycle", method=f"GFN{gfn}-xTB", cycle=cycles))
             elif "Hessian" in line and "calculation" in line.lower():
-                ctx.progress(percent_from + (percent_to - percent_from) * 0.6, stage, "Computing Hessian (vibrational analysis)")
+                ctx.progress(percent_from + (percent_to - percent_from) * 0.6, stage, say("vibrationalHessian"))
             conf_lines.append(line)
 
         code, output = run_process(ctx, args, cwd=str(work), env=env, timeout=timeout, on_line=on_line)

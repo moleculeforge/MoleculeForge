@@ -12,6 +12,7 @@ import { breakSymmetry, build, descend, ForceField, GRADIENT_TOLERANCES, mmffCov
 import { isThreeD, perceive, pyRound, withMol, type Perception, type RDMol } from "./rdkit";
 import { bondReference, CUMULATED_CO, VSEPR_ANGLES, vseprClass } from "./reference";
 import { closePairs, detect, geometryIssues, validate } from "./validate";
+import { say } from "./progress";
 
 const OPTIMAL_RMSD = 0.005;
 const OPTIMAL_DE = 0.05;
@@ -477,7 +478,7 @@ export async function minimize(
     }
     const tolerance = run.value.tolerance;
     const fraction = GRADIENT_TOLERANCES.filter((t) => t >= tolerance).length / GRADIENT_TOLERANCES.length;
-    ctx.progress(from + (to - from) * fraction, stage, `${variant}: gradient tolerance ${+tolerance.toPrecision(2)}`, data);
+    ctx.progress(from + (to - from) * fraction, stage, say("gradientTolerance", { method: variant, tolerance: +tolerance.toPrecision(2) }), data);
   }
   return {
     method: variant, converged: stopCode === 0, stopCode, energyInitial: e0, energyFinal: energy,
@@ -514,7 +515,7 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
   const methods: MethodEntry[] = [];
-  ctx.progress(2, "detect", "Checking valence, charges and aromaticity", undefined, true);
+  ctx.progress(2, "detect", say("detect"), undefined, true);
   const initial = detect(molecule);
   initial.mol?.delete();
   const initialIssues = initial.issues;
@@ -530,7 +531,7 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
   const atomMap = new Map<number, number>();
   fix.atomMap.forEach((n, old) => n >= 0 && atomMap.set(old, n));
 
-  ctx.progress(8, "perceive", "Perceiving hybridisation and VSEPR geometry", undefined, true);
+  ctx.progress(8, "perceive", say("perceive"), undefined, true);
   const rd = toRDKitStrict(fixed);
   const perception = withMol(rd, (mol) => perceive(mol));
   let beforeMeasure: Measurements = { bonds: [], angles: [], dihedrals: [] };
@@ -563,7 +564,7 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
   const startCoords = coords.map((p) => [...p] as Vec3);
   let embedded = false;
   if (!(usable && !added.length) && (!usable || !threeD)) {
-    ctx.progress(15, "embed", "Generating 3D coordinates (OpenChemLib conformer generator)", undefined, true);
+    ctx.progress(15, "embed", say("embed", { method: "OpenChemLib" }), undefined, true);
     const mol = explicitAsRDKit(fixed, explicit, coords);
     coords = withMol(mol, (m) => embedFromRDKit(m, EMBED_SEED));
     embedded = true;
@@ -591,7 +592,7 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
     reportMolecule = finalMolecule;
     reportCoords = coords;
   }
-  ctx.progress(97, "report", "Writing repair report", undefined, true);
+  ctx.progress(97, "report", say("report"), undefined, true);
   const reportPerception = withMol(toRDKitStrict(reportMolecule), (mol) => perceive(mol));
   const afterMeasure = measure(reportMolecule, perceivedOrders(reportMolecule, reportPerception));
   let changes = { bonds: [] as Change[], angles: [] as Change[], dihedrals: [] as Change[], bondsTotal: 0, anglesTotal: 0, dihedralsTotal: 0 };
@@ -629,7 +630,7 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
     atomMap: fix.atomMap,
     durationMs: elapsed(),
   };
-  ctx.progress(100, "done", "Repair complete", undefined, true);
+  ctx.progress(100, "done", say("repairDone"), undefined, true);
   return report;
 }
 

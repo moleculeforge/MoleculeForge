@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 
+from ..progress import Param, say
 from . import analysis, dispersion, excited, gaussian_basis, nmr, optimize, vib
 from .scf import (
     BOHR,
@@ -46,9 +47,11 @@ class Reporter:
     def stage(self, start: float, end: float) -> None:
         self.span = (start, end)
 
-    def progress(self, fraction: float, text: str) -> None:
+    def progress(self, fraction: float, code: str, **params: Param) -> None:
+        """Progress within the current span, said as a ``progress.py`` code (checked here, in the worker)."""
         a, b = self.span
-        self.channel.put(("progress", a + (b - a) * max(0.0, min(1.0, fraction)), text))
+        detail = say(code, **params)
+        self.channel.put(("progress", a + (b - a) * max(0.0, min(1.0, fraction)), detail.code, detail.params))
 
     def log(self, text: str) -> None:
         self.lines.append(text)
@@ -194,7 +197,7 @@ class Job:
             self._scan(out)
             return self._finish(out, t0)
         self.rep.stage(weights[0], weights[1])
-        self.rep.progress(0, "SCF")
+        self.rep.progress(0, "scf")
         tick = time.perf_counter()
         if self.last is not None and np.allclose(self.last[0], coords, atol=1e-10, rtol=0):
             _, mf, energies, _ = self.last
@@ -202,7 +205,7 @@ class Job:
             mf, energies, _ = self.evaluate(coords, gradient=False, stable=self.s.stable)
         self.timings["energy"] = time.perf_counter() - tick
         out.update(self._summary(mf, energies, coords))
-        self.rep.progress(1, "SCF done")
+        self.rep.progress(1, "scfDone")
         stationary = self.kind == "energy" or out.get("optimization", {}).get("converged", False)
         if self.freq:
             if not stationary:
@@ -214,12 +217,12 @@ class Job:
                 self.timings["frequencies"] = time.perf_counter() - tick
         self.rep.stage(weights[2], 100)
         if self.nmr:
-            self.rep.progress(0.0, "NMR shielding (GIAO)")
+            self.rep.progress(0.0, "nmr")
             tick = time.perf_counter()
             out["nmr"] = self._nmr(mf)
             self.timings["nmr"] = time.perf_counter() - tick
         if self.td:
-            self.rep.progress(0.4, "Excited states")
+            self.rep.progress(0.4, "excitedStates")
             tick = time.perf_counter()
             td = self.td if isinstance(self.td, dict) else {}
             out["excitedStates"] = excited.run(mf, int(td.get("states", 10)), bool(td.get("triplets", False)),
@@ -227,9 +230,9 @@ class Job:
             out["excitedStatesMethod"] = ("TDA" if td.get("tda") else "TD") + ("-HF" if self.s.method.keyword == "HF" else "-DFT")
             self.timings["excitedStates"] = time.perf_counter() - tick
         if self.polar:
-            self.rep.progress(0.7, "Polarisability")
+            self.rep.progress(0.7, "polarisability")
             out["polarizability"] = self._polarizability(mf, coords)
-        self.rep.progress(0.85, "Population analysis")
+        self.rep.progress(0.85, "population")
         out["charges"] = self._charges(mf)
         out["bondOrders"] = [[a, b, round(o, 4)] for a, b, o in analysis.mayer_bond_orders(mf)]
         if self.checkpoint:
@@ -241,7 +244,7 @@ class Job:
         self.timings["total"] = time.perf_counter() - t0
         out["timings"] = {k: round(v, 3) for k, v in self.timings.items()}
         out["log"] = self.rep.lines
-        self.rep.progress(1.0, "Done")
+        self.rep.progress(1.0, "done")
         return out
 
     def _weights(self) -> tuple[float, float, float]:
@@ -276,7 +279,8 @@ class Job:
         return out
 
     # -- geometry ---------------------------------------------------------------------------------
-    def _on_step(self, kind: str, max_steps: int) -> Callable[[np.ndarray[Any, Any], float, np.ndarray[Any, Any]], None]:
+    def _on_step(self, kind: str, max_steps: int, code: str, **params: Param) -> Callable[[np.ndarray[Any, Any], float, np.ndarray[Any, Any]], None]:
+        """Report each geometry step: a frame, a log line, and progress said as ``code`` (with ``step``)."""
         count = {"n": 0}
 
         def step(xyz: np.ndarray[Any, Any], energy: float, grad: np.ndarray[Any, Any]) -> None:
@@ -287,7 +291,7 @@ class Job:
             self.rep.frame(data)
             self.rep.log(f"{kind} step {count['n']}: E = {energy:.10f}  max force {data['maxForce']:.2e}  RMS force "
                          f"{data['rmsForce']:.2e}")
-            self.rep.progress(1 - math.exp(-count["n"] / max(4.0, max_steps / 6)), f"{kind} step {count['n']}")
+            self.rep.progress(1 - math.exp(-count["n"] / max(4.0, max_steps / 6)), code, step=count["n"], **params)
 
         return step
 
@@ -312,7 +316,7 @@ class Job:
         tick = time.perf_counter()
         path = optimize.run(self.symbols, self.coords, self.energy_gradient, kind="ts" if self.kind == "ts" else "minimum",
                             convergence=convergence, max_steps=max_steps, hessian=hessian, constraints=constraints,
-                            on_step=self._on_step("Optimization", max_steps))
+                            on_step=self._on_step("Optimization", max_steps, "optimisationStep"))
         self.timings["optimization"] = time.perf_counter() - tick
         info: dict[str, Any] = {"kind": "ts" if self.kind == "ts" else "minimum", "converged": path.converged,
                                 "convergence": convergence, "steps": len(path.energies)}
@@ -332,7 +336,7 @@ class Job:
         max_points = int(irc.get("maxPoints", 30))
         path = optimize.run(self.symbols, self.coords, self.energy_gradient, kind="irc", max_steps=max_points,
                             hessian=hessian, irc_direction=str(irc.get("direction", "both")),
-                            irc_step=float(irc.get("stepSize", 0.1)), on_step=self._on_step("IRC", 2 * max_points))
+                            irc_step=float(irc.get("stepSize", 0.1)), on_step=self._on_step("IRC", 2 * max_points, "ircStep"))
         if not path.coordinates:
             raise QcError("the reaction path could not be followed from this structure; it should be a transition "
                           "state (one imaginary frequency)")
@@ -362,7 +366,7 @@ class Job:
             constraints = optimize.constraint_text(self.opt.get("frozen"), coordinate, value)
             path = optimize.run(self.symbols, coords, self.energy_gradient, convergence=str(self.opt.get("convergence", "normal")),
                                 max_steps=int(self.opt.get("maxSteps", 100)), constraints=constraints,
-                                on_step=self._on_step(f"Scan point {i + 1}", 30))
+                                on_step=self._on_step(f"Scan point {i + 1}", 30, "scanStep", point=i + 1))
             if path.coordinates:
                 coords = path.coordinates[-1] / BOHR
                 energy = float(path.energies[-1])
@@ -400,7 +404,7 @@ class Job:
         self.rep.log("Hessian by central differences of analytic gradients (Freq=Numer)")
         n3 = 3 * len(self.symbols)
         return vib.numerical_hessian(self.gradient, coords, step=0.005,
-                                     progress=lambda i, n: self.rep.progress(0.6 * i / n3, f"Hessian {i}/{n}"))
+                                     progress=lambda i, n: self.rep.progress(0.6 * i / n3, "hessianDisplacement", done=i, total=n))
 
     def gradient_in_field(self, coords: np.ndarray[Any, Any], field: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
         _, _, grad = self.evaluate(coords, field=field)
@@ -408,14 +412,14 @@ class Job:
         return grad
 
     def _frequencies(self, mf: Any, energies: Energies, coords: np.ndarray[Any, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-        self.rep.progress(0.0, "Hessian")
+        self.rep.progress(0.0, "hessian")
         hess = self._hessian(mf, energies, coords)
         self.dm = mf.make_rdm1()
         m = vib.masses(self.symbols)
         modes = vib.harmonic(hess, coords, m)
-        self.rep.progress(0.6, "Dipole and polarisability derivatives")
+        self.rep.progress(0.6, "derivatives")
         apt, dalpha = vib.field_gradients(lambda f: self.gradient_in_field(coords, f), self.raman,
-                                          progress=lambda i, n: self.rep.progress(0.6 + 0.4 * i / n, f"field {i}/{n}"))
+                                          progress=lambda i, n: self.rep.progress(0.6 + 0.4 * i / n, "fieldDisplacement", done=i, total=n))
         inten = vib.intensities(modes["cartesian"], apt, dalpha)
         freqs = modes["frequencies"]
         mu = modes["reducedMasses"]

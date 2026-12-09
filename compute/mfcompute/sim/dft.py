@@ -24,6 +24,7 @@ from typing import Any
 from rdkit import Chem
 
 from ..jobs import JobContext
+from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 FUNCTIONAL = "b3lyp"
@@ -84,7 +85,7 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
         mf.xc = FUNCTIONAL
         mf.conv_tol = 1e-9
         mf.max_cycle = 150
-        out.put(("progress", 10, "SCF"))
+        out.put(("progress", 10, "methodScf", {}))
         energy = mf.kernel()
         if not mf.converged:
             mf = mf.newton()
@@ -115,7 +116,8 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
             for axis in range(3):
                 dips = []
                 for sign in (+1, -1):
-                    out.put(("progress", 40 + 25 * axis + (0 if sign > 0 else 12), f"finite field {'xyz'[axis]}{'+' if sign > 0 else '-'}"))
+                    out.put(("progress", 40 + 25 * axis + (0 if sign > 0 else 12), "methodFiniteField",
+                             {"axis": "xyz"[axis], "sign": "+" if sign > 0 else "\u2212"}))
                     mf_f = dft.RKS(mol) if payload["spin"] == 0 else dft.UKS(mol)
                     mf_f.xc = FUNCTIONAL
                     mf_f.conv_tol = 1e-10
@@ -193,12 +195,13 @@ def _run(target: Any, payload: dict[str, Any], ctx: JobContext, percent_from: fl
                     raise RpcError(ENGINE_UNAVAILABLE, "DFT worker exited unexpectedly", {"engine": "pyscf", "exitCode": proc.exitcode}) from None
                 continue
             if kind == "progress":
-                pct, what = rest
-                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage, f"{label}: {what}")
+                pct, code, params = rest
+                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage, say(code, method=label, **params),
+                             force=True)
             elif kind == "frame":
                 coords, energy, step = rest
                 pct = min(95.0, 100.0 * step / max(1, payload.get("maxSteps", 60)) * 3)
-                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage, f"{label}: step {step}",
+                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage, say("methodStep", method=label, step=step),
                              {"frame": [[round(v, 5) for v in xyz] for xyz in coords], "energy": round(energy, 8), "unit": "Eh",
                               "method": label, "step": step})
             elif kind == "error":
@@ -219,7 +222,7 @@ def optimize(mol: Chem.Mol, ctx: JobContext, *, threads: int, percent_from: floa
     conf = mol.GetConformer()
     payload = {"atoms": [(a.GetSymbol(), *map(float, conf.GetAtomPosition(a.GetIdx()))) for a in mol.GetAtoms()],
                "charge": Chem.GetFormalCharge(mol), "threads": threads, "maxSteps": max_steps}
-    return _run(_opt_worker, payload, ctx, percent_from, percent_to, stage, timeout, "B3LYP/def2-SVP optimisation")
+    return _run(_opt_worker, payload, ctx, percent_from, percent_to, stage, timeout, "B3LYP/def2-SVP")
 
 
 def single_point(mol: Chem.Mol, ctx: JobContext, *, polarizability: bool, threads: int,

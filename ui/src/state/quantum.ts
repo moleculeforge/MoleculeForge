@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { DEFAULT_SETTINGS, DEFAULT_TASK, type QcCatalog, type QcFrame, type QcResult, type QcSettings, type QcTask } from "@/ipc/qc";
 import type { Molecule } from "@/ipc/schema";
 import { readPreference, writePreference } from "@/lib/preferences";
+import type { RunningJob } from "@/lib/progress";
 
 const PREF = "quantumSetup";
 
@@ -29,11 +30,7 @@ function restore(): { settings: QcSettings; task: QcTask } {
   }
 }
 
-export interface Running {
-  percent: number;
-  stage: string;
-  message: string;
-}
+export type Running = RunningJob;
 
 interface QuantumState {
   catalog: QcCatalog | null;

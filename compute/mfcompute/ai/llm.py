@@ -27,6 +27,7 @@ from typing import Any
 from .. import capabilities, paths
 from ..jobs import JobContext, terminate_process
 from ..models import AiConfigParams
+from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 _LOCK = threading.Lock()
@@ -223,7 +224,7 @@ def _wait_until_ready(ctx: JobContext | None, timeout: float) -> None:
     while time.monotonic() < deadline:
         if ctx is not None:
             ctx.check()
-            ctx.progress(5, "ai.loading", "Loading the local model into memory")
+            ctx.progress(5, "ai.loading", say("modelLoading"))
         proc = RUNTIME.proc
         if proc is None or proc.poll() is not None:
             with _LOCK:

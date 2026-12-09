@@ -14,6 +14,7 @@ from typing import Any
 
 from .. import capabilities, paths
 from ..jobs import JobContext
+from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, ENGINE_UNAVAILABLE, INVALID_PARAMS, NOT_FOUND, TIMEOUT, RpcError
 
 KEEP_CHECKPOINTS = 30
@@ -70,13 +71,13 @@ def _spawn(target: Any, payload: dict[str, Any], ctx: JobContext, timeout: float
                                    {"engine": "pyscf", "exitCode": proc.exitcode}) from None
                 continue
             if kind == "progress":
-                percent, text = float(rest[0]), str(rest[1])
-                ctx.progress(percent, stage, text)
+                # Forced: the worker reports rarely, and the log line just before must not crowd it out.
+                percent = float(rest[0])
+                ctx.progress(percent, stage, say(str(rest[1]), **dict(rest[2])), force=True)
             elif kind == "log":
-                ctx.progress(percent, stage, "", {"log": rest[0]}, force=True)
+                ctx.progress(percent, stage, None, {"log": rest[0]}, force=True)
             elif kind == "frame":
-                frame = rest[0]
-                ctx.progress(percent, stage, f"{frame['kind']} step {frame['step']}", {"frame": frame}, force=True)
+                ctx.progress(percent, stage, None, {"frame": rest[0]}, force=True)
             elif kind == "error":
                 message, category = rest[0], rest[1]
                 code = INVALID_PARAMS if category in ("input", "unsupported") else CHEMISTRY_ERROR

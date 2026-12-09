@@ -11,6 +11,7 @@ from rdkit import Chem
 
 from .. import capabilities, paths
 from ..jobs import JobContext, run_process
+from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 METHOD = "PM7 (MOPAC)"
@@ -49,7 +50,7 @@ def heat_of_formation(mol: Chem.Mol, ctx: JobContext, *, optimize: bool = True, 
     work.mkdir(parents=True)
     try:
         (work / "job.mop").write_text("\n".join(lines) + "\n\n", encoding="utf-8")
-        ctx.progress(percent_from, "pm7", "PM7 geometry optimisation" if optimize else "PM7 single point", force=True)
+        ctx.progress(percent_from, "pm7", say("methodOptimisation" if optimize else "methodSinglePoint", method="PM7"), force=True)
         code, _ = run_process(ctx, [str(exe), "job.mop"], cwd=str(work), env=capabilities.engine_env("mopac"), timeout=1800)
         out_path = work / "job.out"
         text = out_path.read_text(encoding="utf-8", errors="replace") if out_path.exists() else ""
@@ -68,7 +69,7 @@ def heat_of_formation(mol: Chem.Mol, ctx: JobContext, *, optimize: bool = True, 
         dip = re.search(r"(?m)^\s*SUM\s+[-\d.]+\s+[-\d.]+\s+[-\d.]+\s+([-\d.]+)", text)
         if dip:
             result["dipoleMomentPm7"] = {"value": float(dip.group(1)), "unit": "D", "method": METHOD}
-        ctx.progress(percent_to, "pm7", "PM7 complete", force=True)
+        ctx.progress(percent_to, "pm7", say("methodDone", method="PM7"), force=True)
         return result
     finally:
         shutil.rmtree(work, ignore_errors=True)

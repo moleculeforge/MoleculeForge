@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from .progress import Say
 from .rpc import Cancelled
 
 Emitter = Callable[[str, dict[str, Any]], None]
@@ -66,12 +67,17 @@ class JobContext:
         self,
         percent: float,
         stage: str,
-        message: str = "",
+        detail: Say | None = None,
         data: dict[str, Any] | None = None,
         *,
         force: bool = False,
     ) -> None:
-        """Emit a progress notification (rate limited to ~30 Hz unless forced)."""
+        """Emit a progress notification (rate limited to ~30 Hz unless forced).
+
+        ``detail`` says what the job is doing (see ``progress.py``): the UI shows it in the user's
+        language, and ``message`` carries its English text. Without one, the UI keeps showing the
+        last detail of the same stage (log lines and frames come without one).
+        """
         if self._emit is None:
             return
         now = time.perf_counter()
@@ -82,8 +88,10 @@ class JobContext:
             "jobId": self.job_id,
             "percent": round(max(0.0, min(100.0, percent)), 2),
             "stage": stage,
-            "message": message,
+            "message": detail.text if detail is not None else "",
         }
+        if detail is not None:
+            params["detail"] = detail.as_detail()
         if data is not None:
             params["data"] = data
         self._emit("progress", params)

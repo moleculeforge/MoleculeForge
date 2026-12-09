@@ -13,6 +13,7 @@ import { CONFLICT, INVALID_PARAMS, NOT_FOUND, RpcFailure } from "./errors";
 import type { JobContext } from "./jobs";
 import { withMol } from "./rdkit";
 import type { Store } from "./storage";
+import { say } from "./progress";
 
 export interface LibraryRecord {
   id: string;
@@ -292,7 +293,7 @@ export class Library {
     const duplicates: unknown[] = [];
     for (const [idx, molecule] of molecules.entries()) {
       await ctx.tick();
-      ctx.progress((100 * idx) / Math.max(1, molecules.length), "import", molecule.name || molecule.id);
+      ctx.progress((100 * idx) / Math.max(1, molecules.length), "import", say("importing", { name: molecule.name || molecule.id }));
       const fresh = { ...molecule, id: `user-import-${idx}-${Date.now()}` };
       let layout: [number, number][] | null = null;
       let stereo: Record<string, unknown>[] = [];

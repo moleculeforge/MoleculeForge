@@ -235,7 +235,10 @@ export const ProgressSchema = z.object({
   jobId: z.string(),
   percent: z.number(),
   stage: z.string(),
+  /** English text of `detail` ("" without one). */
   message: z.string(),
+  /** What the job is doing, as a `progress.<code>` translation and its parameters (src/lib/progress.ts). */
+  detail: z.object({ code: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).optional(),
   data: z.record(z.string(), z.unknown()).optional(),
 });
 

@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, Button, Field, ProgressBar, Segmented, Switch, cx, inputClass } from "@/design-system/primitives";
 import type { QcBasis, QcCatalog, QcJobType, QcMethod, QcPopulation, QcSettings, QcTask } from "@/ipc/qc";
+import { progressText } from "@/lib/progress";
 import { useQuantum } from "@/state/quantum";
 import { COORDINATE_ATOMS, type ScanType, scanRange } from "./scan";
 
@@ -434,7 +435,7 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
         {running ? (
           <div className="space-y-2" data-testid="qc-running">
             <ProgressBar value={running.percent} label={t("quantum.progress")} />
-            <p className="truncate text-2xs text-ink-3">{running.message || t("quantum.working")}</p>
+            <p className="truncate text-2xs text-ink-3" data-testid="qc-progress-detail">{progressText(running) || t("quantum.working")}</p>
             <Button variant="secondary" icon={<Square className="size-3.5" />} onClick={onCancel} className="w-full" data-testid="qc-cancel">
               {t("quantum.cancel")}
             </Button>

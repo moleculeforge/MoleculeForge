@@ -16,6 +16,7 @@ import { errorText } from "@/lib/errors";
 import { fileStem, openTextFile, saveFile } from "@/lib/files";
 import { formatNumber } from "@/lib/i18n";
 import { angle, covalentRadius, dihedral, distance, emptyMolecule, formulaOf, layoutFrom3D, withCoordinates } from "@/lib/molecule";
+import { advance, progressText } from "@/lib/progress";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { useQuantum } from "@/state/quantum";
@@ -124,7 +125,7 @@ export function QuantumView() {
         onProgress: (p) => {
           const line = typeof p.data?.log === "string" ? p.data.log : undefined;
           const frame = QcFrameSchema.safeParse(p.data?.frame);
-          store.progress({ percent: p.percent, stage: p.stage, message: p.message }, line, frame.success && frame.data.coordinates.length === input.atoms.length ? frame.data : undefined);
+          store.progress(advance(useQuantum.getState().running, p), line, frame.success && frame.data.coordinates.length === input.atoms.length ? frame.data : undefined);
         },
       });
       useQuantum.getState().finish(res, input);
@@ -322,7 +323,7 @@ export function QuantumView() {
 
           {running && (
             <Panel>
-              <PanelHeader title={t("quantum.liveLog")} subtitle={running.message} />
+              <PanelHeader title={t("quantum.liveLog")} subtitle={progressText(running)} />
               <div className="p-4">
                 <Log lines={log} live />
               </div>

@@ -1,0 +1,31 @@
+{
+  "code": {
+    "AROMATIC_INVALID": "Der Ring mit den Atomen {atomList} kann so, wie er gezeichnet ist, nicht aromatisch sein (keine gültige Kekulé-Struktur).",
+    "ATOMS_OVERLAP": "Die Atome {a} und {b} liegen an derselben Position ({distance} Å Abstand).",
+    "BOND_TOO_LONG": "Die Bindung {a}–{b} ist {length} Å lang; erwartet sind etwa {expected} Å.",
+    "BOND_TOO_SHORT": "Die Bindung {a}–{b} ist {length} Å lang; erwartet sind etwa {expected} Å.",
+    "CHARGE_UNUSUAL": "Das {element}-Atom {atom} hat eine ungewöhnliche Formalladung: {charge}.",
+    "CLASH": "Die nicht gebundenen Atome {a} und {b} sind nur {distance} Å voneinander entfernt (Minimum: {limit} Å).",
+    "DUPLICATE_BOND": "Zwischen den Atomen {a} und {b} sind zwei Bindungen eingetragen.",
+    "EMPTY": "Die Zeichenfläche ist leer.",
+    "FRAGMENTS": "Die Struktur besteht aus {count} nicht verbundenen Fragmenten.",
+    "HYPERVALENT": "Das {element}-Atom {atom} hat eine erweiterte Valenz ({valence}); das ist für Elemente ab der 3. Periode zulässig.",
+    "ISOTOPE_UNKNOWN": "Zur Massenzahl {isotope} ist kein Isotop von {element} bekannt.",
+    "RADICAL": "Das {element}-Atom {atom} trägt {radicals, plural, one {# ungepaartes Elektron} other {# ungepaarte Elektronen}}.",
+    "SELF_BOND": "Atom {atom} ist an sich selbst gebunden.",
+    "UNDERSATURATED": "Das {element}-Atom {atom} hat ein ungepaartes Elektron (Radikal); die Zahl der Wasserstoffatome ist zu niedrig.",
+    "UNKNOWN_ELEMENT": "„{element}“ ist kein Elementsymbol.",
+    "VALENCE_EXCEEDED": "Das {element}-Atom {atom} hat {valence, plural, one {# Bindung} other {# Bindungen}}; bei der Ladung {charge} beträgt das Maximum {allowed}.",
+    "VALID": "Bindung korrekt verknüpft."
+  },
+  "fix": {
+    "clearIsotope": "Ungültiges Isotop an Atom {atom} entfernt.",
+    "kekulize": "Den Atomen {atoms} eine gültige Kekulé-Struktur zugewiesen.",
+    "moveAtom": "Atom {atom} auf eine Bindungslänge von {length} Å verschoben.",
+    "removeAtom": "Wasserstoffatom {atom} entfernt, um eine Valenz freizugeben.",
+    "removeBond": "Bindung {a}–{b} entfernt.",
+    "setBondOrder": "Bindung {a}–{b} von einer {from, select, single {Einfachbindung} double {Doppelbindung} triple {Dreifachbindung} aromatic {aromatischen Bindung} other {{from}}} in eine {to, select, single {Einfachbindung} double {Doppelbindung} triple {Dreifachbindung} aromatic {aromatische Bindung} other {{to}}} umgewandelt.",
+    "setCharge": "Formalladung des {element}-Atoms {atom} auf {charge, number, ::sign-always} gesetzt.",
+    "setHCount": "Wasserstoffzahl des {element}-Atoms {atom} auf {hCount} gesetzt."
+  }
+}

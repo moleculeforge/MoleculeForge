@@ -183,7 +183,7 @@ hash bonds.
 ### Validation messages
 
 Every edit is checked within a fraction of a second. Problems are outlined in red and explained in
-plain language, for example *"C atom 1 has 5 bonds; at most 4 are allowed with charge 0."* Atom
+plain language, for example *"C atom 1 has 5 bonds; the maximum with charge 0 is 4."* Atom
 numbers match the numbers in the repair report and the measure tool. When a fix is unambiguous,
 MoleculeForge applies it and tells you **"Bond connection fixed successfully."**, and **Undo**
 reverses it.

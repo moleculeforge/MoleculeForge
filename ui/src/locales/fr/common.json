@@ -136,7 +136,7 @@
       "vinyl": "Vinyle"
     },
     "hint": {
-      "atom": "Cliquez dans un espace vide pour placer {element}. Cliquez sur un hydrogène pour le remplacer par {element} ; cliquez sur un autre atome pour le changer en {element}, ou faites Maj+clic pour y lier {element}.",
+      "atom": "Élément sélectionné : {element}. Cliquez dans un espace vide pour placer un atome ; cliquez sur un hydrogène pour le remplacer ; cliquez sur un autre atome pour le changer en cet élément, ou faites Maj+clic pour y lier un nouvel atome.",
       "bond": "Cliquez sur un atome pour y lier un carbone avec l'ordre de liaison choisi ; cliquez sur une liaison pour changer son ordre. Maj+clic sur un atome le lie au dernier atome sélectionné et ferme un cycle.",
       "charge": "Cliquez sur un atome pour augmenter sa charge formelle d'une unité ; Maj+clic pour la diminuer.",
       "erase": "Cliquez sur un atome ou une liaison pour le supprimer.",

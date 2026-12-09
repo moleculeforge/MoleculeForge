@@ -1,0 +1,31 @@
+{
+  "code": {
+    "AROMATIC_INVALID": "O anel que contém os átomos {atomList} não pode ser aromático como está desenhado (não há estrutura de Kekulé válida).",
+    "ATOMS_OVERLAP": "Os átomos {a} e {b} ocupam a mesma posição (estão a {distance} Å).",
+    "BOND_TOO_LONG": "A ligação {a}–{b} mede {length} Å; o esperado é cerca de {expected} Å.",
+    "BOND_TOO_SHORT": "A ligação {a}–{b} mede {length} Å; o esperado é cerca de {expected} Å.",
+    "CHARGE_UNUSUAL": "O átomo {atom} ({element}) tem uma carga formal incomum: {charge}.",
+    "CLASH": "Os átomos não ligados {a} e {b} estão a apenas {distance} Å um do outro (mínimo: {limit} Å).",
+    "DUPLICATE_BOND": "Os átomos {a} e {b} estão ligados duas vezes.",
+    "EMPTY": "A área de desenho está vazia.",
+    "FRAGMENTS": "A estrutura tem {count} fragmentos desconectados.",
+    "HYPERVALENT": "O átomo {atom} ({element}) usa uma valência expandida ({valence}); isso é permitido para elementos a partir do 3º período.",
+    "ISOTOPE_UNKNOWN": "O número de massa {isotope} não corresponde a nenhum isótopo conhecido de {element}.",
+    "RADICAL": "O átomo {atom} ({element}) tem {radicals, plural, one {# elétron desemparelhado} many {# de elétrons desemparelhados} other {# elétrons desemparelhados}}.",
+    "SELF_BOND": "O átomo {atom} está ligado a si mesmo.",
+    "UNDERSATURATED": "O átomo {atom} ({element}) tem um elétron desemparelhado (radical); o número de hidrogênios está baixo demais.",
+    "UNKNOWN_ELEMENT": "“{element}” não é um símbolo de elemento.",
+    "VALENCE_EXCEEDED": "O átomo {atom} ({element}) tem {valence, plural, one {# ligação} many {# de ligações} other {# ligações}}; com carga {charge}, o máximo permitido é {allowed}.",
+    "VALID": "Ligação conectada corretamente."
+  },
+  "fix": {
+    "clearIsotope": "O isótopo inválido do átomo {atom} foi removido.",
+    "kekulize": "Foi atribuída uma estrutura de Kekulé válida aos átomos {atoms}.",
+    "moveAtom": "O átomo {atom} foi movido para um comprimento de ligação de {length} Å.",
+    "removeAtom": "O átomo de hidrogênio {atom} foi removido para liberar uma valência.",
+    "removeBond": "A ligação {a}–{b} foi removida.",
+    "setBondOrder": "A ligação {a}–{b} foi alterada de {from, select, single {simples} double {dupla} triple {tripla} aromatic {aromática} other {{from}}} para {to, select, single {simples} double {dupla} triple {tripla} aromatic {aromática} other {{to}}}.",
+    "setCharge": "A carga formal do átomo {atom} ({element}) foi definida como {charge, number, ::sign-always}.",
+    "setHCount": "O número de hidrogênios do átomo {atom} ({element}) foi definido como {hCount}."
+  }
+}

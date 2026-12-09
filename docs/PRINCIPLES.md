@@ -70,7 +70,7 @@ it. Wedge and hash bonds appear in the sketch only for stereo that its source ac
 Every edit is checked within a few milliseconds. The checks ask whether each atom's bonds, charge and
 hydrogens add up to an allowed valence, whether aromatic bonds form proper aromatic rings, and whether
 charges and radicals make sense. A problem is shown on the atoms concerned and explained in words, for
-example *"C atom 1 has 5 bonds; at most 4 are allowed with charge 0."* When there is exactly one
+example *"C atom 1 has 5 bonds; the maximum with charge 0 is 4."* When there is exactly one
 sensible correction (a hydrogen too many, a misplaced charge), it is applied as its own step, which
 **Undo** reverses; when the intention is unclear, nothing is changed and the problem stays marked.
 

@@ -1,0 +1,31 @@
+{
+  "code": {
+    "AROMATIC_INVALID": "包含原子 {atomList} 的环按当前画法不能是芳香环（不存在有效的凯库勒结构）。",
+    "ATOMS_OVERLAP": "原子 {a} 和 {b} 位于同一位置（相距 {distance} Å）。",
+    "BOND_TOO_LONG": "键 {a}–{b} 的长度为 {length} Å，预期约为 {expected} Å。",
+    "BOND_TOO_SHORT": "键 {a}–{b} 的长度为 {length} Å，预期约为 {expected} Å。",
+    "CHARGE_UNUSUAL": "{element} 原子 {atom} 的形式电荷（{charge}）不常见。",
+    "CLASH": "非键合原子 {a} 和 {b} 仅相距 {distance} Å（最小值为 {limit} Å）。",
+    "DUPLICATE_BOND": "原子 {a} 和 {b} 之间存在重复的键。",
+    "EMPTY": "画布为空。",
+    "FRAGMENTS": "该结构包含 {count} 个互不相连的片段。",
+    "HYPERVALENT": "{element} 原子 {atom} 使用了扩展价态（{valence}）；第 3 周期及以后的元素允许这样。",
+    "ISOTOPE_UNKNOWN": "质量数 {isotope} 不是 {element} 的已知同位素。",
+    "RADICAL": "{element} 原子 {atom} 带有 {radicals, plural, other {# 个未成对电子}}。",
+    "SELF_BOND": "原子 {atom} 与自身成键。",
+    "UNDERSATURATED": "{element} 原子 {atom} 有一个未成对电子（自由基）；氢原子数过少。",
+    "UNKNOWN_ELEMENT": "“{element}”不是元素符号。",
+    "VALENCE_EXCEEDED": "{element} 原子 {atom} 有 {valence} 个键；电荷为 {charge} 时最多允许 {allowed} 个。",
+    "VALID": "化学键连接正确。"
+  },
+  "fix": {
+    "clearIsotope": "已清除原子 {atom} 上的无效同位素。",
+    "kekulize": "已为原子 {atoms} 指定有效的凯库勒结构。",
+    "moveAtom": "已将原子 {atom} 移至键长 {length} Å 处。",
+    "removeAtom": "已删除氢原子 {atom}，以空出一个价位。",
+    "removeBond": "已删除键 {a}–{b}。",
+    "setBondOrder": "已将键 {a}–{b} 从{from, select, single {单键} double {双键} triple {三键} aromatic {芳香键} other { {from} }}改为{to, select, single {单键} double {双键} triple {三键} aromatic {芳香键} other { {to} }}。",
+    "setCharge": "已将 {element} 原子 {atom} 的形式电荷设为 {charge, number, ::sign-always}。",
+    "setHCount": "已将 {element} 原子 {atom} 的氢原子数设为 {hCount}。"
+  }
+}

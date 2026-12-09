@@ -1,0 +1,31 @@
+{
+  "code": {
+    "AROMATIC_INVALID": "原子{atomList}を含む環は、描かれたままでは芳香族になれません（有効なケクレ構造がありません）。",
+    "ATOMS_OVERLAP": "原子{a}と原子{b}が同じ位置にあります（距離{distance} Å）。",
+    "BOND_TOO_LONG": "結合{a}–{b}の長さは{length} Åです。標準は約{expected} Åです。",
+    "BOND_TOO_SHORT": "結合{a}–{b}の長さは{length} Åです。標準は約{expected} Åです。",
+    "CHARGE_UNUSUAL": "{element}原子{atom}の形式電荷（{charge}）は通常と異なります。",
+    "CLASH": "結合していない原子{a}と原子{b}の距離が{distance} Åしかありません（最小{limit} Å）。",
+    "DUPLICATE_BOND": "原子{a}と原子{b}の間に結合が2本登録されています。",
+    "EMPTY": "キャンバスが空です。",
+    "FRAGMENTS": "構造が{count}個の断片に分かれています。",
+    "HYPERVALENT": "{element}原子{atom}は拡張原子価（{valence}）をとっています。第3周期以降の元素では許容されます。",
+    "ISOTOPE_UNKNOWN": "質量数{isotope}の{element}の同位体は知られていません。",
+    "RADICAL": "{element}原子{atom}には不対電子が{radicals, plural, other {#個}}あります。",
+    "SELF_BOND": "原子{atom}が自分自身と結合しています。",
+    "UNDERSATURATED": "{element}原子{atom}に不対電子（ラジカル）があります。水素の数が足りません。",
+    "UNKNOWN_ELEMENT": "「{element}」は元素記号ではありません。",
+    "VALENCE_EXCEEDED": "{element}原子{atom}の結合数は{valence}ですが、電荷{charge}で許される最大数は{allowed}です。",
+    "VALID": "結合は正しく接続されています。"
+  },
+  "fix": {
+    "clearIsotope": "原子{atom}の無効な同位体指定を解除しました。",
+    "kekulize": "原子{atoms}に有効なケクレ構造を割り当てました。",
+    "moveAtom": "原子{atom}を結合長{length} Åの位置に移動しました。",
+    "removeAtom": "原子価を空けるため、水素原子{atom}を削除しました。",
+    "removeBond": "結合{a}–{b}を削除しました。",
+    "setBondOrder": "結合{a}–{b}を{from, select, single {単結合} double {二重結合} triple {三重結合} aromatic {芳香族結合} other {{from}}}から{to, select, single {単結合} double {二重結合} triple {三重結合} aromatic {芳香族結合} other {{to}}}に変更しました。",
+    "setCharge": "{element}原子{atom}の形式電荷を{charge, number, ::sign-always}に設定しました。",
+    "setHCount": "{element}原子{atom}の水素数を{hCount}に設定しました。"
+  }
+}

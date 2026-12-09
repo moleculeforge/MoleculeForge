@@ -1,0 +1,31 @@
+{
+  "code": {
+    "AROMATIC_INVALID": "Cincin yang memuat atom {atomList} tidak dapat bersifat aromatik seperti yang digambar (tidak ada struktur Kekulé yang valid).",
+    "ATOMS_OVERLAP": "Atom {a} dan {b} menempati posisi yang sama (berjarak {distance} Å).",
+    "BOND_TOO_LONG": "Panjang ikatan {a}–{b} adalah {length} Å; nilai yang diharapkan sekitar {expected} Å.",
+    "BOND_TOO_SHORT": "Panjang ikatan {a}–{b} adalah {length} Å; nilai yang diharapkan sekitar {expected} Å.",
+    "CHARGE_UNUSUAL": "Atom {element} nomor {atom} memiliki muatan formal yang tidak lazim: {charge}.",
+    "CLASH": "Atom tak berikatan {a} dan {b} hanya berjarak {distance} Å (minimum {limit} Å).",
+    "DUPLICATE_BOND": "Atom {a} dan {b} terikat dua kali.",
+    "EMPTY": "Kanvas kosong.",
+    "FRAGMENTS": "Struktur ini terdiri atas {count} fragmen yang tidak tersambung.",
+    "HYPERVALENT": "Atom {element} nomor {atom} menggunakan valensi yang diperluas ({valence}); hal ini diperbolehkan untuk unsur periode 3 ke atas.",
+    "ISOTOPE_UNKNOWN": "Nomor massa {isotope} bukan isotop {element} yang dikenal.",
+    "RADICAL": "Atom {element} nomor {atom} memiliki {radicals, plural, other {# elektron tidak berpasangan}}.",
+    "SELF_BOND": "Atom {atom} terikat pada dirinya sendiri.",
+    "UNDERSATURATED": "Atom {element} nomor {atom} memiliki elektron tidak berpasangan (radikal); jumlah hidrogennya terlalu sedikit.",
+    "UNKNOWN_ELEMENT": "“{element}” bukan lambang unsur.",
+    "VALENCE_EXCEEDED": "Atom {element} nomor {atom} memiliki {valence} ikatan; dengan muatan {charge}, paling banyak {allowed} yang diperbolehkan.",
+    "VALID": "Ikatan tersambung dengan benar."
+  },
+  "fix": {
+    "clearIsotope": "Isotop yang tidak valid pada atom {atom} dihapus.",
+    "kekulize": "Struktur Kekulé yang valid diberikan pada atom {atoms}.",
+    "moveAtom": "Atom {atom} dipindahkan ke panjang ikatan {length} Å.",
+    "removeAtom": "Atom hidrogen {atom} dihapus untuk membebaskan satu valensi.",
+    "removeBond": "Ikatan {a}–{b} dihapus.",
+    "setBondOrder": "Ikatan {a}–{b} diubah dari ikatan {from, select, single {tunggal} double {rangkap dua} triple {rangkap tiga} aromatic {aromatik} other {{from}}} menjadi ikatan {to, select, single {tunggal} double {rangkap dua} triple {rangkap tiga} aromatic {aromatik} other {{to}}}.",
+    "setCharge": "Muatan formal atom {element} nomor {atom} diatur menjadi {charge, number, ::sign-always}.",
+    "setHCount": "Jumlah hidrogen atom {element} nomor {atom} diatur menjadi {hCount}."
+  }
+}

@@ -15,7 +15,7 @@
     "SELF_BOND": "Atom {atom} is bonded to itself.",
     "UNDERSATURATED": "{element} atom {atom} has an unpaired electron (radical); hydrogen count is too low.",
     "UNKNOWN_ELEMENT": "“{element}” is not an element symbol.",
-    "VALENCE_EXCEEDED": "{element} atom {atom} has {valence} bonds; at most {allowed} are allowed with charge {charge}.",
+    "VALENCE_EXCEEDED": "{element} atom {atom} has {valence, plural, one {# bond} other {# bonds}}; the maximum with charge {charge} is {allowed}.",
     "VALID": "Bond connected correctly."
   },
   "fix": {

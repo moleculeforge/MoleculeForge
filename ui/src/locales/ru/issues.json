@@ -1,0 +1,31 @@
+{
+  "code": {
+    "AROMATIC_INVALID": "Цикл, содержащий атомы {atomList}, не может быть ароматическим в нарисованном виде (нет допустимой структуры Кекуле).",
+    "ATOMS_OVERLAP": "Атомы {a} и {b} занимают одно и то же положение (расстояние {distance} Å).",
+    "BOND_TOO_LONG": "Длина связи {a}–{b} — {length} Å; ожидается около {expected} Å.",
+    "BOND_TOO_SHORT": "Длина связи {a}–{b} — {length} Å; ожидается около {expected} Å.",
+    "CHARGE_UNUSUAL": "У атома {atom} ({element}) необычный формальный заряд: {charge}.",
+    "CLASH": "Несвязанные атомы {a} и {b} находятся всего в {distance} Å друг от друга (минимум — {limit} Å).",
+    "DUPLICATE_BOND": "Атомы {a} и {b} связаны дважды.",
+    "EMPTY": "Холст пуст.",
+    "FRAGMENTS": "Структура состоит из несвязанных фрагментов: {count}.",
+    "HYPERVALENT": "Атом {atom} ({element}) имеет расширенную валентность ({valence}); это допустимо для элементов начиная с 3-го периода.",
+    "ISOTOPE_UNKNOWN": "Массовое число {isotope} не соответствует ни одному известному изотопу элемента {element}.",
+    "RADICAL": "У атома {atom} ({element}) {radicals, plural, one {# неспаренный электрон} few {# неспаренных электрона} many {# неспаренных электронов} other {# неспаренного электрона}}.",
+    "SELF_BOND": "Атом {atom} связан сам с собой.",
+    "UNDERSATURATED": "У атома {atom} ({element}) есть неспаренный электрон (радикал); атомов водорода слишком мало.",
+    "UNKNOWN_ELEMENT": "«{element}» — не символ элемента.",
+    "VALENCE_EXCEEDED": "Число связей у атома {atom} ({element}): {valence}; при заряде {charge} допускается не более {allowed}.",
+    "VALID": "Связь установлена правильно."
+  },
+  "fix": {
+    "clearIsotope": "У атома {atom} удалён недопустимый изотоп.",
+    "kekulize": "Атомам {atoms} назначена допустимая структура Кекуле.",
+    "moveAtom": "Атом {atom} перемещён на длину связи {length} Å.",
+    "removeAtom": "Атом водорода {atom} удалён, чтобы освободить валентность.",
+    "removeBond": "Связь {a}–{b} удалена.",
+    "setBondOrder": "Связь {a}–{b} изменена с {from, select, single {одинарной} double {двойной} triple {тройной} aromatic {ароматической} other {{from}}} на {to, select, single {одинарную} double {двойную} triple {тройную} aromatic {ароматическую} other {{to}}}.",
+    "setCharge": "Формальный заряд атома {atom} ({element}) установлен равным {charge, number, ::sign-always}.",
+    "setHCount": "Число атомов водорода у атома {atom} ({element}) установлено равным {hCount}."
+  }
+}

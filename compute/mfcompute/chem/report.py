@@ -125,7 +125,10 @@ class _Model:
         self.status = _text(status_text) if isinstance(status_text, str) and status_text else STATUS_DEFAULTS.get(status, status)
         self.reason = _text(report.get("reason") or "")
         residual = _obj(report.get("residualEnergy"))
-        self.energy = (f"{_fmt(residual.get('value'), 6)} {_text(residual.get('unit'), 20)} ({_text(residual.get('method'), 120)})"
+        energy_method = (strings or {}).get("energyMethod")
+        if not (isinstance(energy_method, str) and energy_method.strip()):
+            energy_method = residual.get("method")
+        self.energy = (f"{_fmt(residual.get('value'), 6)} {_text(residual.get('unit'), 20)} ({_text(energy_method, 120)})"
                        if isinstance(residual.get("value"), (int, float)) else "—")
         rmsd = _obj(report.get("rmsd"))
         self.rmsd = f"{_fmt(rmsd.get('value'), 4)} Å" if isinstance(rmsd.get("value"), (int, float)) else "—"
@@ -156,7 +159,14 @@ class _Model:
         pair = contact.get("atoms") if isinstance(contact.get("atoms"), list) else None
         self.contact = (f"{_fmt(contact.get('value'), 3)} Å" + (f" ({pair[0] + 1}–{pair[1] + 1})" if pair and len(pair) == 2 else "")
                         if isinstance(contact.get("value"), (int, float)) else None)
-        self.methods = [m for m in (report.get("methods") or []) if isinstance(m, dict)][:50]
+        methods = [m for m in (report.get("methods") or []) if isinstance(m, dict)]
+        # The UI's translations line up with report.methods one for one; otherwise the engine's English.
+        names, details = _lines(strings, "methodNames"), _lines(strings, "methodDetails")
+        if len(names) != len(methods) or len(details) != len(methods):
+            names, details = [_text(m.get("method")) for m in methods], [_text(m.get("details")) for m in methods]
+        self.methods: list[tuple[str, str, str]] = [
+            (self.stage(_text(m.get("stage"), 40)), name, detail) for m, name, detail in zip(methods, names, details, strict=True)
+        ][:50]
         self.generated = time.strftime("%Y-%m-%d %H:%M")
 
     def stage(self, stage: str) -> str:
@@ -233,10 +243,8 @@ def to_markdown(model: _Model) -> str:
             out += ["", f"{L['minContact']}: {model.contact}"]
     if model.methods:
         out += ["", f"## {L['methods']}", ""]
-        for i, m in enumerate(model.methods, 1):
-            details = _text(m.get("details"))
-            out.append(f"{i}. **{_md_escape(model.stage(_text(m.get('stage'), 40)))}** — {_md_escape(_text(m.get('method')))}"
-                       + (f" ({_md_escape(details)})" if details else ""))
+        for i, (stage, method, details) in enumerate(model.methods, 1):
+            out.append(f"{i}. **{_md_escape(stage)}** — {_md_escape(method)}" + (f" ({_md_escape(details)})" if details else ""))
     out += ["", f"## {L['remainingIssues']}", ""]
     out += [f"- {_md_escape(line)}" for line in model.issue_lines] or [L["none"]]
     out += ["", "---", "", model.footer(), ""]
@@ -457,9 +465,8 @@ def to_pdf(model: _Model, locale: str = "en") -> bytes:
             story += [Spacer(1, 4), p(f"{L['minContact']}: {model.contact}")]
     if model.methods:
         story.append(p(L["methods"], h2))
-        for i, m in enumerate(model.methods, 1):
-            details = _text(m.get("details"))
-            text = f"{i}. {model.stage(_text(m.get('stage'), 40))} — {_text(m.get('method'))}" + (f" ({details})" if details else "")
+        for i, (stage, method, details) in enumerate(model.methods, 1):
+            text = f"{i}. {stage} — {method}" + (f" ({details})" if details else "")
             story.append(p(text))
     story.append(p(L["remainingIssues"], h2))
     story += [p(f"• {line}") for line in model.issue_lines] or [p(L["none"], small)]

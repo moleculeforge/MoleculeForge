@@ -328,12 +328,13 @@ downloads only the language you use.
 Numbers follow the language you choose (1,54 Å in German or Russian, for example), and where the
 decimal mark is a comma, lists of decimals are separated by semicolons so that 0,12; 3,40 cannot be
 misread. Files you export (MOL, SDF, XYZ, PDB, CSV, JSON and Gaussian input) always use the decimal
-point, so other programs can read them. Element names follow each language's chemical
-nomenclature; Vietnamese uses the names of the 2018 general-education programme (IUPAC names, with
-13 traditional ones kept, such as nitơ, natri and sắt). Names of molecules, from the library or
-from your files, are shown as written. The PDF repair report embeds its fonts for every language
-except Chinese, Japanese and Korean, which use the standard CJK fonts that PDF readers provide; if a
-reader shows empty boxes, export the report as Markdown instead.
+point, so other programs can read them. Element names follow each language's chemical nomenclature;
+Vietnamese uses the names of the 2018 general-education programme (IUPAC names, with 13 traditional
+ones kept, such as nitơ, natri and sắt). Names of molecules, from the library or from your files,
+are shown as written. Repair reports, on screen and exported, are written in your language too;
+method names such as GFN2-xTB or MMFF94s stay as they are. The PDF repair report embeds its fonts
+for every language except Chinese, Japanese and Korean, which use the standard CJK fonts that PDF
+readers provide; if a reader shows empty boxes, export the report as Markdown instead.
 
 The translations follow each language's grammar and typographic conventions, but have not yet been
 reviewed by native-speaking chemists; corrections are welcome. The chapters of this manual are in

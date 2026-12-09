@@ -18,7 +18,47 @@ const OPTIMAL_DE = 0.05;
 const MAX_LISTED_CHANGES = 2000;
 const HYBRID_STERIC: Record<string, number> = { sp: 2, sp2: 3, sp3: 4, sp3d: 5, sp3d2: 6 };
 
-export const LITE_REFINE_NOTE = "skipped: available in the MoleculeForge desktop app";
+/**
+ * The methods a Lite repair report names, in English, by key. Each methods entry carries
+ * `methodKey` and, for its details, `detailsKey` with `detailsParams`, so the interface shows them
+ * in the reader's language (common.json repair.methodName.<key>, repair.details.<key>); a test
+ * keeps both in step. Mirrors METHOD_NAMES and DETAILS in compute/mfcompute/chem/geometry.py.
+ */
+export const METHOD_NAMES: Record<string, string> = {
+  sanitize: "RDKit sanitisation + MoleculeForge minimal-fix rules",
+  perceive: "RDKit hybridisation + VSEPR (Gillespie) domain counting",
+  refineDesktop: "GFN2-xTB or B3LYP",
+  oclEmbed: "OpenChemLib conformer generator + MMFF94s",
+};
+type DetailParams = Record<string, string | number | boolean>;
+const countOf = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+export const DETAILS: Record<string, (p: DetailParams) => string> = {
+  corrections: (p) => countOf(Number(p["count"]), "automatic correction"),
+  seed: (p) => `random seed ${p["seed"]}`,
+  steps: (p) => `${countOf(Number(p["count"]), "step")}, ${p["converged"] ? "converged" : "not converged"}`,
+  desktopOnly: () => "skipped: available in the MoleculeForge desktop app",
+};
+/** Why a repair could not run, by key (common.json repair.reason.<key>). */
+export const REASONS: Record<string, string> = {
+  noMmff: "MMFF94 lacks parameters for some atoms in this structure. The MoleculeForge desktop app repairs it with UFF or GFN2-xTB.",
+};
+
+interface MethodEntry {
+  stage: string;
+  method: string;
+  details: string;
+  methodKey?: string;
+  detailsKey?: string;
+  detailsParams?: DetailParams;
+}
+
+/** One methods-list entry: `name` is a METHOD_NAMES key; `method` a proper name shown as it is (MMFF94s). */
+function methodEntry(stage: string, by: { name?: string; method?: string }, details?: [string, DetailParams]): MethodEntry {
+  const entry: MethodEntry = { stage, method: by.name ? METHOD_NAMES[by.name]! : String(by.method), details: "" };
+  if (by.name) entry.methodKey = by.name;
+  if (details) Object.assign(entry, { details: DETAILS[details[0]]!(details[1]), detailsKey: details[0], detailsParams: details[1] });
+  return entry;
+}
 
 // ---------------------------------------------------------------------------
 // Measurement
@@ -457,7 +497,7 @@ function moleculeFromExplicitDraft(m: Molecule, explicit: ExplicitH, coords: Vec
 export async function repair(molecule: Molecule, refine: string, forceField: string, ctx: JobContext): Promise<Record<string, unknown>> {
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
-  const methods: { stage: string; method: string; details: string }[] = [];
+  const methods: MethodEntry[] = [];
   ctx.progress(2, "detect", "Checking valence, charges and aromaticity", undefined, true);
   const initial = detect(molecule);
   initial.mol?.delete();
@@ -470,7 +510,7 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
       remainingIssues: fix.issues.filter((i) => i.severity === "error"), molecule: fixed, durationMs: elapsed(),
     };
   }
-  methods.push({ stage: "sanitize", method: "RDKit sanitisation + MoleculeForge minimal-fix rules", details: `${fix.fixes.length} automatic correction(s)` });
+  methods.push(methodEntry("sanitize", { name: "sanitize" }, ["corrections", { count: fix.fixes.length }]));
   const atomMap = new Map<number, number>();
   fix.atomMap.forEach((n, old) => n >= 0 && atomMap.set(old, n));
 
@@ -489,18 +529,19 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
   const threeD = isThreeD(fixed);
   const explicit = withExplicitHydrogens(fixed, perception, threeD ? undefined : fixed.atoms.map(() => [0, 0, 0]));
   const added = explicit.parents.map((_, k) => explicit.nOriginal + k);
-  methods.push({ stage: "perceive", method: "RDKit hybridisation + VSEPR (Gillespie) domain counting", details: "" });
+  methods.push(methodEntry("perceive", { name: "perceive" }));
   const chemicallyClean = !initialIssues.some((i) => i.severity === "error");
   const ffName = chooseForceField(explicit, forceField);
   if (ffName === null) {
     return {
       status: "failed",
-      reason: "MMFF94 has no parameters for every atom in this structure. The MoleculeForge desktop app repairs it with UFF or GFN2-xTB.",
+      reason: REASONS["noMmff"],
+      reasonKey: "noMmff",
       issuesFound: initialIssues, fixesApplied: fix.fixes, remainingIssues: [], molecule: fixed, durationMs: elapsed(),
     };
   }
   if (refine === "gfn2-xtb" || refine === "auto") {
-    methods.push({ stage: "refine", method: "GFN2-xTB / B3LYP refinement", details: LITE_REFINE_NOTE });
+    methods.push(methodEntry("refine", { name: "refineDesktop" }, ["desktopOnly", {}]));
   }
   let coords: Vec3[] = explicit.atoms.map((a) => [...a.pos] as Vec3);
   const startCoords = coords.map((p) => [...p] as Vec3);
@@ -510,12 +551,12 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
     const mol = explicitAsRDKit(fixed, explicit, coords);
     coords = withMol(mol, (m) => embedFromRDKit(m, EMBED_SEED));
     embedded = true;
-    methods.push({ stage: "embed", method: "OpenChemLib conformer generator + MMFF94s", details: `random seed ${EMBED_SEED}` });
+    methods.push(methodEntry("embed", { name: "oclEmbed" }, ["seed", { seed: EMBED_SEED }]));
   }
   const candidateOptimal = chemicallyClean && usable && !added.length && !embedded;
   const ffResult = await minimize(explicit, coords, ffName, ctx, { maxSteps: 5000, stage: "minimize", percentFrom: 25, percentTo: 70 });
   coords = ffResult.coords;
-  methods.push({ stage: "minimize", method: ffName, details: `${ffResult.iterations} steps, converged=${ffResult.converged ? "True" : "False"}` });
+  methods.push(methodEntry("minimize", { method: ffName }, ["steps", { count: ffResult.iterations, converged: ffResult.converged }]));
   const common = Math.min(startCoords.length, coords.length);
   const rmsd = embedded ? null : kabschRmsd(startCoords.slice(0, common), coords.slice(0, common));
   const energyChange = Math.abs(ffResult.energyFinal - ffResult.energyInitial);
@@ -562,7 +603,7 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
     },
     methods,
     convergence: { forceField: minimizationDict(ffResult), xtb: null, dft: null },
-    residualEnergy: { value: residualValue, unit: "kcal/mol", method: `${ffName} potential energy` },
+    residualEnergy: { value: residualValue, unit: "kcal/mol", method: `${ffName} potential energy`, kind: "potential", model: ffName },
     rmsd: {
       value: rmsd !== null ? r4(rmsd) : null, unit: "Å",
       note: rmsd !== null ? "Kabsch-aligned RMSD between input and output coordinates" : "new coordinates generated",

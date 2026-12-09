@@ -6,7 +6,8 @@
  *  3. a key used in the UI source does not exist;
  *  4. a value family produced by the data or the compute sidecar has no translation
  *     (element names, categories, crystal structures, uses, notes, issue codes, fixes,
- *     library categories, pKa groups, property names, job stages, heat-map properties);
+ *     library categories, pKa groups, property names, job stages, heat-map properties, and the
+ *     repair report's method names, details, energies and failure reasons);
  *  5. an issue/fix template uses a placeholder the sidecar does not send;
  *  6. JSX contains hard-coded user-facing English text;
  *  7. a plural lacks a form its language needs (Russian one/few/many/other, French one/many/other…),
@@ -218,6 +219,7 @@ const stagesIn = (files) => {
     for (const m of src.matchAll(/ctx\.progress\([^,]+,\s*"([a-z0-9-]+)"/g)) out.add(m[1]);
     for (const m of src.matchAll(/stage="([a-z0-9-]+)"/g)) out.add(m[1]);
     for (const m of src.matchAll(/"stage": "([a-z0-9-]+)"/g)) out.add(m[1]);
+    for (const m of src.matchAll(/_method\("([a-z0-9-]+)"/g)) out.add(m[1]);
   }
   return out;
 };
@@ -225,6 +227,43 @@ const simFiles = readdirSync(join(repo, "compute/mfcompute/sim")).filter((f) => 
 for (const s of stagesIn([...simFiles, "chem/geometry.py", "handlers.py"])) requireKey("common", `simulate.stage.${s}`, "job progress stage");
 for (const s of stagesIn(["chem/geometry.py"])) requireKey("common", `repair.stage.${s}`, "repair stage");
 for (const s of stagesIn(["ai/assistant.py"])) requireKey("common", `assistant.stage.${s}`, "assistant stage");
+
+// Repair reports: both engines name methods, details, energies and failure reasons by key, with
+// English text as the fallback (chem/geometry.py METHOD_NAMES/DETAILS/REASONS, src/lite/engine/geometry.ts).
+{
+  const geometryPy = py("chem/geometry.py");
+  const geometryTs = readFileSync(join(ui, "src/lite/engine/geometry.ts"), "utf8");
+  // The keys of a table literal: from its header to the closing brace at the start of a line.
+  const tableKeys = (src, header) => {
+    const start = src.indexOf(header);
+    if (start < 0) fail(`repair report table "${header}" was not found (check-i18n.mjs needs updating)`);
+    return start < 0 ? [] : [...src.slice(start + header.length, src.indexOf("\n}", start)).matchAll(/^\s+"?(\w+)"?: /gm)].map((m) => m[1]);
+  };
+  const keys = (family) => Object.keys(catalog.en.common).filter((k) => k.startsWith(`repair.${family}.`)).map((k) => k.split(".")[2]);
+  const methodKeys = new Set([...tableKeys(geometryPy, "METHOD_NAMES = {"), ...tableKeys(geometryTs, "METHOD_NAMES: Record<string, string> = {")]);
+  const reasonKeys = new Set([...geometryPy.matchAll(/"reasonKey": "(\w+)"/g), ...geometryTs.matchAll(/reasonKey: "(\w+)"/g)].map((m) => m[1]));
+  const energyKinds = new Set([...geometryPy.matchAll(/"kind": "(\w+)", "model":/g), ...geometryTs.matchAll(/kind: "(\w+)", model:/g)].map((m) => m[1]));
+  // Details: every call site, with the parameters it passes; each translation may use only those.
+  const detailCalls = [
+    ...[...geometryPy.matchAll(/details=\(\s*"(\w+)",\s*\{([^}]*)\}\)/g)].map((m) => ["chem/geometry.py", m[1], m[2]]),
+    ...[...geometryTs.matchAll(/\["(\w+)", \{([^}]*)\}\]\)/g)].map((m) => ["lite/engine/geometry.ts", m[1], m[2]]),
+  ].map(([file, key, body]) => ({ file, key, sent: new Set([...body.matchAll(/"?(\w+)"?:/g)].map((m) => m[1])) }));
+  const detailParams = new Map(detailCalls.map((c) => [c.key, c.sent]));
+  for (const k of tableKeys(geometryPy, "DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {")) if (!detailParams.has(k)) fail(`chem/geometry.py DETAILS["${k}"] is never sent`);
+  for (const k of tableKeys(geometryTs, "DETAILS: Record<string, (p: DetailParams) => string> = {")) if (!detailParams.has(k)) fail(`lite/engine/geometry.ts DETAILS["${k}"] is never sent`);
+  if (!methodKeys.size || !detailParams.size || !reasonKeys.size || !energyKinds.size) fail("repair report keys were not found in the engines (check-i18n.mjs needs updating)");
+  for (const k of methodKeys) requireKey("common", `repair.methodName.${k}`, "repair method name");
+  for (const k of reasonKeys) requireKey("common", `repair.reason.${k}`, "repair failure reason");
+  for (const k of energyKinds) requireKey("common", `repair.energy.${k}`, "residual energy kind");
+  for (const { file, key, sent } of detailCalls) {
+    requireKey("common", `repair.details.${key}`, "repair method details");
+    if (!has("common", `repair.details.${key}`)) continue;
+    for (const name of argNames(catalog.en.common[`repair.details.${key}`], key)) if (!sent.has(name)) fail(`common:repair.details.${key} uses {${name}}, which ${file} does not send`);
+  }
+  for (const [family, sent] of [["methodName", methodKeys], ["details", new Set(detailParams.keys())], ["energy", energyKinds], ["reason", reasonKeys]]) {
+    for (const k of keys(family)) if (!sent.has(k)) fail(`common:repair.${family}.${k} is never sent by the engines`);
+  }
+}
 
 const simulateView = readFileSync(join(ui, "src/features/simulate/SimulateView.tsx"), "utf8");
 const groups = simulateView.slice(simulateView.indexOf("const GROUPS"), simulateView.indexOf("];", simulateView.indexOf("const GROUPS")));

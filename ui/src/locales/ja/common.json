@@ -1004,14 +1004,42 @@
       "method": "手法",
       "status": "状態"
     },
+    "details": {
+      "corrections": "{count, plural, other {自動修正#件}}",
+      "cycles": "{count, plural, other {#サイクル}}、{converged, select, true {収束} other {未収束}}",
+      "desktopOnly": "スキップ：MoleculeForgeのデスクトップ版で利用可能",
+      "seed": "乱数シード{seed}",
+      "skippedDft": "スキップ：このプラットフォームではPySCFを利用できないため、{forceField}の構造を維持",
+      "skippedForceField": "スキップ：MMFF94とUFFのどちらにも原子タイプがないため、GFN2-xTBを直接使用",
+      "skippedXtb": "スキップ：GFN2-xTBを利用できないか、H–Rnの範囲外の元素があります",
+      "steps": "{count, plural, other {#ステップ}}、{converged, select, true {収束} other {未収束}}"
+    },
+    "energy": {
+      "potential": "{model}のポテンシャルエネルギー",
+      "total": "{model}の全エネルギー"
+    },
     "exportFailed": "レポートを書き出せませんでした",
     "exportMarkdown": "Markdownで書き出す",
     "exportPdf": "PDFで書き出す",
     "exported": "{name}を保存しました",
     "fixes": "結合の修正",
+    "methodName": {
+      "classicalForceField": "古典力場",
+      "dftOpt": "B3LYP/def2-SVP（PySCF、密度フィッティング、PyBernyオプティマイザー）",
+      "etkdg": "RDKitのETKDGv3距離幾何法",
+      "oclEmbed": "OpenChemLibの配座生成器 + MMFF94s",
+      "perceive": "RDKitによる混成の判定 + VSEPR（Gillespie）による電子ドメインの計数",
+      "refineDesktop": "GFN2-xTBまたはB3LYP",
+      "sanitize": "RDKitによるサニタイズ + MoleculeForgeの最小修正ルール",
+      "xtbOpt": "GFN2-xTB（ANCオプティマイザー、tightレベル）"
+    },
     "minContact": "最も近い非結合接触",
     "noChanges": "変更が必要な箇所はありませんでした。",
     "ok": "OK",
+    "reason": {
+      "noEnergyModel": "この構造のすべての元素を扱える力場やタイトバインディング法は、MoleculeForgeにはありません。",
+      "noMmff": "この構造の一部の原子にはMMFF94のパラメーターがありません。MoleculeForgeのデスクトップ版では、UFFまたはGFN2-xTBで修復できます。"
+    },
     "residual": "最終エネルギー",
     "stage": {
       "detect": "問題を検出しています",
@@ -1019,7 +1047,7 @@
       "embed": "3D座標を生成しています",
       "minimize": "力場によるエネルギー最小化",
       "perceive": "結合を認識しています",
-      "refine": "GFN2-xTBで精密化しています",
+      "refine": "量子化学計算で精密化しています",
       "relax": "構造を緩和しています",
       "report": "レポートを作成しています",
       "sanitize": "化学的な妥当性を確認しています"
@@ -1196,7 +1224,7 @@
       "perceive": "結合を認識しています",
       "pm7": "PM7による生成熱",
       "prepare": "構造を準備しています",
-      "refine": "GFN2-xTBで精密化しています",
+      "refine": "量子化学計算で精密化しています",
       "relax": "構造を緩和しています",
       "report": "レポートを作成しています",
       "sanitize": "化学的な妥当性を確認しています",

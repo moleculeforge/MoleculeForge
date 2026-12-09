@@ -129,12 +129,62 @@ def test_report_file_name_keeps_non_latin_names() -> None:
     assert _slug("") == "molecule"
 
 
+def test_repair_methods_name_their_translations() -> None:
+    """The engine's English is the English catalogue's, and every methods entry carries its keys."""
+    from mfcompute.chem import geometry
+    from mfcompute.jobs import JobContext
+
+    en = json.loads((ROOT / "ui/src/locales/en/common.json").read_text(encoding="utf-8"))["repair"]
+    assert {k: en["methodName"][k] for k in geometry.METHOD_NAMES} == geometry.METHOD_NAMES
+    assert {k: en["reason"][k] for k in geometry.REASONS} == geometry.REASONS
+    assert set(geometry.DETAILS) <= set(en["details"])
+    # The same words as the catalogue's ICU messages formatted with these values.
+    assert geometry.DETAILS["steps"]({"count": 1, "converged": True}) == "1 step, converged"
+    assert geometry.DETAILS["cycles"]({"count": 12, "converged": False}) == "12 cycles, not converged"
+    assert geometry.DETAILS["corrections"]({"count": 0}) == "0 automatic corrections"
+    assert geometry.DETAILS["skippedDft"]({"forceField": "MMFF94s"}) == en["details"]["skippedDft"].replace("{forceField}", "MMFF94s")
+    for key in ("skippedXtb", "skippedForceField"):
+        assert geometry.DETAILS[key]({}) == en["details"][key]
+
+    rep = geometry.repair(convert.parse("smiles", "CC(=O)O", name="acetic acid")[0], refine="auto", force_field="auto", ctx=JobContext("r"))
+    assert json.loads(json.dumps(rep["methods"])) == rep["methods"], "plain JSON values (no numpy booleans)"
+    for m in rep["methods"]:
+        assert m.get("methodKey") in geometry.METHOD_NAMES or m["method"] in ("GFN2-xTB", "MMFF94", "MMFF94s", "UFF"), m
+        if m["details"]:
+            assert m["details"] == geometry.DETAILS[m["detailsKey"]](m["detailsParams"]), m
+    energy = rep["residualEnergy"]
+    assert energy["kind"] in en["energy"] and energy["method"].startswith(energy["model"])
+
+
+def test_report_prints_the_interface_wording_of_methods() -> None:
+    """Translated method names, details and the energy note replace the engine's English, line for line."""
+    data = {
+        "status": "repaired", "molecule": {"name": "x"},
+        "methods": [{"stage": "sanitize", "method": "M1", "details": "D1"}, {"stage": "perceive", "method": "M2", "details": ""}],
+        "residualEnergy": {"value": -1.0, "unit": "Eh", "method": "GFN2-xTB total energy", "kind": "total", "model": "GFN2-xTB"},
+    }
+    strings = {"stageNames": {"sanitize": "Chemie wird geprüft"}, "methodNames": ["RDKit-Bereinigung", "RDKit-Hybridisierung"],
+               "methodDetails": ["2 automatische Korrekturen", ""], "energyMethod": "Gesamtenergie mit GFN2-xTB"}
+    md = report.export(data, "markdown", "de", strings)["data"]
+    assert "1. **Chemie wird geprüft** — RDKit-Bereinigung (2 automatische Korrekturen)\n" in md
+    assert "2. **perceive** — RDKit-Hybridisierung\n" in md
+    assert "-1.000000 Eh (Gesamtenergie mit GFN2-xTB)" in md
+    pdf = report.export(data, "pdf", "de", strings)
+    assert base64.b64decode(pdf["data"]).startswith(b"%PDF")
+    # Lists that do not line up with the report's methods are ignored: the engine's English stays.
+    md = report.export(data, "markdown", "de", {"methodNames": ["only one"], "methodDetails": ["x"], "energyMethod": " "})["data"]
+    assert "— M1 (D1)" in md and "— M2\n" in md and "only one" not in md and "(GFN2-xTB total energy)" in md
+
+
 def _report_texts(lang: str) -> tuple[dict[str, str], str]:
     """A locale's report labels (as the UI sends them) and every text the PDF can show in it."""
     locales = ROOT / "ui" / "src" / "locales" / lang
-    labels = json.loads((locales / "common.json").read_text(encoding="utf-8"))["report"]
+    common = json.loads((locales / "common.json").read_text(encoding="utf-8"))
+    labels = common["report"]
     issues = json.loads((locales / "issues.json").read_text(encoding="utf-8"))
+    repair = common["repair"]
     texts = list(labels.values()) + list(issues["code"].values()) + list(issues["fix"].values())
+    texts += [v for group in ("stage", "status", "methodName", "details", "energy") for v in repair[group].values()]
     return labels, "".join(texts)
 
 

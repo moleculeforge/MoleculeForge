@@ -17,6 +17,7 @@ import { applyCorrected, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { fixReasonText, fixText, issueText, validate } from "./actions";
+import { energyMethod, failureText, methodDetails, methodName } from "./repairText";
 
 type Phase = { kind: "running"; percent: number; stage: string } | { kind: "done"; report: RepairReport } | { kind: "error"; message: string };
 
@@ -140,6 +141,10 @@ function reportStrings(report: RepairReport): Record<string, string | string[] |
     fixLines: report.fixesApplied.map((f) => `${fixText(f)} — ${fixReasonText(f)}`),
     issueLines: (report.finalIssues ?? []).filter((i) => i.severity !== "info").map((i) => issueText(i.code, i.params, i.message)),
     stageNames: Object.fromEntries((report.methods ?? []).map((m) => [m.stage, i18next.t(`repair.stage.${m.stage}`, { defaultValue: m.stage })])),
+    // One entry per report.methods entry, in order; the exporters fall back to the English otherwise.
+    methodNames: (report.methods ?? []).map(methodName),
+    methodDetails: (report.methods ?? []).map(methodDetails),
+    ...(report.residualEnergy ? { energyMethod: energyMethod(report.residualEnergy) } : {}),
   };
 }
 
@@ -158,7 +163,7 @@ export function RepairReportView({ report }: { report: RepairReport }) {
         {report.residualEnergy && report.residualEnergy.value !== null && (
           <span className="text-xs text-ink-2">
             {t("repair.residual")}: <span className="font-mono">{fmt(report.residualEnergy.value, 6)}</span> {report.residualEnergy.unit}
-            <span className="text-ink-3"> · {report.residualEnergy.method}</span>
+            <span className="text-ink-3"> · {energyMethod(report.residualEnergy)}</span>
           </span>
         )}
         {report.rmsd?.value != null && (
@@ -167,7 +172,7 @@ export function RepairReportView({ report }: { report: RepairReport }) {
           </span>
         )}
       </div>
-      {report.status === "failed" && <p className="text-sm text-danger">{report.reason}</p>}
+      {report.status === "failed" && <p className="text-sm text-danger">{failureText(report)}</p>}
       {report.fixesApplied.length > 0 && (
         <section>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-3">{t("repair.fixes")}</h3>
@@ -284,13 +289,16 @@ export function RepairReportView({ report }: { report: RepairReport }) {
           </Tabs.Content>
           <Tabs.Content value="methods">
             <ol className="space-y-2">
-              {report.methods?.map((m, i) => (
-                <li key={i} className="text-xs">
-                  <span className="font-semibold text-ink">{t(`repair.stage.${m.stage}`, { defaultValue: m.stage })}</span>
-                  <span className="text-ink-2"> — {m.method}</span>
-                  {m.details && <span className="text-ink-3"> ({m.details})</span>}
-                </li>
-              ))}
+              {report.methods?.map((m, i) => {
+                const details = methodDetails(m);
+                return (
+                  <li key={i} className="text-xs">
+                    <span className="font-semibold text-ink">{t(`repair.stage.${m.stage}`, { defaultValue: m.stage })}</span>
+                    <span className="text-ink-2"> — {methodName(m)}</span>
+                    {details && <span className="text-ink-3"> ({details})</span>}
+                  </li>
+                );
+              })}
             </ol>
           </Tabs.Content>
         </Tabs.Root>

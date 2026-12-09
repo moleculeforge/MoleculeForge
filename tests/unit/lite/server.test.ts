@@ -11,6 +11,7 @@ import { AiStatusSchema, CapabilitiesSchema, ElementSchema, LibraryItemSchema } 
 import { MoleculeSchema, ProgressSchema, PropertyValueSchema, RepairReportSchema, SanitizeResultSchema, SimulationResultSchema, ValidationResultSchema, WedgeSchema, type Molecule } from "@/ipc/schema";
 import { setElements, type ElementsPayload } from "@/lite/engine/elements";
 import { singleLine, write as writeFormat } from "@/lite/engine/convert";
+import { DETAILS, METHOD_NAMES } from "@/lite/engine/geometry";
 import { Library } from "@/lite/engine/library";
 import { loadOCL } from "@/lite/engine/ocl";
 import { loadRDKit } from "@/lite/engine/rdkit";
@@ -97,7 +98,26 @@ describe("lite server: chemistry", () => {
     expect(r.progress.every((p) => ProgressSchema.safeParse(p).success)).toBe(true);
     const md = await call("report.export", { report: r.result, format: "markdown", locale: "en", strings: {} });
     expect((md.result as { data: string }).data).toContain("# Repair report: water");
+    // Each methods entry names its translation; the English is what the keys say.
+    const methods = report.methods ?? [];
+    expect(methods.map((m) => m.stage)).toEqual(expect.arrayContaining(["sanitize", "perceive", "refine", "minimize"]));
+    for (const m of methods) {
+      expect(m.methodKey ? METHOD_NAMES[m.methodKey] : m.method).toBe(m.method);
+      expect(m.detailsKey ? DETAILS[m.detailsKey]!(m.detailsParams ?? {}) : "").toBe(m.details);
+    }
+    expect(methods.find((m) => m.stage === "refine")).toMatchObject({ methodKey: "refineDesktop", detailsKey: "desktopOnly" });
+    expect(report.residualEnergy).toMatchObject({ kind: "potential", model: "MMFF94", method: "MMFF94 potential energy" });
+    // The Markdown prints the interface's wording, line for line, when the UI sends it.
+    const names = methods.map((_m, i) => `name ${i}`);
+    const strings = { methodNames: names, methodDetails: methods.map((_m, i) => (i ? `details ${i}` : "")), energyMethod: "potenzielle Energie mit MMFF94" };
+    const de = (await call("report.export", { report: r.result, format: "markdown", locale: "de", strings })).result as { data: string };
+    expect(de.data).toContain("— name 0\n");
+    expect(de.data).toContain(`— name ${names.length - 1} (details ${names.length - 1})`);
+    expect(de.data).toContain("kcal/mol (potenzielle Energie mit MMFF94)");
+    const mismatched = (await call("report.export", { report: r.result, format: "markdown", locale: "de", strings: { methodNames: ["x"], methodDetails: ["y"] } })).result as { data: string };
+    expect(mismatched.data).toContain(`— ${methods[0]!.method} (${methods[0]!.details})`);
   });
+
   it("relaxes live with frames for the drawn atoms only", async () => {
     const r = await call("chem.relax", { molecule: water(), maxSteps: 300, addHydrogens: false });
     expect(z.object({ molecule: MoleculeSchema }).safeParse(r.result).success).toBe(true);

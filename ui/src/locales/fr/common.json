@@ -1004,14 +1004,42 @@
       "method": "Méthode",
       "status": "État"
     },
+    "details": {
+      "corrections": "{count, plural, one {# correction automatique} many {# de corrections automatiques} other {# corrections automatiques}}",
+      "cycles": "{count, plural, one {# cycle} many {# de cycles} other {# cycles}}, {converged, select, true {convergé} other {non convergé}}",
+      "desktopOnly": "ignoré : disponible dans l'application de bureau MoleculeForge",
+      "seed": "graine aléatoire {seed}",
+      "skippedDft": "ignoré : PySCF n'est pas disponible sur cette plateforme ; la géométrie {forceField} a été conservée",
+      "skippedForceField": "ignoré : aucun type d'atome MMFF94 ou UFF ; GFN2-xTB utilisé directement",
+      "skippedXtb": "ignoré : GFN2-xTB n'est pas disponible ou un élément est hors de la plage H–Rn",
+      "steps": "{count, plural, one {# pas} many {# de pas} other {# pas}}, {converged, select, true {convergé} other {non convergé}}"
+    },
+    "energy": {
+      "potential": "énergie potentielle {model}",
+      "total": "énergie totale {model}"
+    },
     "exportFailed": "Impossible d'exporter le rapport",
     "exportMarkdown": "Exporter en Markdown",
     "exportPdf": "Exporter en PDF",
     "exported": "{name} enregistré",
     "fixes": "Corrections de connectivité",
+    "methodName": {
+      "classicalForceField": "champ de force classique",
+      "dftOpt": "B3LYP/def2-SVP (PySCF, ajustement de densité ; optimiseur PyBerny)",
+      "etkdg": "géométrie des distances ETKDGv3 de RDKit",
+      "oclEmbed": "générateur de conformères d'OpenChemLib + MMFF94s",
+      "perceive": "hybridation RDKit + dénombrement des domaines électroniques VSEPR (Gillespie)",
+      "refineDesktop": "GFN2-xTB ou B3LYP",
+      "sanitize": "normalisation RDKit + règles de correction minimale de MoleculeForge",
+      "xtbOpt": "GFN2-xTB (optimiseur ANC, niveau tight)"
+    },
     "minContact": "Contact non lié le plus proche",
     "noChanges": "Rien n'a eu besoin d'être modifié.",
     "ok": "Correct",
+    "reason": {
+      "noEnergyModel": "Aucun champ de force ni aucune méthode en liaisons fortes (tight-binding) de MoleculeForge ne couvre tous les éléments de cette structure.",
+      "noMmff": "MMFF94 n'a pas de paramètres pour certains atomes de cette structure. L'application de bureau MoleculeForge la répare avec UFF ou GFN2-xTB."
+    },
     "residual": "Énergie finale",
     "stage": {
       "detect": "Recherche des problèmes",
@@ -1019,7 +1047,7 @@
       "embed": "Génération des coordonnées 3D",
       "minimize": "Minimisation par champ de force",
       "perceive": "Détection des liaisons",
-      "refine": "Affinement avec GFN2-xTB",
+      "refine": "Affinement par chimie quantique",
       "relax": "Relaxation de la structure",
       "report": "Rédaction du rapport",
       "sanitize": "Vérification de la chimie"
@@ -1196,7 +1224,7 @@
       "perceive": "Détection des liaisons",
       "pm7": "Enthalpie de formation PM7",
       "prepare": "Préparation de la structure",
-      "refine": "Affinement avec GFN2-xTB",
+      "refine": "Affinement par chimie quantique",
       "relax": "Relaxation de la structure",
       "report": "Rédaction du rapport",
       "sanitize": "Vérification de la chimie",

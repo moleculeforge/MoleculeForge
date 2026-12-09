@@ -1004,14 +1004,42 @@
       "method": "方法",
       "status": "状态"
     },
+    "details": {
+      "corrections": "{count, plural, other {自动修正 # 处}}",
+      "cycles": "{count, plural, other {# 个循环}}，{converged, select, true {已收敛} other {未收敛}}",
+      "desktopOnly": "已跳过：此功能在 MoleculeForge 桌面应用中提供",
+      "seed": "随机种子 {seed}",
+      "skippedDft": "已跳过：此平台不支持 PySCF；保留 {forceField} 优化的几何结构",
+      "skippedForceField": "已跳过：没有对应的 MMFF94 或 UFF 原子类型；直接使用 GFN2-xTB",
+      "skippedXtb": "已跳过：GFN2-xTB 不可用，或有元素超出 H–Rn 范围",
+      "steps": "{count, plural, other {# 步}}，{converged, select, true {已收敛} other {未收敛}}"
+    },
+    "energy": {
+      "potential": "{model} 势能",
+      "total": "{model} 总能量"
+    },
     "exportFailed": "无法导出报告",
     "exportMarkdown": "导出 Markdown",
     "exportPdf": "导出 PDF",
     "exported": "已保存 {name}",
     "fixes": "连接性修复",
+    "methodName": {
+      "classicalForceField": "经典力场",
+      "dftOpt": "B3LYP/def2-SVP（PySCF，密度拟合；PyBerny 优化器）",
+      "etkdg": "RDKit ETKDGv3 距离几何法",
+      "oclEmbed": "OpenChemLib 构象生成器 + MMFF94s",
+      "perceive": "RDKit 杂化识别 + VSEPR（Gillespie）电子域计数",
+      "refineDesktop": "GFN2-xTB 或 B3LYP",
+      "sanitize": "RDKit 分子规范化 + MoleculeForge 最小修正规则",
+      "xtbOpt": "GFN2-xTB（ANC 优化器，tight 级别）"
+    },
     "minContact": "最近的非键接触",
     "noChanges": "此处无需任何更改。",
     "ok": "正常",
+    "reason": {
+      "noEnergyModel": "MoleculeForge 中没有任何力场或紧束缚方法能覆盖此结构中的所有元素。",
+      "noMmff": "MMFF94 缺少此结构中部分原子的参数。MoleculeForge 桌面应用可改用 UFF 或 GFN2-xTB 修复此结构。"
+    },
     "residual": "最终能量",
     "stage": {
       "detect": "正在查找问题",
@@ -1019,7 +1047,7 @@
       "embed": "正在生成 3D 坐标",
       "minimize": "力场能量最小化",
       "perceive": "正在识别化学键",
-      "refine": "正在用 GFN2-xTB 精修",
+      "refine": "正在进行量子化学精修",
       "relax": "正在弛豫结构",
       "report": "正在撰写报告",
       "sanitize": "正在检查化学合理性"
@@ -1196,7 +1224,7 @@
       "perceive": "正在识别化学键",
       "pm7": "PM7 生成热",
       "prepare": "正在准备结构",
-      "refine": "正在用 GFN2-xTB 精修",
+      "refine": "正在进行量子化学精修",
       "relax": "正在弛豫结构",
       "report": "正在撰写报告",
       "sanitize": "正在检查化学合理性",

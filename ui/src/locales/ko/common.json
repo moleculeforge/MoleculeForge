@@ -1004,14 +1004,42 @@
       "method": "방법",
       "status": "상태"
     },
+    "details": {
+      "corrections": "{count, plural, other {자동 수정 #건}}",
+      "cycles": "{count, plural, other {#사이클}}, {converged, select, true {수렴함} other {수렴하지 않음}}",
+      "desktopOnly": "건너뜀: MoleculeForge 데스크톱 앱에서 사용할 수 있음",
+      "seed": "난수 시드 {seed}",
+      "skippedDft": "건너뜀: 이 플랫폼에서는 PySCF를 사용할 수 없어 {forceField} 구조를 유지함",
+      "skippedForceField": "건너뜀: MMFF94 또는 UFF 원자 유형이 없어 GFN2-xTB를 바로 사용함",
+      "skippedXtb": "건너뜀: GFN2-xTB를 사용할 수 없거나 H–Rn 범위 밖의 원소가 있음",
+      "steps": "{count, plural, other {#단계}}, {converged, select, true {수렴함} other {수렴하지 않음}}"
+    },
+    "energy": {
+      "potential": "{model} 퍼텐셜 에너지",
+      "total": "{model} 총 에너지"
+    },
     "exportFailed": "보고서를 내보낼 수 없습니다",
     "exportMarkdown": "Markdown으로 내보내기",
     "exportPdf": "PDF로 내보내기",
     "exported": "저장됨: {name}",
     "fixes": "연결성 수정",
+    "methodName": {
+      "classicalForceField": "고전 역장",
+      "dftOpt": "B3LYP/def2-SVP(PySCF, 밀도 피팅; PyBerny 최적화기)",
+      "etkdg": "RDKit ETKDGv3 거리 기하학법",
+      "oclEmbed": "OpenChemLib 형태 이성질체 생성기 + MMFF94s",
+      "perceive": "RDKit 혼성 판정 + VSEPR(Gillespie) 전자 영역 수 세기",
+      "refineDesktop": "GFN2-xTB 또는 B3LYP",
+      "sanitize": "RDKit 분자 정규화 + MoleculeForge 최소 수정 규칙",
+      "xtbOpt": "GFN2-xTB(ANC 최적화기, tight 수준)"
+    },
     "minContact": "가장 가까운 비결합 접촉",
     "noChanges": "변경할 부분이 없었습니다.",
     "ok": "정상",
+    "reason": {
+      "noEnergyModel": "이 구조의 모든 원소를 다루는 역장이나 강결합 방법이 MoleculeForge에 없습니다.",
+      "noMmff": "이 구조의 일부 원자에는 MMFF94 매개변수가 없습니다. MoleculeForge 데스크톱 앱에서는 UFF나 GFN2-xTB로 복구할 수 있습니다."
+    },
     "residual": "최종 에너지",
     "stage": {
       "detect": "문제 찾는 중",
@@ -1019,7 +1047,7 @@
       "embed": "3D 좌표 생성 중",
       "minimize": "역장 에너지 최소화",
       "perceive": "결합 인식 중",
-      "refine": "GFN2-xTB로 정밀화 중",
+      "refine": "양자화학 계산으로 정밀화 중",
       "relax": "구조 이완 중",
       "report": "보고서 작성 중",
       "sanitize": "화학적 타당성 검사 중"
@@ -1196,7 +1224,7 @@
       "perceive": "결합 인식 중",
       "pm7": "PM7 생성열",
       "prepare": "구조 준비 중",
-      "refine": "GFN2-xTB로 정밀화 중",
+      "refine": "양자화학 계산으로 정밀화 중",
       "relax": "구조 이완 중",
       "report": "보고서 작성 중",
       "sanitize": "화학적 타당성 검사 중",

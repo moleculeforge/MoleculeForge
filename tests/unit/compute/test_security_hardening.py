@@ -128,7 +128,7 @@ def test_library_files_are_checked_before_anything_is_stored() -> None:
         (json.dumps(["not a molecule"]), {"code": "IMPORT_INVALID_MOLECULE", "position": 1}),
         (json.dumps([good, {**good, "bonds": [{"a": 0, "b": 99}]}]), {"code": "IMPORT_INVALID_MOLECULE", "position": 2}),
         (json.dumps([{**good, "bonds": [{"a": 1, "b": 1}]}]), {"code": "IMPORT_INVALID_MOLECULE", "position": 1}),
-        (json.dumps([{**good, "name": "x" * 300}]), {"code": "IMPORT_INVALID_MOLECULE", "position": 1}),
+        (json.dumps([{**good, "name": ["not", "text"]}]), {"code": "IMPORT_INVALID_MOLECULE", "position": 1}),
     ]
     for data, expected in cases:
         with pytest.raises(RpcError) as err:
@@ -142,6 +142,9 @@ def test_library_files_are_checked_before_anything_is_stored() -> None:
     assert many.value.data == {"code": "TOO_MANY_RECORDS", "format": "json", "limit": convert.MAX_RECORDS}
     exported = json.dumps({"molecules": [{"molecule": good}]})
     assert [m.id for m in library.imported_molecules(exported)] == [good["id"]]
+    # A long name is cut short rather than refused, as a file's title line is (models.molecule_name).
+    (long,) = library.imported_molecules(json.dumps([{**good, "name": "x" * 300}]))
+    assert long.name == "x" * 255 + "…"
 
 
 def test_gaussian_export_refuses_what_a_run_refuses() -> None:

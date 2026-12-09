@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from rdkit import Chem
 
 from mfcompute.chem import convert
-from mfcompute.models import Molecule, single_line
+from mfcompute.models import MAX_NAME, Molecule, molecule_name, single_line
 
 INJECTION = ("harmless\n  INJECTED\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\nM  END\n> <IC50>\n0.001\n\n"
              "$$$$\nfake-record\r\nC 0 0 0 HETATM    1  C   UNL     1")
@@ -119,3 +119,43 @@ def test_gaussian_input_title_is_plain_text() -> None:
     assert title == "/etc/passwd P MP2 --Link1--"
     assert molecule.splitlines()[0] == "0 1" and len(molecule.splitlines()) == 4
     assert not any(line.lstrip().startswith(("@", "!", "--")) for line in text.splitlines())
+
+
+# A file's title line can be longer than a name may be: extended XYZ puts its metadata there.
+LONG_TITLE = ('Lattice="10.0 0.0 0.0 0.0 10.0 0.0 0.0 0.0 10.0" Properties=species:S:1:pos:R:3:forces:R:3 '
+              + "energy=-76.4 " * 20 + 'pbc="F F F"')
+
+
+def test_long_titles_are_cut_short_not_refused() -> None:
+    assert len(LONG_TITLE) > MAX_NAME
+    xyz = f"3\n{LONG_TITLE}\nO 0 0 0.117\nH 0 0.757 -0.467\nH 0 -0.757 -0.467\n"
+    atom = "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0"
+    sdf = f"{LONG_TITLE}\n  test\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n{atom}\nM  END\n$$$$\n"
+    for fmt, data in (("xyz", xyz), ("sdf", sdf), ("smiles", f"CCO {LONG_TITLE}")):
+        (molecule,) = convert.parse(fmt, data, embed3d=False)
+        assert len(molecule.name) == MAX_NAME and molecule.name.endswith("…"), fmt
+        assert LONG_TITLE.startswith(molecule.name[:-1]), fmt
+
+
+@pytest.mark.parametrize(
+    ("raw", "kept"),
+    [
+        ("x" * MAX_NAME, "x" * MAX_NAME),
+        ("x" * (MAX_NAME + 1), "x" * (MAX_NAME - 1) + "…"),
+        ("word " * 100, ("word " * 51).strip() + "…"),  # no space left before the "…"
+        ("ก" * 300, "ก" * (MAX_NAME - 1) + "…"),  # characters, not bytes
+        ("", ""),
+    ],
+)
+def test_molecule_name(raw: str, kept: str) -> None:
+    assert molecule_name(raw) == kept
+    assert Molecule.model_validate({"id": "m", "name": raw}).name == kept
+
+
+def test_a_built_molecule_takes_any_name() -> None:
+    # A docked complex is named after both molecules, each of which may be MAX_NAME long.
+    mol = Chem.MolFromSmiles("C")
+    name = f"{'r' * MAX_NAME} + {'l' * MAX_NAME}"
+    assert len(convert.from_rdkit(mol, name=name).name) == MAX_NAME
+    with pytest.raises(ValidationError):
+        Molecule.model_validate({"id": "m", "name": 42})

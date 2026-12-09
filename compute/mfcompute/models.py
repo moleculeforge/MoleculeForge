@@ -30,6 +30,18 @@ def single_line(text: str) -> str:
     text = " ".join(_CONTROL.sub(" ", text).split())
     return "_" + text if text.startswith("$$$$") else text
 
+
+MAX_NAME = 256
+
+
+def molecule_name(text: str) -> str:
+    """A molecule's name as kept: one line (single_line) of at most MAX_NAME characters, a longer one
+    cut short with "…". A file's title line can be longer (extended XYZ puts its metadata there; a
+    docked complex is named after both molecules), and refusing it would refuse the whole file."""
+    text = single_line(text)
+    return text if len(text) <= MAX_NAME else text[: MAX_NAME - 1].rstrip() + "…"
+
+
 BondOrder = Literal["single", "double", "triple", "aromatic"]
 BondStereo = Literal["none", "wedge", "hash", "cis", "trans"]
 
@@ -85,14 +97,19 @@ class MoleculeMeta(Strict):
 
 class Molecule(Strict):
     id: str = Field(min_length=1, max_length=128, pattern=NO_CONTROL_CHARACTERS)
-    name: str = Field(default="", max_length=256)
+    name: str = Field(default="", max_length=MAX_NAME)
     formula: str = Field(default="", max_length=256)
     atoms: list[Atom] = Field(default_factory=list, max_length=MAX_ATOMS)
     bonds: list[Bond] = Field(default_factory=list, max_length=MAX_ATOMS * 4)
     props: dict[str, Any] = Field(default_factory=dict)
     meta: MoleculeMeta = Field(default_factory=MoleculeMeta)
 
-    @field_validator("name", "formula")
+    @field_validator("name", mode="before")
+    @classmethod
+    def _name(cls, value: object) -> object:
+        return molecule_name(value) if isinstance(value, str) else value
+
+    @field_validator("formula")
     @classmethod
     def _single_line(cls, value: str) -> str:
         return single_line(value)

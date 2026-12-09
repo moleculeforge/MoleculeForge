@@ -669,6 +669,20 @@
     "vibrationalFrequencies": "Fréquences de vibration",
     "zeroPointEnergy": "Énergie de point zéro"
   },
+  "qcWarning": {
+    "basisCartesianF": "{elements} : Gaussian utilise des fonctions f sphériques (7F) avec {basis} ; ce calcul utilise des fonctions cartésiennes (10F), comme l'indique 6D 10F dans l'entrée Gaussian exportée.",
+    "basisUnchecked": "La base {basis} pour {elements} n'a pas été vérifiée par rapport à la définition de Gaussian ; les énergies peuvent différer de celles d'un calcul Gaussian de 10⁻⁴ à 10⁻² Eh.",
+    "chargesFailed": "Impossible de calculer les charges {scheme} : {reason}",
+    "freqNotConverged": "L'optimisation n'a pas convergé ; les fréquences n'ont donc pas été calculées.",
+    "imaginaryFrequencies": "{count, plural, one {# fréquence imaginaire : cette structure n'est pas un minimum.} many {# de fréquences imaginaires : cette structure n'est pas un minimum.} other {# fréquences imaginaires : cette structure n'est pas un minimum.}}",
+    "importNotConverged": "L'optimisation de ce fichier n'a pas convergé.",
+    "nmrReferenceFailed": "Le SCF de la référence RMN {compound} n'a pas convergé ; les déplacements relatifs à cette référence sont omis, mais les blindages restent donnés.",
+    "notStationary": "Cette géométrie n'est pas un point stationnaire (force maximale {force, number, ::.00000} hartree/bohr, seuil de Gaussian {limit, number, ::.00000}) ; les fréquences et la thermochimie sont donc approximatives. Optimisez-la d'abord.",
+    "optNotConverged": "L'optimisation n'a pas convergé en {steps, plural, one {# pas} many {# de pas} other {# pas}} ; la dernière géométrie est indiquée.",
+    "scanPointFailed": "Le point {point, number} du balayage ({value, number, ::.####}) n'a pas pu être calculé et a été écarté.",
+    "spinContamination": "Contamination de spin : ⟨S²⟩ = {s2, number, ::.0000}, valeur exacte {exact, number, ::.0000}.",
+    "tsImaginary": "Un état de transition a exactement une fréquence imaginaire ; cette structure en a {count, number}."
+  },
   "quantum": {
     "addHydrogens": "Ajouter les hydrogènes",
     "advanced": "Avancé",

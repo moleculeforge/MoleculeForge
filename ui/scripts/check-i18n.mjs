@@ -266,31 +266,37 @@ for (const s of stagesIn(["ai/assistant.py"])) requireKey("common", `assistant.s
   }
 }
 
-// Simulation warnings: every warning either engine can raise (sim/notes.py TEXT, the Lite engine's
-// TEXT in properties.ts) has a translation using only the parameters its English template is sent
-// with, and every translation belongs to a warning one of them raises.
+// Warnings: every warning an engine can raise has a translation, <family>.<code>, using only the
+// parameters its English template is sent with, and every translation belongs to a warning an engine
+// raises. simWarning: simulations (sim/notes.py TEXT, the Lite engine's TEXT in properties.ts);
+// qcWarning: quantum chemistry (qc/notes.py TEXT). src/lib/warnings.ts shows them.
 {
-  const tables = [
-    ["sim/notes.py", py("sim/notes.py"), "TEXT: dict[str, str] = {"],
-    ["lite/engine/properties.ts", readFileSync(join(ui, "src/lite/engine/properties.ts"), "utf8"), "const TEXT: Record<string, string> = {"],
+  const families = [
+    ["simWarning", [
+      ["sim/notes.py", py("sim/notes.py"), "TEXT: dict[str, str] = {"],
+      ["lite/engine/properties.ts", readFileSync(join(ui, "src/lite/engine/properties.ts"), "utf8"), "const TEXT: Record<string, string> = {"],
+    ]],
+    ["qcWarning", [["qc/notes.py", py("qc/notes.py"), "TEXT: dict[QcWarning, str] = {"]]],
   ];
-  const raised = new Set();
-  for (const [file, src, header] of tables) {
-    const start = src.indexOf(header);
-    const body = start < 0 ? "" : src.slice(start + header.length, src.indexOf("\n}", start));
-    const entries = [...body.matchAll(/^\s+"?(\w+)"?: "((?:[^"\\]|\\.)*)",?$/gm)];
-    if (!entries.length) fail(`${file}: warning table "${header}" not found (check-i18n.mjs needs updating)`);
-    for (const [, code, template] of entries) {
-      raised.add(code);
-      const key = `simWarning.${code}`;
-      requireKey("common", key, `warning raised in ${file}`);
-      if (!has("common", key)) continue;
-      const sent = placeholders(template);
-      for (const name of argNames(catalog.en.common[key], key)) if (!sent.has(name)) fail(`common:${key} uses {${name}}, which ${file} does not send`);
+  for (const [family, tables] of families) {
+    const raised = new Set();
+    for (const [file, src, header] of tables) {
+      const start = src.indexOf(header);
+      const body = start < 0 ? "" : src.slice(start + header.length, src.indexOf("\n}", start));
+      const entries = [...body.matchAll(/^\s+"?(\w+)"?: "((?:[^"\\]|\\.)*)",?$/gm)];
+      if (!entries.length) fail(`${file}: warning table "${header}" not found (check-i18n.mjs needs updating)`);
+      for (const [, code, template] of entries) {
+        raised.add(code);
+        const key = `${family}.${code}`;
+        requireKey("common", key, `warning raised in ${file}`);
+        if (!has("common", key)) continue;
+        const sent = placeholders(template);
+        for (const name of argNames(catalog.en.common[key], key)) if (!sent.has(name)) fail(`common:${key} uses {${name}}, which ${file} does not send`);
+      }
     }
-  }
-  for (const key of Object.keys(catalog.en.common).filter((k) => k.startsWith("simWarning."))) {
-    if (!raised.has(key.slice("simWarning.".length))) fail(`common:${key} is a warning neither engine raises`);
+    for (const key of Object.keys(catalog.en.common).filter((k) => k.startsWith(`${family}.`))) {
+      if (!raised.has(key.slice(family.length + 1))) fail(`common:${key} is a warning no engine raises`);
+    }
   }
 }
 

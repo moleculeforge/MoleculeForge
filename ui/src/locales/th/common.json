@@ -669,6 +669,20 @@
     "vibrationalFrequencies": "ความถี่การสั่น",
     "zeroPointEnergy": "พลังงานจุดศูนย์"
   },
+  "qcWarning": {
+    "basisCartesianF": "{elements}: Gaussian ใช้ฟังก์ชัน f แบบฮาร์มอนิกทรงกลม (7F) กับ {basis} แต่การคำนวณนี้ใช้แบบคาร์ทีเซียน (10F) ตามที่ระบุไว้ด้วย 6D 10F ในไฟล์อินพุต Gaussian ที่ส่งออก",
+    "basisUnchecked": "{basis} สำหรับ {elements} ยังไม่ได้ตรวจเทียบกับนิยามของ Gaussian พลังงานจึงอาจต่างจากผลของ Gaussian ได้ 10⁻⁴ ถึง 10⁻² Eh",
+    "chargesFailed": "คำนวณประจุแบบ {scheme} ไม่ได้: {reason}",
+    "freqNotConverged": "การปรับโครงสร้างไม่ลู่เข้า จึงไม่ได้คำนวณความถี่การสั่น",
+    "imaginaryFrequencies": "มีความถี่จินตภาพ {count, plural, other {# ค่า}} โครงสร้างนี้จึงไม่ใช่จุดต่ำสุด",
+    "importNotConverged": "การปรับโครงสร้างในไฟล์นี้ไม่ลู่เข้า",
+    "nmrReferenceFailed": "SCF ของสารอ้างอิง NMR {compound} ไม่ลู่เข้า จึงไม่แสดงค่าการเลื่อนทางเคมีที่เทียบกับสารนี้ แต่ยังแสดงค่าการกำบัง",
+    "notStationary": "รูปทรงนี้ไม่ใช่จุดนิ่ง (แรงสูงสุด {force, number, ::.00000} hartree/bohr ส่วนเกณฑ์ของ Gaussian คือ {limit, number, ::.00000}) ความถี่การสั่นและอุณหเคมีจึงเป็นค่าโดยประมาณ ควรปรับโครงสร้างก่อน",
+    "optNotConverged": "การปรับโครงสร้างไม่ลู่เข้าภายใน {steps, number} ขั้น ผลที่แสดงจึงเป็นรูปทรงจากขั้นสุดท้าย",
+    "scanPointFailed": "คำนวณจุดที่ {point, number} ของการสแกน ({value, number, ::.####}) ไม่ได้ จึงตัดจุดนี้ออก",
+    "spinContamination": "การปนเปื้อนของสปิน: ⟨S²⟩ = {s2, number, ::.0000} ค่าแม่นตรงคือ {exact, number, ::.0000}",
+    "tsImaginary": "สถานะทรานซิชันต้องมีความถี่จินตภาพหนึ่งค่าพอดี แต่โครงสร้างนี้มี {count, number} ค่า"
+  },
   "quantum": {
     "addHydrogens": "เติมไฮโดรเจน",
     "advanced": "ขั้นสูง",

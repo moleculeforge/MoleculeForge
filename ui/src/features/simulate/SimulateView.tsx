@@ -15,6 +15,7 @@ import { saveFile } from "@/lib/files";
 import { formatNumber } from "@/lib/i18n";
 import { withCoordinates, formulaOf } from "@/lib/molecule";
 import { advance, progressText, type RunningJob } from "@/lib/progress";
+import { warningLines } from "@/lib/warnings";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { DesktopOnly } from "../../app/LiteNotice";
@@ -313,10 +314,7 @@ export function SimulateView() {
                   />
                   {result.warnings.length > 0 && (
                     <ul className="space-y-1 border-b border-line px-4 py-3" data-testid="simulation-warnings">
-                      {(result.warningCodes.length === result.warnings.length
-                        ? result.warningCodes.map((w) => t(`simWarning.${w.code}`, w.params))
-                        : result.warnings
-                      ).map((w, i) => (
+                      {warningLines("simWarning", result).map((w, i) => (
                         <li key={i} className="text-xs text-warning">{w}</li>
                       ))}
                     </ul>

@@ -669,6 +669,20 @@
     "vibrationalFrequencies": "진동수",
     "zeroPointEnergy": "영점 에너지"
   },
+  "qcWarning": {
+    "basisCartesianF": "{elements}: Gaussian은 {basis} 기저에서 구면 조화 f 함수(7F)를 쓰지만, 이 계산은 데카르트 f 함수(10F)를 씁니다. 내보낸 Gaussian 입력 파일에는 6D 10F로 명시됩니다.",
+    "basisUnchecked": "{elements}에 쓰인 {basis} 기저는 Gaussian의 정의와 대조하지 않았습니다. 에너지가 Gaussian 계산 결과와 10⁻⁴~10⁻² Eh 다를 수 있습니다.",
+    "chargesFailed": "{scheme} 전하를 계산할 수 없습니다: {reason}",
+    "freqNotConverged": "구조 최적화가 수렴하지 않아 진동수를 계산하지 않았습니다.",
+    "imaginaryFrequencies": "{count, plural, other {허수 진동수가 #개 있습니다. 이 구조는 에너지 극소점이 아닙니다.}}",
+    "importNotConverged": "이 파일의 구조 최적화는 수렴하지 않았습니다.",
+    "nmrReferenceFailed": "NMR 기준 화합물 {compound}의 SCF가 수렴하지 않아 이를 기준으로 한 화학적 이동은 제외했습니다. 차폐 상수는 그대로 표시합니다.",
+    "notStationary": "이 기하 구조는 정류점이 아닙니다(최대 힘 {force, number, ::.00000} hartree/bohr, Gaussian 기준값 {limit, number, ::.00000}). 따라서 진동수와 열화학 값은 근삿값입니다. 먼저 구조를 최적화하세요.",
+    "optNotConverged": "구조 최적화가 {steps, plural, other {#단계}} 안에 수렴하지 않았습니다. 마지막 기하 구조를 표시합니다.",
+    "scanPointFailed": "스캔 {point, number}번째 지점({value, number, ::.####})은 계산할 수 없어 제외했습니다.",
+    "spinContamination": "스핀 오염: ⟨S²⟩ = {s2, number, ::.0000}, 정확값 {exact, number, ::.0000}",
+    "tsImaginary": "전이 상태는 허수 진동수가 정확히 하나여야 하지만, 이 구조에는 {count, number}개 있습니다."
+  },
   "quantum": {
     "addHydrogens": "수소 추가",
     "advanced": "고급",

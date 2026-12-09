@@ -34,7 +34,11 @@ plus geomeTRIC's energy-change test, so a structure converged here is at least a
 | Very tight | 0.000002 | 0.000001 | 0.000006 | 0.000004 |
 
 Frequencies after an optimisation are computed only if it converged; a transition state is expected to
-have exactly one imaginary frequency and the results say so when it does not. A scan starts from the
+have exactly one imaginary frequency and the results say so when it does not. Frequencies describe a
+stationary point: when they are asked for at a geometry that was not optimised and its largest force is
+above Gaussian's default Max Force (0.00045 hartree/bohr), they are still computed, but the results warn
+that they and the thermochemistry are approximate. Warnings appear in the interface's language; exports
+and the assistant keep them in English. A scan starts from the
 coordinate's present value in the structure being built (1 Å longer for a distance, 30° for an angle, a
 full turn in 30° steps for a dihedral) and its result holds the last point's structure, as Gaussian's
 checkpoint does. Each point's structure can be shown and applied to the molecule.

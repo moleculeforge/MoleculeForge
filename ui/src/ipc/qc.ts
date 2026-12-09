@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { type CallOptions, rpc } from "./client";
-import type { Molecule } from "./schema";
+import { type Molecule, WarningCodeSchema } from "./schema";
 
 const num = z.number();
 const vec3 = z.tuple([num, num, num]);
@@ -163,7 +163,9 @@ export const QcResultSchema = z.object({
   frozenCoreOrbitals: num.optional(),
   dispersion: z.string().nullable().optional(),
   jobType: z.string().default("imported"),
+  /** English sentences (exports, the assistant); the interface shows warningCodes in the reader's language. */
   warnings: z.array(z.string()).default([]),
+  warningCodes: z.array(WarningCodeSchema).default([]),
   coordinates: z.array(vec3),
   energy: z.object({
     total: num,

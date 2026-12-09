@@ -669,6 +669,20 @@
     "vibrationalFrequencies": "Frecuencias vibracionales",
     "zeroPointEnergy": "Energía de punto cero"
   },
+  "qcWarning": {
+    "basisCartesianF": "{elements}: Gaussian usa funciones f esféricas (7F) con {basis}; este cálculo usa funciones cartesianas (10F), como indica con 6D 10F la entrada de Gaussian exportada.",
+    "basisUnchecked": "La base {basis} para {elements} no se ha comprobado frente a la definición de Gaussian; las energías pueden diferir de las de un cálculo en Gaussian entre 10⁻⁴ y 10⁻² Eh.",
+    "chargesFailed": "No se pudieron calcular las cargas de {scheme}: {reason}",
+    "freqNotConverged": "La optimización no convergió, así que no se calcularon las frecuencias.",
+    "imaginaryFrequencies": "{count, plural, one {# frecuencia imaginaria: esta estructura no es un mínimo.} many {# de frecuencias imaginarias: esta estructura no es un mínimo.} other {# frecuencias imaginarias: esta estructura no es un mínimo.}}",
+    "importNotConverged": "La optimización de este archivo no convergió.",
+    "nmrReferenceFailed": "El SCF de la referencia de RMN {compound} no convergió, así que se omiten los desplazamientos relativos a ella; los apantallamientos sí se muestran.",
+    "notStationary": "Esta geometría no es un punto estacionario (fuerza máxima: {force, number, ::.00000} hartree/bohr; el umbral de Gaussian es {limit, number, ::.00000}), así que las frecuencias y la termoquímica son aproximadas. Optimízala primero.",
+    "optNotConverged": "La optimización no convergió en {steps, plural, one {# paso} many {# de pasos} other {# pasos}}; se muestra la última geometría.",
+    "scanPointFailed": "No se pudo calcular el punto {point, number} del barrido ({value, number, ::.####}); se ha omitido.",
+    "spinContamination": "Contaminación de espín: ⟨S²⟩ = {s2, number, ::.0000}; el valor exacto es {exact, number, ::.0000}.",
+    "tsImaginary": "Un estado de transición tiene exactamente una frecuencia imaginaria; esta estructura tiene {count, number}."
+  },
   "quantum": {
     "addHydrogens": "Añadir hidrógenos",
     "advanced": "Avanzado",

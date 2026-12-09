@@ -669,6 +669,20 @@
     "vibrationalFrequencies": "Schwingungsfrequenzen",
     "zeroPointEnergy": "Nullpunktsenergie"
   },
+  "qcWarning": {
+    "basisCartesianF": "{elements}: Gaussian verwendet für {basis} sphärische f-Funktionen (7F); diese Rechnung verwendet kartesische (10F), wie es die exportierte Gaussian-Eingabe mit 6D 10F angibt.",
+    "basisUnchecked": "{basis} für {elements} wurde nicht mit der Definition von Gaussian abgeglichen; die Energien können um 10⁻⁴ bis 10⁻² Eh von einer Gaussian-Rechnung abweichen.",
+    "chargesFailed": "{scheme}-Ladungen konnten nicht berechnet werden: {reason}",
+    "freqNotConverged": "Die Optimierung ist nicht konvergiert, daher wurden keine Frequenzen berechnet.",
+    "imaginaryFrequencies": "{count, plural, one {# imaginäre Frequenz: Diese Struktur ist kein Minimum.} other {# imaginäre Frequenzen: Diese Struktur ist kein Minimum.}}",
+    "importNotConverged": "Die Optimierung in dieser Datei ist nicht konvergiert.",
+    "nmrReferenceFailed": "Das SCF der NMR-Referenz {compound} ist nicht konvergiert; Verschiebungen relativ zu ihr werden daher weggelassen, Abschirmungen aber angegeben.",
+    "notStationary": "Diese Geometrie ist kein stationärer Punkt (größte Kraft {force, number, ::.00000} Hartree/Bohr, Grenzwert von Gaussian {limit, number, ::.00000}); Frequenzen und Thermochemie sind daher nur Näherungen. Optimieren Sie sie zuerst.",
+    "optNotConverged": "Die Optimierung ist in {steps, plural, one {# Schritt} other {# Schritten}} nicht konvergiert; angegeben ist die letzte Geometrie.",
+    "scanPointFailed": "Scanpunkt {point, number} ({value, number, ::.####}) konnte nicht berechnet werden und wird ausgelassen.",
+    "spinContamination": "Spinkontamination: ⟨S²⟩ = {s2, number, ::.0000}, exakter Wert {exact, number, ::.0000}.",
+    "tsImaginary": "Ein Übergangszustand hat genau eine imaginäre Frequenz; diese Struktur hat {count, number}."
+  },
   "quantum": {
     "addHydrogens": "Wasserstoffatome hinzufügen",
     "advanced": "Erweitert",

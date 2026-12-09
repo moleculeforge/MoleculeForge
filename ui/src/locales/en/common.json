@@ -669,6 +669,20 @@
     "vibrationalFrequencies": "Vibrational frequencies",
     "zeroPointEnergy": "Zero-point energy"
   },
+  "qcWarning": {
+    "basisCartesianF": "{elements}: Gaussian uses pure f functions (7F) with {basis}; this calculation uses Cartesian ones (10F), as the exported Gaussian input states with 6D 10F.",
+    "basisUnchecked": "{basis} for {elements} has not been checked against Gaussian's definition; energies may differ from a Gaussian run by 10⁻⁴ to 10⁻² Eh.",
+    "chargesFailed": "{scheme} charges could not be computed: {reason}",
+    "freqNotConverged": "The optimisation did not converge, so frequencies were not computed.",
+    "imaginaryFrequencies": "{count, plural, one {# imaginary frequency: this structure is not a minimum.} other {# imaginary frequencies: this structure is not a minimum.}}",
+    "importNotConverged": "The optimisation in this file did not converge.",
+    "nmrReferenceFailed": "The SCF of the NMR reference {compound} did not converge, so shifts relative to it are left out; shieldings are still given.",
+    "notStationary": "This geometry is not a stationary point (largest force {force, number, ::.00000} hartree/bohr; Gaussian's limit is {limit, number, ::.00000}), so the frequencies and thermochemistry are approximate. Optimise it first.",
+    "optNotConverged": "The optimisation did not converge in {steps, plural, one {# step} other {# steps}}; the last geometry is reported.",
+    "scanPointFailed": "Scan point {point, number} ({value, number, ::.####}) could not be computed and is left out.",
+    "spinContamination": "Spin contamination: ⟨S²⟩ = {s2, number, ::.0000}, exact value {exact, number, ::.0000}.",
+    "tsImaginary": "A transition state has exactly one imaginary frequency; this structure has {count, number}."
+  },
   "quantum": {
     "addHydrogens": "Add hydrogens",
     "advanced": "Advanced",

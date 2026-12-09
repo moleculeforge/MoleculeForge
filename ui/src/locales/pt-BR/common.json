@@ -669,6 +669,20 @@
     "vibrationalFrequencies": "Frequências vibracionais",
     "zeroPointEnergy": "Energia do ponto zero"
   },
+  "qcWarning": {
+    "basisCartesianF": "{elements}: o Gaussian usa funções f esféricas (7F) com {basis}; este cálculo usa funções cartesianas (10F), como indica com 6D 10F a entrada do Gaussian exportada.",
+    "basisUnchecked": "A base {basis} para {elements} não foi conferida com a definição do Gaussian; as energias podem diferir das de um cálculo no Gaussian em 10⁻⁴ a 10⁻² Eh.",
+    "chargesFailed": "Não foi possível calcular as cargas de {scheme}: {reason}",
+    "freqNotConverged": "A otimização não convergiu, por isso as frequências não foram calculadas.",
+    "imaginaryFrequencies": "{count, plural, one {# frequência imaginária: esta estrutura não é um mínimo.} many {# de frequências imaginárias: esta estrutura não é um mínimo.} other {# frequências imaginárias: esta estrutura não é um mínimo.}}",
+    "importNotConverged": "A otimização deste arquivo não convergiu.",
+    "nmrReferenceFailed": "O SCF da referência de RMN {compound} não convergiu, por isso os deslocamentos relativos a ela foram omitidos; as blindagens continuam sendo mostradas.",
+    "notStationary": "Esta geometria não é um ponto estacionário (força máxima de {force, number, ::.00000} hartree/bohr; o limite do Gaussian é {limit, number, ::.00000}), por isso as frequências e a termoquímica são aproximadas. Otimize-a primeiro.",
+    "optNotConverged": "A otimização não convergiu em {steps, plural, one {# passo} many {# de passos} other {# passos}}; é mostrada a última geometria.",
+    "scanPointFailed": "Não foi possível calcular o ponto {point, number} da varredura ({value, number, ::.####}); ele foi omitido.",
+    "spinContamination": "Contaminação de spin: ⟨S²⟩ = {s2, number, ::.0000}; o valor exato é {exact, number, ::.0000}.",
+    "tsImaginary": "Um estado de transição tem exatamente uma frequência imaginária; esta estrutura tem {count, number}."
+  },
   "quantum": {
     "addHydrogens": "Adicionar hidrogênios",
     "advanced": "Avançado",

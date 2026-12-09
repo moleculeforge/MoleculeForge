@@ -191,6 +191,15 @@ def _same_shape(recorded: Any, now: Any, path: str = "") -> list[str]:
 
 
 @needs_pyscf
+def test_imported_output_keeps_the_recorded_shape(sidecar: Any) -> None:
+    text = (Path(__file__).resolve().parents[2] / "fixtures" / "gaussian-water.log").read_text(encoding="utf-8")
+    now = sidecar.call("qc.importOutput", {"text": text, "name": "water.log"})
+    differences = _same_shape(_shape(CONTRACT["imported"]), _shape(now))
+    assert not differences, "\n".join(["the answer changed shape; run scripts/gen_qc_contract.py:", *differences])
+    assert now == CONTRACT["imported"]
+
+
+@needs_pyscf
 def test_catalogue_is_the_recorded_one(sidecar: Any) -> None:
     assert sidecar.call("qc.catalog", {}) == CONTRACT["catalog"], "the catalogue changed: run scripts/gen_qc_contract.py"
 

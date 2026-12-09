@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import math
+import re
 from typing import Any
 
 from . import catalog
@@ -19,6 +20,18 @@ _GRID = {"fine": "Int=FineGrid", "ultrafine": "Int=UltraFine", "superfine": "Int
 _SCF = {"tight": "SCF=Tight", "verytight": "SCF=VeryTight"}
 _OPT = {"loose": "Loose", "normal": "", "tight": "Tight", "verytight": "VeryTight"}
 _ICONS = {"distance": "B", "angle": "A", "dihedral": "D", "xyz": "X"}
+
+# Gaussian's input reference asks for titles without @ # ! - _ \ and control characters: at the start
+# of a line "@" includes a file, "!" starts a comment and "#" a route. Those, "\" and control
+# characters are removed; hyphens and underscores stay inside a name (2-propanol) but never lead it.
+_TITLE_UNSAFE = re.compile(r"[@#!\\\x00-\x1f\x7f-\x9f\u2028\u2029]")
+DEFAULT_TITLE = "MoleculeForge calculation"
+
+
+def title_line(title: str) -> str:
+    """The title section of a Gaussian input: one line, at most 200 characters, never empty."""
+    clean = " ".join(_TITLE_UNSAFE.sub(" ", title).split()).lstrip("-_ ")[:200].rstrip()
+    return clean or DEFAULT_TITLE
 
 
 def route(s: Settings, task: dict[str, Any]) -> str:
@@ -132,8 +145,7 @@ def write_input(symbols: list[str], coords_angstrom: list[list[float]], s: Setti
     if memory_mb:
         out.write(f"%mem={int(memory_mb)}MB\n")
     out.write(route(s, task) + "\n\n")
-    clean_title = " ".join((title or "MoleculeForge calculation").split())[:200] or "MoleculeForge calculation"
-    out.write(f"{clean_title}\n\n")
+    out.write(f"{title_line(title)}\n\n")
     out.write(f"{s.charge} {s.multiplicity}\n")
     for sym, (x, y, z) in zip(symbols, coords_angstrom, strict=True):
         out.write(f" {sym:<2} {x:16.8f} {y:16.8f} {z:16.8f}\n")
@@ -175,7 +187,34 @@ def _modredundant(task: dict[str, Any]) -> str:
 
 # -- reading output files --------------------------------------------------------------------------
 
-_HARTREE_PER_EV = 1.0 / HARTREE_EV
+
+
+def _hartree(ev: Any) -> float:
+    """A cclib energy (eV) back in hartree, by cclib's own factor (27.21138505), so the result is the value
+    the file printed. Dividing by HARTREE_EV (27.21138503, Gaussian's) would move it by 7e-10 relative."""
+    from cclib.parser.utils import convertor
+
+    return float(convertor(float(ev), "eV", "hartree"))
+
+
+def _ev(wavenumber: Any) -> float:
+    """A cclib excitation energy (cm⁻¹) back in eV, by cclib's own factor (8065.54429)."""
+    from cclib.parser.utils import convertor
+
+    return float(convertor(float(wavenumber), "wavenumber", "eV"))
+
+# The cclib parsers used here: program output, read as data. Psi3's is left out because it passes a line
+# of the file to eval() (cclib 1.8.1, parser/psi3parser.py), so a crafted file could run code; readers of
+# files that are not a program's output (CJSON, XYZ, NBO, GAMESS $DATA) are left out too.
+# tests/unit/compute/test_security_hardening.py fails if cclib's parser modules ever call eval or exec.
+READABLE_PROGRAMS = ("ADF", "DALTON", "FChk", "GAMESS", "GAMESSUK", "Gaussian", "Jaguar", "Molcas", "Molpro",
+                     "MOPAC", "NWChem", "ORCA", "Psi4", "QChem", "Turbomole", "XTB")
+
+
+def _readable(parser: Any) -> bool:
+    from cclib import parser as parsers
+
+    return any(type(parser) is getattr(parsers, name) for name in READABLE_PROGRAMS)
 
 
 def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
@@ -193,6 +232,8 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
         raise ValueError(f"could not read this file: {exc}") from None
     if parser is None:
         raise ValueError("this file is not the output of a quantum-chemistry program that MoleculeForge can read")
+    if not _readable(parser):
+        raise ValueError(f"MoleculeForge does not read {type(parser).__name__} files")
     try:
         data = parser.parse()
     except Exception as exc:
@@ -201,8 +242,15 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
         raise ValueError("the file holds no molecular structure")
     from pyscf.data import elements
 
-    symbols = [elements.ELEMENTS[int(z)] for z in data.atomnos]
+    numbers = [int(z) for z in data.atomnos]
+    if any(not 1 <= z < len(elements.ELEMENTS) for z in numbers):
+        raise ValueError("the structure has ghost or dummy atoms, which MoleculeForge does not read")
+    symbols = [elements.ELEMENTS[z] for z in numbers]
     coords = [[float(v) for v in xyz] for xyz in data.atomcoords[-1]]
+    import numpy as np
+
+    if not np.isfinite(np.asarray(data.atomcoords, dtype=float)).all():
+        raise ValueError("the file's coordinates are not all numbers")
     meta = getattr(data, "metadata", {}) or {}
     out: dict[str, Any] = {
         "program": f"{meta.get('package', 'unknown')} {meta.get('package_version', '')}".strip(),
@@ -213,15 +261,15 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
         "warnings": [],
     }
     if hasattr(data, "scfenergies") and len(data.scfenergies):
-        total = float(data.scfenergies[-1]) * _HARTREE_PER_EV
+        total = _hartree(data.scfenergies[-1])
         for attr in ("ccenergies", "mpenergies"):
             values = getattr(data, attr, None)
             if values is not None and len(values):
                 last = values[-1]
-                total = float(last[-1] if hasattr(last, "__len__") else last) * _HARTREE_PER_EV
-        out["energy"] = {"total": total, "scf": float(data.scfenergies[-1]) * _HARTREE_PER_EV}
+                total = _hartree(last[-1] if hasattr(last, "__len__") else last)
+        out["energy"] = {"total": total, "scf": _hartree(data.scfenergies[-1])}
     if hasattr(data, "atomcoords") and len(data.atomcoords) > 1:
-        energies = [float(e) * _HARTREE_PER_EV for e in getattr(data, "scfenergies", [])]
+        energies = [_hartree(e) for e in getattr(data, "scfenergies", [])]
         out["optimization"] = {"kind": "minimum", "converged": bool(getattr(data, "optdone", False)),
                                "steps": len(data.atomcoords),
                                "coordinates": [[[float(v) for v in xyz] for xyz in frame] for frame in data.atomcoords],
@@ -230,7 +278,7 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
         homos = list(getattr(data, "homos", []))
         sets = []
         for s, energies in enumerate(data.moenergies):
-            e = [float(v) * _HARTREE_PER_EV for v in energies]
+            e = [_hartree(v) for v in energies]
             homo = int(homos[s]) if s < len(homos) else None
             occ = [1.0 if homo is not None and i <= homo else 0.0 for i in range(len(e))]
             entry: dict[str, Any] = {"energies": e, "occupations": occ, "homo": homo,
@@ -267,18 +315,21 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
     if thermo:
         out["thermochemistry"] = thermo
     if hasattr(data, "etenergies"):
+        # cclib scales CI coefficients so their squares sum to 1 (Gaussian's closed-shell ones by √2);
+        # they are shown as Gaussian prints them, summing to ½ for a closed shell (as in qc/excited.py).
+        scale = 1 / math.sqrt(2) if len(getattr(data, "homos", [])) == 1 else 1.0
         states = []
         sym = list(getattr(data, "etsyms", []))
         oscs = list(getattr(data, "etoscs", []))
         for i, wavenumber in enumerate(data.etenergies):
-            ev = float(wavenumber) / 8065.54393734921  # cm⁻¹ -> eV (CODATA 2010)
+            ev = _ev(wavenumber)
             st: dict[str, Any] = {"energyEv": ev, "wavelengthNm": 1e7 / float(wavenumber) if wavenumber else None,
                                   "oscillator": float(oscs[i]) if i < len(oscs) else 0.0,
                                   "label": str(sym[i]) if i < len(sym) else ""}
             secs = getattr(data, "etsecs", None)
             if secs is not None and i < len(secs):
                 st["transitions"] = [{"from": int(a[0]) + 1, "to": int(b[0]) + 1, "spin": "B" if a[1] else "",
-                                      "coefficient": float(c), "deexcitation": False} for a, b, c in secs[i]]
+                                      "coefficient": float(c) * scale, "deexcitation": False} for a, b, c in secs[i]]
             states.append(st)
         out["excitedStates"] = states
     charges = getattr(data, "atomcharges", None) or {}

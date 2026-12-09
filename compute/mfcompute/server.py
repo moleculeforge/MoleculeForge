@@ -5,8 +5,8 @@ Protocol
 * The shell writes one JSON-RPC request per line to stdin.
 * The sidecar writes responses and notifications, one per line, to stdout.
 * Long-running methods emit ``progress`` notifications
-  ``{"method": "progress", "params": {jobId, percent, stage, message, data?}}``
-  and can be cancelled with ``job.cancel`` (or ``ai.cancel``) using the jobId
+  ``{"method": "progress", "params": {jobId, percent, stage, message, detail?, data?}}``
+  (``detail`` names what the job is doing, see ``progress.py``) and can be cancelled with ``job.cancel`` (or ``ai.cancel``) using the jobId
   supplied in the request params.
 * Library code that prints to stdout cannot corrupt the stream: file descriptor 1
   is re-pointed at stderr at start-up and the protocol writes to a private

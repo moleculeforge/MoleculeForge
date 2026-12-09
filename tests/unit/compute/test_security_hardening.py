@@ -112,3 +112,72 @@ def test_files_within_the_limit_are_read() -> None:
     assert [m.name for m in molecules] == ["methane", "ethane", "propane"]
     record = "methane\n  test\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\nM  END\n$$$$\n"
     assert len(convert.parse("sdf", record * 3, embed3d=False)) == 3
+
+
+def test_gaussian_export_refuses_what_a_run_refuses() -> None:
+    """qc.exportInput takes the structures qc.run takes: at most QC_MAX_ATOMS atoms, and frozen or
+    scanned coordinates only between atoms that exist (an export once skipped both checks)."""
+    from pydantic import ValidationError
+
+    from mfcompute.models import QC_MAX_ATOMS, QcExportParams, QcRunParams
+
+    many = {"id": "many", "atoms": [{"i": i, "el": "He", "x": 3.0 * i, "y": 0.0, "z": 0.0}
+                                    for i in range(QC_MAX_ATOMS + 1)]}
+    water = {"id": "water", "atoms": [{"i": 0, "el": "O", "x": 0.0, "y": 0.0, "z": 0.1173},
+                                      {"i": 1, "el": "H", "x": 0.0, "y": 0.7572, "z": -0.4692},
+                                      {"i": 2, "el": "H", "x": 0.0, "y": -0.7572, "z": -0.4692}]}
+    frozen = {"type": "opt", "optimization": {"frozen": [{"type": "distance", "atoms": [1, 9]}]}}
+    scan = {"type": "scan", "scan": {"coordinate": {"type": "angle", "atoms": [2, 1, 7]}, "start": 90, "stop": 120}}
+    for model in (QcRunParams, QcExportParams):
+        with pytest.raises(ValidationError, match=f"at most {QC_MAX_ATOMS} atoms"):
+            model.model_validate({"molecule": many})
+        with pytest.raises(ValidationError, match="atom 9 does not exist"):
+            model.model_validate({"molecule": water, "task": frozen})
+        with pytest.raises(ValidationError, match="atom 7 does not exist"):
+            model.model_validate({"molecule": water, "task": scan})
+        with pytest.raises(ValidationError, match="no atoms"):
+            model.model_validate({"molecule": {"id": "empty"}})
+        assert len(model.model_validate({"molecule": water}).molecule.atoms) == 3
+
+
+def _crafted_psi3_output(marker: Path) -> str:
+    """A "Psi3 output" whose contraction scheme is code: cclib's Psi3 parser replaces s, p, d and spaces
+    in that line and passes it to eval(), and eval(chr(..)+chr(..)+...) contains none of them."""
+    code = f"__import__('pathlib').Path({str(marker)!r}).write_text('ran')"
+    payload = "eval(" + "+".join(f"chr({ord(c)})" for c in code) + ")"
+    assert not set(payload) & set("spd ")
+    return "\n".join([
+        "    PSI3: An Open-Source Ab Initio Electronic Structure Package", "", "-Contraction Scheme:",
+        "  Atom  Type  All Primitives // Shells:", "  ----  ----  --------------    ------",
+        f"   1     O     1s // {payload}", "", "",
+    ])
+
+
+def test_output_files_cannot_run_code(tmp_path: Path) -> None:
+    """qc.importOutput once ran code from a crafted output file (through cclib's Psi3 parser). Files for a
+    parser outside READABLE_PROGRAMS are refused before any parser reads them."""
+    from mfcompute.qc import gaussian_io
+
+    marker = tmp_path / "ran"
+    with pytest.raises(ValueError, match="does not read Psi3 files"):
+        gaussian_io.read_output(_crafted_psi3_output(marker), "crafted.out")
+    assert not marker.exists()
+
+
+def test_readable_output_parsers_never_evaluate_text() -> None:
+    """No module of cclib's parser package but Psi3's calls eval or exec, so every parser in
+    READABLE_PROGRAMS reads files as data. A cclib upgrade that changes this fails here."""
+    import re
+
+    import cclib.io.ccio
+    import cclib.parser
+    from cclib import parser as parsers
+
+    from mfcompute.qc.gaussian_io import READABLE_PROGRAMS
+
+    calls = re.compile(r"\b(?:eval|exec)\s*\(")
+    package = Path(cclib.parser.__file__).parent
+    evaluating = {f.name for f in [*package.glob("*.py"), Path(cclib.io.ccio.__file__)]
+                  if calls.search(f.read_text(encoding="utf-8"))}
+    assert evaluating == {"psi3parser.py"}, evaluating
+    assert all(getattr(parsers, name).__module__ != "cclib.parser.psi3parser" for name in READABLE_PROGRAMS)

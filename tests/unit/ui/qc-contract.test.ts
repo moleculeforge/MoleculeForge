@@ -15,6 +15,7 @@ const recorded = JSON.parse(readFileSync(`${ROOT}tests/fixtures/qc-contract.json
   results: Record<string, unknown>;
   volume: unknown;
   export: { text: string; route: string };
+  imported: unknown;
 };
 
 /** zod's issues as readable lines, so a failure names the field. */
@@ -81,5 +82,14 @@ describe("qc.* answers fit the interface's schemas", () => {
   it("the Gaussian input states its route", () => {
     expect(recorded.export.text.split("\n")).toContain(recorded.export.route);
     expect(recorded.export.route.startsWith("#P B3LYP/STO-3G")).toBe(true);
+  });
+
+  it("results read from a Gaussian output file arrive as printed there", () => {
+    const r = check(QcResultSchema, recorded.imported);
+    expect(r.imported).toBe(true);
+    expect(r.jobType).toBe("imported");
+    expect(r.energy?.total).toBe(-74.9629466565);
+    expect(r.excitedStates?.map((s) => s.energyEv)).toEqual([7.8215, 9.4518]);
+    expect(r.excitedStates?.[0]?.transitions?.[0]?.coefficient).toBeCloseTo(0.70711, 12);
   });
 });

@@ -9,7 +9,8 @@ real sidecar, through the same JSON-RPC calls the app makes, for one answer of e
 * a closed-shell energy with every property (frequencies, Raman, NMR, excited states, polarisability,
   all five charge schemes), an open-shell energy (unrestricted orbitals), an optimisation, a relaxed
   scan, a transition-state search and a reaction path (qc.run);
-* an orbital on a coarse grid (qc.volume) and a Gaussian input (qc.exportInput);
+* an orbital on a coarse grid (qc.volume), a Gaussian input (qc.exportInput) and the results read from
+  a Gaussian output file (qc.importOutput, tests/fixtures/gaussian-water.log);
 
 and writes them, with the requests, to tests/fixtures/qc-contract.json. tests/unit/ui/qc-contract.test.ts
 parses each answer with the interface's schema; tests/integration/compute/test_quantum.py replays the
@@ -31,6 +32,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from conftest import Sidecar  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "qc-contract.json"
+GAUSSIAN_LOG = ROOT / "tests" / "fixtures" / "gaussian-water.log"
 
 
 def molecule(name: str, atoms: list[tuple[str, float, float, float]], bonds: list[tuple[int, int]]) -> dict[str, Any]:
@@ -90,6 +92,8 @@ def record(sidecar: Sidecar) -> dict[str, Any]:
     out["volume"] = sidecar.call("qc.volume", {"checkpoint": energy["checkpoint"], "kind": "orbital", "orbital": energy["orbitals"]["homo"],
                                                "spacing": 1.0}, job_id="contract-volume")
     out["export"] = sidecar.call("qc.exportInput", {**REQUESTS["energy"], "title": "water"})
+    out["imported"] = sidecar.call("qc.importOutput", {"text": GAUSSIAN_LOG.read_text(encoding="utf-8"), "name": "water.log"},
+                                   job_id="contract-import")
     return out
 
 

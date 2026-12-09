@@ -5,6 +5,8 @@ Sources (build time only; the application never fetches anything at runtime):
 
 * Python runtime dependencies of the compute sidecar (from the virtualenv's dist-info), plus
   the CPython interpreter and the PyInstaller bootloader that the frozen sidecar contains;
+* libraries that those packages' wheels bundle without a licence text (VENDORED; texts fetched from each
+  project at a pinned tag). A bundled library that no rule names stops the collection;
 * npm production dependencies of the UI (from node_modules);
 * Rust crates linked into the desktop shell (from ``cargo metadata`` and the registry sources);
 * bundled engines, fonts and the language model (texts fetched from their pinned release tags);
@@ -87,6 +89,93 @@ SPDX_TEXT = "https://raw.githubusercontent.com/spdx/license-list-data/v3.26.0/te
 CONDA_EXTRA_LICENCE = {"libgcc": " AND LGPL-2.1-or-later (libquadmath)"}
 
 
+@dataclass(frozen=True)
+class Vendored:
+    """A library that the sidecar's Python wheels carry without its licence text (see VENDORED)."""
+
+    name: str
+    pattern: str  # the file name without the wheel builders' hashes, version suffixes and extension
+    license: str
+    urls: tuple[str, ...]
+    version: str = ""  # where the library does not state it: the version in the wheel named by `checked`
+    detect: str = ""  # a pattern whose first matching group is the version, in the file's name or bytes
+    source: str = ""  # where the source code is published (MPL and LGPL code)
+    checked: tuple[str, str] = ("", "")  # the package and version that `version` was read from
+
+
+GCC = "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-16.2.0/"
+CAIRO = "https://gitlab.freedesktop.org/cairo/cairo/-/raw/1.18.6/"
+FREETYPE = "https://gitlab.freedesktop.org/freetype/freetype/-/raw/VER-2-14-3/"
+# Libraries inside the sidecar's Python wheels that the wheels carry no licence text for. Wheel builders copy
+# the shared libraries a package links into the wheel (auditwheel and delvewheel into <package>.libs/,
+# delocate into .dylibs/), PySCF and h5py keep theirs next to their own, and Boost's iostreams library and
+# uharfbuzz's module contain others, linked statically. numpy, SciPy and Pillow append the texts of what they
+# bundle to their own licence files (COVERS_ITS_BUNDLE); PySCF, h5py, RDKit and uharfbuzz do not, so the
+# texts come from each project, at the version that the wheels pinned in compute/uv.lock hold (read from
+# their Linux, macOS and Windows wheels). Rules match file names, so each platform's notices list what its
+# own wheels hold; the version shown is the one the library states, where it states one.
+VENDORED = [
+    Vendored("libcint", r"(lib)?cint", "BSD-2-Clause", ("https://raw.githubusercontent.com/sunqm/libcint/v6.2.0/LICENSE",),
+             version="6.2.0", checked=("pyscf", "2.15.0")),
+    Vendored("libxc", r"(lib)?xc", "MPL-2.0", ("https://gitlab.com/libxc/libxc/-/raw/7.1.2/COPYING",), version="7.1.2",
+             source="https://gitlab.com/libxc/libxc/-/tree/7.1.2", checked=("pyscf", "2.15.0")),
+    Vendored("XCFun", r"(lib)?xcfun", "MPL-2.0", ("https://raw.githubusercontent.com/dftlibs/xcfun/a89b783/LICENSE.md",),
+             version="a89b783", checked=("pyscf", "2.15.0"),
+             source="https://github.com/dftlibs/xcfun/tree/a89b783, with PySCF's patch "
+                    "(https://github.com/pyscf/pyscf/blob/v2.15.0/pyscf/lib/libxcfun.patch)"),
+    Vendored("OpenBLAS", r"(lib)?openblas(-r\d+)?", "BSD-3-Clause",
+             ("https://raw.githubusercontent.com/OpenMathLib/OpenBLAS/v0.3.34/LICENSE",),
+             detect=r"OpenBLAS (\d+\.\d+\.\d+)|openblas-r(\d+\.\d+\.\d+)"),
+    Vendored("GCC runtime libraries", r"(lib)?(gfortran|gomp|quadmath|gcc_s(_seh)?|stdc\+\+)",
+             "GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later (libquadmath)",
+             (GCC + "COPYING3", GCC + "COPYING.RUNTIME", GCC + "COPYING.LIB"),
+             detect=r"GCC: \([^)]*\) (\d+\.\d+\.\d+)", source="https://gcc.gnu.org/"),
+    Vendored("winpthreads (MinGW-w64)", r"(lib)?winpthread", "MIT AND BSD-3-Clause",
+             ("https://raw.githubusercontent.com/mingw-w64/mingw-w64/v13.0.0/mingw-w64-libraries/winpthreads/COPYING",)),
+    Vendored("HDF5", r"(lib)?hdf5(_hl)?", "BSD-3-Clause", ("https://raw.githubusercontent.com/HDFGroup/hdf5/2.0.0/LICENSE",),
+             detect=r"HDF5 library version: (\d+\.\d+\.\d+)"),
+    Vendored("libaec", r"(lib)?(aec|sz)", "BSD-2-Clause",
+             ("https://raw.githubusercontent.com/MathisRosenhauer/libaec/v1.1.4/LICENSE.txt",), detect=r"libaec-v(\d+\.\d+\.\d+)"),
+    Vendored("zlib", r"(lib)?z|zlib1?", "Zlib", ("https://raw.githubusercontent.com/madler/zlib/v1.3.2/LICENSE",),
+             detect=r"deflate (\d+\.\d+\.\d+)"),
+    Vendored("bzip2", r"(lib)?bz2", "bzip2-1.0.6",
+             ("https://sourceware.org/git/?p=bzip2.git;a=blob_plain;f=LICENSE;hb=bzip2-1.0.8",),
+             detect=r"(\d+\.\d+\.\d+), \d{1,2}-[A-Z][a-z]{2}-\d{4}"),
+    Vendored("Boost", r"(lib)?boost_\w+", "BSL-1.0",
+             ("https://raw.githubusercontent.com/boostorg/boost/boost-1.85.0/LICENSE_1_0.txt",), detect=r"\.so\.(\d+\.\d+\.\d+)$"),
+    Vendored("Brotli", r"(lib)?brotli(common|dec|enc)", "MIT", ("https://raw.githubusercontent.com/google/brotli/v1.2.0/LICENSE",)),
+    Vendored("cairo", r"(lib)?cairo", "LGPL-2.1-only OR MPL-1.1", (CAIRO + "COPYING", CAIRO + "COPYING-LGPL-2.1", CAIRO + "COPYING-MPL-1.1"),
+             version="1.18.6", source="https://gitlab.freedesktop.org/cairo/cairo/-/tree/1.18.6", checked=("rdkit", "2026.9.2")),
+    Vendored("Fontconfig", r"(lib)?fontconfig", "HPND-sell-variant",
+             ("https://gitlab.freedesktop.org/fontconfig/fontconfig/-/raw/2.17.1/COPYING",)),
+    Vendored("FreeType", r"(lib)?freetype", "FTL OR GPL-2.0-or-later", (FREETYPE + "LICENSE.TXT", FREETYPE + "docs/FTL.TXT"),
+             version="2.14.3", checked=("rdkit", "2026.9.2")),
+    Vendored("Expat", r"(lib)?expat", "MIT", ("https://raw.githubusercontent.com/libexpat/libexpat/R_2_9_0/expat/COPYING",),
+             detect=r"expat_(\d+\.\d+\.\d+)"),
+    Vendored("libpng", r"(lib)?png(16)?", "libpng-2.0", ("https://raw.githubusercontent.com/pnggroup/libpng/v1.6.59/LICENSE",),
+             detect=r"libpng version (\d+\.\d+\.\d+)"),
+    Vendored("pixman", r"(lib)?pixman", "MIT", ("https://gitlab.freedesktop.org/pixman/pixman/-/raw/pixman-0.46.4/COPYING",),
+             version="0.46.4", checked=("rdkit", "2026.9.2")),
+    # Its text is the one conda-forge ships with vc14_runtime, as for the copy next to llama-server.
+    Vendored("Microsoft Visual C++ runtime", r"(msvcp|vcruntime|vcomp|concrt)\d+(_\w+)?",
+             "LicenseRef-MicrosoftVisualCpp2015-2022Runtime", ()),
+    Vendored("HarfBuzz", r"_harfbuzz", "MIT-Modern-Variant", ("https://raw.githubusercontent.com/harfbuzz/harfbuzz/15.0.0/COPYING",),
+             version="15.0.0", checked=("uharfbuzz", "0.57.0")),
+]
+# Libraries that contain others, linked statically: Boost's iostreams library carries bzip2 and zlib.
+CONTAINS = {r"(lib)?boost_iostreams": ("bzip2", "zlib")}
+# Packages whose own licence files carry the texts of the libraries they bundle.
+COVERS_ITS_BUNDLE = {"numpy", "scipy", "pillow"}
+# A package's own shared libraries, as opposed to the ones it bundles from other projects.
+OWN_LIBRARIES = {"pyscf": r"(lib)?(agf2|ao2mo|cc|ccsdt|cgto|cvhf|dft|fci|mcscf|mp|np_helper|pbc|pdft|ri|solvent|xc_itrf|xcfun_itrf)",
+                 "rdkit": r"(lib)?RDKit\w*", "openmm": r"(lib)?OpenMM\w*"}
+# Packages that keep the libraries they bundle next to their own, rather than in a wheel builder's folder.
+BUNDLES_IN_PLACE = {"pyscf", "h5py"}
+SHARED_LIBRARY = re.compile(r"\.(dll|dylib|pyd)$|\.so(\.\d+)*$", re.I)
+EXTENSION_MODULE = re.compile(r"\.(cpython-|abi3|pypy)|\.pyd$", re.I)
+BUILDER_HASH = re.compile(r"-(?:[0-9a-f]{32}|[0-9a-f]{8})(?=[.-])")
+
+
 def fetch(url: str, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     if not dest.exists():
@@ -120,7 +209,7 @@ def copy_texts(entry: Entry, paths: list[Path]) -> None:
             entry.files.append(str(dest.relative_to(OUT)))
 
 
-def python_entries() -> list[Entry]:
+def runtime_distributions() -> list[metadata.Distribution]:
     """Runtime requirements of moleculeforge-compute, resolved recursively."""
     seen: dict[str, metadata.Distribution] = {}
     queue = ["moleculeforge-compute"]
@@ -139,13 +228,95 @@ def python_entries() -> list[Entry]:
                 continue
             queue.append(re.split(r"[ ;<>=!~\[(]", requirement, maxsplit=1)[0])
     seen.pop("moleculeforge-compute", None)
+    return sorted(seen.values(), key=lambda d: d.metadata["Name"].lower())
+
+
+def library_stem(filename: str) -> str:
+    """A library's name without the wheel builders' hashes, its version suffixes and its extension:
+    libgfortran-040039e1.so.5.0.0, cairo-2-<32 hex digits>.dll and libz.1.3.2.dylib give libgfortran,
+    cairo and libz."""
+    return re.sub(r"(-\d+)+$", "", BUILDER_HASH.sub("", filename).split(".", 1)[0])
+
+
+def bundled_libraries(package: str, files: list[str]) -> tuple[dict[str, list[str]], list[str]]:
+    """The VENDORED components among a package's files (component -> paths), and the libraries it bundles
+    that no rule names. ``files`` are paths inside site-packages, as the package's RECORD lists them."""
+    package = package.lower()
+    if package in COVERS_ITS_BUNDLE:
+        return {}, []
+    own = OWN_LIBRARIES.get(package)
+    found: dict[str, list[str]] = {}
+    unknown: list[str] = []
+    for path in (f.replace("\\", "/") for f in files):
+        name = path.rsplit("/", 1)[-1]
+        if not SHARED_LIBRARY.search(name):
+            continue
+        stem = library_stem(name)
+        components = [rule.name for rule in VENDORED if re.fullmatch(rule.pattern, stem, re.I)]
+        components += [c for pattern, inside in CONTAINS.items() if re.fullmatch(pattern, stem, re.I) for c in inside]
+        for component in components:
+            found.setdefault(component, []).append(path)
+        bundled = "/.dylibs/" in f"/{path}" or re.search(r"(^|/)[^/]+\.libs/", path) or package in BUNDLES_IN_PLACE
+        if (bundled and not components and not EXTENSION_MODULE.search(name)
+                and not (own and re.fullmatch(own, stem, re.I))):
+            unknown.append(path)
+    return found, unknown
+
+
+def library_version(rule: Vendored, path: Path) -> str:
+    """The version a library states (``rule.detect``) in its file name or, failing that, its bytes."""
+    if not rule.detect:
+        return ""
+    for text in (lambda: BUILDER_HASH.sub("", path.name), lambda: path.read_bytes().decode("latin-1")):
+        match = re.search(rule.detect, text())
+        if match:
+            return next(group for group in match.groups() if group)
+    return ""
+
+
+def text_name(url: str) -> str:
+    """The file name a licence text is saved under: the path's last part, or a git web view's f= field."""
+    field_ = re.search(r"[?;]f=([^;]+)", url)
+    return (field_.group(1) if field_ else url).rsplit("/", 1)[-1]
+
+
+def vendored_entries(dists: list[metadata.Distribution]) -> list[Entry]:
+    rules = {rule.name: rule for rule in VENDORED}
     entries = []
-    for dist in sorted(seen.values(), key=lambda d: d.metadata["Name"].lower()):
-        lic = PYTHON_LICENCE.get(dist.metadata["Name"].lower()) or dist.metadata.get("License-Expression") \
-            or dist.metadata.get("License") or ""
-        if not lic or len(lic) > 80:
+    for dist in dists:
+        package = dist.metadata["Name"]
+        found, _ = bundled_libraries(package, [str(f) for f in dist.files or []])
+        for component, paths in sorted(found.items()):
+            rule = rules[component]
+            versions = sorted({library_version(rule, Path(str(dist.locate_file(p)))) for p in paths} - {""})
+            names = sorted({library_stem(p.rsplit("/", 1)[-1]) for p in paths})
+            use = f"in {package} {dist.version} ({', '.join(names)})" + (f"; source: {rule.source}" if rule.source else "")
+            entry = Entry("bundled", rule.name, ", ".join(versions) or rule.version or "not stated in the library",
+                          rule.license, source=", ".join(rule.urls), use=use)
+            target = OUT / "bundled" / safe(rule.name)
+            for url in rule.urls:
+                dest = target / text_name(url)
+                fetch(url, dest)
+                entry.files.append(str(dest.relative_to(OUT)))
+            if not rule.urls:  # the Microsoft runtime: conda-forge's vc14_runtime texts, in the Windows engines
+                for path in sorted(p for p in (ROOT / "engines").glob("windows-*/*/share/licenses/conda/vc14_runtime/**/*")
+                                   if p.is_file())[:5]:
+                    dest = target / path.name
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, dest)
+                    entry.files.append(str(dest.relative_to(OUT)))
+            entries.append(entry)
+    return entries
+
+
+def python_entries(dists: list[metadata.Distribution]) -> list[Entry]:
+    entries = []
+    for dist in dists:
+        lic = dist.metadata.get("License-Expression") or dist.metadata.get("License") or ""
+        if not lic or len(lic) > 80:  # a whole licence text in the field: the classifiers name it instead
             classifiers = [c.split("::")[-1].strip() for c in dist.metadata.get_all("Classifier") or [] if c.startswith("License ::")]
             lic = " / ".join(classifiers) or (lic[:80] + "…" if lic else "see text")
+        lic = PYTHON_LICENCE.get(dist.metadata["Name"].lower(), lic)
         entry = Entry("python", dist.metadata["Name"], dist.version, lic, source=f"{dist.metadata['Name']} {dist.version} (PyPI)")
         files = [Path(str(dist.locate_file(f))) for f in dist.files or [] if LICENSE_NAME.match(Path(str(f)).name)]
         copy_texts(entry, files)
@@ -414,12 +585,23 @@ def modification_notes(engines: Path, out: Path) -> list[str]:
 
 
 def main() -> int:
+    dists = runtime_distributions()
+    # Nothing ships without its licence text: a library a wheel bundles that no VENDORED rule names stops
+    # the collection (and so the release) until a rule says what it is.
+    unknown = [f"{d.metadata['Name']} {d.version}: {path}" for d in dists
+               for path in bundled_libraries(d.metadata["Name"], [str(f) for f in d.files or []])[1]]
+    if unknown:
+        print("Libraries bundled in Python packages that no VENDORED rule in scripts/collect_licenses.py names:",
+              *unknown, sep="\n  ", file=sys.stderr)
+        return 1
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir()
     npm = npm_entries()
     android = android_entries()
-    groups = [("Compute sidecar (Python)", python_entries()), ("User interface (npm)", npm),
+    groups = [("Compute sidecar (Python)", python_entries(dists)),
+              ("Libraries inside the sidecar's Python packages", vendored_entries(dists)),
+              ("User interface (npm)", npm),
               ("Desktop shell (Rust)", cargo_entries()), ("Engines, model and fonts", fetched_entries()),
               ("Data and code adapted into MoleculeForge's sources", adapted_entries()),
               ("Android app (Maven)", android)]
@@ -427,11 +609,12 @@ def main() -> int:
              "MoleculeForge bundles the components below. Each directory holds the licence text(s) as",
              "published by the project at the shipped version; where a package ships none, the canonical",
              "SPDX text is in `common/`. GPL-licensed code is not linked into any MoleculeForge binary:",
-             "the GCC runtime libraries used by the engines carry the GCC Runtime Library Exception and",
-             "the PyInstaller bootloader its own exception. LGPL components (xtb with dftd4, s-dftd3 and",
-             "tblite; Meeko; libquadmath; OpenMM's GPU platforms; s-dftd3's D3 data) run as separate processes",
-             "or ship as replaceable files: Meeko as plain Python source in the sidecar's `_internal/meeko/`, the",
-             "D3 data as `_internal/mfcompute/qc/data/d3.npz`.", ""]
+             "the GCC runtime libraries used by the engines and by PySCF carry the GCC Runtime Library Exception",
+             "and the PyInstaller bootloader its own exception. LGPL components (xtb with dftd4, s-dftd3 and",
+             "tblite; Meeko; libquadmath; OpenMM's GPU platforms; s-dftd3's D3 data; cairo, in RDKit's Windows",
+             "build) run as separate processes or ship as replaceable files: Meeko as plain Python source in the",
+             "sidecar's `_internal/meeko/`, the D3 data as `_internal/mfcompute/qc/data/d3.npz`. Where the source",
+             "of MPL- or LGPL-licensed code is published is stated next to it.", ""]
     lines += modification_notes(ROOT / "engines", OUT)
     # Components without their own file: attach the canonical SPDX text of every licence they name.
     for _, entries in groups:

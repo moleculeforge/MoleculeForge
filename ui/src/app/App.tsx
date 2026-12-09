@@ -108,7 +108,7 @@ export function App() {
       {/* Desktop: a navigation rail on the left. Phones: a tab bar along the bottom. */}
       <div className="flex h-full max-md:flex-col">
         <nav
-          className="flex w-[68px] shrink-0 flex-col items-center gap-1 border-e border-line bg-surface-1 py-3 max-md:order-last max-md:h-[calc(3.5rem+env(safe-area-inset-bottom))] max-md:w-full max-md:flex-row max-md:items-stretch max-md:gap-0 max-md:border-e-0 max-md:border-t max-md:px-1 max-md:py-0 max-md:pb-[env(safe-area-inset-bottom)]"
+          className="flex w-min min-w-[68px] max-w-24 shrink-0 flex-col items-center gap-1 border-e border-line bg-surface-1 px-1 py-3 max-md:order-last max-md:h-[calc(3.5rem+env(safe-area-inset-bottom))] max-md:w-full max-md:min-w-0 max-md:max-w-none max-md:flex-row max-md:items-stretch max-md:gap-0 max-md:border-e-0 max-md:border-t max-md:px-1 max-md:py-0 max-md:pb-[env(safe-area-inset-bottom)]"
           aria-label={t("nav.label")}
         >
           <div className="mb-3 max-md:hidden">
@@ -121,7 +121,7 @@ export function App() {
               aria-current={view === item.id ? "page" : undefined}
               data-testid={`nav-${item.id}`}
               className={cx(
-                "group relative flex w-14 flex-col items-center gap-1 rounded-lg py-2 text-2xs font-medium transition-colors duration-1 max-md:w-auto max-md:flex-1 max-md:justify-center max-md:rounded-none max-md:py-1",
+                "group relative flex min-w-14 flex-col items-center gap-1 self-stretch rounded-lg py-2 text-2xs font-medium transition-colors duration-1 max-md:min-w-0 max-md:flex-1 max-md:justify-center max-md:rounded-none max-md:px-0.5 max-md:py-1",
                 view === item.id ? "bg-accent-soft text-accent" : "text-ink-3 hover:bg-surface-3 hover:text-ink",
                 item.phone === false && "max-md:hidden",
               )}
@@ -134,7 +134,7 @@ export function App() {
                 />
               )}
               {item.icon}
-              <span>{t(`nav.${item.id}`)}</span>
+              <span className="max-w-full text-center max-md:leading-3">{t(`nav.${item.id}`)}</span>
             </button>
           ))}
           <div className="mt-auto flex flex-col items-center gap-1 max-md:mt-0 max-md:flex-1 max-md:justify-center">

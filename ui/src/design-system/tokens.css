@@ -103,10 +103,15 @@
 :root:lang(ja) {
   --font-sans: "IBM Plex Sans", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "Meiryo", "Noto Sans CJK JP", "Noto Sans JP", "Source Han Sans JP", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", "Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", ui-monospace, monospace;
+  /* Kinsoku: no line may start with a small kana or the long-vowel mark (シミュレー|ション, not シミュレ|ーション). */
+  line-break: strict;
 }
 :root:lang(ko) {
   --font-sans: "IBM Plex Sans", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", "Source Han Sans KR", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", ui-monospace, monospace;
+  /* Korean wraps between words, never between the syllables of one word; a word longer than its line still breaks. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 :root[data-theme="dark"] {

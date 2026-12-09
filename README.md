@@ -1,11 +1,15 @@
 # MoleculeForge
 
-An offline desktop workbench for building, validating and simulating molecules. You draw in 2D and
-see 3D at the same time, every bond is checked as you draw it, and geometry repair takes one click.
-It includes a sourced periodic table of all 118 elements, a library of more than 180 prebuilt
-molecules, and real property calculations: force fields, GFN2-xTB, PM7 and B3LYP, molecular
-dynamics and docking. A local AI assistant answers by calling those same tools. It runs entirely on
-your computer, with no network access at runtime, in English and Thai.
+An offline desktop workbench for building, validating and simulating molecules. You build in 3D, with a
+2D sketch kept in step; every bond is checked as you build, and geometry repair takes one click. It
+includes a sourced periodic table of all 118 elements, a library of more than 180 prebuilt molecules,
+real property calculations (force fields, GFN2-xTB, PM7 and B3LYP, molecular dynamics and docking) and
+a quantum-chemistry workspace that runs Gaussian-style calculations: Hartree–Fock, 40 functionals, MP2
+and coupled cluster; optimisations, transition states, reaction paths and scans; IR, Raman, NMR and
+UV-Vis spectra. With the same method and basis set its energies agree with Gaussian 16's to within
+10⁻⁵ hartree on 28 reference cases. A built-in manual explains how to use it and the science behind
+it, and a local AI assistant answers by calling the same tools. It runs entirely on your computer,
+with no network access at runtime, in 12 languages.
 
 * **Try it first:** MoleculeForge Lite, a free trial, runs in your browser at
   **https://moleculeforge.github.io** and on Android; see
@@ -24,8 +28,8 @@ language model; there is nothing else to set up and the app never goes online. T
 installers are larger than GitHub's 2 GB limit per file, so they are published in two parts that are
 joined with one command before installing. The installers are not code-signed, so Windows and macOS
 ask for confirmation on first launch. On Windows, installing can take several minutes. Windows
-installers cannot exceed 2 GB, so they bundle a smaller model, and B3LYP (PySCF) is not available on
-Windows. The [user guide](docs/USER_GUIDE.md#installing) covers all of this step by step.
+installers cannot exceed 2 GB, so they bundle a smaller model. The
+[user guide](docs/USER_GUIDE.md#installing) covers all of this step by step.
 
 ## Try it: MoleculeForge Lite (web and Android)
 
@@ -33,7 +37,7 @@ MoleculeForge Lite is the trial edition: the same interface running on a chemist
 WebAssembly (RDKit, the same release as the desktop app, plus OpenChemLib's MMFF94), entirely on the
 device. It draws, validates and repairs structures live, computes descriptors, MMFF94 geometries,
 shape and surface areas, and includes the periodic table and the molecule library (saved molecules
-stay in the browser or app). Molecular dynamics, docking, quantum chemistry (GFN2-xTB, PM7, B3LYP),
+stay in the browser or app). Molecular dynamics, docking, quantum chemistry (GFN2-xTB, PM7, DFT and the Quantum workspace),
 the AI assistant, PDF reports and InChI/XYZ/PDB import are desktop-only; the trial shows where each
 one would be and links to the download. It works on phones (touch drawing, pinch zoom).
 
@@ -220,7 +224,7 @@ opened files and the language model's output as untrusted. A summary of the prot
   platform against the sidecar its installers contain.
   Published files are never replaced; to fix a release, publish a new version.
 - **Assistant:** requests to make, obtain or weaponise hazardous substances are declined before
-  the model sees them, in English and Thai, in any wording or word order, also when split over
+  the model sees them, in each of the 12 interface languages, in any wording or word order, also when split over
   two messages or when the substance is only open as a structure. An answer runs at most eight
   tools, with docking at most once.
 

@@ -307,9 +307,9 @@ Open the assistant with the robot button or **Ctrl J**. Ask about the molecule o
 element, or a result, for example *"Is this molecule drug-like?"* or *"Explain the repair."* The
 assistant runs on your computer and works out answers by calling MoleculeForge's own tools; each
 tool call is shown with its result. It names the methods it relied on, marks its confidence, and
-flags any number that did not come from a tool. It refuses requests that are unsafe or outside
-chemistry. On a typical laptop CPU an answer takes from several seconds to a few minutes; a GPU
-makes it faster.
+flags any number that did not come from a tool. It answers in the language the interface is set to
+(the language button in the top bar). It refuses requests that are unsafe or outside chemistry. On a
+typical laptop CPU an answer takes from several seconds to a few minutes; a GPU makes it faster.
 
 To use a different model, open **Language model** (the chip button in the assistant's header),
 choose **Choose a model file…** and pick any GGUF language model on your computer. Larger models answer

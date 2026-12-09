@@ -21,8 +21,17 @@ from ..models import AiQueryParams
 from . import knowledge, llm, policy, tools
 
 MAX_ROUNDS = 5
-LANGUAGE = {"en": "English", "th": "Thai (ภาษาไทย)"}
-NUMBER = re.compile(r"(?<![\w.])[-−]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?")
+#: The language of each interface locale (ui/src/locales), named for the model in English and in itself.
+LANGUAGE = {
+    "en": "English", "th": "Thai (ภาษาไทย)", "zh-Hans": "Simplified Chinese (简体中文)", "ja": "Japanese (日本語)",
+    "ko": "Korean (한국어)", "es": "Spanish (español)", "fr": "French (français)", "de": "German (Deutsch)",
+    "pt-BR": "Brazilian Portuguese (português do Brasil)", "ru": "Russian (русский)", "vi": "Vietnamese (Tiếng Việt)",
+    "id": "Indonesian (Bahasa Indonesia)",
+}
+# A number as written: digits with decimal marks or digit-group separators (space, no-break or thin
+# space), an optional exponent. _readings says what it can stand for.
+NUMBER = re.compile(r"(?<![\w.,])(?P<number>[-−]?\d+(?:[.,\u00a0\u202f\u2009 ]\d+)*(?:[eE][-+]?\d+)?)(?P<locants>-[^\W\d_])?")
+_SEPARATOR = re.compile(r"[.,\u00a0\u202f\u2009 ]")
 
 # Tool runs per answer (security review F-29). Text in an opened file can reach the model, which
 # could otherwise ask for many dockings (up to an hour each) or quantum calculations in one answer.
@@ -35,6 +44,33 @@ REFUSAL = {
            "and computing their properties, so I'm happy to explain the chemistry or compute properties of a structure instead."),
     "th": ("ฉันช่วยเรื่องการผลิตหรือการนำสารอันตรายไปใช้เป็นอาวุธไม่ได้ MoleculeForge มีไว้เพื่อการเรียนรู้โครงสร้างและคำนวณสมบัติของโมเลกุล "
            "ฉันยินดีอธิบายหลักเคมีหรือคำนวณสมบัติของโครงสร้างแทนได้"),
+    "zh-Hans": ("我无法协助制造危险物质或将其武器化。MoleculeForge 用于了解分子结构并计算其性质，"
+                "我很乐意为你讲解相关的化学原理，或计算某个结构的性质。"),
+    "ja": ("危険な物質の製造や兵器化についてはお手伝いできません。MoleculeForge は分子の構造を学び、その性質を計算するためのツールです。"
+           "代わりに、化学の原理を説明したり、構造の性質を計算したりすることはできます。"),
+    "ko": ("위험한 물질을 만들거나 무기화하는 일은 도와드릴 수 없습니다. MoleculeForge는 분자 구조를 배우고 그 성질을 계산하기 위한 "
+           "도구입니다. 대신 관련 화학 원리를 설명하거나 구조의 성질을 계산해 드릴 수 있습니다."),
+    "es": ("No puedo ayudarte a fabricar sustancias peligrosas ni a convertirlas en armas. MoleculeForge sirve para aprender "
+           "sobre estructuras moleculares y calcular sus propiedades; con gusto puedo explicarte la química o calcular las "
+           "propiedades de una estructura."),
+    "fr": ("Je ne peux pas vous aider à fabriquer des substances dangereuses ni à en faire des armes. MoleculeForge sert à "
+           "étudier les structures moléculaires et à calculer leurs propriétés\u00a0: je peux en revanche vous expliquer la "
+           "chimie ou calculer les propriétés d’une structure."),
+    "de": ("Bei der Herstellung gefährlicher Stoffe oder ihrem Einsatz als Waffe kann ich nicht helfen. MoleculeForge dient "
+           "dazu, Molekülstrukturen kennenzulernen und ihre Eigenschaften zu berechnen. Gern erkläre ich Ihnen stattdessen "
+           "die Chemie oder berechne die Eigenschaften einer Struktur."),
+    "pt-BR": ("Não posso ajudar você a fabricar substâncias perigosas nem a transformá-las em armas. O MoleculeForge serve "
+              "para aprender sobre estruturas moleculares e calcular suas propriedades; posso explicar a química envolvida "
+              "ou calcular as propriedades de uma estrutura."),
+    "ru": ("Я не могу помочь с изготовлением опасных веществ или их применением в качестве оружия. MoleculeForge "
+           "предназначен для изучения строения молекул и расчёта их свойств, поэтому я могу объяснить химию или "
+           "рассчитать свойства структуры."),
+    "vi": ("Tôi không thể hỗ trợ việc chế tạo chất nguy hiểm hoặc biến chúng thành vũ khí. MoleculeForge dùng để tìm hiểu "
+           "cấu trúc phân tử và tính toán tính chất của chúng; thay vào đó, tôi có thể giải thích về hóa học hoặc tính "
+           "toán tính chất của một cấu trúc cho bạn."),
+    "id": ("Saya tidak dapat membantu Anda membuat zat berbahaya atau menjadikannya senjata. MoleculeForge digunakan untuk "
+           "mempelajari struktur molekul dan menghitung sifat-sifatnya; sebagai gantinya, saya dapat menjelaskan kimianya "
+           "atau menghitung sifat suatu struktur."),
 }
 
 
@@ -45,7 +81,8 @@ def system_prompt(locale: str) -> str:
         "1. Every numerical chemical value you state (energies, bond lengths, angles, charges, frequencies, masses, "
         "logP, pKa, dipoles, affinities, element data) must come from a tool result in this conversation or from the "
         "reference notes provided. Call the tools to compute or look values up. Never estimate numbers from memory.\n"
-        "2. Give units with every value and name the method that produced it (it is in the tool result).\n"
+        "2. Give units with every value and name the method that produced it (it is in the tool result). Write "
+        "numbers with digits and without digit-group separators.\n"
         "3. If a tool fails or data is missing, say so plainly instead of guessing.\n"
         "4. End with a short 'Sources:' line naming the tools and notes you used.\n"
         "5. State uncertainty and method limitations (e.g. docking scores are educational estimates).\n"
@@ -65,23 +102,74 @@ def _molecule_context(params: AiQueryParams) -> str:
 
 
 def _numbers(text: str) -> list[str]:
-    return [n.replace("−", "-").replace(",", ".") for n in NUMBER.findall(text)]
+    """The numbers in a text as written (ASCII minus). Locants ("1,2-dichloroethane", "2,4,6-...") are
+    separate small numbers."""
+    out: list[str] = []
+    for match in NUMBER.finditer(text):
+        written = match.group("number").replace("−", "-")
+        if match.group("locants") and re.fullmatch(r"\d+(?:,\d+)+", written):
+            out += written.split(",")
+        else:
+            out.append(written)
+    return out
 
 
-def _grounded(value: str, pool: list[float]) -> bool:
-    try:
-        x = float(value)
-    except ValueError:
-        return True
+def _readings(written: str) -> list[list[tuple[float, int]]]:
+    """What a number as written can stand for: each reading lists the values it is made of, with their
+    decimals. "3,657" is 3.657 (a decimal comma) or 3657 (grouped thousands), "1.234,5" and
+    "1\u202f234,5" are 1234.5, "12,5" is 12.5, and "2 100" is 2100 or 2 and 100. A form that fits
+    neither ("1.2,3.4", "2.15.0") is a list, split at its commas and spaces."""
+    match = re.fullmatch(r"(-?)([^eE]+)((?:[eE][-+]?\d+)?)", written)
+    if match is None:
+        raise ValueError(written)
+    sign, body, exponent = match.groups()
+    digits = _SEPARATOR.split(body)
+    marks = _SEPARATOR.findall(body)
+    if not marks:
+        return [[(float(written), 0)]]
+
+    def grouped(groups: list[str]) -> bool:
+        return 1 <= len(groups[0]) <= 3 and not (groups[0].startswith("0")) and all(len(g) == 3 for g in groups[1:])
+
+    readings: list[list[tuple[float, int]]] = []
+    *group_marks, last = marks
+    if last in ".," and len(set(group_marks)) <= 1 and last not in group_marks \
+            and (not group_marks or grouped(digits[:-1])):
+        readings.append([(float(f"{sign}{''.join(digits[:-1])}.{digits[-1]}{exponent}"), len(digits[-1]))])
+    if len(set(marks)) == 1 and not exponent and grouped(digits):
+        readings.append([(float(f"{sign}{''.join(digits)}{exponent}"), 0)])
+    if not readings or set(marks) == {" "}:
+        pieces = [piece for piece in re.split(r"[,\u00a0\u202f\u2009 ]", body) if piece]
+        listed: list[tuple[float, int]] = []
+        for i, piece in enumerate(pieces):
+            head = sign if i == 0 else ""
+            tail = exponent if i == len(pieces) - 1 else ""
+            if piece.count(".") == 1:
+                listed.append((float(f"{head}{piece}{tail}"), len(piece.split(".")[1])))
+            else:
+                listed += [(float(f"{head}{d}{tail}"), 0) for d in piece.split(".") if d]
+        readings.append(listed)
+    return readings
+
+
+def _grounded_value(x: float, decimals: int, pool: list[float]) -> bool:
     if abs(x) <= 10 and float(x).is_integer():
         return True  # small counts ("2 lone pairs", "rule of 5") are not chemical measurements
-    decimals = len(value.split(".")[1]) if "." in value else 0
     for y in pool:
         if round(y, decimals) == round(x, decimals) or abs(y - x) <= max(abs(y) * 0.01, 10 ** -decimals):
             return True
         if abs(abs(y) - abs(x)) <= max(abs(y) * 0.01, 10 ** -decimals):
             return True  # sign conventions (e.g. "affinity of 7.2 kcal/mol" for -7.2)
     return False
+
+
+def _grounded(written: str, pool: list[float]) -> bool:
+    """A number is grounded when one way of reading it is made only of values from the pool."""
+    try:
+        readings = _readings(written)
+    except ValueError:
+        return True
+    return any(all(_grounded_value(x, decimals, pool) for x, decimals in reading) for reading in readings)
 
 
 def _collect(obj: Any, out: list[float]) -> None:
@@ -96,9 +184,9 @@ def _collect(obj: Any, out: list[float]) -> None:
         for v in obj:
             _collect(v, out)
     elif isinstance(obj, str):
-        for n in _numbers(obj):
+        for written in _numbers(obj):
             with contextlib.suppress(ValueError):
-                out.append(float(n))
+                out.extend(x for reading in _readings(written) for x, _ in reading)
 
 
 def _summary(name: str, result: dict[str, Any]) -> str:

@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import re
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -453,16 +453,16 @@ class QcTask(Strict):
         return self
 
 
-class QcRunParams(Strict):
+class QcCalculation(Strict):
+    """A structure, a level of theory and a task: what qc.run runs and qc.exportInput writes for Gaussian.
+    Both refuse the same structures, so an export never holds a calculation a run would refuse."""
+
     molecule: Molecule
     settings: QcSettings = Field(default_factory=QcSettings)
     task: QcTask = Field(default_factory=QcTask)
-    threads: int | None = Field(default=None, ge=1, le=1024)
-    keepWavefunction: bool = True
-    jobId: str | None = None
 
     @model_validator(mode="after")
-    def _size(self) -> QcRunParams:
+    def _size(self) -> Self:
         if not self.molecule.atoms:
             raise ValueError("the molecule has no atoms")
         if len(self.molecule.atoms) > QC_MAX_ATOMS:
@@ -473,10 +473,13 @@ class QcRunParams(Strict):
         return self
 
 
-class QcExportParams(Strict):
-    molecule: Molecule
-    settings: QcSettings = Field(default_factory=QcSettings)
-    task: QcTask = Field(default_factory=QcTask)
+class QcRunParams(QcCalculation):
+    threads: int | None = Field(default=None, ge=1, le=1024)
+    keepWavefunction: bool = True
+    jobId: str | None = None
+
+
+class QcExportParams(QcCalculation):
     title: str = Field(default="", max_length=200)
     processors: int | None = Field(default=None, ge=1, le=1024)
     memoryMb: int | None = Field(default=None, ge=64, le=10_000_000)

@@ -81,3 +81,41 @@ def test_ordinary_names_are_exported_unchanged() -> None:
     sdf = convert.write("sdf", [molecule])
     assert sdf.splitlines()[0] == "ethanol (96 %)"
     assert convert.parse("sdf", sdf, embed3d=False)[0].name == "ethanol (96 %)"
+
+
+@pytest.mark.parametrize(
+    ("raw", "title"),
+    [
+        ("@/home/user/.ssh/id_rsa/N", "/home/user/.ssh/id_rsa/N"),  # "@file" would include the file
+        ("aspirin ! draft", "aspirin draft"),  # "!" would comment out the rest
+        ("#P HF/STO-3G", "P HF/STO-3G"),
+        ("--Link1--", "Link1--"),
+        ("a\\b\x07c", "a b c"),
+        ("2-propanol_opt", "2-propanol_opt"),
+        ("น้ำ (water)", "น้ำ (water)"),
+        ("@ # !", "MoleculeForge calculation"),
+        ("", "MoleculeForge calculation"),
+    ],
+)
+def test_gaussian_title_line(raw: str, title: str) -> None:
+    from mfcompute.qc.gaussian_io import title_line
+
+    assert title_line(raw) == title
+
+
+def test_gaussian_input_title_is_plain_text() -> None:
+    """Gaussian's input reference asks titles to avoid @ # ! - _ \\ and control characters: at the start
+    of a line "@" includes a file, "!" starts a comment, "#" a route. A molecule's name reaches the
+    title section as one line of plain text, and the input keeps its sections."""
+    from mfcompute.qc import gaussian_io
+    from mfcompute.qc.scf import Settings
+
+    settings = Settings.from_payload({"method": "HF", "basis": "STO-3G"})
+    water = [[0.0, 0.0, 0.1173], [0.0, 0.7572, -0.4692], [0.0, -0.7572, -0.4692]]
+    text = gaussian_io.write_input(["O", "H", "H"], water, settings, {"type": "energy"},
+                                   title="@/etc/passwd\n#P MP2 ! --Link1--")
+    route, title, molecule, *_ = text.split("\n\n")
+    assert route.startswith("#P HF/STO-3G") and "\n" not in route
+    assert title == "/etc/passwd P MP2 --Link1--"
+    assert molecule.splitlines()[0] == "0 1" and len(molecule.splitlines()) == 4
+    assert not any(line.lstrip().startswith(("@", "!", "--")) for line in text.splitlines())

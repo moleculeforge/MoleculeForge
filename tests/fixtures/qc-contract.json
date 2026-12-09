@@ -3974,5 +3974,102 @@
  "export": {
   "text": "#P B3LYP/STO-3G Freq=Raman NMR=GIAO TD=(NStates=3) Pop=(NPA,CHelpG,MK) Polar Int=UltraFine SCF=Tight 5D 7F\n\nwater\n\n0 1\n O        0.00000000       0.00000000       0.11730000\n H        0.00000000       0.75720000      -0.46920000\n H        0.00000000      -0.75720000      -0.46920000\n\n",
   "route": "#P B3LYP/STO-3G Freq=Raman NMR=GIAO TD=(NStates=3) Pop=(NPA,CHelpG,MK) Polar Int=UltraFine SCF=Tight 5D 7F"
+ },
+ "imported": {
+  "program": "Gaussian",
+  "level": "HF/STO-3G",
+  "symbols": [
+   "O",
+   "H",
+   "H"
+  ],
+  "coordinates": [
+   [
+    0.0,
+    0.0,
+    0.1173
+   ],
+   [
+    0.0,
+    0.7572,
+    -0.4692
+   ],
+   [
+    0.0,
+    -0.7572,
+    -0.4692
+   ]
+  ],
+  "imported": true,
+  "charge": 0,
+  "multiplicity": 1,
+  "warnings": [],
+  "energy": {
+   "total": -74.9629466565,
+   "scf": -74.9629466565
+  },
+  "orbitals": {
+   "unrestricted": false,
+   "energies": [
+    -20.25153,
+    -1.25748,
+    -0.59393,
+    -0.45974,
+    -0.39262,
+    0.58179,
+    0.69267
+   ],
+   "occupations": [
+    2.0,
+    2.0,
+    2.0,
+    2.0,
+    2.0,
+    0.0,
+    0.0
+   ],
+   "homo": 4,
+   "lumo": 5,
+   "gapEv": 26.5150456870823
+  },
+  "excitedStates": [
+   {
+    "energyEv": 7.8215,
+    "wavelengthNm": 158.5171552927493,
+    "oscillator": 0.0102,
+    "label": "Singlet-B1",
+    "transitions": [
+     {
+      "from": 5,
+      "to": 6,
+      "spin": "",
+      "coefficient": 0.7071099999999999,
+      "deexcitation": false
+     }
+    ]
+   },
+   {
+    "energyEv": 9.4518,
+    "wavelengthNm": 131.1752184898367,
+    "oscillator": 0.0,
+    "label": "Singlet-A2",
+    "transitions": [
+     {
+      "from": 5,
+      "to": 7,
+      "spin": "",
+      "coefficient": 0.7071099999999999,
+      "deexcitation": false
+     }
+    ]
+   }
+  ],
+  "charges": {
+   "mulliken": [
+    -0.36612,
+    0.18306,
+    0.18306
+   ]
+  }
  }
 }

@@ -5,6 +5,7 @@ that turn into fake SDF records or data fields for the next system that reads th
 from __future__ import annotations
 
 import io
+import re
 
 import pytest
 from pydantic import ValidationError
@@ -159,3 +160,22 @@ def test_a_built_molecule_takes_any_name() -> None:
     assert len(convert.from_rdkit(mol, name=name).name) == MAX_NAME
     with pytest.raises(ValidationError):
         Molecule.model_validate({"id": "m", "name": 42})
+
+
+CRAFTED_NAME = "![x](https://tracker.example/p.png) <img src=x onerror=alert(1)> [click](javascript:alert(1)) `c` *b* a|b"
+CRAFTED_ESCAPED = ("!\\[x\\](https://tracker.example/p.png) \\<img src=x onerror=alert(1)\\> "
+                   "\\[click\\](javascript:alert(1)) \\`c\\` \\*b\\* a\\|b")
+
+
+def test_report_markdown_keeps_a_crafted_name_literal() -> None:
+    """A name read from a file cannot add an image (loaded from elsewhere wherever the report is
+    previewed), a link, raw HTML, code or a table cell to the Markdown report: CommonMark reads a
+    backslash-escaped character literally. The web edition escapes the same (server.test.ts)."""
+    from mfcompute.chem import report
+
+    md = report.export({"molecule": {"name": CRAFTED_NAME}, "changes": {"addedAtoms": [{"atom": 0, "element": "<b>"}]}},
+                       "markdown")["data"]
+    assert md.splitlines()[0] == f"# Repair report: {CRAFTED_ESCAPED}"
+    assert f"| Molecule | {CRAFTED_ESCAPED} |" in md.splitlines()
+    for active in ("![", r"(?<!\\)<img", r"(?<!\\)\[click", r"(?<!\\)<b>"):
+        assert re.search(re.escape(active) if active == "![" else active, md) is None, active

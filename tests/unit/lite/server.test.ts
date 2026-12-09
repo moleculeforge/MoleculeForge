@@ -375,6 +375,17 @@ describe("lite: exported files keep their structure (security review F-26)", () 
     expect(pdb.filter((line) => line.startsWith("HETATM") || line.startsWith("ATOM"))).toHaveLength(crafted.atoms.length);
   });
 
+  it("keeps a crafted name literal in the Markdown report, as the desktop does", async () => {
+    // Same name and expected text as test_format_injection.py: CommonMark reads an escaped character literally.
+    const crafted = "![x](https://tracker.example/p.png) <img src=x onerror=alert(1)> [click](javascript:alert(1)) `c` *b* a|b";
+    const escaped = "!\\[x\\](https://tracker.example/p.png) \\<img src=x onerror=alert(1)\\> \\[click\\](javascript:alert(1)) \\`c\\` \\*b\\* a\\|b";
+    const report = { molecule: { name: crafted }, changes: { addedAtoms: [{ atom: 0, element: "<b>" }] } };
+    const md = ((await call("report.export", { report, format: "markdown", locale: "en", strings: {} })).result as { data: string }).data;
+    expect(md.split("\n")[0]).toBe(`# Repair report: ${escaped}`);
+    expect(md.split("\n")).toContain(`| Molecule | ${escaped} |`);
+    for (const active of [/!\[/, /(?<!\\)<img/, /(?<!\\)\[click/, /(?<!\\)<b>/]) expect(md).not.toMatch(active);
+  });
+
   it("imports crafted names as single lines and refuses control characters in IDs", async () => {
     const conv = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: "CC(C)(C)C(C)(C)CCO", name: "x" });
     const molecule = (conv.result as { molecules: Molecule[] }).molecules[0]!;

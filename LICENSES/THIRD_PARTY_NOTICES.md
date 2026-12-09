@@ -3,11 +3,12 @@
 MoleculeForge bundles the components below. Each directory holds the licence text(s) as
 published by the project at the shipped version; where a package ships none, the canonical
 SPDX text is in `common/`. GPL-licensed code is not linked into any MoleculeForge binary:
-the GCC runtime libraries used by the engines carry the GCC Runtime Library Exception and
-the PyInstaller bootloader its own exception. LGPL components (xtb with dftd4, s-dftd3 and
-tblite; Meeko; libquadmath; OpenMM's GPU platforms; s-dftd3's D3 data) run as separate processes
-or ship as replaceable files: Meeko as plain Python source in the sidecar's `_internal/meeko/`, the
-D3 data as `_internal/mfcompute/qc/data/d3.npz`.
+the GCC runtime libraries used by the engines and by PySCF carry the GCC Runtime Library Exception
+and the PyInstaller bootloader its own exception. LGPL components (xtb with dftd4, s-dftd3 and
+tblite; Meeko; libquadmath; OpenMM's GPU platforms; s-dftd3's D3 data; cairo, in RDKit's Windows
+build) run as separate processes or ship as replaceable files: Meeko as plain Python source in the
+sidecar's `_internal/meeko/`, the D3 data as `_internal/mfcompute/qc/data/d3.npz`. Where the source
+of MPL- or LGPL-licensed code is published is stated next to it.
 
 ## Compute sidecar (Python)
 
@@ -43,6 +44,22 @@ D3 data as `_internal/mfcompute/qc/data/d3.npz`.
 | uharfbuzz | 0.57.0 | Apache License 2.0 | python/uharfbuzz-0.57.0/LICENSE |
 | CPython | 3.12.13 | PSF-2.0 | python/CPython-3.12.13/LICENSE.txt |
 | PyInstaller-bootloader | 6.22.3 | GPL-2.0-or-later WITH Bootloader-exception | python/PyInstaller-bootloader-6.22.3/COPYING.txt |
+
+## Libraries inside the sidecar's Python packages
+
+| Component | Version | Licence | Used for | Text |
+|---|---|---|---|---|
+| HDF5 | 2.0.0 | BSD-3-Clause | in h5py 3.16.0 (libhdf5, libhdf5_hl) | bundled/HDF5/LICENSE |
+| libaec | 1.1.4 | BSD-2-Clause | in h5py 3.16.0 (libaec, libsz) | bundled/libaec/LICENSE.txt |
+| GCC runtime libraries | not stated in the library | GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later (libquadmath) | in pyscf 2.15.0 (libgfortran, libgomp, libquadmath); source: https://gcc.gnu.org/ | bundled/GCC_runtime_libraries/COPYING3<br>bundled/GCC_runtime_libraries/COPYING.RUNTIME<br>bundled/GCC_runtime_libraries/COPYING.LIB |
+| OpenBLAS | 0.3.3 | BSD-3-Clause | in pyscf 2.15.0 (libopenblas-r0) | bundled/OpenBLAS/LICENSE |
+| XCFun | a89b783 | MPL-2.0 | in pyscf 2.15.0 (libxcfun); source: https://github.com/dftlibs/xcfun/tree/a89b783, with PySCF's patch (https://github.com/pyscf/pyscf/blob/v2.15.0/pyscf/lib/libxcfun.patch) | bundled/XCFun/LICENSE.md |
+| libcint | 6.2.0 | BSD-2-Clause | in pyscf 2.15.0 (libcint) | bundled/libcint/LICENSE |
+| libxc | 7.1.2 | MPL-2.0 | in pyscf 2.15.0 (libxc); source: https://gitlab.com/libxc/libxc/-/tree/7.1.2 | bundled/libxc/COPYING |
+| Boost | 1.85.0 | BSL-1.0 | in rdkit 2026.9.2 (libboost_iostreams, libboost_numpy312, libboost_python312, libboost_random, libboost_regex, libboost_serialization, libboost_wserialization) | bundled/Boost/LICENSE_1_0.txt |
+| bzip2 | 1.0.8 | bzip2-1.0.6 | in rdkit 2026.9.2 (libboost_iostreams) | bundled/bzip2/LICENSE |
+| zlib | 1.3.2 | Zlib | in rdkit 2026.9.2 (libboost_iostreams) | bundled/zlib/LICENSE |
+| HarfBuzz | 15.0.0 | MIT-Modern-Variant | in uharfbuzz 0.57.0 (_harfbuzz) | bundled/HarfBuzz/COPYING |
 
 ## User interface (npm)
 
@@ -423,7 +440,7 @@ D3 data as `_internal/mfcompute/qc/data/d3.npz`.
 | serde_core | 1.0.229 | MIT OR Apache-2.0 | rust/serde_core-1.0.229/LICENSE-APACHE<br>rust/serde_core-1.0.229/LICENSE-MIT |
 | serde_derive | 1.0.229 | MIT OR Apache-2.0 | rust/serde_derive-1.0.229/LICENSE-APACHE<br>rust/serde_derive-1.0.229/LICENSE-MIT |
 | serde_derive_internals | 0.29.1 | MIT OR Apache-2.0 | rust/serde_derive_internals-0.29.1/LICENSE-APACHE<br>rust/serde_derive_internals-0.29.1/LICENSE-MIT |
-| serde_json | 1.0.154 | MIT OR Apache-2.0 | rust/serde_json-1.0.154/LICENSE-APACHE<br>rust/serde_json-1.0.154/LICENSE-MIT |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | rust/serde_json-1.0.157/LICENSE-APACHE<br>rust/serde_json-1.0.157/LICENSE-MIT |
 | serde_repr | 0.1.21 | MIT OR Apache-2.0 | rust/serde_repr-0.1.21/LICENSE-APACHE<br>rust/serde_repr-0.1.21/LICENSE-MIT |
 | serde_spanned | 0.6.9 | MIT OR Apache-2.0 | rust/serde_spanned-0.6.9/LICENSE-APACHE<br>rust/serde_spanned-0.6.9/LICENSE-MIT |
 | serde_spanned | 1.1.3 | MIT OR Apache-2.0 | rust/serde_spanned-1.1.3/LICENSE-APACHE<br>rust/serde_spanned-1.1.3/LICENSE-MIT |

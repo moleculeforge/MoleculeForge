@@ -16,7 +16,9 @@ dependencies = [
     "openmm==8.6.0; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     # Quantum chemistry. 2.15.0 rather than 2.15.1: the patch release ships no Apple-silicon wheel.
     "pyscf==2.15.0",
-    # Geometry optimisation, transition states, IRC and constrained scans (BSD-3-Clause).
+    # Geometry optimisation, transition states, IRC and constrained scans. BSD-3-Clause plus a fourth
+    # condition: the code may not be included in datasets for training AI or machine-learning models.
+    # Redistributors inherit it; see LICENSES/THIRD_PARTY_NOTICES.md and BUILD_LOG.md.
     "geometric==1.1.1",
     # Reading output files of other quantum-chemistry programs (Gaussian, ORCA, ...) (BSD-3-Clause).
     "cclib==1.8.1",

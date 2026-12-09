@@ -8,7 +8,10 @@
  *     (element names, categories, crystal structures, uses, notes, issue codes, fixes,
  *     library categories, pKa groups, property names, job stages, heat-map properties);
  *  5. an issue/fix template uses a placeholder the sidecar does not send;
- *  6. JSX contains hard-coded user-facing English text.
+ *  6. JSX contains hard-coded user-facing English text;
+ *  7. a plural lacks a form its language needs (Russian one/few/many/other, French one/many/other…),
+ *     or has a form its language never uses;
+ *  8. the languages offered in src/lib/i18n.ts and the catalogues in src/locales differ.
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -17,7 +20,11 @@ import { parse, TYPE } from "@formatjs/icu-messageformat-parser";
 
 const ui = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(ui, "..");
-const LOCALES = ["en", "th"];
+// The languages offered (src/lib/i18n.ts), English first; each must have a folder of catalogues.
+const offered = [...readFileSync(join(ui, "src/lib/i18n.ts"), "utf8").matchAll(/\{ code: "([A-Za-z-]+)", label: "/g)].map((m) => m[1]);
+const folders = readdirSync(join(ui, "src/locales")).filter((name) => statSync(join(ui, "src/locales", name)).isDirectory());
+// Checked: the languages that are both offered and present (a missing folder is reported below).
+const LOCALES = ["en", ...offered.filter((l) => l !== "en" && folders.includes(l))];
 const NAMESPACES = ["common", "elements", "issues"];
 const errors = [];
 const fail = (msg) => errors.push(msg);
@@ -52,6 +59,37 @@ function argNames(message, where) {
   return names;
 }
 
+// ---- 8: offered languages and catalogue folders ------------------------------------------
+if (!offered.includes("en")) fail("src/lib/i18n.ts: English is not among the LOCALES");
+for (const lng of offered) if (!folders.includes(lng)) fail(`src/lib/i18n.ts offers ${lng}, but src/locales/${lng} does not exist`);
+for (const name of folders) if (!offered.includes(name)) fail(`src/locales/${name} is not offered in src/lib/i18n.ts`);
+
+// ---- 7: plural forms, as CLDR defines them for each language ----------------------------
+function checkPlurals(message, lng, where) {
+  let nodes;
+  try {
+    nodes = parse(message, { requiresOtherClause: true });
+  } catch {
+    return; // reported as invalid ICU elsewhere
+  }
+  const walk = (list) => {
+    for (const n of list) {
+      if (n.type === TYPE.plural) {
+        const type = n.pluralType === "ordinal" ? "ordinal" : "cardinal";
+        const needed = new Intl.PluralRules(lng, { type: type === "ordinal" ? "ordinal" : "cardinal" }).resolvedOptions().pluralCategories;
+        const forms = Object.keys(n.options).filter((k) => !k.startsWith("="));
+        const missing = needed.filter((c) => !forms.includes(c));
+        const unused = forms.filter((c) => !needed.includes(c));
+        if (missing.length) fail(`${where}: {${n.value}} needs the ${type} form(s) ${missing.join(", ")} in ${lng}`);
+        if (unused.length) fail(`${where}: {${n.value}} has form(s) ${unused.join(", ")}, which ${lng} never uses`);
+      }
+      if (n.type === TYPE.select || n.type === TYPE.plural) for (const opt of Object.values(n.options)) walk(opt.value);
+      if (n.type === TYPE.tag) walk(n.children);
+    }
+  };
+  walk(nodes);
+}
+
 // ---- 1 + 2: locale parity and ICU validity ---------------------------------------------
 const catalog = {};
 for (const lng of LOCALES) {
@@ -59,6 +97,7 @@ for (const lng of LOCALES) {
   for (const ns of NAMESPACES) catalog[lng][ns] = flatten(readJson(join(ui, "src/locales", lng, `${ns}.json`)));
 }
 let total = 0;
+for (const lng of LOCALES) for (const ns of NAMESPACES) for (const [key, message] of Object.entries(catalog[lng][ns])) checkPlurals(message, lng, `${lng}/${ns}:${key}`);
 for (const ns of NAMESPACES) {
   const en = catalog.en[ns];
   total += Object.keys(en).length;

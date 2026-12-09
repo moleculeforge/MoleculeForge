@@ -227,6 +227,7 @@
     "physical": "Physical properties",
     "polarizability": "Dipole polarisability",
     "position": "Period {period} · Group {group} · {block}-block",
+    "positionNoGroup": "Period {period} · {block}-block",
     "radiusAtomic": "Atomic radius",
     "radiusCovalent": "Covalent radius (single)",
     "radiusCovalentDouble": "Covalent radius (double)",
@@ -450,7 +451,7 @@
       "quantum": "Quantum chemistry",
       "validation": "Validation"
     },
-    "fallback": "This part of the manual has not been translated into {language} yet, so it is shown in English.",
+    "fallback": "This part of the manual has not been translated into your language yet, so it is shown in English.",
     "help": "Help",
     "loadFailed": "Could not load the manual",
     "loading": "Loading the manual…",

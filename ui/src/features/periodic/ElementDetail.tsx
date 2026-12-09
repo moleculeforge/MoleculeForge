@@ -183,7 +183,9 @@ export function ElementDetail({
               <h2 className="text-xl font-semibold text-ink">{t(`elements:element.${element.symbol}`)}</h2>
               <p className="text-sm text-ink-2">{t(`elements:category.${element.category}`)}</p>
               <p className="mt-1 text-xs text-ink-3">
-                {t("element.position", { period: element.period, group: element.group ?? "—", block: element.block })}
+                {element.group === null
+                  ? t("element.positionNoGroup", { period: element.period, block: element.block })
+                  : t("element.position", { period: element.period, group: element.group, block: element.block })}
               </p>
             </div>
             <Button variant="ghost" size="sm" onClick={onClose} aria-label={t("action.close")}>

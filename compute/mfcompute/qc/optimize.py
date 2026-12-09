@@ -18,7 +18,8 @@ from typing import Any
 import numpy as np
 
 from . import catalog
-from .scf import BOHR, QcError
+from .errors import QcError
+from .scf import BOHR
 
 Evaluate = Callable[[np.ndarray[Any, Any]], tuple[float, np.ndarray[Any, Any]]]
 OnStep = Callable[[np.ndarray[Any, Any], float, np.ndarray[Any, Any]], None]
@@ -137,7 +138,7 @@ def run(symbols: list[str], coords_bohr: np.ndarray[Any, Any], evaluate: Evaluat
         except GeomOptNotConvergedError:
             progress = None
         except RuntimeError as exc:
-            raise QcError(f"the optimiser stopped: {exc}") from None
+            raise QcError("QC_OPTIMISER_STOPPED", reason=str(exc)) from None
         try:
             with open(os.path.join(tmp, "job.log"), encoding="utf-8", errors="replace") as fh:
                 out.log = fh.read()
@@ -196,7 +197,7 @@ def constraint_text(frozen: list[dict[str, Any]] | None, scan: dict[str, Any] | 
     if scan is not None and value is not None:
         kind, atoms = _check(scan)
         if kind == "xyz":
-            raise QcError("a scan needs a distance, angle or dihedral")
+            raise QcError("QC_SCAN_COORDINATE")
         out += f"$set\n{kind} {' '.join(str(a) for a in atoms)} {value:.6f}\n"
     return out or None
 
@@ -208,5 +209,5 @@ def _check(item: dict[str, Any]) -> tuple[str, list[int]]:
     kind = str(item.get("type", ""))
     atoms = [int(a) for a in item.get("atoms", [])]
     if kind not in _ATOMS or len(atoms) != _ATOMS[kind] or len(set(atoms)) != len(atoms) or min(atoms, default=0) < 1:
-        raise QcError(f"invalid constraint {item!r}")
+        raise QcError("QC_INVALID_CONSTRAINT", constraint=repr(item))
     return kind, atoms

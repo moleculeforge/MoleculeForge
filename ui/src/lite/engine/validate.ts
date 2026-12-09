@@ -397,7 +397,8 @@ export function chemistryIssues(m: Molecule): ChemistryResult {
       }
     }
     if (!issues.length) {
-      throw new RpcFailure(CHEMISTRY_ERROR, `Structure could not be sanitized: ${parsed.errors.at(-1) ?? "unknown error"}`, { code: "SANITIZE_FAILED" });
+      const detail = parsed.errors.at(-1) ?? "unknown error";
+      throw new RpcFailure(CHEMISTRY_ERROR, `Structure could not be sanitized: ${detail}`, { code: "SANITIZE_FAILED", detail });
     }
     return { issues, mol: null, perception: null };
   }

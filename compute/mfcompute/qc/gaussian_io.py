@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from . import catalog
+from .errors import QcError
 from .notes import Notes
 from .scf import HARTREE_EV, Settings
 
@@ -157,8 +158,7 @@ def write_input(symbols: list[str], coords_angstrom: list[list[float]], s: Setti
     if gaussian_basis_keyword(s.basis) == "Gen":
         heavy = sorted({sym for sym in symbols if _z(sym) >= 37})
         if heavy:
-            raise ValueError(f"{s.basis.keyword} needs an effective core potential for {', '.join(heavy)}; Gaussian "
-                             "has no built-in copy of this basis set, so export with def2-TZVP or LANL2DZ instead")
+            raise QcError("QC_EXPORT_ECP", basis=s.basis.keyword, elements=", ".join(heavy))
         out.write(_gen_basis(symbols, s.basis) + "\n")
     if s.solvent_model != "none" and not catalog.solvent(s.solvent).gaussian:
         solvent = catalog.solvent(s.solvent)
@@ -230,28 +230,28 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
     try:
         parser = cclib.io.ccopen(stream, loglevel=logging.ERROR)
     except Exception as exc:
-        raise ValueError(f"could not read this file: {exc}") from None
+        raise QcError("QC_IMPORT_UNREADABLE", reason=str(exc)) from None
     if parser is None:
-        raise ValueError("this file is not the output of a quantum-chemistry program that MoleculeForge can read")
+        raise QcError("QC_IMPORT_UNKNOWN")
     if not _readable(parser):
-        raise ValueError(f"MoleculeForge does not read {type(parser).__name__} files")
+        raise QcError("QC_IMPORT_PROGRAM", program=type(parser).__name__)
     try:
         data = parser.parse()
     except Exception as exc:
-        raise ValueError(f"could not read this file: {exc}") from None
+        raise QcError("QC_IMPORT_UNREADABLE", reason=str(exc)) from None
     if not hasattr(data, "atomnos") or not hasattr(data, "atomcoords"):
-        raise ValueError("the file holds no molecular structure")
+        raise QcError("QC_IMPORT_NO_STRUCTURE")
     from pyscf.data import elements
 
     numbers = [int(z) for z in data.atomnos]
     if any(not 1 <= z < len(elements.ELEMENTS) for z in numbers):
-        raise ValueError("the structure has ghost or dummy atoms, which MoleculeForge does not read")
+        raise QcError("QC_IMPORT_GHOST_ATOMS")
     symbols = [elements.ELEMENTS[z] for z in numbers]
     coords = [[float(v) for v in xyz] for xyz in data.atomcoords[-1]]
     import numpy as np
 
     if not np.isfinite(np.asarray(data.atomcoords, dtype=float)).all():
-        raise ValueError("the file's coordinates are not all numbers")
+        raise QcError("QC_IMPORT_BAD_COORDINATES")
     meta = getattr(data, "metadata", {}) or {}
     out: dict[str, Any] = {
         "program": f"{meta.get('package', 'unknown')} {meta.get('package_version', '')}".strip(),

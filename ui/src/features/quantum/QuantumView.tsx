@@ -93,7 +93,15 @@ export function QuantumView() {
   }, [elements, molecule.atoms]);
   const missingH = implicitH.length === molecule.atoms.length ? implicitH.reduce((s, h) => s + (h ?? 0), 0) : 0;
   const no3D = lacks3D(molecule);
-  const blocker = molecule.atoms.length === 0 ? t("quantum.noMolecule") : no3D ? t("quantum.no3D") : null;
+  const tooLarge = catalog !== null && molecule.atoms.length > catalog.maxAtoms;
+  const blocker =
+    molecule.atoms.length === 0
+      ? t("quantum.noMolecule")
+      : tooLarge
+        ? t("error.code.QC_TOO_MANY_ATOMS", { limit: catalog.maxAtoms, atomCount: molecule.atoms.length })
+        : no3D
+          ? t("quantum.no3D")
+          : null;
 
   // The Gaussian route line for this set-up, refreshed shortly after each change.
   useEffect(() => {

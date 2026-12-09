@@ -37,8 +37,8 @@ Frequencies after an optimisation are computed only if it converged; a transitio
 have exactly one imaginary frequency and the results say so when it does not. Frequencies describe a
 stationary point: when they are asked for at a geometry that was not optimised and its largest force is
 above Gaussian's default Max Force (0.00045 hartree/bohr), they are still computed, but the results warn
-that they and the thermochemistry are approximate. Warnings appear in the interface's language; exports
-and the assistant keep them in English. A scan starts from the
+that they and the thermochemistry are approximate. Warnings, and the reasons a calculation is refused or
+stops, appear in the interface's language; exports and the assistant keep them in English. A scan starts from the
 coordinate's present value in the structure being built (1 Å longer for a distance, 30° for an angle, a
 full turn in 30° steps for a dihedral) and its result holds the last point's structure, as Gaussian's
 checkpoint does. Each point's structure can be shown and applied to the molecule.
@@ -235,7 +235,7 @@ Beyond the fixed tests, the engine was compared with every CCCBDB Gaussian energ
   relativistic Hamiltonians beyond the effective core potentials of the def2 and LANL2DZ basis sets.
 * Excited states come from TD-HF and TD-DFT only (no EOM-CCSD), NMR from closed-shell HF and DFT in the
   gas phase only.
-* At most 500 atoms. Cost grows steeply with size and basis: as rough orders, HF and DFT scale as N³–N⁴,
+* At most 500 atoms; the set-up panel says so before a larger structure can be run. Cost grows steeply with size and basis: as rough orders, HF and DFT scale as N³–N⁴,
   MP2 as N⁵, CCSD as N⁶ and CCSD(T) as N⁷ in the number of basis functions N. On the same computer Gaussian
   is usually faster for large molecules; the numbers are the same, the wait is longer.
 * A calculation runs in its own process and can be cancelled at any time. Memory is limited per

@@ -7,6 +7,7 @@ from typing import Any
 from . import capabilities
 from .jobs import JobContext
 from .models import (
+    QC_MAX_ATOMS,
     AiConfigParams,
     AiQueryParams,
     ConvertParams,
@@ -35,7 +36,7 @@ from .models import (
     WedgesParams,
 )
 from .registry import method
-from .rpc import CHEMISTRY_ERROR, RpcError
+from .rpc import CHEMISTRY_ERROR, INVALID_PARAMS, RpcError
 
 # ---------------------------------------------------------------------------
 # system / jobs
@@ -354,25 +355,28 @@ QC_MIN_DISTANCE = 0.4  # Å; closer atoms are a drawing error, not a structure
 
 
 def _qc_structure(params: QcRunParams | QcExportParams) -> None:
-    """Refuse structures a quantum calculation cannot start from: no 3D coordinates (a fresh 2D
-    sketch) or two atoms on top of each other. Missing hydrogens are the interface's to point out:
-    a radical drawn without its hydrogen is a legitimate input."""
+    """Refuse structures a quantum calculation cannot start from: more atoms than QC_MAX_ATOMS (checked
+    first: the overlap test below compares every pair), no 3D coordinates (a fresh 2D sketch) or two
+    atoms on top of each other. Missing hydrogens are the interface's to point out: a radical drawn
+    without its hydrogen is a legitimate input."""
     import numpy as np
 
     from .chem import convert
+    from .qc.engine import failure
 
     molecule = params.molecule
+    if len(molecule.atoms) > QC_MAX_ATOMS:
+        raise failure(INVALID_PARAMS, "QC_TOO_MANY_ATOMS", limit=QC_MAX_ATOMS, atomCount=len(molecule.atoms))
     if not convert.is_3d(molecule) or convert._wedge_sketch(molecule):
-        raise RpcError(CHEMISTRY_ERROR, "the structure has no 3D coordinates yet; build or clean it up in 3D first",
-                       {"code": "QC_NO_3D"})
+        raise failure(CHEMISTRY_ERROR, "QC_NO_3D")
     xyz = np.array([[a.x, a.y, a.z] for a in molecule.atoms], dtype=float)
     if len(xyz) > 1:
         d = np.sqrt(((xyz[:, None, :] - xyz[None, :, :]) ** 2).sum(-1))
         np.fill_diagonal(d, np.inf)
         i, j = np.unravel_index(int(np.argmin(d)), d.shape)
         if d[i, j] < QC_MIN_DISTANCE:
-            raise RpcError(CHEMISTRY_ERROR, f"atoms {i + 1} and {j + 1} are only {d[i, j]:.2f} Å apart",
-                           {"code": "QC_ATOMS_OVERLAP", "atoms": [int(i), int(j)]})
+            raise failure(CHEMISTRY_ERROR, "QC_ATOMS_OVERLAP", {"atoms": [int(i), int(j)]},
+                          first=int(i) + 1, second=int(j) + 1, distance=round(float(d[i, j]), 2))
 
 
 def _qc_request(params: QcRunParams | QcExportParams) -> dict[str, Any]:
@@ -384,10 +388,11 @@ def _qc_request(params: QcRunParams | QcExportParams) -> dict[str, Any]:
 
 @method("qc.catalog", kind="interactive")
 def qc_catalog(params: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
-    """Methods, basis sets, solvents and grids of the Quantum workspace (Gaussian keywords)."""
+    """Methods, basis sets, solvents and grids of the Quantum workspace (Gaussian keywords), and the
+    largest structure it takes."""
     from .qc import catalog, engine
 
-    return {**catalog.as_json(), "available": engine.available()}
+    return {**catalog.as_json(), "available": engine.available(), "maxAtoms": QC_MAX_ATOMS}
 
 
 @method("qc.run", QcRunParams, kind="job")
@@ -413,6 +418,7 @@ def qc_volume(params: QcVolumeParams, ctx: JobContext) -> dict[str, Any]:
 def qc_export_input(params: QcExportParams, ctx: JobContext) -> dict[str, Any]:
     """A Gaussian 16 input file (.gjf) that reproduces this calculation."""
     from .qc import gaussian_io
+    from .qc.errors import QcError
     from .qc.scf import Settings
 
     request = _qc_request(params)
@@ -420,6 +426,8 @@ def qc_export_input(params: QcExportParams, ctx: JobContext) -> dict[str, Any]:
         text = gaussian_io.write_input(request["symbols"], request["coordinates"], Settings.from_payload(request["settings"]),
                                        request["task"], title=params.title or params.molecule.name,
                                        processors=params.processors, memory_mb=params.memoryMb)
+    except QcError as exc:
+        raise RpcError(CHEMISTRY_ERROR, str(exc), exc.data()) from None
     except ValueError as exc:
         raise RpcError(CHEMISTRY_ERROR, str(exc)) from None
     return {"text": text, "route": text.split("\n\n", 1)[0].splitlines()[-1]}
@@ -429,8 +437,11 @@ def qc_export_input(params: QcExportParams, ctx: JobContext) -> dict[str, Any]:
 def qc_import_output(params: QcImportParams, ctx: JobContext) -> dict[str, Any]:
     """Read the results in a Gaussian (or ORCA, Q-Chem, NWChem, Psi4, ...) output file."""
     from .qc import gaussian_io
+    from .qc.errors import QcError
 
     try:
         return gaussian_io.read_output(params.text, params.name)
+    except QcError as exc:
+        raise RpcError(CHEMISTRY_ERROR, str(exc), exc.data()) from None
     except ValueError as exc:
         raise RpcError(CHEMISTRY_ERROR, str(exc)) from None

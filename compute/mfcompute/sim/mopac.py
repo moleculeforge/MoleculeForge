@@ -32,7 +32,7 @@ def heat_of_formation(mol: Chem.Mol, ctx: JobContext, *, optimize: bool = True, 
                       percent_to: float = 100.0) -> dict[str, Any]:
     exe = paths.executable("mopac", "mopac")
     if exe is None:
-        raise RpcError(ENGINE_UNAVAILABLE, "MOPAC is not bundled on this platform", {"engine": "mopac"})
+        raise RpcError(ENGINE_UNAVAILABLE, "MOPAC is not bundled on this platform", {"code": "ENGINE_NOT_BUNDLED", "engine": "mopac", "program": "MOPAC"})
     radicals = sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms())
     mult = MULTIPLICITY.get(radicals + 1, "")
     keywords = ["PM7", "PRECISE", f"CHARGE={Chem.GetFormalCharge(mol)}", f"THREADS={capabilities.recommended_threads()}"]
@@ -57,7 +57,8 @@ def heat_of_formation(mol: Chem.Mol, ctx: JobContext, *, optimize: bool = True, 
         hof = re.search(r"FINAL HEAT OF FORMATION\s*=\s*([-\d.]+)\s*KCAL/MOL\s*=\s*([-\d.]+)\s*KJ/MOL", text)
         if code != 0 or hof is None:
             error = re.search(r"(?m)^\s*(.*(?:ERROR|NOT (?:AVAILABLE|PARAMETERIZED)).*)$", text)
-            raise RpcError(ENGINE_UNAVAILABLE, "PM7 calculation failed", {"engine": "mopac", "detail": error.group(1).strip() if error else ""})
+            raise RpcError(ENGINE_UNAVAILABLE, "PM7 calculation failed", {"code": "ENGINE_FAILED", "engine": "mopac", "detail": error.group(1).strip() if error else "",
+                                                                           "program": "MOPAC"})
         result: dict[str, Any] = {
             # PM7 mean absolute error for organic heats of formation is about 4-5 kcal/mol (~20 kJ/mol).
             "heatOfFormation": {"value": float(hof.group(2)), "unit": "kJ/mol", "method": METHOD, "uncertainty": 20.0},

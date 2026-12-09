@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from mfcompute.qc import gaussian_io
+from mfcompute.qc.errors import QcError
 
 WATER_LOG = (Path(__file__).resolve().parents[2] / "fixtures" / "gaussian-water.log").read_text(encoding="utf-8")
 
@@ -42,11 +43,13 @@ def test_gaussian_output_is_read_as_printed() -> None:
 
 def test_ghost_atoms_are_refused() -> None:
     ghost = WATER_LOG.replace("      3          1           0", "      3          0           0")
-    with pytest.raises(ValueError, match="ghost or dummy atoms"):
+    with pytest.raises(QcError, match="ghost or dummy atoms") as err:
         gaussian_io.read_output(ghost, "counterpoise.log")
+    assert err.value.data() == {"code": "QC_IMPORT_GHOST_ATOMS"}
 
 
 @pytest.mark.parametrize("text", ["not an output file\n", "Gaussian\n" * 3, "{\"atoms\": []}\n"])
 def test_other_files_are_refused_with_a_reason(text: str) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(QcError) as err:
         gaussian_io.read_output(text, "notes.txt")
+    assert err.value.code.startswith("QC_IMPORT_") and str(err.value)

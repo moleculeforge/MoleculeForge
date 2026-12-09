@@ -124,8 +124,8 @@ const ImportedMolecule = z.object({
   });
 });
 
-function importFailure(message: string, details: Record<string, unknown> = {}): RpcFailure {
-  return new RpcFailure(INVALID_PARAMS, message, { code: "INVALID_IMPORT", ...details });
+function importFailure(message: string, details: { code: string } & Record<string, unknown>): RpcFailure {
+  return new RpcFailure(INVALID_PARAMS, message, details);
 }
 
 /** The molecules of a library JSON file (an export, or a list of molecules), validated. */
@@ -134,22 +134,23 @@ export function importedMolecules(data: string): Molecule[] {
   try {
     payload = JSON.parse(data);
   } catch {
-    throw importFailure("The file is not valid JSON");
+    throw importFailure("The file is not valid JSON", { code: "IMPORT_NOT_JSON" });
   }
   const items = payload !== null && typeof payload === "object" && !Array.isArray(payload) && "molecules" in payload
     ? (payload as { molecules: unknown }).molecules
     : payload;
-  if (!Array.isArray(items)) throw importFailure("The file holds no list of molecules");
+  if (!Array.isArray(items)) throw importFailure("The file holds no list of molecules", { code: "IMPORT_NO_MOLECULES" });
   if (items.length > MAX_RECORDS) {
-    throw importFailure(`The file has more than ${MAX_RECORDS.toLocaleString("en-US")} molecules; split it into smaller files`, { limit: MAX_RECORDS });
+    throw importFailure(`The file has more than ${MAX_RECORDS.toLocaleString("en-US")} molecules; split it into smaller files`, { code: "TOO_MANY_RECORDS", format: "json", limit: MAX_RECORDS });
   }
   return items.map((item, index) => {
     const candidate = item !== null && typeof item === "object" && "molecule" in item ? (item as { molecule: unknown }).molecule : item;
     const result = ImportedMolecule.safeParse(candidate);
     if (!result.success) {
       const issue = result.error.issues[0];
-      const where = issue?.path.length ? ` (${issue.path.join(".")})` : "";
-      throw importFailure(`Molecule ${index + 1} in the file is not valid${where}: ${issue?.message ?? "invalid"}`, { index });
+      const message = issue?.message ?? "invalid";
+      const detail = issue?.path.length ? `${issue.path.join(".")}: ${message}` : message;
+      throw importFailure(`Molecule ${index + 1} in the file is not valid: ${detail}`, { code: "IMPORT_INVALID_MOLECULE", position: index + 1, detail });
     }
     const { meta, ...rest } = result.data;
     return { ...rest, meta: meta ?? ImportedMeta.parse({}) } as Molecule;

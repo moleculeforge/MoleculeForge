@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { waterBox } from "./structures";
 
 /** §9.4: build water from blank → validate → repair → simulate → read the dashboard → save to the
  * library → switch language → ask the assistant to explain the result and confirm it used tools. */
@@ -131,6 +132,22 @@ test("library: sort by molecular weight and by name", async ({ page }) => {
   await page.getByTestId("library-sort").click();
   await page.getByRole("option", { name: "Name" }).click();
   await expect(first).toContainText("Adrenaline");
+});
+
+test("quantum: a structure larger than a calculation takes is stopped before Run, with the reason", async ({ page }) => {
+  await start(page);
+  const chooser = page.waitForEvent("filechooser");
+  await page.keyboard.press("Control+o");
+  await (await chooser).setFiles({ name: "water-167.pdb", mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(167)) });
+  await expect(page.getByTestId("formula")).toHaveText("H334O167", { timeout: 300_000 });
+
+  await page.keyboard.press("Control+5");
+  await expect(page.getByTestId("quantum-setup")).toBeVisible({ timeout: 60_000 });
+  const reason = "A quantum calculation takes at most 500 atoms. This structure has 501.";
+  await expect(page.getByTestId("qc-blocker")).toHaveText(reason);
+  await expect(page.getByTestId("qc-run")).toBeDisabled();
+  // The engine refuses the same structure with a code, which the route preview shows in the reader's language.
+  await expect(page.getByTestId("qc-route")).toHaveText(reason);
 });
 
 test("quantum: optimise water with frequencies, then read energies, vibrations and orbitals", async ({ page }) => {

@@ -104,7 +104,7 @@ def to_rdkit(molecule: Molecule, *, sanitize: bool = True) -> Chem.Mol:
         try:
             Chem.SanitizeMol(mol)
         except Exception as exc:
-            raise RpcError(CHEMISTRY_ERROR, f"Structure is not chemically valid: {exc}", {"code": "SANITIZE_FAILED"}) from exc
+            raise RpcError(CHEMISTRY_ERROR, f"Structure is not chemically valid: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
         if three_d:
             Chem.AssignStereochemistryFrom3D(mol)
         else:
@@ -284,11 +284,11 @@ def _finish(mol: Chem.Mol, name: str, embed3d: bool) -> Molecule:
 
 def _sanitized(mol: Chem.Mol | None, what: str) -> Chem.Mol:
     if mol is None:
-        raise RpcError(CHEMISTRY_ERROR, f"Could not parse {what}", {"code": "PARSE_FAILED", "format": what})
+        raise RpcError(CHEMISTRY_ERROR, f"Could not parse {what}", {"code": "PARSE_FAILED", "format": what.lower()})
     try:
         Chem.SanitizeMol(mol)
     except Exception as exc:
-        raise RpcError(CHEMISTRY_ERROR, f"{what} record is not chemically valid: {exc}", {"code": "SANITIZE_FAILED"}) from exc
+        raise RpcError(CHEMISTRY_ERROR, f"{what} record is not chemically valid: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
     if mol.GetNumConformers() and mol.GetConformer().Is3D():
         Chem.AssignStereochemistryFrom3D(mol)
     else:
@@ -353,7 +353,7 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
             mol = Chem.MolFromPDBBlock(text, sanitize=False, removeHs=False, proximityBonding=True)
         out.append(from_rdkit(_sanitized(mol, "PDB"), name=name))
     else:
-        raise RpcError(CHEMISTRY_ERROR, f"Unsupported input format {fmt}", {"code": "UNSUPPORTED_FORMAT"})
+        raise RpcError(CHEMISTRY_ERROR, f"Unsupported input format {fmt}", {"code": "UNSUPPORTED_FORMAT", "format": fmt})
     return out
 
 
@@ -402,4 +402,4 @@ def write(fmt: str, molecules: list[Molecule]) -> str:
             mol.SetProp("_Name", single_line(m.name or m.id))
             blocks.append(Chem.MolToPDBBlock(mol))
         return "".join(blocks)
-    raise RpcError(CHEMISTRY_ERROR, f"Unsupported output format {fmt}", {"code": "UNSUPPORTED_FORMAT"})
+    raise RpcError(CHEMISTRY_ERROR, f"Unsupported output format {fmt}", {"code": "UNSUPPORTED_FORMAT", "format": fmt})

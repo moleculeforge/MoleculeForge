@@ -85,9 +85,9 @@ def run(
 ) -> XtbResult:
     exe = paths.executable("xtb", "xtb")
     if exe is None:
-        raise RpcError(ENGINE_UNAVAILABLE, "xtb is not bundled on this platform", {"engine": "xtb"})
+        raise RpcError(ENGINE_UNAVAILABLE, "xtb is not bundled on this platform", {"code": "ENGINE_NOT_BUNDLED", "engine": "xtb", "program": "GFN2-xTB"})
     if not supports(mol):
-        raise RpcError(ENGINE_UNAVAILABLE, "GFN methods cover elements up to Rn (Z=86)", {"engine": "xtb", "code": "ELEMENT_COVERAGE"})
+        raise RpcError(ENGINE_UNAVAILABLE, "GFN methods cover elements up to Rn (Z=86)", {"code": "ELEMENT_COVERAGE", "engine": "xtb"})
     work = paths.scratch_dir() / f"xtb-{uuid.uuid4().hex[:10]}"
     work.mkdir(parents=True)
     try:
@@ -128,7 +128,8 @@ def run(
         code, output = run_process(ctx, args, cwd=str(work), env=env, timeout=timeout, on_line=on_line)
         if code != 0 or not (work / "xtbout.json").exists():
             tail = "".join(output.splitlines(True)[-25:])
-            raise RpcError(ENGINE_UNAVAILABLE, "xtb calculation failed", {"engine": "xtb", "exitCode": code, "log": tail})
+            raise RpcError(ENGINE_UNAVAILABLE, "xtb calculation failed",
+                           {"code": "ENGINE_FAILED", "engine": "xtb", "exitCode": code, "log": tail, "program": "GFN2-xTB"})
         result = _parse(work, output, gfn)
         result.cycles = cycles
         result.converged = "FAILED TO CONVERGE" not in output.upper() and "NOT CONVERGED" not in output.upper()

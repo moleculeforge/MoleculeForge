@@ -463,10 +463,10 @@ class QcCalculation(Strict):
 
     @model_validator(mode="after")
     def _size(self) -> Self:
+        # More than QC_MAX_ATOMS atoms is refused by the handlers with a code the interface translates
+        # (handlers._qc_structure); a Molecule holds at most MAX_ATOMS.
         if not self.molecule.atoms:
             raise ValueError("the molecule has no atoms")
-        if len(self.molecule.atoms) > QC_MAX_ATOMS:
-            raise ValueError(f"quantum calculations take at most {QC_MAX_ATOMS} atoms")
         for coord in [*self.task.optimization.frozen, *([self.task.scan.coordinate] if self.task.scan else [])]:
             if max(coord.atoms) > len(self.molecule.atoms):
                 raise ValueError(f"atom {max(coord.atoms)} does not exist (the molecule has {len(self.molecule.atoms)})")

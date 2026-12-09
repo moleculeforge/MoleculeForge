@@ -13,6 +13,7 @@ import numpy as np
 
 from . import catalog, gaussian_basis
 from . import dispersion as _disp
+from .errors import QcError
 
 # CODATA 2010, the constants Gaussian 16 uses (and PySCF's bohr): P. J. Mohr, B. N. Taylor and D. B.
 # Newell, J. Phys. Chem. Ref. Data 41, 043109 (2012).
@@ -20,10 +21,6 @@ BOHR = 0.52917721092  # Å
 HARTREE_EV = 27.21138503
 HARTREE_KCAL = 627.5094743
 DEBYE_AU = 0.3934302865  # 1 D in e·bohr
-
-
-class QcError(Exception):
-    """A calculation that cannot be done as asked, with a message for the user."""
 
 
 @dataclass
@@ -106,12 +103,11 @@ def build_mol(symbols: list[str], coords_angstrom: np.ndarray[Any, Any], s: Sett
         # A missing basis set is checked first: PySCF's BasisNotFoundError is a RuntimeError too.
         missing = sorted({sym for sym in symbols if not _has_basis(sym, s.basis)})
         if missing:
-            raise QcError(f"{s.basis.keyword} has no functions for {', '.join(missing)}; choose a def2 basis set "
-                          "or LANL2DZ for heavier elements") from None
+            raise QcError("QC_BASIS_ELEMENTS", basis=s.basis.keyword, elements=", ".join(missing)) from None
         if isinstance(exc, RuntimeError) and "not consistent" in str(exc):  # odd electron count for the multiplicity
-            raise QcError(f"charge {s.charge} and multiplicity {s.multiplicity} do not fit this molecule "
-                          f"({sum(charges) - s.charge} electrons)") from None
-        raise QcError(f"could not build the molecule: {exc}") from None
+            raise QcError("QC_CHARGE_MULTIPLICITY", charge=s.charge, multiplicity=s.multiplicity,
+                          electrons=sum(charges) - s.charge) from None
+        raise QcError("QC_BUILD_FAILED", reason=str(exc)) from None
     return mol
 
 
@@ -272,7 +268,7 @@ def correlated(mf: Any, s: Settings, log: Any = None) -> Energies:
         cisd.conv_tol = 1e-10
         cisd.kernel()
         if not cisd.converged:
-            raise QcError("CISD did not converge")
+            raise QcError("QC_NOT_CONVERGED", method="CISD")
         out.correlation = float(cisd.e_corr)
         out.correlation_label = "CISD correlation"
         out.corr_object = cisd
@@ -285,7 +281,7 @@ def correlated(mf: Any, s: Settings, log: Any = None) -> Energies:
             log("CCSD iterations")
         ccsd.kernel()
         if not ccsd.converged:
-            raise QcError("CCSD did not converge")
+            raise QcError("QC_NOT_CONVERGED", method="CCSD")
         out.correlation = float(ccsd.e_corr)
         out.correlation_label = "CCSD correlation"
         out.corr_object = ccsd
@@ -311,8 +307,7 @@ def total_gradient(mf: Any, s: Settings, energies: Energies) -> np.ndarray[Any, 
     """Analytic gradient of the method's energy (Eh/bohr), dispersion included."""
     m = s.method
     if m.mp2_fraction:
-        raise QcError(f"{m.keyword} has no analytic gradient here; optimise with B3LYP-D3BJ or similar and run "
-                      f"{m.keyword} as a single point")
+        raise QcError("QC_NO_GRADIENT", method=m.keyword)
     if m.keyword in ("MP2", "CISD", "CCSD"):
         grad = energies.corr_object.nuc_grad_method().kernel()
     elif m.keyword == "CCSD(T)":

@@ -1004,14 +1004,42 @@
       "method": "วิธี",
       "status": "สถานะ"
     },
+    "details": {
+      "corrections": "{count, plural, other {แก้ไขอัตโนมัติ # รายการ}}",
+      "cycles": "{count, plural, other {# รอบ}} {converged, select, true {ลู่เข้าแล้ว} other {ยังไม่ลู่เข้า}}",
+      "desktopOnly": "ข้าม: ใช้ได้ในแอปเดสก์ท็อป MoleculeForge",
+      "seed": "ค่า seed สุ่ม {seed}",
+      "skippedDft": "ข้าม: ระบบปฏิบัติการนี้ไม่มี PySCF จึงคงรูปทรงโมเลกุลจาก {forceField} ไว้",
+      "skippedForceField": "ข้าม: ไม่มีชนิดอะตอมของ MMFF94 หรือ UFF จึงใช้ GFN2-xTB โดยตรง",
+      "skippedXtb": "ข้าม: ใช้ GFN2-xTB ไม่ได้ หรือมีธาตุที่อยู่นอกช่วง H–Rn",
+      "steps": "{count, plural, other {# ขั้น}} {converged, select, true {ลู่เข้าแล้ว} other {ยังไม่ลู่เข้า}}"
+    },
+    "energy": {
+      "potential": "พลังงานศักย์จาก {model}",
+      "total": "พลังงานรวมจาก {model}"
+    },
     "exportFailed": "ส่งออกรายงานไม่สำเร็จ",
     "exportMarkdown": "ส่งออก Markdown",
     "exportPdf": "ส่งออก PDF",
     "exported": "บันทึก {name} แล้ว",
     "fixes": "การแก้ไขการเชื่อมต่อ",
+    "methodName": {
+      "classicalForceField": "สนามแรงแบบคลาสสิก",
+      "dftOpt": "B3LYP/def2-SVP (PySCF แบบ density fitting และตัวหาค่าเหมาะที่สุด PyBerny)",
+      "etkdg": "วิธี distance geometry แบบ ETKDGv3 ของ RDKit",
+      "oclEmbed": "ตัวสร้างคอนฟอร์เมอร์ของ OpenChemLib + MMFF94s",
+      "perceive": "การระบุไฮบริไดเซชันด้วย RDKit + การนับโดเมนอิเล็กตรอนตาม VSEPR (Gillespie)",
+      "refineDesktop": "GFN2-xTB หรือ B3LYP",
+      "sanitize": "การตรวจและปรับมาตรฐานโมเลกุลด้วย RDKit + กฎการแก้ไขให้น้อยที่สุดของ MoleculeForge",
+      "xtbOpt": "GFN2-xTB (ตัวหาค่าเหมาะที่สุดแบบ ANC ระดับ tight)"
+    },
     "minContact": "ระยะใกล้สุดระหว่างอะตอมที่ไม่มีพันธะ",
     "noChanges": "ไม่มีรายการในส่วนนี้ที่ต้องเปลี่ยน",
     "ok": "ปกติ",
+    "reason": {
+      "noEnergyModel": "ไม่มีสนามแรงหรือวิธีไทต์ไบน์ดิงใดใน MoleculeForge ที่ครอบคลุมธาตุทุกตัวในโครงสร้างนี้",
+      "noMmff": "MMFF94 ไม่มีพารามิเตอร์สำหรับอะตอมบางตัวในโครงสร้างนี้ แอปเดสก์ท็อป MoleculeForge ซ่อมแซมโครงสร้างนี้ได้ด้วย UFF หรือ GFN2-xTB"
+    },
     "residual": "พลังงานสุดท้าย",
     "stage": {
       "detect": "ค้นหาปัญหา",
@@ -1019,7 +1047,7 @@
       "embed": "สร้างพิกัด 3 มิติ",
       "minimize": "ลดพลังงานด้วยสนามแรง",
       "perceive": "ตรวจจับพันธะ",
-      "refine": "ปรับละเอียดด้วย GFN2-xTB",
+      "refine": "ปรับละเอียดด้วยวิธีเคมีควอนตัม",
       "relax": "ปรับโครงสร้าง",
       "report": "จัดทำรายงาน",
       "sanitize": "ตรวจสอบความถูกต้องทางเคมี"
@@ -1196,7 +1224,7 @@
       "perceive": "กำลังตรวจจับพันธะ",
       "pm7": "กำลังคำนวณความร้อนของการเกิดด้วย PM7",
       "prepare": "กำลังเตรียมโครงสร้าง",
-      "refine": "กำลังปรับละเอียดด้วย GFN2-xTB",
+      "refine": "กำลังปรับละเอียดด้วยวิธีเคมีควอนตัม",
       "relax": "กำลังปรับโครงสร้าง",
       "report": "กำลังจัดทำรายงาน",
       "sanitize": "กำลังตรวจสอบความถูกต้องทางเคมี",

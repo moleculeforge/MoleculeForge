@@ -142,6 +142,8 @@ const ChangeSchema = z.object({
 export const RepairReportSchema = z.object({
   status: z.enum(["repaired", "already-optimal", "failed"]),
   reason: z.string().optional(),
+  /** Translation key for `reason` (common.json repair.reason.<key>); `reason` stays the English text. */
+  reasonKey: z.string().optional(),
   molecule: MoleculeSchema,
   issuesFound: z.array(IssueSchema),
   fixesApplied: z.array(FixLogSchema),
@@ -174,9 +176,24 @@ export const RepairReportSchema = z.object({
       removedAtoms: z.array(z.object({ atom: z.number(), reason: z.string() })),
     })
     .optional(),
-  methods: z.array(z.object({ stage: z.string(), method: z.string(), details: z.string() })).optional(),
+  // `method` and `details` are English; the keys name their translations (repair.methodName.*, repair.details.*).
+  methods: z
+    .array(
+      z.object({
+        stage: z.string(),
+        method: z.string(),
+        details: z.string(),
+        methodKey: z.string().optional(),
+        detailsKey: z.string().optional(),
+        detailsParams: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+      }),
+    )
+    .optional(),
   convergence: z.record(z.string(), z.unknown()).optional(),
-  residualEnergy: z.object({ value: z.number().nullable(), unit: z.string(), method: z.string() }).optional(),
+  // `kind` (total | potential) and `model` let the interface word `method` in the reader's language.
+  residualEnergy: z
+    .object({ value: z.number().nullable(), unit: z.string(), method: z.string(), kind: z.string().optional(), model: z.string().optional() })
+    .optional(),
   rmsd: z.object({ value: z.number().nullable(), unit: z.string(), note: z.string() }).optional(),
   geometryCheck: z
     .object({

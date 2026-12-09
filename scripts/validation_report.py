@@ -120,7 +120,8 @@ def geometry_method(repair: dict[str, Any]) -> str:
     """Name the geometry that was actually reported. A structure already at the refined minimum
     (within the idempotency thresholds) keeps its input coordinates, which come from SMILES
     conversion (ETKDGv3 + MMFF94s); otherwise the refinement method produced them."""
-    refined = repair["residualEnergy"]["method"].replace(" total energy", "")
+    energy = repair["residualEnergy"]
+    refined = energy.get("model") or energy["method"].replace(" total energy", "").replace(" potential energy", "")
     if repair["status"] == "already-optimal":
         return f"MMFF94s input geometry; {refined}: already optimal"
     return f"{refined} geometry"

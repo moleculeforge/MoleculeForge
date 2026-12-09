@@ -1004,14 +1004,42 @@
       "method": "Phương pháp",
       "status": "Trạng thái"
     },
+    "details": {
+      "corrections": "{count, plural, other {# lần sửa tự động}}",
+      "cycles": "{count, plural, other {# chu kỳ}}, {converged, select, true {đã hội tụ} other {chưa hội tụ}}",
+      "desktopOnly": "đã bỏ qua: có trong ứng dụng MoleculeForge cho máy tính",
+      "seed": "seed ngẫu nhiên {seed}",
+      "skippedDft": "đã bỏ qua: PySCF không khả dụng trên nền tảng này; giữ nguyên cấu trúc hình học từ {forceField}",
+      "skippedForceField": "đã bỏ qua: không có kiểu nguyên tử MMFF94 hay UFF; dùng trực tiếp GFN2-xTB",
+      "skippedXtb": "đã bỏ qua: GFN2-xTB không khả dụng hoặc có nguyên tố nằm ngoài khoảng H–Rn",
+      "steps": "{count, plural, other {# bước}}, {converged, select, true {đã hội tụ} other {chưa hội tụ}}"
+    },
+    "energy": {
+      "potential": "thế năng theo {model}",
+      "total": "tổng năng lượng theo {model}"
+    },
     "exportFailed": "Không thể xuất báo cáo",
     "exportMarkdown": "Xuất Markdown",
     "exportPdf": "Xuất PDF",
     "exported": "Đã lưu {name}",
     "fixes": "Sửa lỗi liên kết",
+    "methodName": {
+      "classicalForceField": "trường lực cổ điển",
+      "dftOpt": "B3LYP/def2-SVP (PySCF, density fitting; bộ tối ưu PyBerny)",
+      "etkdg": "phương pháp hình học khoảng cách ETKDGv3 của RDKit",
+      "oclEmbed": "bộ tạo cấu dạng của OpenChemLib + MMFF94s",
+      "perceive": "xác định lai hóa bằng RDKit + đếm số miền electron theo VSEPR (Gillespie)",
+      "refineDesktop": "GFN2-xTB hoặc B3LYP",
+      "sanitize": "chuẩn hóa phân tử bằng RDKit + quy tắc sửa tối thiểu của MoleculeForge",
+      "xtbOpt": "GFN2-xTB (bộ tối ưu ANC, mức tight)"
+    },
     "minContact": "Tiếp xúc không liên kết gần nhất",
     "noChanges": "Không có gì cần thay đổi ở đây.",
     "ok": "Đạt",
+    "reason": {
+      "noEnergyModel": "MoleculeForge không có trường lực hay phương pháp liên kết chặt (tight-binding) nào hỗ trợ mọi nguyên tố trong cấu trúc này.",
+      "noMmff": "MMFF94 không có tham số cho một số nguyên tử trong cấu trúc này. Ứng dụng MoleculeForge cho máy tính sửa được cấu trúc này bằng UFF hoặc GFN2-xTB."
+    },
     "residual": "Năng lượng cuối",
     "stage": {
       "detect": "Đang tìm lỗi",
@@ -1019,7 +1047,7 @@
       "embed": "Đang tạo tọa độ 3D",
       "minimize": "Tối thiểu hóa bằng trường lực",
       "perceive": "Đang nhận diện liên kết",
-      "refine": "Đang tinh chỉnh bằng GFN2-xTB",
+      "refine": "Đang tinh chỉnh bằng hóa học lượng tử",
       "relax": "Đang hồi phục cấu trúc",
       "report": "Đang viết báo cáo",
       "sanitize": "Đang kiểm tra tính hợp lệ hóa học"
@@ -1196,7 +1224,7 @@
       "perceive": "Đang nhận diện liên kết",
       "pm7": "Nhiệt tạo thành PM7",
       "prepare": "Đang chuẩn bị cấu trúc",
-      "refine": "Đang tinh chỉnh bằng GFN2-xTB",
+      "refine": "Đang tinh chỉnh bằng hóa học lượng tử",
       "relax": "Đang hồi phục cấu trúc",
       "report": "Đang viết báo cáo",
       "sanitize": "Đang kiểm tra tính hợp lệ hóa học",

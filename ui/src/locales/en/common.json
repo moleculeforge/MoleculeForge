@@ -1004,14 +1004,42 @@
       "method": "Method",
       "status": "Status"
     },
+    "details": {
+      "corrections": "{count, plural, one {# automatic correction} other {# automatic corrections}}",
+      "cycles": "{count, plural, one {# cycle} other {# cycles}}, {converged, select, true {converged} other {not converged}}",
+      "desktopOnly": "skipped: available in the MoleculeForge desktop app",
+      "seed": "random seed {seed}",
+      "skippedDft": "skipped: PySCF is not available on this platform; the {forceField} geometry was kept",
+      "skippedForceField": "skipped: no MMFF94 or UFF atom types; GFN2-xTB used directly",
+      "skippedXtb": "skipped: GFN2-xTB is unavailable or an element lies outside H–Rn",
+      "steps": "{count, plural, one {# step} other {# steps}}, {converged, select, true {converged} other {not converged}}"
+    },
+    "energy": {
+      "potential": "{model} potential energy",
+      "total": "{model} total energy"
+    },
     "exportFailed": "Could not export the report",
     "exportMarkdown": "Export Markdown",
     "exportPdf": "Export PDF",
     "exported": "Saved {name}",
     "fixes": "Connectivity fixes",
+    "methodName": {
+      "classicalForceField": "classical force field",
+      "dftOpt": "B3LYP/def2-SVP (PySCF, density fitting; PyBerny optimiser)",
+      "etkdg": "RDKit ETKDGv3 distance geometry",
+      "oclEmbed": "OpenChemLib conformer generator + MMFF94s",
+      "perceive": "RDKit hybridisation + VSEPR (Gillespie) domain counting",
+      "refineDesktop": "GFN2-xTB or B3LYP",
+      "sanitize": "RDKit sanitisation + MoleculeForge minimal-fix rules",
+      "xtbOpt": "GFN2-xTB (ANC optimiser, tight)"
+    },
     "minContact": "Closest non-bonded contact",
     "noChanges": "Nothing here needed to change.",
     "ok": "OK",
+    "reason": {
+      "noEnergyModel": "No force field or tight-binding method in MoleculeForge covers every element in this structure.",
+      "noMmff": "MMFF94 lacks parameters for some atoms in this structure. The MoleculeForge desktop app repairs it with UFF or GFN2-xTB."
+    },
     "residual": "Final energy",
     "stage": {
       "detect": "Finding problems",
@@ -1019,7 +1047,7 @@
       "embed": "Building 3D coordinates",
       "minimize": "Force-field minimisation",
       "perceive": "Perceiving bonds",
-      "refine": "Refining with GFN2-xTB",
+      "refine": "Quantum-chemical refinement",
       "relax": "Relaxing the structure",
       "report": "Writing the report",
       "sanitize": "Checking the chemistry"
@@ -1196,7 +1224,7 @@
       "perceive": "Perceiving bonds",
       "pm7": "PM7 heat of formation",
       "prepare": "Preparing the structure",
-      "refine": "Refining with GFN2-xTB",
+      "refine": "Quantum-chemical refinement",
       "relax": "Relaxing the structure",
       "report": "Writing the report",
       "sanitize": "Checking the chemistry",

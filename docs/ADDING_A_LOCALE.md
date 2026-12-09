@@ -4,7 +4,7 @@ All user-facing text lives in ICU MessageFormat JSON files under `ui/src/locales
 
 | File | Contents |
 |---|---|
-| `common.json` | interface text, property names, stage names, report labels |
+| `common.json` | interface text, property names, stage names, report labels, repair methods (`repair.methodName.*`, `repair.details.*`) |
 | `elements.json` | element names, families, crystal structures, uses, data notes |
 | `issues.json` | validation reason codes (`code.*`) and repair operations (`fix.*`) |
 
@@ -43,7 +43,8 @@ English (`en`) is the reference. A language is shipped only when it is complete.
    It fails if any key is missing or extra, if a message is not valid ICU, if placeholders differ
    from English, or if any value produced by the data or the compute engine (element symbols,
    categories, crystal structures, uses, notes, reason codes, fixes, library families, pKa
-   groups, property names, job stages, simulation warnings, report labels) has no translation.
+   groups, property names, job stages, simulation warnings, report labels, and the repair
+   report's method names, details, energy notes and failure reasons) has no translation.
    The compute tests (`tests/unit/compute/test_issue_codes.py`) check every locale folder for the
    engine's reason codes and warning codes.
 5. Run the unit tests (`pnpm --dir ui test`), then switch to the new language in the app and walk

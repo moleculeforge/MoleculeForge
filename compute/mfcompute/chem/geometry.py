@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import math
 import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -43,6 +44,55 @@ HYBRID_STERIC = {
     Chem.HybridizationType.SP3D: 5,
     Chem.HybridizationType.SP3D2: 6,
 }
+#: The methods a repair report names, in English, by key. Each methods entry carries "methodKey" and,
+#: for its details, "detailsKey" with "detailsParams", so the interface shows them in the reader's
+#: language (common.json repair.methodName.<key>, repair.details.<key>); tests keep both in step.
+METHOD_NAMES = {
+    "sanitize": "RDKit sanitisation + MoleculeForge minimal-fix rules",
+    "perceive": "RDKit hybridisation + VSEPR (Gillespie) domain counting",
+    "etkdg": "RDKit ETKDGv3 distance geometry",
+    "classicalForceField": "classical force field",
+    "xtbOpt": "GFN2-xTB (ANC optimiser, tight)",
+    "dftOpt": dft.OPT_METHOD,
+}
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def _outcome(converged: bool) -> str:
+    return "converged" if converged else "not converged"
+
+
+DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {
+    "corrections": lambda p: _count(p["count"], "automatic correction"),
+    "seed": lambda p: f"random seed {p['seed']}",
+    "steps": lambda p: f"{_count(p['count'], 'step')}, {_outcome(p['converged'])}",
+    "cycles": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}",
+    "skippedXtb": lambda p: "skipped: GFN2-xTB is unavailable or an element lies outside H–Rn",
+    "skippedForceField": lambda p: "skipped: no MMFF94 or UFF atom types; GFN2-xTB used directly",
+    "skippedDft": lambda p: f"skipped: PySCF is not available on this platform; the {p['forceField']} geometry was kept",
+}
+#: Why a repair could not run, by key (common.json repair.reason.<key>).
+REASONS = {"noEnergyModel": "No force field or tight-binding method in MoleculeForge covers every element in this structure."}
+
+
+def _method(stage: str, *, name: str | None = None, method: str | None = None,
+            details: tuple[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One methods-list entry: the English text, plus the keys the interface translates.
+
+    ``name`` is a METHOD_NAMES key; ``method`` is a proper name shown as it is (MMFF94s, GFN2-xTB).
+    """
+    entry: dict[str, Any] = {"stage": stage, "method": METHOD_NAMES[name] if name else str(method), "details": ""}
+    if name:
+        entry["methodKey"] = name
+    if details:
+        key, params = details
+        entry.update(details=DETAILS[key](params), detailsKey=key, detailsParams=params)
+    return entry
+
+
 HYBRID_LABEL = {
     Chem.HybridizationType.S: "s",
     Chem.HybridizationType.SP: "sp",
@@ -295,8 +345,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
             "molecule": fixed,
             "durationMs": int((time.perf_counter() - started) * 1000),
         }
-    methods.append({"stage": "sanitize", "method": "RDKit sanitisation + MoleculeForge minimal-fix rules",
-                    "details": f"{len(fix['fixes'])} automatic correction(s)"})
+    methods.append(_method("sanitize", name="sanitize", details=("corrections", {"count": len(fix["fixes"])})))
     atom_map = {old: new for old, new in enumerate(fix["atomMap"]) if new >= 0}
 
     ctx.progress(8, "perceive", "Perceiving hybridisation and VSEPR geometry", force=True)
@@ -309,7 +358,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     n_before = rd.GetNumAtoms()
     rd_h = Chem.AddHs(rd, addCoords=rd.GetConformer().Is3D() if rd.GetNumConformers() else False)
     added = list(range(n_before, rd_h.GetNumAtoms()))
-    methods.append({"stage": "perceive", "method": "RDKit hybridisation + VSEPR (Gillespie) domain counting", "details": ""})
+    methods.append(_method("perceive", name="perceive"))
     chemically_clean = not any(i.severity == "error" for i in initial_issues)
 
     try:
@@ -323,7 +372,8 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     if ff_name is None and not use_xtb:
         return {
             "status": "failed",
-            "reason": "No force field or tight-binding method in MoleculeForge covers every element in this structure.",
+            "reason": REASONS["noEnergyModel"],
+            "reasonKey": "noEnergyModel",
             "issuesFound": initial_issues, "fixesApplied": fix["fixes"], "remainingIssues": [], "molecule": fixed,
             "durationMs": int((time.perf_counter() - started) * 1000),
         }
@@ -339,9 +389,9 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
             final_method = str(ff_name)
             dft_unavailable = True
     if refine == "gfn2-xtb" and final_method != "GFN2-xTB":
-        methods.append({"stage": "refine", "method": "GFN2-xTB", "details": "skipped: engine unavailable or element outside H–Rn"})
+        methods.append(_method("refine", method="GFN2-xTB", details=("skippedXtb", {})))
     if ff_name is None:
-        methods.append({"stage": "minimize", "method": "classical force field", "details": "skipped: no MMFF94/UFF atom types; GFN2-xTB used directly"})
+        methods.append(_method("minimize", name="classicalForceField", details=("skippedForceField", {})))
 
     start_coords = rd_h.GetConformer().GetPositions().copy()
     embedded = False
@@ -350,13 +400,14 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         rd_h = convert.embed_3d(rd_h, keep_existing=False)
         embedded = True
         added = list(range(n_before, rd_h.GetNumAtoms()))
-        methods.append({"stage": "embed", "method": "RDKit ETKDGv3 distance geometry", "details": f"random seed {convert.EMBED_SEED}"})
+        methods.append(_method("embed", name="etkdg", details=("seed", {"seed": convert.EMBED_SEED})))
     candidate_optimal = chemically_clean and usable and not added and not embedded
     total_cycles = 0
     ff_result = None
     if ff_name is not None and (final_method not in ("GFN2-xTB", DFT_FINAL) or embedded or added or not usable):
         ff_result = forcefield.minimize(rd_h, ff_name, ctx, max_steps=5000, stage="minimize", percent_from=25, percent_to=70)
-        methods.append({"stage": "minimize", "method": ff_name, "details": f"{ff_result.iterations} steps, converged={ff_result.converged}"})
+        methods.append(_method("minimize", method=ff_name, details=(
+            "steps", {"count": int(ff_result.iterations), "converged": bool(ff_result.converged)})))
     xtb_result = None
     xtb_start_energy: float | None = None
     if final_method == "GFN2-xTB" and rd_h.GetNumAtoms() > 1:
@@ -374,20 +425,19 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
             if xtb_result.converged:
                 break
         assert xtb_result is not None  # the loop above runs at least once
-        methods.append({"stage": "refine", "method": "GFN2-xTB (ANC optimiser, tight)",
-                        "details": f"{total_cycles} cycles, converged={xtb_result.converged}"})
+        methods.append(_method("refine", name="xtbOpt", details=(
+            "cycles", {"count": int(total_cycles), "converged": bool(xtb_result.converged)})))
 
     if dft_unavailable:
-        methods.append({"stage": "refine", "method": dft.OPT_METHOD,
-                        "details": f"skipped: PySCF is not available on this platform; {ff_name} geometry kept"})
+        methods.append(_method("refine", name="dftOpt", details=("skippedDft", {"forceField": str(ff_name)})))
     dft_result: dict[str, Any] | None = None
     if final_method == DFT_FINAL:
         dft_result = dft.optimize(rd_h, ctx, threads=capabilities.recommended_threads(), percent_from=60, percent_to=95, stage="refine")
         conf = rd_h.GetConformer()
         for idx, (x, y, z) in enumerate(dft_result["coordinates"]):
             conf.SetAtomPosition(idx, (x, y, z))
-        methods.append({"stage": "refine", "method": dft.OPT_METHOD,
-                        "details": f"{dft_result['steps']} steps, converged={dft_result['converged']}"})
+        methods.append(_method("refine", name="dftOpt", details=(
+            "steps", {"count": int(dft_result["steps"]), "converged": bool(dft_result["converged"])})))
 
     final_coords = rd_h.GetConformer().GetPositions()
     common = min(len(start_coords), len(final_coords))
@@ -422,12 +472,15 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     final_issues, _ = validate.detect(final_molecule)
     residual: dict[str, Any]
     if dft_result is not None:
-        residual = {"value": round(dft_result["energy"], 8), "unit": "Eh", "method": "B3LYP/def2-SVP total energy"}
+        residual = {"value": round(dft_result["energy"], 8), "unit": "Eh", "method": f"{DFT_FINAL} total energy",
+                    "kind": "total", "model": DFT_FINAL}
     elif xtb_result is not None and xtb_result.energy_hartree is not None:
-        residual = {"value": round(xtb_result.energy_hartree, 8), "unit": "Eh", "method": "GFN2-xTB total energy"}
+        residual = {"value": round(xtb_result.energy_hartree, 8), "unit": "Eh", "method": "GFN2-xTB total energy",
+                    "kind": "total", "model": "GFN2-xTB"}
     else:
         if ff_name is not None:
-            residual = {"value": round(forcefield.energy(rd_report, ff_name), 6), "unit": "kcal/mol", "method": f"{ff_name} potential energy"}
+            residual = {"value": round(forcefield.energy(rd_report, ff_name), 6), "unit": "kcal/mol",
+                        "method": f"{ff_name} potential energy", "kind": "potential", "model": ff_name}
         else:
             residual = {"value": None, "unit": "kcal/mol", "method": "not applicable (single atom or no energy model)"}
     report = {

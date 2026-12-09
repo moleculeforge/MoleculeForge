@@ -1004,14 +1004,42 @@
       "method": "Metode",
       "status": "Status"
     },
+    "details": {
+      "corrections": "{count, plural, other {# koreksi otomatis}}",
+      "cycles": "{count, plural, other {# siklus}}, {converged, select, true {konvergen} other {tidak konvergen}}",
+      "desktopOnly": "dilewati: tersedia di aplikasi desktop MoleculeForge",
+      "seed": "seed acak {seed}",
+      "skippedDft": "dilewati: PySCF tidak tersedia di platform ini; geometri {forceField} dipertahankan",
+      "skippedForceField": "dilewati: tidak ada tipe atom MMFF94 atau UFF; GFN2-xTB langsung digunakan",
+      "skippedXtb": "dilewati: GFN2-xTB tidak tersedia atau ada unsur di luar rentang H–Rn",
+      "steps": "{count, plural, other {# langkah}}, {converged, select, true {konvergen} other {tidak konvergen}}"
+    },
+    "energy": {
+      "potential": "energi potensial {model}",
+      "total": "energi total {model}"
+    },
     "exportFailed": "Laporan tidak dapat diekspor",
     "exportMarkdown": "Ekspor Markdown",
     "exportPdf": "Ekspor PDF",
     "exported": "{name} disimpan",
     "fixes": "Perbaikan konektivitas",
+    "methodName": {
+      "classicalForceField": "medan gaya klasik",
+      "dftOpt": "B3LYP/def2-SVP (PySCF, density fitting; pengoptimal PyBerny)",
+      "etkdg": "geometri jarak ETKDGv3 dari RDKit",
+      "oclEmbed": "generator konformer OpenChemLib + MMFF94s",
+      "perceive": "hibridisasi dengan RDKit + penghitungan domain elektron VSEPR (Gillespie)",
+      "refineDesktop": "GFN2-xTB atau B3LYP",
+      "sanitize": "normalisasi molekul dengan RDKit + aturan perbaikan minimal MoleculeForge",
+      "xtbOpt": "GFN2-xTB (pengoptimal ANC, tingkat tight)"
+    },
     "minContact": "Kontak nonikatan terdekat",
     "noChanges": "Tidak ada yang perlu diubah di sini.",
     "ok": "OK",
+    "reason": {
+      "noEnergyModel": "Tidak ada medan gaya atau metode tight-binding di MoleculeForge yang mencakup semua unsur dalam struktur ini.",
+      "noMmff": "MMFF94 tidak memiliki parameter untuk beberapa atom dalam struktur ini. Aplikasi desktop MoleculeForge memperbaikinya dengan UFF atau GFN2-xTB."
+    },
     "residual": "Energi akhir",
     "stage": {
       "detect": "Mencari masalah",
@@ -1019,7 +1047,7 @@
       "embed": "Membangun koordinat 3D",
       "minimize": "Minimisasi medan gaya",
       "perceive": "Mengenali ikatan",
-      "refine": "Menyempurnakan dengan GFN2-xTB",
+      "refine": "Menyempurnakan dengan kimia kuantum",
       "relax": "Merelaksasi struktur",
       "report": "Menulis laporan",
       "sanitize": "Memeriksa validitas kimia"
@@ -1196,7 +1224,7 @@
       "perceive": "Mengenali ikatan",
       "pm7": "Kalor pembentukan PM7",
       "prepare": "Menyiapkan struktur",
-      "refine": "Menyempurnakan dengan GFN2-xTB",
+      "refine": "Menyempurnakan dengan kimia kuantum",
       "relax": "Merelaksasi struktur",
       "report": "Menulis laporan",
       "sanitize": "Memeriksa validitas kimia",

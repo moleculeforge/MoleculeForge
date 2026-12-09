@@ -54,7 +54,8 @@ export function toMarkdown(report: Obj, strings: Obj = {}): string {
   const statusText = typeof strings["statusText"] === "string" && strings["statusText"] ? text(strings["statusText"]) : STATUS_DEFAULTS[status] ?? status;
   const reason = text(report["reason"] || "");
   const residual = obj(report["residualEnergy"]);
-  const energy = num(residual["value"]) ? `${fmt(residual["value"], 6)} ${text(residual["unit"], 20)} (${text(residual["method"], 120)})` : "—";
+  const energyMethod = typeof strings["energyMethod"] === "string" && strings["energyMethod"].trim() ? strings["energyMethod"] : residual["method"];
+  const energy = num(residual["value"]) ? `${fmt(residual["value"], 6)} ${text(residual["unit"], 20)} (${text(energyMethod, 120)})` : "—";
   const rmsdObj = obj(report["rmsd"]);
   const rmsd = num(rmsdObj["value"]) ? `${fmt(rmsdObj["value"], 4)} Å` : "—";
   const duration = num(report["durationMs"]) ? `${Math.trunc(report["durationMs"] as number)} ms` : "—";
@@ -121,12 +122,18 @@ export function toMarkdown(report: Obj, strings: Obj = {}): string {
     }
     if (contactText) out.push("", `${L["minContact"]}: ${contactText}`);
   }
-  const methods = ((report["methods"] as Obj[]) ?? []).filter((m) => m && typeof m === "object").slice(0, 50);
+  const methods = ((report["methods"] as Obj[]) ?? []).filter((m) => m && typeof m === "object");
+  // The UI's translations line up with report.methods one for one; otherwise the engine's English.
+  let names = lines("methodNames");
+  let details = lines("methodDetails");
+  if (names.length !== methods.length || details.length !== methods.length) {
+    names = methods.map((m) => text(m["method"]));
+    details = methods.map((m) => text(m["details"]));
+  }
   if (methods.length) {
     out.push("", `## ${L["methods"]}`, "");
-    methods.forEach((m, i) => {
-      const details = text(m["details"]);
-      out.push(`${i + 1}. **${md(stage(text(m["stage"], 40)))}** — ${md(text(m["method"]))}${details ? ` (${md(details)})` : ""}`);
+    methods.slice(0, 50).forEach((m, i) => {
+      out.push(`${i + 1}. **${md(stage(text(m["stage"], 40)))}** — ${md(names[i]!)}${details[i] ? ` (${md(details[i]!)})` : ""}`);
     });
   }
   out.push("", `## ${L["remainingIssues"]}`, "");

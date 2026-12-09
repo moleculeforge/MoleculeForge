@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from . import catalog
+from .notes import Notes
 from .scf import HARTREE_EV, Settings
 
 _GRID = {"fine": "Int=FineGrid", "ultrafine": "Int=UltraFine", "superfine": "Int=SuperFineGrid"}
@@ -258,8 +259,8 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
                  + (f"/{meta['basis_set']}" if meta.get("basis_set") else ""),
         "symbols": symbols, "coordinates": coords, "imported": True,
         "charge": int(getattr(data, "charge", 0)), "multiplicity": int(getattr(data, "mult", 1)),
-        "warnings": [],
     }
+    notes = Notes()
     if hasattr(data, "scfenergies") and len(data.scfenergies):
         total = _hartree(data.scfenergies[-1])
         for attr in ("ccenergies", "mpenergies"):
@@ -358,7 +359,8 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
         if atoms:
             out["nmr"] = {"atoms": atoms, "reference": None, "method": "imported"}
     if hasattr(data, "optdone") and hasattr(data, "atomcoords") and len(data.atomcoords) > 1 and not data.optdone:
-        out["warnings"].append("the optimisation in this file did not converge")
+        notes.add("importNotConverged")
+    out.update(notes.as_result())
     return out
 
 

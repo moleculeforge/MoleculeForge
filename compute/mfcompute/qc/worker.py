@@ -19,6 +19,7 @@ import numpy as np
 
 from ..progress import Param, ProgressCode, say
 from . import analysis, dispersion, excited, gaussian_basis, nmr, optimize, vib
+from .notes import SCHEME_NAMES, Notes
 from .scf import (
     BOHR,
     HARTREE_EV,
@@ -36,6 +37,10 @@ from .scf import (
 )
 
 AU_POL_A3 = BOHR**3
+
+
+# Gaussian's default Max Force for optimisations (hartree/bohr): below it a geometry counts as stationary.
+MAX_FORCE = 0.00045
 
 
 class Reporter:
@@ -90,7 +95,7 @@ class Job:
         self.dm: Any = None
         self._grids: tuple[np.ndarray[Any, Any], Any] | None = None
         self.last: tuple[np.ndarray[Any, Any], Any, Energies, np.ndarray[Any, Any] | None] | None = None
-        self.warnings: list[str] = []
+        self.notes = Notes()
         self.timings: dict[str, float] = {}
         self._validate()
 
@@ -177,11 +182,10 @@ class Job:
             "multiplicity": self.s.multiplicity, "basisFunctions": int(mol.nao), "electrons": int(mol.nelectron),
             "frozenCoreOrbitals": frozen_orbitals(mol, self.s) if self._correlated() else 0,
             "dispersion": dispersion.describe(self.disp) if self.disp is not None else None,
-            "jobType": self.kind, "warnings": self.warnings,
+            "jobType": self.kind,
         }
-        basis_note = gaussian_basis.warning(self.s.basis.keyword, self.symbols)
-        if basis_note:
-            self.warnings.append(basis_note)
+        for code, params in gaussian_basis.warnings(self.s.basis.keyword, self.symbols):
+            self.notes.add(code, **params)
         self.rep.log(f"{self.s.label()}: {mol.natm} atoms, {mol.nao} basis functions, {mol.nelectron} electrons")
         coords = self.coords
         weights = self._weights()
@@ -209,8 +213,10 @@ class Job:
         stationary = self.kind == "energy" or out.get("optimization", {}).get("converged", False)
         if self.freq:
             if not stationary:
-                self.warnings.append("the optimisation did not converge, so frequencies were not computed")
+                self.notes.add("freqNotConverged")
             else:
+                if self.kind == "energy":
+                    self._check_stationary(mf, energies)
                 self.rep.stage(weights[1], weights[2])
                 tick = time.perf_counter()
                 out["vibrations"], out["thermochemistry"] = self._frequencies(mf, energies, coords)
@@ -244,8 +250,16 @@ class Job:
         self.timings["total"] = time.perf_counter() - t0
         out["timings"] = {k: round(v, 3) for k, v in self.timings.items()}
         out["log"] = self.rep.lines
+        out.update(self.notes.as_result())
         self.rep.progress(1.0, "done")
         return out
+
+    def _check_stationary(self, mf: Any, energies: Energies) -> None:
+        """Frequencies describe a stationary point: say so when the largest force at the geometry they were
+        computed at exceeds Gaussian's default optimisation limit (Max Force 0.00045 hartree/bohr)."""
+        force = float(np.abs(total_gradient(mf, self.s, energies)).max())
+        if force > MAX_FORCE:
+            self.notes.add("notStationary", force=round(force, 5), limit=MAX_FORCE)
 
     def _weights(self) -> tuple[float, float, float]:
         geometry = 55.0 if self.kind in ("opt", "ts") else 0.0
@@ -271,7 +285,7 @@ class Job:
         if s2 is not None:
             out["scf"]["s2"], out["scf"]["s2Exact"] = s2
             if s2[0] - s2[1] > 0.1 * max(1.0, s2[1]):
-                self.warnings.append(f"spin contamination: <S²> = {s2[0]:.4f}, expected {s2[1]:.4f}")
+                self.notes.add("spinContamination", s2=round(float(s2[0]), 4), exact=round(float(s2[1]), 4))
         out["orbitals"] = _orbitals(mf)
         out["multipoles"] = analysis.multipoles(mf)
         if self._correlated():
@@ -326,7 +340,7 @@ class Job:
             info["coordinates"] = [c.round(6).tolist() for c in path.coordinates]
         else:
             coords = self.last[0] if self.last is not None else self.coords
-            self.warnings.append(f"the optimisation did not converge in {max_steps} steps; the last geometry is reported")
+            self.notes.add("optNotConverged", steps=max_steps)
         out["optimization"] = info
         return coords
 
@@ -375,7 +389,7 @@ class Job:
             else:
                 energy = float("nan")
             if not math.isfinite(energy):  # nothing computed at this point: leave it out of the profile
-                self.warnings.append(f"scan point {i + 1} ({value:.4f}) could not be computed and is left out")
+                self.notes.add("scanPointFailed", point=i + 1, value=round(value, 4))
                 continue
             points.append({"value": value, "energy": energy, "converged": path.converged,
                            "coordinates": (coords * BOHR).round(6).tolist()})
@@ -434,9 +448,9 @@ class Job:
             out["depolarPlane"] = inten["depolarPlane"].tolist()
             out["depolarUnpolarized"] = inten["depolarUnpolarized"].tolist()
         if self.kind == "ts" and out["imaginary"] != 1:
-            self.warnings.append(f"a transition state has one imaginary frequency; this structure has {out['imaginary']}")
+            self.notes.add("tsImaginary", count=out["imaginary"])
         elif self.kind != "ts" and out["imaginary"]:
-            self.warnings.append(f"{out['imaginary']} imaginary frequencies: this structure is not a minimum")
+            self.notes.add("imaginaryFrequencies", count=out["imaginary"])
         thermo = vib.thermochemistry(self.symbols, coords, freqs, energies.total, self.s.multiplicity,
                                      temperature=float(self.thermo.get("temperature", 298.15)),
                                      pressure_atm=float(self.thermo.get("pressure", 1.0)),
@@ -484,7 +498,7 @@ class Job:
                 continue  # the basis set has no functions for an element of this reference
             ref_mf = run_scf(make_scf(mol, settings))
             if not ref_mf.converged:
-                self.warnings.append(f"the SCF of the NMR reference {compound} did not converge; its shifts are omitted")
+                self.notes.add("nmrReferenceFailed", compound=compound)
                 continue
             tensors = nmr.shielding(ref_mf)
             for element in nmr.REFERENCE_FOR[compound]:
@@ -549,7 +563,7 @@ class Job:
                 elif scheme in ("chelpg", "mk"):
                     out[scheme] = analysis.esp_charges(mf, scheme)
             except Exception as exc:  # one failed scheme should not lose the calculation
-                self.warnings.append(f"{scheme} charges failed: {exc}")
+                self.notes.add("chargesFailed", scheme=SCHEME_NAMES[scheme], reason=str(exc))
         return out
 
     def _save_checkpoint(self, mf: Any) -> None:

@@ -29,6 +29,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .notes import QcWarning
+
 GA_KR = ("Ga", "Ge", "As", "Se", "Br", "Kr")
 
 # Binning–Curtiss 641 contracted shells, [l, [exponent, coefficient], ...] in PySCF's format.
@@ -179,15 +181,13 @@ def unverified(keyword: str, symbols: list[str]) -> list[str]:
     return [sym for sym in sorted(set(symbols)) if elements.charge(sym) > 18 and keyword not in VERIFIED.get(sym, set())]
 
 
-def warning(keyword: str, symbols: list[str]) -> str | None:
-    """A sentence for the results when the basis may differ from Gaussian's for some elements."""
+def warnings(keyword: str, symbols: list[str]) -> list[tuple[QcWarning, dict[str, str]]]:
+    """Warnings (qc/notes.py codes) for the results when the basis may differ from Gaussian's for some elements."""
     missing = unverified(keyword, symbols)
     if not missing:
-        return None
+        return []
+    out: list[tuple[QcWarning, dict[str, str]]] = [("basisUnchecked", {"basis": keyword, "elements": ", ".join(missing)})]
     f_shell = [sym for sym in missing if sym in TRANSITION_3D and keyword.startswith("6-31") and keyword != "6-31G"]
-    text = (f"{keyword} for {', '.join(missing)} was not checked against Gaussian's definition; "
-            f"energies may differ from a Gaussian run by 1e-4 to 1e-2 Eh")
     if f_shell:
-        text += (f" ({', '.join(f_shell)}: Gaussian uses pure 7F f functions with this basis, this calculation "
-                 f"Cartesian 10F, as an exported Gaussian input states with 6D 10F)")
-    return text
+        out.append(("basisCartesianF", {"basis": keyword, "elements": ", ".join(f_shell)}))
+    return out

@@ -669,6 +669,20 @@
     "vibrationalFrequencies": "振動数",
     "zeroPointEnergy": "零点エネルギー"
   },
+  "qcWarning": {
+    "basisCartesianF": "{elements}：Gaussianは{basis}で球面調和型のf関数（7F）を使いますが、この計算ではカーテシアン型（10F）を使います。エクスポートしたGaussian入力には6D 10Fと明記されます。",
+    "basisUnchecked": "{elements}の{basis}は、Gaussianの定義と照合していません。エネルギーがGaussianの計算結果と10⁻⁴〜10⁻² Eh異なる場合があります。",
+    "chargesFailed": "{scheme}電荷を計算できませんでした：{reason}",
+    "freqNotConverged": "構造最適化が収束しなかったため、振動数は計算していません。",
+    "imaginaryFrequencies": "{count, plural, other {虚振動が#個あります。この構造はエネルギー極小点ではありません。}}",
+    "importNotConverged": "このファイルの構造最適化は収束していません。",
+    "nmrReferenceFailed": "NMR基準化合物{compound}のSCFが収束しなかったため、これを基準とする化学シフトは示していません。遮蔽定数は示しています。",
+    "notStationary": "この構造は停留点ではありません（最大の力 {force, number, ::.00000} hartree/bohr、Gaussianの閾値 {limit, number, ::.00000}）。そのため振動数と熱化学は近似値です。先に構造最適化を行ってください。",
+    "optNotConverged": "構造最適化が{steps, plural, other {#ステップ}}で収束しませんでした。最後の構造を示しています。",
+    "scanPointFailed": "スキャン点{point, number}（{value, number, ::.####}）は計算できなかったため、除外しました。",
+    "spinContamination": "スピン汚染：⟨S²⟩ = {s2, number, ::.0000}（厳密値は{exact, number, ::.0000}）",
+    "tsImaginary": "遷移状態の虚振動はちょうど1つですが、この構造には{count, number}個あります。"
+  },
   "quantum": {
     "addHydrogens": "水素を付加",
     "advanced": "詳細設定",

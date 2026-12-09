@@ -669,6 +669,20 @@
     "vibrationalFrequencies": "Tần số dao động",
     "zeroPointEnergy": "Năng lượng điểm không"
   },
+  "qcWarning": {
+    "basisCartesianF": "{elements}: Gaussian dùng hàm f dạng điều hòa cầu (7F) với {basis}; phép tính này dùng hàm f dạng Descartes (10F), như tệp đầu vào Gaussian được xuất ra ghi rõ bằng 6D 10F.",
+    "basisUnchecked": "Bộ hàm cơ sở {basis} cho {elements} chưa được đối chiếu với định nghĩa của Gaussian; năng lượng có thể chênh lệch so với kết quả của Gaussian từ 10⁻⁴ đến 10⁻² Eh.",
+    "chargesFailed": "Không tính được điện tích {scheme}: {reason}",
+    "freqNotConverged": "Quá trình tối ưu hóa chưa hội tụ nên không tính tần số dao động.",
+    "imaginaryFrequencies": "{count, plural, other {# tần số ảo: cấu trúc này không phải là cực tiểu.}}",
+    "importNotConverged": "Quá trình tối ưu hóa trong tệp này chưa hội tụ.",
+    "nmrReferenceFailed": "SCF của hợp chất chuẩn NMR {compound} chưa hội tụ nên không đưa ra độ dịch chuyển so với chất này; độ chắn vẫn được đưa ra.",
+    "notStationary": "Cấu hình hình học này không phải là điểm dừng (lực lớn nhất {force, number, ::.00000} hartree/bohr, ngưỡng của Gaussian là {limit, number, ::.00000}), nên tần số dao động và các đại lượng nhiệt hóa học chỉ là gần đúng. Hãy tối ưu hóa trước.",
+    "optNotConverged": "Quá trình tối ưu hóa chưa hội tụ sau {steps, plural, other {# bước}}; kết quả là cấu hình hình học ở bước cuối cùng.",
+    "scanPointFailed": "Không tính được điểm quét {point, number} ({value, number, ::.####}) nên đã bỏ qua điểm này.",
+    "spinContamination": "Nhiễm bẩn spin: ⟨S²⟩ = {s2, number, ::.0000}, giá trị chính xác là {exact, number, ::.0000}.",
+    "tsImaginary": "Trạng thái chuyển tiếp có đúng một tần số ảo; cấu trúc này có {count, number}."
+  },
   "quantum": {
     "addHydrogens": "Thêm hydrogen",
     "advanced": "Nâng cao",

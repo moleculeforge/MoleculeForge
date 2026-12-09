@@ -70,6 +70,10 @@ export const IssueSchema = z.object({
   params: z.record(z.string(), z.unknown()),
 });
 
+/** A warning as a code with its parameters, which the interface shows in the reader's language (src/lib/warnings.ts). */
+export const WarningCodeSchema = z.object({ code: z.string().max(64), params: z.record(z.string(), z.union([z.string(), z.number()])) });
+export type WarningCode = z.infer<typeof WarningCodeSchema>;
+
 export const SimulationResultSchema = z.object({
   jobId: z.string(),
   method: z.string(),
@@ -82,9 +86,7 @@ export const SimulationResultSchema = z.object({
   properties: z.record(z.string(), PropertyValueSchema),
   /** English sentences (exports, the assistant); the UI shows warningCodes in the user's language. */
   warnings: z.array(z.string()),
-  warningCodes: z
-    .array(z.object({ code: z.string().max(64), params: z.record(z.string(), z.union([z.string(), z.number()])) }))
-    .default([]),
+  warningCodes: z.array(WarningCodeSchema).default([]),
   data: z.record(z.string(), z.unknown()).optional(),
 });
 

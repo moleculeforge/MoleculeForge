@@ -669,6 +669,20 @@
     "vibrationalFrequencies": "Frekuensi vibrasi",
     "zeroPointEnergy": "Energi titik nol"
   },
+  "qcWarning": {
+    "basisCartesianF": "{elements}: Gaussian memakai fungsi f harmonik sferis (7F) untuk {basis}; perhitungan ini memakai fungsi Kartesius (10F), sebagaimana dinyatakan dengan 6D 10F dalam masukan Gaussian yang diekspor.",
+    "basisUnchecked": "Basis {basis} untuk {elements} belum diperiksa terhadap definisi Gaussian; energi dapat berbeda dari hasil Gaussian sebesar 10⁻⁴ hingga 10⁻² Eh.",
+    "chargesFailed": "Muatan {scheme} tidak dapat dihitung: {reason}",
+    "freqNotConverged": "Optimasi tidak konvergen sehingga frekuensi tidak dihitung.",
+    "imaginaryFrequencies": "{count, plural, other {# frekuensi imajiner: struktur ini bukan minimum.}}",
+    "importNotConverged": "Optimasi dalam berkas ini tidak konvergen.",
+    "nmrReferenceFailed": "SCF senyawa acuan NMR {compound} tidak konvergen sehingga geseran relatif terhadapnya tidak ditampilkan; perisaian tetap ditampilkan.",
+    "notStationary": "Geometri ini bukan titik stasioner (gaya terbesar {force, number, ::.00000} hartree/bohr, ambang Gaussian {limit, number, ::.00000}) sehingga frekuensi dan termokimia hanya perkiraan. Optimasikan terlebih dahulu.",
+    "optNotConverged": "Optimasi tidak konvergen dalam {steps, plural, other {# langkah}}; yang ditampilkan adalah geometri terakhir.",
+    "scanPointFailed": "Titik pemindaian {point, number} ({value, number, ::.####}) tidak dapat dihitung sehingga dihilangkan.",
+    "spinContamination": "Kontaminasi spin: ⟨S²⟩ = {s2, number, ::.0000}, nilai eksaknya {exact, number, ::.0000}.",
+    "tsImaginary": "Keadaan transisi memiliki tepat satu frekuensi imajiner; struktur ini memiliki {count, number}."
+  },
   "quantum": {
     "addHydrogens": "Tambahkan hidrogen",
     "advanced": "Lanjutan",

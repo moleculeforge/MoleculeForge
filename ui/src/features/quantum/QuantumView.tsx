@@ -17,6 +17,7 @@ import { fileStem, openTextFile, saveFile } from "@/lib/files";
 import { formatNumber } from "@/lib/i18n";
 import { angle, covalentRadius, dihedral, distance, emptyMolecule, formulaOf, layoutFrom3D, withCoordinates } from "@/lib/molecule";
 import { advance, progressText } from "@/lib/progress";
+import { warningLines } from "@/lib/warnings";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { useQuantum } from "@/state/quantum";
@@ -130,7 +131,7 @@ export function QuantumView() {
       });
       useQuantum.getState().finish(res, input);
       pushToast({ tone: "success", title: t("quantum.done"), body: `${res.level}: ${formatNumber(res.energy.total, i18n.language, 6, true)} Eh` });
-      if (res.warnings.length) pushToast({ tone: "warning", title: t("quantum.warnings", { count: res.warnings.length }), details: res.warnings });
+      if (res.warnings.length) pushToast({ tone: "warning", title: t("quantum.warnings", { count: res.warnings.length }), details: warningLines("qcWarning", res) });
     } catch (err) {
       useQuantum.getState().finish(null, null);
       if (!(err instanceof RpcError && err.cancelled)) pushToast({ tone: "danger", title: t("quantum.failed"), body: errorText(err) });
@@ -359,7 +360,7 @@ function ResultPanel({ result, ...handlers }: { result: QcResult; onSurfaces: (s
       />
       {result.warnings.length > 0 && (
         <ul className="space-y-1 border-b border-line px-4 py-3" data-testid="qc-warnings">
-          {result.warnings.map((w, i) => (
+          {warningLines("qcWarning", result).map((w, i) => (
             <li key={i} className="text-xs text-warning">
               {w}
             </li>

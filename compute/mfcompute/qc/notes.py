@@ -1,0 +1,54 @@
+"""Warnings of a quantum calculation, in two forms (as sim/notes.py does for simulations).
+
+``warnings`` keeps an English sentence per warning: exports, the assistant and logs read it.
+``warningCodes`` carries the same warning as a code with its parameters, which the interface shows in
+the user's language (``qcWarning.<code>`` in ``ui/src/locales/<locale>/common.json``; check-i18n.mjs
+checks every code has a translation using only the parameters sent with it).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+QcWarning = Literal[
+    "basisUnchecked", "basisCartesianF", "spinContamination", "optNotConverged", "freqNotConverged",
+    "notStationary", "scanPointFailed", "tsImaginary", "imaginaryFrequencies", "nmrReferenceFailed",
+    "chargesFailed", "importNotConverged",
+]
+
+TEXT: dict[QcWarning, str] = {
+    "basisUnchecked": "{basis} for {elements} was not checked against Gaussian's definition; energies may differ from a Gaussian run by 1e-4 to 1e-2 Eh",
+    "basisCartesianF": "{elements}: Gaussian uses pure 7F f functions with {basis}; this calculation uses Cartesian 10F, as an exported Gaussian input states with 6D 10F",
+    "spinContamination": "spin contamination: <S²> = {s2}, expected {exact}",
+    "optNotConverged": "the optimisation did not converge in {steps} steps; the last geometry is reported",
+    "freqNotConverged": "the optimisation did not converge, so frequencies were not computed",
+    "notStationary": "this geometry is not a stationary point (largest force {force} hartree/bohr, Gaussian's limit {limit}), so the frequencies and thermochemistry are approximate; optimise it first",
+    "scanPointFailed": "scan point {point} ({value}) could not be computed and is left out",
+    "tsImaginary": "a transition state has one imaginary frequency; this structure has {count}",
+    "imaginaryFrequencies": "{count} imaginary frequencies: this structure is not a minimum",
+    "nmrReferenceFailed": "the SCF of the NMR reference {compound} did not converge; its shifts are omitted",
+    "chargesFailed": "{scheme} charges could not be computed: {reason}",
+    "importNotConverged": "the optimisation in this file did not converge",
+}
+
+# Charge schemes as chargesFailed names them: proper names, the same in every language.
+SCHEME_NAMES: dict[str, str] = {"mulliken": "Mulliken", "lowdin": "Löwdin", "npa": "NPA", "chelpg": "CHelpG", "mk": "Merz–Kollman"}
+
+Param = str | int | float
+
+
+class Notes:
+    """The warnings of one result."""
+
+    def __init__(self) -> None:
+        self.text: list[str] = []
+        self.codes: list[dict[str, Any]] = []
+
+    def add(self, code: QcWarning, **params: Param) -> None:
+        if code not in TEXT:
+            raise KeyError(f"unknown quantum warning {code!r}")
+        self.text.append(TEXT[code].format(**params))
+        self.codes.append({"code": code, "params": dict(params)})
+
+    def as_result(self) -> dict[str, Any]:
+        return {"warnings": list(self.text), "warningCodes": [{"code": c["code"], "params": dict(c["params"])} for c in self.codes]}

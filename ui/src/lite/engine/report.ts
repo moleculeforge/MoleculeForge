@@ -25,7 +25,12 @@ const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v
 const text = (v: unknown, limit = 400) => String(v ?? "").slice(0, limit);
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const fmt = (v: unknown, digits = 4) => (num(v) ? v.toFixed(digits) : "—");
-const md = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
+/**
+ * Text as literal Markdown on one line: a backslash before each character that could open a link or
+ * an image, raw HTML or an autolink, emphasis, code or a table cell, so a name read from a file cannot
+ * load an image from elsewhere wherever the report is previewed (the desktop's _md_escape).
+ */
+const md = (s: string) => s.replace(/[\r\n]+/g, " ").replace(/[\\`*_[\]<>|~]/g, "\\$&");
 
 function atomsLabel(change: Obj): string {
   const elements = (change["elements"] as unknown[]) ?? [];
@@ -100,8 +105,8 @@ export function toMarkdown(report: Obj, strings: Obj = {}): string {
   }
   const added = ((changes["addedAtoms"] as Obj[]) ?? []).filter((a) => Number.isInteger(obj(a)["atom"])).map((a) => `${text(a["element"], 3)}${(a["atom"] as number) + 1}`);
   const removed = ((changes["removedAtoms"] as Obj[]) ?? []).filter((a) => Number.isInteger(obj(a)["atom"])).map((a) => String((a["atom"] as number) + 1));
-  if (added.length) out.push("", `## ${L["addedAtoms"]}`, "", added.join(", "));
-  if (removed.length) out.push("", `## ${L["removedAtoms"]}`, "", removed.join(", "));
+  if (added.length) out.push("", `## ${L["addedAtoms"]}`, "", md(added.join(", ")));
+  if (removed.length) out.push("", `## ${L["removedAtoms"]}`, "", md(removed.join(", ")));
   const check = obj(report["geometryCheck"]);
   const rows: string[][] = [];
   for (const r of ((check["bondTable"] as Obj[]) ?? []).slice(0, MAX_TABLE_ROWS)) {

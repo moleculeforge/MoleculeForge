@@ -202,8 +202,15 @@ class _Model:
         return self.label["footer"].replace("{version}", __version__)
 
 
+_MD_ACTIVE = re.compile(r"[\\`*_\[\]<>|~]")
+
+
 def _md_escape(text: str) -> str:
-    return text.replace("|", "\\|").replace("\n", " ")
+    """Text as literal Markdown on one line: a backslash before each character that could open a link
+    or an image ([ ]), raw HTML or an autolink (< >), emphasis, code or a table cell. A molecule's name
+    comes from whatever file it was read from; unescaped, `![x](https://…)` in it would load an image
+    from elsewhere wherever the report is previewed. The web edition's report.ts escapes the same."""
+    return _MD_ACTIVE.sub(lambda m: "\\" + m.group(0), re.sub(r"[\r\n]+", " ", text))
 
 
 def to_markdown(model: _Model) -> str:
@@ -229,9 +236,9 @@ def to_markdown(model: _Model) -> str:
                 "|---|---:|---:|---:|---|"]
         out += ["| " + " | ".join(_md_escape(cell) for cell in row) + " |" for row in model.change_rows(items)]
     if model.added:
-        out += ["", f"## {L['addedAtoms']}", "", ", ".join(model.added)]
+        out += ["", f"## {L['addedAtoms']}", "", _md_escape(", ".join(model.added))]
     if model.removed:
-        out += ["", f"## {L['removedAtoms']}", "", ", ".join(model.removed)]
+        out += ["", f"## {L['removedAtoms']}", "", _md_escape(", ".join(model.removed))]
     rows = model.check_rows()
     if rows or model.contact:
         out += ["", f"## {L['geometryCheck']}", ""]

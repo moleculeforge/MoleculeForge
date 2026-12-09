@@ -12,12 +12,14 @@ import time
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from .. import paths
 from ..chem import convert
 from ..jobs import JobContext
 from ..models import LibraryExportParams, LibraryImportParams, LibraryListParams, LibrarySaveParams, Molecule
 from ..progress import say
-from ..rpc import CONFLICT, NOT_FOUND, RpcError
+from ..rpc import CONFLICT, INVALID_PARAMS, NOT_FOUND, RpcError
 from .categorize import CATEGORIES, CATEGORY_IDS, categorize
 
 SCHEMA = """
@@ -58,6 +60,39 @@ def _valid_layout(layout: Any, n_atoms: int) -> bool:
     """A 2D layout is kept only if it has one finite (x, y) pair per atom; otherwise the UI lays it out."""
     return (isinstance(layout, list) and len(layout) == n_atoms and all(
         isinstance(p, list) and len(p) == 2 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in p) for p in layout))
+
+
+def imported_molecules(data: str) -> list[Molecule]:
+    """The molecules of a library JSON file (an export, or a list of molecules), validated as the web
+    edition validates them (ui/src/lite/engine/library.ts), so neither imports half a molecule."""
+    try:
+        payload = json.loads(data)
+    except (ValueError, RecursionError):
+        raise RpcError(INVALID_PARAMS, "The file is not valid JSON", {"code": "IMPORT_NOT_JSON"}) from None
+    items = payload["molecules"] if isinstance(payload, dict) and "molecules" in payload else payload
+    if not isinstance(items, list):
+        raise RpcError(INVALID_PARAMS, "The file holds no list of molecules", {"code": "IMPORT_NO_MOLECULES"})
+    if len(items) > convert.MAX_RECORDS:
+        raise RpcError(INVALID_PARAMS, f"The file has more than {convert.MAX_RECORDS:,} molecules; split it into smaller files",
+                       {"code": "TOO_MANY_RECORDS", "format": "json", "limit": convert.MAX_RECORDS})
+    molecules: list[Molecule] = []
+    for index, item in enumerate(items):
+        candidate = item["molecule"] if isinstance(item, dict) and "molecule" in item else item
+        try:
+            molecule = Molecule.model_validate(candidate)
+        except ValidationError as exc:
+            issue = exc.errors()[0]
+            where = ".".join(str(part) for part in issue["loc"])
+            detail = f"{where}: {issue['msg']}" if where else str(issue["msg"])
+            raise RpcError(INVALID_PARAMS, f"Molecule {index + 1} in the file is not valid: {detail}",
+                           {"code": "IMPORT_INVALID_MOLECULE", "position": index + 1, "detail": detail}) from None
+        self_bond = next((bond for bond in molecule.bonds if bond.a == bond.b), None)
+        if self_bond is not None:
+            detail = f"bond {self_bond.a}-{self_bond.b} does not join two atoms"
+            raise RpcError(INVALID_PARAMS, f"Molecule {index + 1} in the file is not valid: {detail}",
+                           {"code": "IMPORT_INVALID_MOLECULE", "position": index + 1, "detail": detail})
+        molecules.append(molecule)
+    return molecules
 
 
 class LibraryStore:
@@ -210,9 +245,7 @@ class LibraryStore:
 
     def import_data(self, params: LibraryImportParams, ctx: JobContext) -> dict[str, Any]:
         if params.format == "json":
-            payload = json.loads(params.data)
-            items = payload["molecules"] if isinstance(payload, dict) and "molecules" in payload else payload
-            molecules = [Molecule.model_validate(item.get("molecule", item)) for item in items]
+            molecules = imported_molecules(params.data)
         else:
             molecules = convert.parse("sdf", params.data, embed3d=True)
         saved: list[Any] = []

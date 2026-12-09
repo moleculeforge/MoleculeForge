@@ -118,6 +118,12 @@ export async function initI18n(): Promise<typeof i18next> {
       defaultNS: "common",
       interpolation: { escapeValue: false },
       returnNull: false,
+      // A message that cannot be formatted (an engine sent too few parameters with a warning or an
+      // error) shows the English text given as its defaultValue, never raw ICU syntax.
+      i18nFormat: {
+        parseErrorHandler: (_err: Error, _key: string, res: string, options?: { defaultValue?: unknown }) =>
+          typeof options?.defaultValue === "string" ? options.defaultValue : res,
+      },
     });
   applyDirection(lng);
   return i18next;

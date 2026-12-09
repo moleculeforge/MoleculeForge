@@ -25,7 +25,7 @@ const MAX_ATOMS = 20_000;
 const MAX_LINE_BYTES = 64 * 1024 * 1024;
 
 function desktopOnly(what: string, engine: string, feature: string): never {
-  throw new RpcFailure(ENGINE_UNAVAILABLE, `${what} runs in the MoleculeForge desktop app`, { engine, feature, code: "DESKTOP_ONLY" });
+  throw new RpcFailure(ENGINE_UNAVAILABLE, `${what} runs in the MoleculeForge desktop app`, { code: "DESKTOP_ONLY", engine, feature });
 }
 
 function molecule(value: unknown, key = "molecule"): Molecule {
@@ -214,7 +214,7 @@ export class LiteServer {
     } catch (err) {
       if (err instanceof RpcFailure) this.error(id, err);
       else if (recoverFromTrap(err)) {
-        this.error(id, new RpcFailure(INTERNAL_ERROR, "The chemistry engine hit an internal error and restarted; please try again", { method: name }));
+        this.error(id, new RpcFailure(INTERNAL_ERROR, "The chemistry engine hit an internal error and restarted; please try again", { code: "ENGINE_RESTARTED", method: name }));
         await reload();
       } else this.error(id, new RpcFailure(INTERNAL_ERROR, `${(err as Error)?.name ?? "Error"}: ${(err as Error)?.message ?? String(err)}`, { method: name }));
     } finally {

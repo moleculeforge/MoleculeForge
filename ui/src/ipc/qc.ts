@@ -40,6 +40,8 @@ export const QcCatalogSchema = z.object({
   solvents: z.array(z.object({ name: z.string(), epsilon: num, gaussian: z.string() })),
   grids: z.array(z.string()),
   available: z.boolean(),
+  /** The largest structure a calculation takes (QC_MAX_ATOMS in compute/mfcompute/models.py). */
+  maxAtoms: z.number().int().positive(),
 });
 
 export type QcMethod = z.infer<typeof QcMethodSchema>;

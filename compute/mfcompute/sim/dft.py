@@ -25,6 +25,7 @@ from rdkit import Chem
 
 from ..jobs import JobContext
 from ..progress import Param, ProgressCode, relayed, say
+from ..qc.engine import failure
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 FUNCTIONAL = "b3lyp"
@@ -192,12 +193,12 @@ def _run(target: Any, payload: dict[str, Any], ctx: JobContext, percent_from: fl
                 ctx.check()
             if time.monotonic() > deadline:
                 proc.terminate()
-                raise RpcError(ENGINE_UNAVAILABLE, "DFT calculation timed out", {"engine": "pyscf"})
+                raise failure(ENGINE_UNAVAILABLE, "QC_TIMEOUT", {"engine": "pyscf"})
             try:
                 kind, *rest = channel.get(timeout=0.25)
             except queue.Empty:
                 if not proc.is_alive():
-                    raise RpcError(ENGINE_UNAVAILABLE, "DFT worker exited unexpectedly", {"engine": "pyscf", "exitCode": proc.exitcode}) from None
+                    raise failure(ENGINE_UNAVAILABLE, "QC_PROCESS_STOPPED", {"engine": "pyscf", "exitCode": proc.exitcode}) from None
                 continue
             if kind == "progress":
                 pct, code, params = rest
@@ -210,7 +211,7 @@ def _run(target: Any, payload: dict[str, Any], ctx: JobContext, percent_from: fl
                              {"frame": [[round(v, 5) for v in xyz] for xyz in coords], "energy": round(energy, 8), "unit": "Eh",
                               "method": label, "step": step})
             elif kind == "error":
-                raise RpcError(ENGINE_UNAVAILABLE, f"DFT failed: {rest[0]}", {"engine": "pyscf"})
+                raise failure(ENGINE_UNAVAILABLE, "QC_INTERNAL", {"engine": "pyscf"}, reason=str(rest[0]))
             else:
                 return dict(rest[0])
     finally:

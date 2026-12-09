@@ -135,6 +135,10 @@ def test_impossible_spin_state_is_explained(sidecar: Any) -> None:
     with pytest.raises(RpcFailure) as err:
         sidecar.call("qc.run", {"molecule": water, "settings": {"method": "HF", "basis": "STO-3G", "multiplicity": 2}})
     assert "multiplicity" in str(err.value) and "10 electrons" in str(err.value)
+    # Refused in the calculation's own process, and relayed with the code and parameters the interface translates.
+    assert err.value.error["code"] == -32602
+    assert err.value.error["data"] == {"engine": "pyscf", "category": "input", "code": "QC_CHARGE_MULTIPLICITY",
+                                       "charge": 0, "multiplicity": 2, "electrons": 10}
 
 
 def test_unknown_method_is_rejected(sidecar: Any) -> None:
@@ -156,8 +160,17 @@ def test_overlapping_atoms_are_refused(sidecar: Any) -> None:
     clash = _molecule([("O", 0, 0, 0.1196), ("H", 0, 0.7616, -0.4786), ("H", 0, 0.70, -0.4786)], "clash")
     with pytest.raises(RpcFailure) as err:
         sidecar.call("qc.run", {"molecule": clash, "settings": {"method": "HF", "basis": "STO-3G"}})
-    assert err.value.error["data"] == {"code": "QC_ATOMS_OVERLAP", "atoms": [1, 2]}
+    assert err.value.error["data"] == {"code": "QC_ATOMS_OVERLAP", "atoms": [1, 2], "first": 2, "second": 3, "distance": 0.06}
     assert "atoms 2 and 3" in str(err.value)
+
+
+def test_structure_too_large_is_refused(sidecar: Any) -> None:
+    limit = sidecar.call("qc.catalog", {})["maxAtoms"]
+    many = _molecule([("He", 2.0 * i, 0.0, 0.5 * (i % 2)) for i in range(limit + 1)], "many")
+    for method in ("qc.run", "qc.exportInput"):
+        with pytest.raises(RpcFailure) as err:
+            sidecar.call(method, {"molecule": many, "settings": {"method": "HF", "basis": "STO-3G"}})
+        assert err.value.error["data"] == {"code": "QC_TOO_MANY_ATOMS", "limit": limit, "atomCount": limit + 1}, method
 
 
 # Answers recorded by scripts/gen_qc_contract.py; tests/unit/ui/qc-contract.test.ts parses them with the

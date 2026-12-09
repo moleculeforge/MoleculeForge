@@ -36,7 +36,8 @@ def _prepared(molecule: Any, role: str) -> Chem.Mol:
     else:
         mol = Chem.AddHs(mol, addCoords=True)
     if role == "receptor" and mol.GetNumAtoms() > MAX_RECEPTOR_ATOMS:
-        raise RpcError(CHEMISTRY_ERROR, f"Receptor exceeds {MAX_RECEPTOR_ATOMS} atoms", {"code": "TOO_LARGE"})
+        raise RpcError(CHEMISTRY_ERROR, f"Receptor exceeds {MAX_RECEPTOR_ATOMS} atoms",
+                       {"code": "RECEPTOR_TOO_LARGE", "limit": MAX_RECEPTOR_ATOMS})
     return mol
 
 
@@ -47,7 +48,7 @@ def _pdbqt(mol: Chem.Mol, rigid: bool) -> str:
     setups = prep.prepare(mol)
     text, ok, err = PDBQTWriterLegacy.write_string(setups[0])
     if not ok:
-        raise RpcError(CHEMISTRY_ERROR, f"Could not type molecule for docking: {err}", {"code": "PDBQT_FAILED"})
+        raise RpcError(CHEMISTRY_ERROR, f"Could not type molecule for docking: {err}", {"code": "PDBQT_FAILED", "reason": str(err)})
     if not rigid:
         return str(text)
     keep = [ln for ln in str(text).splitlines() if ln.startswith(("ATOM", "HETATM"))]
@@ -114,7 +115,8 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
     started = time.perf_counter()
     exe = paths.executable("vina", "vina")
     if exe is None:
-        raise RpcError(ENGINE_UNAVAILABLE, "AutoDock Vina is not bundled on this platform", {"engine": "vina"})
+        raise RpcError(ENGINE_UNAVAILABLE, "AutoDock Vina is not bundled on this platform",
+                       {"code": "ENGINE_NOT_BUNDLED", "engine": "vina", "program": "AutoDock Vina"})
     ctx.progress(3, "prepare", say("dockPrepare"), force=True)
     rec = _prepared(params.receptor, "receptor")
     lig = _prepared(params.ligand, "ligand")
@@ -142,7 +144,8 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
         code, output = run_process(ctx, args, cwd=str(work), env=capabilities.engine_env("vina"), timeout=3600, on_line=on_line)
         modes = _parse_modes(output)
         if code != 0 or not modes or not (work / "out.pdbqt").exists():
-            raise RpcError(ENGINE_UNAVAILABLE, "Vina docking failed", {"engine": "vina", "log": output[-1200:]})
+            raise RpcError(ENGINE_UNAVAILABLE, "Vina docking failed",
+                           {"code": "ENGINE_FAILED", "engine": "vina", "log": output[-1200:], "program": "AutoDock Vina"})
         out_text = (work / "out.pdbqt").read_text(encoding="utf-8")
     finally:
         shutil.rmtree(work, ignore_errors=True)

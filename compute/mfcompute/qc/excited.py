@@ -8,7 +8,8 @@ from typing import Any
 
 import numpy as np
 
-from .scf import HARTREE_EV, QcError
+from .errors import QcError
+from .scf import HARTREE_EV
 
 HARTREE_NM = 45.56335253  # hc / Eh in nm (CODATA 2010)
 
@@ -19,10 +20,10 @@ def run(mf: Any, nstates: int = 10, triplets: bool = False, tda: bool = False, t
 
     mo_occ = np.asarray(mf.mo_occ)
     if isinstance(mf, rohf.ROHF):  # ROKS derives from ROHF
-        raise QcError("excited states need a restricted closed-shell or an unrestricted reference, not a restricted-open one")
+        raise QcError("QC_EXCITED_RESTRICTED_OPEN")
     unrestricted = mo_occ.ndim == 2
     if triplets and unrestricted:
-        raise QcError("an unrestricted reference gives states of every spin; ask for singlets")
+        raise QcError("QC_EXCITED_SPIN")
     td = mf.TDA() if tda else (mf.TDHF() if getattr(mf, "xc", None) is None else mf.TDDFT())
     td.nstates = max(1, int(nstates))
     if not unrestricted:

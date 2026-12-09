@@ -44,10 +44,16 @@ English (`en`) is the reference. A language is shipped only when it is complete.
    from English, or if any value produced by the data or the compute engine (element symbols,
    categories, crystal structures, uses, notes, reason codes, fixes, library families, pKa
    groups, property names, job stages, live progress details, simulation and quantum-chemistry
-   warnings, report labels, and the repair report's method names, details, energy notes and
-   failure reasons) has no translation. The compute tests (`tests/unit/compute/test_issue_codes.py`
-   and `test_qc_notes.py`) check every locale folder for the engine's reason codes and warning
-   codes.
+   warnings, report labels, the repair report's method names, details, energy notes and failure
+   reasons, and the engines' error messages) has no translation. The compute tests
+   (`tests/unit/compute/test_issue_codes.py`, `test_qc_notes.py` and `test_qc_errors.py`) check
+   every locale folder for the engine's reason codes, warning codes and quantum error codes.
+
+   Error messages are `error.code.<CODE>` in `common.json`. The engines send each error's code and
+   parameters beside an English sentence (quantum errors are listed with that sentence in
+   `compute/mfcompute/qc/errors.py`); translate the message, not the sentence, and keep its
+   placeholders. Two codes have no message: `DESKTOP_ONLY`, which the web edition shows with
+   `lite.error.*`, and `NO_MOLECULE`, which only the assistant's model reads.
 5. Run the unit tests (`pnpm --dir ui test`), then switch to the new language in the app and walk
    through every view. Long words can wrap differently; check the toolbar and the inspector.
 

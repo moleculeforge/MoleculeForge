@@ -248,7 +248,8 @@ cancelled. The hardware panel shows how many CPU cores and which GPU are being u
 Every setting starts where Gaussian 16 starts by default, so the same level of theory gives the same
 energies as Gaussian (to within 10⁻⁵ hartree in the published comparisons; see the
 [Validation report](VALIDATION_REPORT.md)). The molecule needs 3D coordinates and all its hydrogens as
-atoms: the workspace says when something is missing and offers **Add hydrogens**. Quantum
+atoms, and may have at most 500 atoms: the workspace says when something is missing or the structure is
+too large, and offers **Add hydrogens**. Quantum
 chemistry needs the desktop app; MoleculeForge Lite does not include the engine.
 
 Set up the calculation on the left, from top to bottom:
@@ -331,8 +332,9 @@ misread. Files you export (MOL, SDF, XYZ, PDB, CSV, JSON and Gaussian input) alw
 point, so other programs can read them. Element names follow each language's chemical nomenclature;
 Vietnamese uses the names of the 2018 general-education programme (IUPAC names, with 13 traditional
 ones kept, such as nitơ, natri and sắt). Names of molecules, from the library or from your files,
-are shown as written. Repair reports, on screen and exported, are written in your language too;
-method names such as GFN2-xTB or MMFF94s stay as they are. The PDF repair report embeds its fonts
+are shown as written. Repair reports, on screen and exported, are written in your language too, as are
+the warnings and error messages of calculations and file imports; method names such as GFN2-xTB or
+MMFF94s stay as they are. The PDF repair report embeds its fonts
 for every language except Chinese, Japanese and Korean, which use the standard CJK fonts that PDF
 readers provide; if a reader shows empty boxes, export the report as Markdown instead.
 

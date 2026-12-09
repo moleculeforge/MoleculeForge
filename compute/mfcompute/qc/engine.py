@@ -16,9 +16,17 @@ from .. import capabilities, paths
 from ..jobs import JobContext
 from ..progress import relayed
 from ..rpc import CHEMISTRY_ERROR, ENGINE_UNAVAILABLE, INVALID_PARAMS, NOT_FOUND, TIMEOUT, RpcError
+from .errors import Param, QcError, QcErrorCode
 
 KEEP_CHECKPOINTS = 30
 _CHECKPOINT_ID = re.compile(r"^[0-9a-f]{32}$")
+
+
+def failure(rpc_code: int, code: QcErrorCode, data: dict[str, Any] | None = None, **params: Param) -> RpcError:
+    """A JSON-RPC error for a quantum error code: the English sentence as its message, the code and its
+    parameters (errors.py) in its data, with ``data`` beside them."""
+    err = QcError(code, **params)
+    return RpcError(rpc_code, str(err), {**(data or {}), **err.data()})
 
 
 def available() -> bool:
@@ -37,7 +45,7 @@ def checkpoint_path(checkpoint: str) -> Path:
         raise RpcError(INVALID_PARAMS, "invalid checkpoint id")
     path = _quantum_dir() / f"{checkpoint}.chk"
     if not path.is_file():
-        raise RpcError(NOT_FOUND, "the wavefunction of this calculation is no longer stored; run it again")
+        raise failure(NOT_FOUND, "QC_WAVEFUNCTION_GONE")
     return path
 
 
@@ -62,13 +70,12 @@ def _spawn(target: Any, payload: dict[str, Any], ctx: JobContext, timeout: float
                 ctx.check()
             if time.monotonic() > deadline:
                 proc.terminate()
-                raise RpcError(TIMEOUT, "the calculation took longer than its time limit", {"engine": "pyscf"})
+                raise failure(TIMEOUT, "QC_TIMEOUT", {"engine": "pyscf"})
             try:
                 kind, *rest = channel.get(timeout=0.25)
             except queue.Empty:
                 if not proc.is_alive():
-                    raise RpcError(ENGINE_UNAVAILABLE, "the calculation process stopped unexpectedly (out of memory?)",
-                                   {"engine": "pyscf", "exitCode": proc.exitcode}) from None
+                    raise failure(ENGINE_UNAVAILABLE, "QC_PROCESS_STOPPED", {"engine": "pyscf", "exitCode": proc.exitcode}) from None
                 continue
             if kind == "progress":
                 # Forced: the worker reports rarely, and the log line just before must not crowd it out.
@@ -81,10 +88,8 @@ def _spawn(target: Any, payload: dict[str, Any], ctx: JobContext, timeout: float
             elif kind == "error":
                 message, category = rest[0], rest[1]
                 code = INVALID_PARAMS if category in ("input", "unsupported") else CHEMISTRY_ERROR
-                data: dict[str, Any] = {"engine": "pyscf", "category": category}
-                if len(rest) > 2:
-                    data["traceback"] = rest[2]
-                raise RpcError(code, message, data)
+                detail = rest[2] if len(rest) > 2 and isinstance(rest[2], dict) else {}  # code, parameters, traceback
+                raise RpcError(code, message, {"engine": "pyscf", "category": category, **detail})
             elif kind == "result":
                 return dict(rest[0])
     finally:
@@ -96,7 +101,7 @@ def _spawn(target: Any, payload: dict[str, Any], ctx: JobContext, timeout: float
 def run(request: dict[str, Any], ctx: JobContext, timeout: float = 7 * 24 * 3600.0) -> dict[str, Any]:
     """Run one calculation. ``request`` holds symbols, coordinates (Å), settings and task (see models)."""
     if not available():
-        raise RpcError(ENGINE_UNAVAILABLE, "the quantum-chemistry engine is not installed in this build", {"engine": "pyscf"})
+        raise failure(ENGINE_UNAVAILABLE, "QC_ENGINE_MISSING", {"engine": "pyscf"})
     from . import worker
 
     checkpoint = uuid.uuid4().hex if request.get("keepWavefunction", True) else None

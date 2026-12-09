@@ -90,7 +90,8 @@ def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
         if n > 400:
             from ..rpc import TOO_LARGE, RpcError
 
-            raise RpcError(TOO_LARGE, "UFF dynamics is limited to 400 atoms; MMFF-typable systems run on OpenMM", {"atoms": n})
+            raise RpcError(TOO_LARGE, "UFF dynamics is limited to 400 atoms; MMFF-typable systems run on OpenMM",
+                           {"code": "MD_UFF_LIMIT", "atoms": n, "limit": 400})
         result = _run_uff(mol, params, ctx, masses, frame_stride, dof)
     frames, times, epot, ekin, temps, rgs, final_pos, platform = result
     conf = mol.GetConformer()

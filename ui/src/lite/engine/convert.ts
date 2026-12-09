@@ -106,7 +106,8 @@ export function toRDKitStereo(m: Molecule): RDMol | null {
 export function toRDKitStrict(m: Molecule): RDMol {
   const parsed = parseWithLog(toMolfile(m));
   if (!parsed.ok) {
-    throw new RpcFailure(CHEMISTRY_ERROR, `Structure is not chemically valid: ${parsed.errors.at(-1) ?? "RDKit rejected it"}`, { code: "SANITIZE_FAILED" });
+    const detail = parsed.errors.at(-1) ?? "RDKit rejected it";
+    throw new RpcFailure(CHEMISTRY_ERROR, `Structure is not chemically valid: ${detail}`, { code: "SANITIZE_FAILED", detail });
   }
   return parsed.mol;
 }
@@ -457,7 +458,7 @@ export function embedMolecule(mol: RDMol, options: { name?: string; noImplicit?:
 function failure(errors: string[], what: string): RpcFailure {
   const chemistry = errors.some((e) => /valence|kekulize|aromatic/i.test(e));
   return chemistry
-    ? new RpcFailure(CHEMISTRY_ERROR, `${what} record is not chemically valid: ${errors.at(-1)}`, { code: "SANITIZE_FAILED" })
+    ? new RpcFailure(CHEMISTRY_ERROR, `${what} record is not chemically valid: ${errors.at(-1)}`, { code: "SANITIZE_FAILED", detail: errors.at(-1) ?? "" })
     : new RpcFailure(CHEMISTRY_ERROR, `Could not parse ${what}`, { code: "PARSE_FAILED", format: what.toLowerCase() });
 }
 
@@ -478,7 +479,7 @@ export function singleLine(text: string): string {
   return flat.startsWith("$$$$") ? `_${flat}` : flat;
 }
 
-const LITE_ONLY_FORMATS = new Set(["xyz", "pdb", "inchi"]);
+const DESKTOP_ONLY_FORMATS = new Set(["xyz", "pdb", "inchi"]);
 
 /** Most molecules read from one file or text, as on the desktop (security review F-13). */
 export const MAX_RECORDS = 10_000;
@@ -493,7 +494,7 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
   const embed = options.embed3d ?? true;
   const name = options.name ?? "";
   if (!text.trim()) throw new RpcFailure(CHEMISTRY_ERROR, "No input data", { code: "EMPTY_INPUT" });
-  if (LITE_ONLY_FORMATS.has(fmt)) {
+  if (DESKTOP_ONLY_FORMATS.has(fmt)) {
     throw new RpcFailure(CHEMISTRY_ERROR, `Opening ${fmt.toUpperCase()} files needs the MoleculeForge desktop app`, { code: "DESKTOP_ONLY", feature: "formats", format: fmt });
   }
   const out: Molecule[] = [];
@@ -519,7 +520,7 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
       out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, smilesBracketAtoms(smiles!))));
     }
   } else {
-    throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported input format ${fmt}`, { code: "UNSUPPORTED_FORMAT" });
+    throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported input format ${fmt}`, { code: "UNSUPPORTED_FORMAT", format: fmt });
   }
   return out;
 }
@@ -584,7 +585,7 @@ export function write(fmt: string, molecules: Molecule[]): string {
       .join("");
   }
   if (fmt === "pdb") return molecules.map(pdbBlock).join("");
-  throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported output format ${fmt}`, { code: "UNSUPPORTED_FORMAT" });
+  throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported output format ${fmt}`, { code: "UNSUPPORTED_FORMAT", format: fmt });
 }
 
 export { isThreeD, isWedgeSketch };

@@ -1,7 +1,8 @@
 """One quantum-chemistry job, run in a spawned process (engine.py starts it and relays its messages).
 
 Messages put on the channel: ("progress", percent, text), ("log", text), ("frame", {...}),
-("result", {...}) or ("error", message, kind[, traceback]).
+("result", {...}) or ("error", message, kind, data): data holds the error's code and parameters
+(errors.py) and, for an unexpected failure, the traceback.
 """
 
 from __future__ import annotations
@@ -19,12 +20,12 @@ import numpy as np
 
 from ..progress import Param, ProgressCode, say
 from . import analysis, dispersion, excited, gaussian_basis, nmr, optimize, vib
+from .errors import QcError
 from .notes import SCHEME_NAMES, Notes
 from .scf import (
     BOHR,
     HARTREE_EV,
     Energies,
-    QcError,
     Settings,
     build_mol,
     correlated,
@@ -71,7 +72,7 @@ class Job:
         self.rep = rep
         self.symbols = [str(s) for s in payload["symbols"]]
         if not self.symbols:
-            raise QcError("the molecule has no atoms")
+            raise QcError("QC_NO_ATOMS")
         coords = np.asarray(payload["coordinates"], dtype=float).reshape(len(self.symbols), 3)
         self.s = Settings.from_payload(payload["settings"])
         task = payload.get("task") or {}
@@ -103,30 +104,28 @@ class Job:
     def _validate(self) -> None:
         m, s = self.s.method, self.s
         if self.kind not in ("energy", "opt", "ts", "irc", "scan"):
-            raise QcError(f"unknown job type {self.kind!r}")
+            raise QcError("QC_UNKNOWN_JOB", job=str(self.kind))
         if self.disp is not None and not dispersion.supported(self.z, self.disp.kind):
-            raise QcError(f"{dispersion.describe(self.disp)} has no parameters for one of these elements")
+            raise QcError("QC_DISPERSION_ELEMENTS", dispersion=dispersion.describe(self.disp))
         needs_gradient = self.kind != "energy" or self.freq
         if needs_gradient and m.mp2_fraction:
-            raise QcError(f"{m.keyword} has no analytic gradient here: optimise and compute frequencies with a hybrid "
-                          f"functional such as B3LYP-D3BJ, then run {m.keyword} as a single point")
+            raise QcError("QC_NO_GRADIENT", method=m.keyword)
         if self.nmr:
             if not m.nmr:
-                raise QcError(f"GIAO NMR is available for Hartree–Fock and LDA, GGA and hybrid functionals, not {m.keyword}")
+                raise QcError("QC_NMR_METHOD", method=m.keyword)
             if s.unrestricted or s.open_shell or s.reference == "restricted-open":
-                raise QcError("GIAO NMR needs a closed-shell molecule (multiplicity 1, restricted reference)")
+                raise QcError("QC_NMR_OPEN_SHELL")
             if s.solvent_model != "none":
-                raise QcError("GIAO NMR is computed in the gas phase here; turn the solvent model off")
+                raise QcError("QC_NMR_SOLVENT")
         if self.td:
             if m.family == "wavefunction" and m.keyword != "HF":
-                raise QcError("excited states come from TD-DFT or TD-HF: choose Hartree–Fock or a functional")
+                raise QcError("QC_EXCITED_METHOD")
             if m.mp2_fraction:
-                raise QcError("excited states with double hybrids are not available; use a hybrid such as CAM-B3LYP")
+                raise QcError("QC_EXCITED_DOUBLE_HYBRID")
         if self.kind == "scan" and not self.scan:
-            raise QcError("a scan needs a coordinate, a start, an end and a number of steps")
+            raise QcError("QC_SCAN_INCOMPLETE")
         if needs_gradient and m.family == "wavefunction" and m.keyword != "HF" and s.solvent_model != "none":
-            raise QcError(f"{m.keyword} gradients with a solvent model are not available; optimise in the gas phase "
-                          "or with a functional")
+            raise QcError("QC_SOLVENT_GRADIENT", method=m.keyword)
 
     # -- energies and gradients -----------------------------------------------------------------
     def _mol(self, coords_bohr: np.ndarray[Any, Any]) -> Any:
@@ -148,8 +147,7 @@ class Job:
         if grids is not None:
             self._grids = (np.array(coords_bohr, dtype=float), mf.grids)
         if not mf.converged:
-            raise QcError("the SCF did not converge at this geometry; check the charge and multiplicity, or try a "
-                          "different reference or a smaller basis set first")
+            raise QcError("QC_SCF_NOT_CONVERGED")
         if field is None:
             self.dm = mf.make_rdm1()
         return mf
@@ -352,8 +350,7 @@ class Job:
                             hessian=hessian, irc_direction=str(irc.get("direction", "both")),
                             irc_step=float(irc.get("stepSize", 0.1)), on_step=self._on_step("IRC", 2 * max_points, "ircStep"))
         if not path.coordinates:
-            raise QcError("the reaction path could not be followed from this structure; it should be a transition "
-                          "state (one imaginary frequency)")
+            raise QcError("QC_IRC_FAILED")
         m = vib.masses(self.symbols)
         xs = [c / BOHR for c in path.coordinates]
         ts_index = int(np.argmax(path.energies))
@@ -371,7 +368,7 @@ class Job:
         coordinate = scan.get("coordinate") or {}
         start, stop, steps = float(scan["start"]), float(scan["stop"]), int(scan["steps"])
         if steps < 1 or steps > 200:
-            raise QcError("a scan takes between 1 and 200 steps")
+            raise QcError("QC_SCAN_STEPS")
         values = [start + (stop - start) * i / steps for i in range(steps + 1)]
         coords = self.coords
         points = []
@@ -395,7 +392,7 @@ class Job:
                            "coordinates": (coords * BOHR).round(6).tolist()})
             self.rep.log(f"scan point {i + 1}/{len(values)}: {value:.4f} -> E = {energy:.10f}")
         if not points:
-            raise QcError("no point of the scan could be computed; check the structure and the coordinate's range")
+            raise QcError("QC_SCAN_FAILED")
         out["scan"] = {"coordinate": coordinate, "points": points}
         # Like Gaussian's checkpoint after a scan, the result's structure is the last point's.
         out["coordinates"] = points[-1]["coordinates"]
@@ -649,9 +646,16 @@ def volume_main(payload: dict[str, Any], channel: Any) -> None:  # pragma: no co
         grid["range"] = [float(values.min()), float(values.max())]
         channel.put(("result", grid))
     except (ValueError, IndexError, KeyError) as exc:
-        channel.put(("error", f"cannot compute this grid: {exc}", "input"))
+        _fail(channel, "input", QcError("QC_GRID_FAILED", reason=str(exc)))
     except Exception as exc:
-        channel.put(("error", f"{type(exc).__name__}: {exc}", "internal", traceback.format_exc()))
+        _fail(channel, "internal", QcError("QC_INTERNAL", reason=f"{type(exc).__name__}: {exc}"), traceback.format_exc())
+
+
+def _fail(channel: Any, kind: str, err: QcError, trace: str | None = None) -> None:
+    data = err.data()
+    if trace:
+        data["traceback"] = trace
+    channel.put(("error", str(err), kind, data))
 
 
 def main(payload: dict[str, Any], channel: Any) -> None:  # pragma: no cover - runs in a child process
@@ -666,10 +670,10 @@ def main(payload: dict[str, Any], channel: Any) -> None:  # pragma: no cover - r
         lib.num_threads(max(1, int(payload.get("threads", 1))))
         channel.put(("result", Job(payload, rep).run()))
     except QcError as exc:
-        channel.put(("error", str(exc), "input"))
+        _fail(channel, "input", exc)
     except NotImplementedError as exc:
-        channel.put(("error", str(exc) or "this combination is not available", "unsupported"))
+        _fail(channel, "unsupported", QcError("QC_UNSUPPORTED", reason=str(exc) or type(exc).__name__))
     except MemoryError:
-        channel.put(("error", "the calculation ran out of memory; use a smaller basis set or fewer atoms", "memory"))
+        _fail(channel, "memory", QcError("QC_OUT_OF_MEMORY"))
     except Exception as exc:
-        channel.put(("error", f"{type(exc).__name__}: {exc}", "internal", traceback.format_exc()))
+        _fail(channel, "internal", QcError("QC_INTERNAL", reason=f"{type(exc).__name__}: {exc}"), traceback.format_exc())

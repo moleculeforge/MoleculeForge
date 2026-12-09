@@ -111,7 +111,7 @@ def configure(params: AiConfigParams) -> dict[str, Any]:
         elif params.modelPath:
             candidate = Path(params.modelPath).expanduser().resolve()
             if not candidate.is_file() or not _is_gguf(candidate):
-                raise RpcError(ENGINE_UNAVAILABLE, "Model must be an existing GGUF file", {"path": str(candidate)})
+                raise RpcError(ENGINE_UNAVAILABLE, "Model must be an existing GGUF file", {"code": "AI_MODEL_FILE", "path": str(candidate)})
             RUNTIME.model_path = candidate
             _choice_file().parent.mkdir(parents=True, exist_ok=True)
             _choice_file().write_text(json.dumps({"path": str(candidate)}), encoding="utf-8")
@@ -188,7 +188,8 @@ def _start_locked() -> None:
     exe = paths.executable("llama", "llama-server")
     model = selected_model()
     if exe is None or model is None or not model.exists():
-        raise RpcError(ENGINE_UNAVAILABLE, "The local language model is not installed", {"engine": "llama", "model": str(model)})
+        raise RpcError(ENGINE_UNAVAILABLE, "The local language model is not installed",
+                       {"code": "AI_MODEL_MISSING", "engine": "llama", "model": str(model)})
     _discard_key_file()
     RUNTIME.port = 0
     RUNTIME.token = secrets.token_urlsafe(24)
@@ -229,7 +230,8 @@ def _wait_until_ready(ctx: JobContext | None, timeout: float) -> None:
         if proc is None or proc.poll() is not None:
             with _LOCK:
                 _discard_key_file()
-            raise RpcError(ENGINE_UNAVAILABLE, "The local model runtime exited during start-up", {"log": _log_text()[-1500:]})
+            raise RpcError(ENGINE_UNAVAILABLE, "The local model runtime exited during start-up",
+                           {"code": "AI_START_FAILED", "log": _log_text()[-1500:]})
         if not RUNTIME.port:
             RUNTIME.port = listening_port(_log_text())
         if RUNTIME.port:
@@ -242,7 +244,7 @@ def _wait_until_ready(ctx: JobContext | None, timeout: float) -> None:
             except OSError:
                 pass
         time.sleep(0.4)
-    raise RpcError(ENGINE_UNAVAILABLE, "The local model did not become ready in time", {"timeoutSeconds": timeout})
+    raise RpcError(ENGINE_UNAVAILABLE, "The local model did not become ready in time", {"code": "AI_START_TIMEOUT", "timeoutSeconds": timeout})
 
 
 def _request(method: str, path: str, body: dict[str, Any] | None, timeout: float = 600.0) -> tuple[int, bytes]:
@@ -292,7 +294,8 @@ def stream_chat(
                      headers={"Authorization": f"Bearer {RUNTIME.token}", "Content-Type": "application/json"})
         resp = conn.getresponse()
         if resp.status != 200:
-            raise RpcError(ENGINE_UNAVAILABLE, f"Local model request failed ({resp.status})", {"body": resp.read()[:800].decode(errors="replace")})
+            raise RpcError(ENGINE_UNAVAILABLE, f"Local model request failed ({resp.status})",
+                           {"code": "AI_REQUEST_FAILED", "status": resp.status, "body": resp.read()[:800].decode(errors="replace")})
         for event in _sse(resp):
             ctx.check()
             if event == "[DONE]":

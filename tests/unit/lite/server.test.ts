@@ -300,22 +300,24 @@ describe("lite server: untrusted files (security review F-12, F-13)", () => {
   it("refuses malformed or oversized entries and stores nothing", async () => {
     const before = await userCount();
     const good = await uncommonAlcohol();
-    const cases: [string, string][] = [
-      ["not JSON", "{molecules: ["],
-      ["no list", JSON.stringify({ molecules: 5 })],
-      ["oversized name", JSON.stringify([{ ...good, name: "x".repeat(300) }])],
-      ["bad element", JSON.stringify([{ ...good, atoms: good.atoms.map((a, i) => (i === 0 ? { ...a, el: "<b>" } : a)) }])],
-      ["bad charge", JSON.stringify([{ ...good, atoms: good.atoms.map((a, i) => (i === 0 ? { ...a, charge: 99 } : a)) }])],
-      ["atoms not a list", JSON.stringify([{ ...good, atoms: { length: 3 } }])],
-      ["missing id", JSON.stringify([{ ...good, id: "" }])],
-      ["second entry invalid", JSON.stringify([good, { ...good, bonds: [{ a: 0, b: 1, order: "quadruple", stereo: "none" }] }])],
-      ["bond to a missing atom", JSON.stringify([good, { ...good, bonds: [{ a: 0, b: 9999, order: "single", stereo: "none" }] }])],
-      ["bond from an atom to itself", JSON.stringify([{ ...good, bonds: [{ a: 1, b: 1, order: "single", stereo: "none" }] }])],
-      ["prototype keys", '[{"__proto__": {"id": "x"}, "constructor": {"prototype": {"polluted": true}}}]'],
+    // Each failure says what is wrong (and for a molecule, which one) with a code the interface translates.
+    const cases: [string, string, Record<string, unknown>][] = [
+      ["not JSON", "{molecules: [", { code: "IMPORT_NOT_JSON" }],
+      ["no list", JSON.stringify({ molecules: 5 }), { code: "IMPORT_NO_MOLECULES" }],
+      ["oversized name", JSON.stringify([{ ...good, name: "x".repeat(300) }]), { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
+      ["bad element", JSON.stringify([{ ...good, atoms: good.atoms.map((a, i) => (i === 0 ? { ...a, el: "<b>" } : a)) }]), { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
+      ["bad charge", JSON.stringify([{ ...good, atoms: good.atoms.map((a, i) => (i === 0 ? { ...a, charge: 99 } : a)) }]), { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
+      ["atoms not a list", JSON.stringify([{ ...good, atoms: { length: 3 } }]), { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
+      ["missing id", JSON.stringify([{ ...good, id: "" }]), { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
+      ["second entry invalid", JSON.stringify([good, { ...good, bonds: [{ a: 0, b: 1, order: "quadruple", stereo: "none" }] }]), { code: "IMPORT_INVALID_MOLECULE", position: 2 }],
+      ["bond to a missing atom", JSON.stringify([good, { ...good, bonds: [{ a: 0, b: 9999, order: "single", stereo: "none" }] }]), { code: "IMPORT_INVALID_MOLECULE", position: 2 }],
+      ["bond from an atom to itself", JSON.stringify([{ ...good, bonds: [{ a: 1, b: 1, order: "single", stereo: "none" }] }]), { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
+      ["prototype keys", '[{"__proto__": {"id": "x"}, "constructor": {"prototype": {"polluted": true}}}]', { code: "IMPORT_INVALID_MOLECULE", position: 1 }],
     ];
-    for (const [label, data] of cases) {
+    for (const [label, data, expected] of cases) {
       const result = await call("library.import", { format: "json", data });
-      expect(result.error?.data?.["code"], label).toBe("INVALID_IMPORT");
+      expect(result.error?.data, label).toMatchObject(expected);
+      if (expected["code"] === "IMPORT_INVALID_MOLECULE") expect(typeof result.error?.data?.["detail"], label).toBe("string");
     }
     expect(await userCount()).toBe(before);
     expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
@@ -323,7 +325,7 @@ describe("lite server: untrusted files (security review F-12, F-13)", () => {
 
   it("refuses files with more molecules than the limit", async () => {
     const many = await call("library.import", { format: "json", data: JSON.stringify(Array.from({ length: 10_001 }, () => ({}))) });
-    expect(many.error?.data).toMatchObject({ code: "INVALID_IMPORT", limit: 10_000 });
+    expect(many.error?.data).toMatchObject({ code: "TOO_MANY_RECORDS", format: "json", limit: 10_000 });
     const smiles = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: Array.from({ length: 10_001 }, () => "C").join("\n") });
     expect(smiles.error?.data).toMatchObject({ code: "TOO_MANY_RECORDS", limit: 10_000 });
     const sdfRecord = "methane\n  test\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\nM  END\n$$$$\n";
@@ -367,6 +369,6 @@ describe("lite: exported files keep their structure (security review F-26)", () 
     expect(name.startsWith("harmless INJECTED")).toBe(true);
     await call("library.delete", { id: ids[0] });
     const badId = await call("library.import", { format: "json", data: JSON.stringify([{ ...molecule, id: "user-1\n$$$$" }]) });
-    expect(badId.error?.data?.["code"]).toBe("INVALID_IMPORT");
+    expect(badId.error?.data).toMatchObject({ code: "IMPORT_INVALID_MOLECULE", position: 1 });
   });
 });

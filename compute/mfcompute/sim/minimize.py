@@ -39,7 +39,8 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
     converged = False
     if method in ("GFN2-xTB", "GFN-FF"):
         if not xtb.available():
-            raise RpcError(ENGINE_UNAVAILABLE, "xtb is not available on this platform", {"engine": "xtb"})
+            raise RpcError(ENGINE_UNAVAILABLE, "xtb is not available on this platform",
+                           {"code": "ENGINE_NOT_BUNDLED", "engine": "xtb", "program": "GFN2-xTB"})
         res = xtb.run(mol, ctx, task="opt", gfn="ff" if method == "GFN-FF" else "2", opt_level="normal", stage="minimize")
         if res.coordinates:
             conf = mol.GetConformer()

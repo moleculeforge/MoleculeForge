@@ -8,8 +8,9 @@ runs the chemistry and simulation work.
 ```
 ┌────────────────────────── MoleculeForge (Tauri 2, Rust) ─────────────────────────────┐
 │  Web view: React 18 + TypeScript UI                                                  │
-│    design system · 2D sketcher · Three.js viewer · periodic table · library ·        │
-│    simulation dashboard · assistant · i18n (ICU, en/th)                              │
+│    design system · 3D builder · 2D sketcher · Three.js viewer · periodic table ·     │
+│    library · simulation dashboard · Quantum workspace · manual · assistant ·         │
+│    i18n (ICU, 12 languages)                                                          │
 │        │ invoke("rpc_send")  ▲ event "sidecar://message"     (Tauri IPC, no sockets) │
 │  Rust shell: method allowlist + shape/size checks · native open/save dialogs ·       │
 │        │ stdin  ▲ stdout     (newline-delimited JSON-RPC 2.0)                         │
@@ -65,6 +66,19 @@ runs the chemistry and simulation work.
   `check-i18n.mjs` fails if the two engines word a shared code differently, if a code is never
   sent or has no translation, or if a translation uses a parameter its code does not send.
   `tests/unit/compute/test_progress.py` checks the parameters at every Python call site.
+* **Error codes.** An error meant for a person carries, beside its English `message` (kept for logs
+  and the assistant), a code and that code's parameters in its `data`, such as
+  `{"code": "QC_ATOMS_OVERLAP", "first": 2, "second": 3, "distance": 0.06}`. Quantum-chemistry errors
+  come from the table in `mfcompute/qc/errors.py` (`QcError(code, **params)`, or
+  `failure(rpc_code, code, data, **params)` for a JSON-RPC error), and the quantum worker relays them
+  across the process boundary with its `engine` and `category`. Any other error writes its code as
+  the first key of its data, in Python and in the web edition's engine alike. The UI shows the
+  catalogue's `error.code.<CODE>` with the data's strings and finite numbers as parameters, leaving
+  out names i18next reads as options (`ui/src/lib/errors.ts`). An unknown code, a missing parameter
+  or a message that cannot be formatted shows the English text instead. `check-i18n.mjs` fails if a
+  raised code has no translation, if a translation uses a parameter that some place raising its
+  code does not send, if a parameter name is one the UI leaves out, or if a translation belongs to
+  no code; `tests/unit/compute/test_qc_errors.py` checks each quantum raise against its template.
 * **UI client.** `ui/src/ipc/client.ts` sends requests, validates every response with zod, supports
   per-call timeouts, and becomes ready either on the sidecar's `ready` notification or on the first
   successful `system.ping`. `ui/src/ipc/api.ts` is the typed method surface.

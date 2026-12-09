@@ -9,6 +9,7 @@ legitimate use still works.
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 import time
@@ -20,7 +21,7 @@ import pytest
 from mfcompute import paths
 from mfcompute.ai import llm
 from mfcompute.chem import convert
-from mfcompute.rpc import RpcError
+from mfcompute.rpc import INVALID_PARAMS, RpcError
 
 POSIX = os.name == "posix"
 
@@ -114,23 +115,55 @@ def test_files_within_the_limit_are_read() -> None:
     assert len(convert.parse("sdf", record * 3, embed3d=False)) == 3
 
 
+def test_library_files_are_checked_before_anything_is_stored() -> None:
+    """A library JSON file is refused whole, with the reason as a code (as the web edition does), before
+    any of its molecules is saved: not as an internal error, and never half-imported."""
+    from mfcompute.data import library
+
+    good = convert.parse("smiles", "CCO", embed3d=False)[0].model_dump(mode="json")
+    cases: list[tuple[str, dict[str, object]]] = [
+        ("{molecules: [", {"code": "IMPORT_NOT_JSON"}),
+        ("[" * 100_000 + "]" * 100_000, {"code": "IMPORT_NOT_JSON"}),
+        (json.dumps({"molecules": 5}), {"code": "IMPORT_NO_MOLECULES"}),
+        (json.dumps(["not a molecule"]), {"code": "IMPORT_INVALID_MOLECULE", "position": 1}),
+        (json.dumps([good, {**good, "bonds": [{"a": 0, "b": 99}]}]), {"code": "IMPORT_INVALID_MOLECULE", "position": 2}),
+        (json.dumps([{**good, "bonds": [{"a": 1, "b": 1}]}]), {"code": "IMPORT_INVALID_MOLECULE", "position": 1}),
+        (json.dumps([{**good, "name": "x" * 300}]), {"code": "IMPORT_INVALID_MOLECULE", "position": 1}),
+    ]
+    for data, expected in cases:
+        with pytest.raises(RpcError) as err:
+            library.imported_molecules(data)
+        assert err.value.code == INVALID_PARAMS
+        assert expected.items() <= err.value.data.items(), data[:40]
+        if expected["code"] == "IMPORT_INVALID_MOLECULE":
+            assert isinstance(err.value.data["detail"], str) and err.value.data["detail"]
+    with pytest.raises(RpcError) as many:
+        library.imported_molecules(json.dumps([{}] * (convert.MAX_RECORDS + 1)))
+    assert many.value.data == {"code": "TOO_MANY_RECORDS", "format": "json", "limit": convert.MAX_RECORDS}
+    exported = json.dumps({"molecules": [{"molecule": good}]})
+    assert [m.id for m in library.imported_molecules(exported)] == [good["id"]]
+
+
 def test_gaussian_export_refuses_what_a_run_refuses() -> None:
     """qc.exportInput takes the structures qc.run takes: at most QC_MAX_ATOMS atoms, and frozen or
     scanned coordinates only between atoms that exist (an export once skipped both checks)."""
     from pydantic import ValidationError
 
+    from mfcompute import handlers
     from mfcompute.models import QC_MAX_ATOMS, QcExportParams, QcRunParams
 
-    many = {"id": "many", "atoms": [{"i": i, "el": "He", "x": 3.0 * i, "y": 0.0, "z": 0.0}
-                                    for i in range(QC_MAX_ATOMS + 1)]}
+    # Flat and piled on one point as well: the size is checked first, before the overlap check compares every pair.
+    many = {"id": "many", "atoms": [{"i": i, "el": "He", "x": 0.0, "y": 0.0, "z": 0.0} for i in range(QC_MAX_ATOMS + 1)]}
     water = {"id": "water", "atoms": [{"i": 0, "el": "O", "x": 0.0, "y": 0.0, "z": 0.1173},
                                       {"i": 1, "el": "H", "x": 0.0, "y": 0.7572, "z": -0.4692},
                                       {"i": 2, "el": "H", "x": 0.0, "y": -0.7572, "z": -0.4692}]}
     frozen = {"type": "opt", "optimization": {"frozen": [{"type": "distance", "atoms": [1, 9]}]}}
     scan = {"type": "scan", "scan": {"coordinate": {"type": "angle", "atoms": [2, 1, 7]}, "start": 90, "stop": 120}}
     for model in (QcRunParams, QcExportParams):
-        with pytest.raises(ValidationError, match=f"at most {QC_MAX_ATOMS} atoms"):
-            model.model_validate({"molecule": many})
+        with pytest.raises(RpcError) as err:
+            handlers._qc_request(model.model_validate({"molecule": many}))
+        assert (err.value.code, err.value.data) == (INVALID_PARAMS, {"code": "QC_TOO_MANY_ATOMS", "limit": QC_MAX_ATOMS, "atomCount": QC_MAX_ATOMS + 1})
+        assert str(err.value) == f"quantum calculations take at most {QC_MAX_ATOMS} atoms; this structure has {QC_MAX_ATOMS + 1}"
         with pytest.raises(ValidationError, match="atom 9 does not exist"):
             model.model_validate({"molecule": water, "task": frozen})
         with pytest.raises(ValidationError, match="atom 7 does not exist"):
@@ -159,8 +192,11 @@ def test_output_files_cannot_run_code(tmp_path: Path) -> None:
     from mfcompute.qc import gaussian_io
 
     marker = tmp_path / "ran"
-    with pytest.raises(ValueError, match="does not read Psi3 files"):
+    from mfcompute.qc.errors import QcError
+
+    with pytest.raises(QcError, match="does not read Psi3 files") as err:
         gaussian_io.read_output(_crafted_psi3_output(marker), "crafted.out")
+    assert err.value.data() == {"code": "QC_IMPORT_PROGRAM", "program": "Psi3"}
     assert not marker.exists()
 
 

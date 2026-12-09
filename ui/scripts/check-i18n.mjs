@@ -300,6 +300,122 @@ for (const s of stagesIn(["ai/assistant.py"])) requireKey("common", `assistant.s
   }
 }
 
+// Error codes: every coded error an engine raises has a translation, error.code.<CODE>, using only
+// the parameters sent with it, and every translation belongs to a code an engine raises. Quantum
+// errors are listed with their English templates in qc/errors.py (tests/unit/compute/test_qc_errors.py
+// checks each is raised with exactly its template's parameters); any other coded error is a literal
+// whose first key is its code ({"code": "X", ...} in compute/mfcompute, { code: "X", ... } in the Lite
+// engine), and is sent with the keys of that literal. Each place a code is raised must send every
+// parameter its English message uses. src/lib/errors.ts shows them.
+{
+  // DESKTOP_ONLY is shown with lite.error.<feature>; NO_MOLECULE answers the assistant's model, not a person.
+  const UNTRANSLATED = new Set(["DESKTOP_ONLY", "NO_MOLECULE"]);
+  // Every place a code is raised, with the parameters sent there (null: they could not be read).
+  const sites = new Map();
+  const send = (code, names, origin) => {
+    if (!sites.has(code)) sites.set(code, []);
+    sites.get(code).push({ names: names === null ? null : new Set(names), origin });
+  };
+  const qcErrors = py("qc/errors.py");
+  const header = "TEXT: dict[QcErrorCode, str] = {";
+  const start = qcErrors.indexOf(header);
+  const body = start < 0 ? "" : qcErrors.slice(start + header.length, qcErrors.indexOf("\n}", start));
+  const entries = [...body.matchAll(/^\s+"(QC_[A-Z0-9_]+)": "((?:[^"\\]|\\.)*)",?$/gm)];
+  if (!entries.length) fail(`qc/errors.py: error table "${header}" not found (check-i18n.mjs needs updating)`);
+  for (const [, code, template] of entries) send(code, placeholders(template), "qc/errors.py");
+
+  // The literal from its opening brace: its top-level keys (a shorthand property counts as its key).
+  const literalKeys = (src, open, file) => {
+    const parts = [];
+    let depth = 0;
+    let quote = null;
+    let part = "";
+    for (let i = open + 1; i < src.length; i++) {
+      const c = src[i];
+      if (quote) {
+        part += c;
+        if (c === "\\") part += src[++i];
+        else if (c === quote) quote = null;
+        continue;
+      }
+      if (c === '"' || c === "'" || c === "`") quote = c;
+      else if ("([{".includes(c)) depth++;
+      else if (")]}".includes(c)) {
+        if (depth === 0) {
+          parts.push(part);
+          return parts.map((s) => s.trim()).filter(Boolean).map((s) => s.match(/^"?([A-Za-z_]\w*)"?\s*(?::|$)/)?.[1] ?? `?${s}`);
+        }
+        depth--;
+      } else if (c === "," && depth === 0) {
+        parts.push(part);
+        part = "";
+        continue;
+      }
+      part += c;
+    }
+    fail(`${file}: unterminated error data literal`);
+    return [];
+  };
+  const files = (dir, ext) => {
+    const out = [];
+    const walk = (d) => {
+      for (const name of readdirSync(d)) {
+        const p = join(d, name);
+        if (statSync(p).isDirectory()) {
+          if (name !== "__pycache__" && name !== "node_modules") walk(p);
+        } else if (name.endsWith(ext)) out.push(p);
+      }
+    };
+    walk(dir);
+    return out;
+  };
+  const scans = [
+    [files(join(repo, "compute/mfcompute"), ".py"), /"code": "([A-Z][A-Z0-9_]*)"/g],
+    [files(join(ui, "src/lite"), ".ts"), /\bcode: "([A-Z][A-Z0-9_]*)"/g],
+  ];
+  for (const [paths, pattern] of scans) {
+    for (const path of paths) {
+      const src = readFileSync(path, "utf8");
+      const file = relative(repo, path);
+      for (const m of src.matchAll(pattern)) {
+        const code = m[1];
+        if (UNTRANSLATED.has(code)) continue;
+        let open = m.index - 1;
+        while (open >= 0 && /\s/.test(src[open])) open--;
+        const line = src.slice(0, m.index).split("\n").length;
+        if (src[open] !== "{") {
+          fail(`${file}:${line}: put "code" first in the data of error ${code}`);
+          send(code, null, `${file}:${line}`);
+          continue;
+        }
+        const keys = literalKeys(src, open, `${file}:${line}`);
+        const odd = keys.filter((k) => k.startsWith("?"));
+        if (odd.length) fail(`${file}:${line}: cannot read the keys of error ${code}'s data: ${odd.join(" ")}`);
+        send(code, keys.filter((k) => k !== "code" && !k.startsWith("?")), `${file}:${line}`);
+      }
+    }
+  }
+  // src/lib/errors.ts passes a message only parameters with names like PARAM that are not i18next options.
+  const errorsTs = readFileSync(join(ui, "src/lib/errors.ts"), "utf8");
+  const paramSource = errorsTs.match(/^const PARAM = \/(.+)\/;$/m)?.[1];
+  const optionList = errorsTs.match(/^const I18NEXT_OPTIONS = new Set\(\[([^\]]*)\]\);$/m)?.[1];
+  if (!paramSource || !optionList) fail("src/lib/errors.ts: PARAM or I18NEXT_OPTIONS not found (check-i18n.mjs needs updating)");
+  const paramName = new RegExp(paramSource ?? "^$");
+  const options = new Set([...(optionList ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+  for (const [code, raised] of sites) {
+    const key = `error.code.${code}`;
+    requireKey("common", key, `error raised at ${raised[0].origin}`);
+    if (!has("common", key)) continue;
+    for (const name of argNames(catalog.en.common[key], key)) {
+      if (!paramName.test(name) || options.has(name)) fail(`common:${key} uses {${name}}, a name src/lib/errors.ts does not pass to messages; rename it`);
+      for (const { names, origin } of raised) if (names !== null && !names.has(name)) fail(`common:${key} uses {${name}}, which ${origin} does not send`);
+    }
+  }
+  for (const key of Object.keys(catalog.en.common).filter((k) => k.startsWith("error.code."))) {
+    if (!sites.has(key.slice("error.code.".length))) fail(`common:${key} is an error no engine raises`);
+  }
+}
+
 // Progress details: every code either engine sends (compute/mfcompute/progress.py, the Lite engine's
 // src/lite/engine/progress.ts) has a translation using only the parameters its English template is
 // sent with; a code both engines know has the same template in both; each code appears in its

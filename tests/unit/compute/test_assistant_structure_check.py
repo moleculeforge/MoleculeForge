@@ -76,7 +76,7 @@ def test_an_answer_about_the_open_molecule_from_another_structure_goes_back_once
     assert script.choices == ["auto", "auto", "required", "auto"]  # "this molecule": the open molecule must be computed
     check = script.sent[2][-1]
     assert check["role"] == "user"
-    for part in ("'ethanol' (C2H6O, SMILES CCO)", "a different structure: CC (C2H6)", "call descriptors again without the smiles argument"):
+    for part in ('"ethanol" (C2H6O, SMILES CCO)', "a different structure: CC (C2H6)", "call descriptors again without the smiles argument"):
         assert part in check["content"], check["content"]
     assert script.sent[2][-2] == {"role": "assistant", "content": DRY_RUN_ANSWER}
     assert "ai.reset" in script.events  # the streamed draft is withdrawn

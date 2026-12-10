@@ -149,6 +149,45 @@
         "IBMPlexSans-SemiBold.ttf": "package/fonts/complete/woff/IBMPlexSans-SemiBold.woff"
       },
       "licenseFile": "package/LICENSE.txt"
+    },
+    {
+      "name": "IBM Plex Sans JP",
+      "version": "3.0.0",
+      "license": "OFL-1.1",
+      "homepage": "https://github.com/IBM/plex",
+      "tarball": "https://registry.npmjs.org/@ibm/plex-sans-jp/-/plex-sans-jp-3.0.0.tgz",
+      "sha256": "051484321fcffecc69c3d608b739c5fe0f558b0fd1de7958d96ca360d161de7f",
+      "files": {
+        "IBMPlexSansJP-Regular.ttf": "package/fonts/complete/woff/hinted/IBMPlexSansJP-Regular.woff",
+        "IBMPlexSansJP-SemiBold.ttf": "package/fonts/complete/woff/hinted/IBMPlexSansJP-SemiBold.woff"
+      },
+      "licenseFile": "package/LICENSE.txt"
+    },
+    {
+      "name": "IBM Plex Sans KR",
+      "version": "1.1.0",
+      "license": "OFL-1.1",
+      "homepage": "https://github.com/IBM/plex",
+      "tarball": "https://registry.npmjs.org/@ibm/plex-sans-kr/-/plex-sans-kr-1.1.0.tgz",
+      "sha256": "d351afb104446fe1b877144a36f10b3c05ea675de187b573c35a73023c5f9ae5",
+      "files": {
+        "IBMPlexSansKR-Regular.ttf": "package/fonts/complete/woff/hinted/IBMPlexSansKR-Regular.woff",
+        "IBMPlexSansKR-SemiBold.ttf": "package/fonts/complete/woff/hinted/IBMPlexSansKR-SemiBold.woff"
+      },
+      "licenseFile": "package/LICENSE.txt"
+    },
+    {
+      "name": "IBM Plex Sans SC",
+      "version": "1.1.0",
+      "license": "OFL-1.1",
+      "homepage": "https://github.com/IBM/plex",
+      "tarball": "https://registry.npmjs.org/@ibm/plex-sans-sc/-/plex-sans-sc-1.1.0.tgz",
+      "sha256": "4805ae31af4b1dc68d80fd619de202b69cf1f18548a0c3a3e97286148a349131",
+      "files": {
+        "IBMPlexSansSC-Regular.ttf": "package/fonts/complete/woff/hinted/IBMPlexSansSC-Regular.woff",
+        "IBMPlexSansSC-SemiBold.ttf": "package/fonts/complete/woff/hinted/IBMPlexSansSC-SemiBold.woff"
+      },
+      "licenseFile": "package/LICENSE.txt"
     }
   ],
   "modelByPlatform": {

@@ -335,8 +335,10 @@ ones kept, such as nitơ, natri and sắt). Names of molecules, from the library
 are shown as written. Repair reports, on screen and exported, are written in your language too, as are
 the warnings and error messages of calculations and file imports; method names such as GFN2-xTB or
 MMFF94s stay as they are. The PDF repair report embeds its fonts
-for every language except Chinese, Japanese and Korean, which use the standard CJK fonts that PDF
-readers provide; if a reader shows empty boxes, export the report as Markdown instead.
+for every language, so it looks the same in any PDF reader. Chinese characters take the forms of the
+report's language: Chinese forms in Chinese reports, Japanese forms in Japanese and Korean reports,
+and Chinese forms in the other languages. Chinese and Japanese lines never begin with closing
+punctuation.
 
 The translations follow each language's grammar and typographic conventions, but have not yet been
 reviewed by native-speaking chemists; corrections are welcome. The chapters of this manual are in

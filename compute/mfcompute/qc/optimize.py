@@ -9,6 +9,7 @@ the analytic Hessian when the method has one (Gaussian's Opt=(TS,CalcFC)).
 
 from __future__ import annotations
 
+import logging
 import os
 import tempfile
 from collections.abc import Callable
@@ -84,6 +85,21 @@ def _engine(symbols: list[str], coords_bohr: np.ndarray[Any, Any], evaluate: Eva
     return Engine()
 
 
+def _restore_logging(root: logging.Logger, handlers: list[logging.Handler], level: int) -> None:
+    """Undo geomeTRIC's log configuration. Its logging.config.fileConfig replaces the root logger's handlers
+    with one on job.log in the run's temporary folder: that handler is closed here (Windows cannot delete an
+    open file, so the folder could not be removed and the calculation failed), and the handlers it replaced
+    are put back, so that later log records do not go to a deleted file."""
+    for handler in root.handlers[:]:
+        if handler not in handlers:
+            root.removeHandler(handler)
+            handler.close()
+    for handler in handlers:
+        if handler not in root.handlers:
+            root.addHandler(handler)
+    root.setLevel(level)
+
+
 def _criteria(convergence: str) -> dict[str, float]:
     max_f, rms_f, max_d, rms_d = catalog.OPT_CONVERGENCE[convergence]
     return {"convergence_gmax": max_f, "convergence_grms": rms_f, "convergence_dmax": max_d * BOHR,
@@ -105,6 +121,8 @@ def run(symbols: list[str], coords_bohr: np.ndarray[Any, Any], evaluate: Evaluat
 
     _patch_units()
     out = Path()
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
     with tempfile.TemporaryDirectory(prefix="mf-opt-") as tmp:
         log_ini = os.path.join(tmp, "log.ini")
         with open(log_ini, "w", encoding="utf-8") as fh:
@@ -139,6 +157,8 @@ def run(symbols: list[str], coords_bohr: np.ndarray[Any, Any], evaluate: Evaluat
             progress = None
         except RuntimeError as exc:
             raise QcError("QC_OPTIMISER_STOPPED", reason=str(exc)) from None
+        finally:
+            _restore_logging(root, handlers, level)
         try:
             with open(os.path.join(tmp, "job.log"), encoding="utf-8", errors="replace") as fh:
                 out.log = fh.read()

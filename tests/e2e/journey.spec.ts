@@ -8,7 +8,7 @@ import { waterBox } from "./structures";
 async function start(page: Page, theme: "light" | "dark" = "light", locale: "en" | "th" = "en"): Promise<void> {
   await page.addInitScript(([t, l]) => {
     try {
-      localStorage.setItem("moleculeforge.onboarding", "done");
+      localStorage.setItem("moleculeforge.onboarding", "done-3d");
       localStorage.setItem("moleculeforge.locale", l);
       localStorage.setItem("moleculeforge.theme", t);
       // These tests draw in the 2D sketch, so they start with it beside the 3D view.

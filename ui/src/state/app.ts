@@ -53,6 +53,10 @@ interface AppState {
   completeOnboarding: () => void;
 }
 
+/** What the first-run guide leaves in the preferences once finished or skipped. It names the guide: 1.0.x's
+ *  guide, for the 2D canvas, left "done", so whoever finished that one is shown the 3D builder's guide once. */
+export const ONBOARDING_DONE = "done-3d";
+
 const initialTheme = (): Theme => {
   const saved = readPreference("theme");
   if (saved === "light" || saved === "dark") return saved;
@@ -70,7 +74,7 @@ export const useApp = create<AppState>((set) => ({
   assistantOpen: false,
   paletteOpen: false,
   toasts: [],
-  onboardingDone: readPreference("onboarding") === "done",
+  onboardingDone: readPreference("onboarding") === ONBOARDING_DONE,
   manualTarget: null,
   setView: (view) => set({ view }),
   openManual: (doc, anchor) => set((s) => ({ view: "manual", manualTarget: { doc, anchor, nonce: (s.manualTarget?.nonce ?? 0) + 1 } })),
@@ -96,7 +100,7 @@ export const useApp = create<AppState>((set) => ({
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   completeOnboarding: () => {
-    writePreference("onboarding", "done");
+    writePreference("onboarding", ONBOARDING_DONE);
     set({ onboardingDone: true });
   },
 }));

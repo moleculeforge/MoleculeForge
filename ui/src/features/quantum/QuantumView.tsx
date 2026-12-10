@@ -251,7 +251,7 @@ export function QuantumView() {
           </p>
         </div>
         {missingH > 0 && (
-          <div className="rounded bg-warning/10 p-3 text-xs text-warning" data-testid="qc-missing-h">
+          <div className="rounded bg-warning-soft p-3 text-xs text-warning" data-testid="qc-missing-h">
             <p>{t("quantum.missingH", { count: missingH })}</p>
             <Button size="sm" variant="secondary" className="mt-2" loading={preparing} onClick={() => void prepare()} data-testid="qc-add-h">
               {t("quantum.addHydrogens")}

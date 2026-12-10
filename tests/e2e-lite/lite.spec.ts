@@ -251,5 +251,15 @@ for (const [theme, locale] of [["light", "en"], ["dark", "th"]] as const) {
     await expect(page.getByTestId("assistant-panel")).toHaveCSS("opacity", "1");
     await page.waitForTimeout(300);
     await scan("assistant");
+    await page.keyboard.press("Control+j");
+    // Again with a molecule, which enables the controls that need one (Repair and its shortcut, Run).
+    await page.keyboard.press("Control+1");
+    await page.getByTestId("template-benzene").click();
+    await expect(page.getByTestId("repair-button")).toBeEnabled();
+    for (const [shortcut, name] of [["Control+1", "build"], ["Control+4", "simulate"], ["Control+5", "quantum"]] as const) {
+      await page.keyboard.press(shortcut);
+      await page.waitForTimeout(800);
+      await scan(`${name} with a molecule`);
+    }
   });
 }

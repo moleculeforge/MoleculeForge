@@ -407,7 +407,7 @@ function Vibrations({ result, onAnimate }: { result: QcResult; onAnimate: (d: nu
   return (
     <div className="space-y-5">
       {vib.imaginary > 0 && (
-        <p className="rounded bg-warning/10 px-3 py-2 text-xs text-warning" data-testid="qc-imaginary">
+        <p className="rounded bg-warning-soft px-3 py-2 text-xs text-warning" data-testid="qc-imaginary">
           {result.jobType === "ts" && vib.imaginary === 1 ? t("quantum.oneImaginary") : t("quantum.imaginary", { count: vib.imaginary })}
         </p>
       )}

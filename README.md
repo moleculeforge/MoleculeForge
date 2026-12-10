@@ -62,7 +62,7 @@ one would be and links to the download. It works on phones (touch drawing, pinch
 |---|---|---|
 | Rust | ≥ 1.90 | desktop shell (Tauri 2) |
 | Node.js + pnpm | Node ≥ 20, pnpm ≥ 9 | UI |
-| Python + uv | Python 3.12 (uv installs it) | compute sidecar |
+| uv | ≥ 0.13.13 (it downloads Python 3.12.16) | compute sidecar |
 | CMake + a C++ compiler | CMake ≥ 3.24 | building `llama-server` |
 | Linux only | `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev spirv-headers` (+ Vulkan headers for GPU builds) | Tauri / llama.cpp |
 
@@ -72,8 +72,11 @@ one would be and links to the download. It works on phones (touch drawing, pinch
 pnpm install
 ```
 
+The sidecar runs on uv's own build of CPython (python-build-standalone) at the version the release
+pins, never on a Python the system has:
+
 ```bash
-(cd compute && uv sync --all-groups)
+(cd compute && uv sync --all-groups --managed-python --python 3.12.16)
 ```
 
 ```bash
@@ -89,6 +92,10 @@ python3 scripts/slim_engines.py --platform windows-x64
 ```bash
 (cd compute && uv run pyinstaller packaging/moleculeforge-compute.spec --noconfirm)
 ```
+
+The licence notices come after the freeze: besides the bundled packages and engines, they list the
+libraries built into the sidecar's Python interpreter that the frozen sidecar ships. The script
+stops if the virtualenv's interpreter is not uv's CPython 3.12.
 
 ```bash
 compute/.venv/bin/python scripts/collect_licenses.py

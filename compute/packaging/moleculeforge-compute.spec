@@ -21,8 +21,11 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_sub
 
 # pydantic's optional mypy plugins import mypy (installed for development), and RDKit's MolDb loaders
 # import SQLAlchemy (installed for the element-data scripts); the sidecar uses neither.
-EXCLUDED_MODULES = ["tkinter", "matplotlib", "IPython", "pytest", "PyQt5", "PySide6", "notebook", "mendeleev",
-                    "pandas", "mypy", "pydantic.mypy", "pydantic.v1.mypy", "sqlalchemy"]
+# Nothing imports the interpreter's Berkeley DB (dbm) or crypt modules; leaving them out, with
+# tkinter, keeps Tcl/Tk, Berkeley DB and libcrypt out of the installers, which scripts/collect_licenses.py
+# checks (it stops if the frozen sidecar holds one of their binaries).
+EXCLUDED_MODULES = ["tkinter", "dbm", "crypt", "matplotlib", "IPython", "pytest", "PyQt5", "PySide6", "notebook",
+                    "mendeleev", "pandas", "mypy", "pydantic.mypy", "pydantic.v1.mypy", "sqlalchemy"]
 if sys.platform == "win32":
     # zoneinfo brings the tzdata package (600 files) on Windows; the sidecar never uses time zones.
     EXCLUDED_MODULES.append("tzdata")

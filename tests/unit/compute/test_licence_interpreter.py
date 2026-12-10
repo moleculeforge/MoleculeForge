@@ -108,6 +108,18 @@ def test_a_left_out_binary_in_the_frozen_sidecar_stops_the_collection(tmp_path: 
         collect_licenses.shipped_binaries(collect_licenses.interpreter_binaries(home), frozen.parent)
 
 
+def test_a_sidecar_frozen_with_another_interpreter_stops_the_collection(tmp_path: Path) -> None:
+    # python.org's macOS framework calls its library Python, where python-build-standalone's is libpython3.12.dylib:
+    # matched by name, nothing of this interpreter would be listed, and nothing said.
+    for platform, library in (("macos-arm64", "Python"), ("linux-x64", "libpython3.so"), ("windows-x64", "python3.dll")):
+        home = install(platform, tmp_path)
+        frozen = tmp_path / f"frozen-{platform}" / "_internal"
+        frozen.mkdir(parents=True)
+        (frozen / library).write_bytes(b"")
+        with pytest.raises(SystemExit, match="carries no"):
+            collect_licenses.shipped_binaries(collect_licenses.interpreter_binaries(home), frozen.parent)
+
+
 def test_a_binary_no_rule_explains_stops_the_collection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(collect_licenses, "pbs_downloads", lambda tag: FIXTURE["downloads"])
     home = install("windows-x64", tmp_path)

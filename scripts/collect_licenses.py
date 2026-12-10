@@ -295,7 +295,7 @@ def copy_texts(entry: Entry, paths: list[Path]) -> None:
             dest = target / path.name
             if not dest.exists():
                 shutil.copyfile(path, dest)
-            entry.files.append(str(dest.relative_to(OUT)))
+            entry.files.append(dest.relative_to(OUT).as_posix())
 
 
 def runtime_distributions() -> list[metadata.Distribution]:
@@ -386,7 +386,7 @@ def vendored_entries(dists: list[metadata.Distribution]) -> list[Entry]:
             for url in rule.urls:
                 dest = target / text_name(url)
                 fetch(url, dest)
-                entry.files.append(str(dest.relative_to(OUT)))
+                entry.files.append(dest.relative_to(OUT).as_posix())
             if not rule.urls:  # the Microsoft runtime: conda-forge's vc14_runtime texts, in the Windows engines
                 entry.files += vc_runtime_texts(target)
             entries.append(entry)
@@ -408,7 +408,7 @@ def python_entries(dists: list[metadata.Distribution], cpython: Entry) -> list[E
             url = template.format(version=dist.version)
             dest = OUT / "python" / f"{safe(entry.name)}-{safe(entry.version)}" / url.rsplit("/", 1)[-1]
             fetch(url, dest)
-            entry.files.append(str(dest.relative_to(OUT)))
+            entry.files.append(dest.relative_to(OUT).as_posix())
             entry.license = "MIT AND LGPL-2.1 (CUDA/OpenCL platforms)" if dist.metadata["Name"].lower() == "openmm" else entry.license
         entries.append(entry)
     # The interpreter (interpreter_entries) and the PyInstaller bootloader are part of the frozen sidecar.
@@ -615,7 +615,7 @@ def vc_runtime_texts(target: Path) -> list[str]:
         dest = target / path.name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dest)
-        files.append(str(dest.relative_to(OUT)))
+        files.append(dest.relative_to(OUT).as_posix())
     return files
 
 
@@ -636,7 +636,7 @@ def builtin_texts(found: Found, target: Path) -> list[str]:
             dest = target / (member.rsplit("/", 1)[-1] if kind == "archive" else "source-headers.txt")
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(archive_member(archive, member) if kind == "archive" else source_headers(archive, member).encode())
-        files.append(str(dest.relative_to(OUT)))
+        files.append(dest.relative_to(OUT).as_posix())
     if not found.rule.texts:
         files = vc_runtime_texts(target)
     return files
@@ -653,7 +653,7 @@ def interpreter_entries(interp: Interpreter) -> tuple[Entry, list[Entry]]:
                                            home / "Lib" / "LICENSE.txt") if c.is_file()), home / "LICENSE.txt")])
     notes = OUT / "python" / f"CPython-{safe(version)}" / "license.rst"
     fetch(CPYTHON_TEXTS.format(version=version), notes)
-    cpython.files.append(str(notes.relative_to(OUT)))
+    cpython.files.append(notes.relative_to(OUT).as_posix())
     entries = []
     for found in interp.found:
         rule = found.rule
@@ -664,7 +664,7 @@ def interpreter_entries(interp: Interpreter) -> tuple[Entry, list[Entry]]:
         if found.version:
             entry.files = builtin_texts(found, OUT / "interpreter" / f"{safe(rule.name).strip('_')}-{safe(found.version)}")
         else:  # CPython's copy of a library that states no version: license.rst carries its text
-            entry.files.append(str(notes.relative_to(OUT)))
+            entry.files.append(notes.relative_to(OUT).as_posix())
         entries.append(entry)
     return cpython, entries
 
@@ -697,7 +697,7 @@ def npm_entries() -> list[Entry]:
             for url in NPM_EXTRA[name]:
                 dest = OUT / "npm" / f"{safe(name)}-{safe(version)}" / url.rsplit("/", 1)[1]
                 fetch(url.format(major=major, minor=minor, patch=patch), dest)
-                entry.files.append(str(dest.relative_to(OUT)))
+                entry.files.append(dest.relative_to(OUT).as_posix())
         entries.append(entry)
     return entries
 
@@ -830,7 +830,7 @@ def fetched_entries() -> list[Entry]:
         for url in urls:
             dest = target / url.rsplit("/", 1)[-1]
             fetch(url, dest)
-            entry.files.append(str(dest.relative_to(OUT)))
+            entry.files.append(dest.relative_to(OUT).as_posix())
         entries.append(entry)
     # Every conda package inside the conda-built engines, runtime libraries included, with the
     # licence files from its package metadata (fetch_engines.bundle_conda_licences puts them there).
@@ -850,7 +850,7 @@ def fetched_entries() -> list[Entry]:
                 dest = target / path.relative_to(texts)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, dest)
-                entry.files.append(str(dest.relative_to(OUT)))
+                entry.files.append(dest.relative_to(OUT).as_posix())
             entries.append(entry)
     # Windows: the Visual C++ runtime deployed next to llama-server (fetch_engines.copy_vc_runtime).
     # It is the same Microsoft redistributable that conda-forge ships as vc14_runtime, whose licence
@@ -867,7 +867,7 @@ def fetched_entries() -> list[Entry]:
             dest = target / path.name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, dest)
-            entry.files.append(str(dest.relative_to(OUT)))
+            entry.files.append(dest.relative_to(OUT).as_posix())
         entries.append(entry)
     lock = json.loads((ROOT / "scripts" / "engines.lock.json").read_text(encoding="utf-8"))
     for spec in lock["fonts"]:
@@ -887,7 +887,7 @@ def adapted_entries() -> list[Entry]:
         for url in urls:
             dest = target / url.rsplit("/", 1)[-1]
             fetch(url, dest)
-            entry.files.append(str(dest.relative_to(OUT)))
+            entry.files.append(dest.relative_to(OUT).as_posix())
         entries.append(entry)
     return entries
 
@@ -967,7 +967,7 @@ def main(argv: list[str] | None = None) -> int:
                 dest = OUT / "common" / f"{spdx}.txt"
                 try:
                     fetch(SPDX_TEXT.format(id=spdx), dest)
-                    e.files.append(str(dest.relative_to(OUT)))
+                    e.files.append(dest.relative_to(OUT).as_posix())
                 except OSError:
                     pass
     missing = 0

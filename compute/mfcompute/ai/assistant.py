@@ -6,6 +6,12 @@ Grounding guarantees (spec 7.10, X4):
   the user's own message. If any is unsupported, the draft is discarded (the UI is told to reset)
   and the model must call at least one tool before answering again; if numbers are still
   unsupported the answer is shown with confidence "low" and the unsupported values listed.
+* The structures the tools computed are compared with the open molecule. When the question or the
+  answer is about the open molecule but every tool computed another structure, given as SMILES (a
+  small model once computed ethane, "CC", while ethanol was open, and gave ethane's mass as
+  ethanol's), the draft is discarded and the model is told which structure it computed and how to
+  compute the open one; if the answer is still about structures other than the one computed, it is
+  shown with confidence "low".
 """
 
 from __future__ import annotations
@@ -14,13 +20,16 @@ import contextlib
 import json
 import re
 import time
+import unicodedata
 from typing import Any
 
 from ..jobs import JobContext
-from ..models import AiQueryParams
+from ..models import AiQueryParams, Molecule
 from . import knowledge, llm, policy, tools
 
-MAX_ROUNDS = 5
+#: Model turns per answer: tool rounds and drafts. Each of the two checks below can send a draft back
+#: once, for one more tool round and a new draft.
+MAX_ROUNDS = 7
 #: The language of each interface locale (ui/src/locales), named for the model in English and in itself.
 LANGUAGE = {
     "en": "English", "th": "Thai (ภาษาไทย)", "zh-Hans": "Simplified Chinese (简体中文)", "ja": "Japanese (日本語)",
@@ -98,7 +107,8 @@ def _molecule_context(params: AiQueryParams) -> str:
     if m is None or not m.atoms:
         return "No molecule is open in the editor."
     return (f"The molecule open in the editor: name '{m.name or 'untitled'}', formula {m.formula or 'unknown'}, "
-            f"SMILES {m.meta.smiles or 'unknown'}, {len(m.atoms)} atoms. Tools use it when no SMILES is given.")
+            f"SMILES {m.meta.smiles or 'unknown'}, {len(m.atoms)} atoms. Tools compute it when called without a "
+            "smiles argument; give a SMILES only for a different molecule.")
 
 
 def _numbers(text: str) -> list[str]:
@@ -201,24 +211,138 @@ def _summary(name: str, result: dict[str, Any]) -> str:
     return ", ".join(parts) if parts else name
 
 
-def _structure_blocks(molecule: Any) -> list[str]:
-    """InChIKey connectivity block of the open molecule, for the request policy (F-28)."""
+def _block(molecule: Molecule | None) -> str:
+    """InChIKey connectivity block of a structure: the same compound whatever its stereo, isotopes or
+    protonation, however its SMILES is written. "" when there is no structure or RDKit cannot read it."""
     if molecule is None or not molecule.atoms:
-        return []
+        return ""
     try:
         from ..chem import convert
 
-        block = convert.inchikey_block(convert.to_rdkit(molecule, sanitize=False))
+        return convert.inchikey_block(convert.to_rdkit(molecule, sanitize=False))
     except Exception:  # an unparseable drawing names no agent
-        return []
+        return ""
+
+
+def _structure_blocks(molecule: Molecule | None) -> list[str]:
+    """InChIKey connectivity block of the open molecule, for the request policy (F-28)."""
+    block = _block(molecule)
     return [block] if block else []
+
+
+# "This molecule" in each interface language: the open molecule, asked about without its name (the
+# assistant's input field reads "Ask about this molecule…"). Matched in the case-folded NFKC text with
+# its spaces collapsed; the Thai, Chinese and Japanese phrases with the spaces taken out, as those
+# languages may be written either way.
+_THIS_MOLECULE = re.compile(
+    r"\b(?:this|the open|the current) (?:molecule|compound|structure)"                     # en
+    r"|\b(?:esta|esa) (?:molécula|estructura)|\b(?:este|ese) compuesto"                     # es
+    r"|\b[dn]?(?:esta|essa) (?:molécula|estrutura)|\b[dn]?(?:este|esse) composto"           # pt-BR: desta, nesta
+    r"|\bcette (?:molécule|structure)|\bce composé"                                         # fr
+    r"|\bdies(?:e[mnrs]?)? (?:molekül|verbindung|struktur)"                                 # de
+    r"|\bэт(?:а|ой|ою|у|о|ого|ому|им|ом) (?:молекул|соединени|структур|веществ)"            # ru
+    r"|\b(?:phân tử|hợp chất|cấu trúc|chất) này\b"                                         # vi
+    r"|\b(?:molekul|senyawa|struktur|zat) ini\b"                                            # id
+    r"|(?<![가-힣])이 ?(?:분자|화합물|구조|물질)"                                               # ko: 이 as a word, not a particle
+)
+_THIS_MOLECULE_UNSPACED = re.compile(
+    r"โมเลกุลนี้|สารประกอบนี้|สารนี้|โครงสร้างนี้"                                                  # th
+    r"|(?:这个|这种|这一|这|此|该)(?:分子|化合物|结构)"                                             # zh-Hans
+    r"|この(?:分子|化合物|構造|物質)"                                                                # ja
+)
+# Scripts whose words are not set apart by spaces (or, in Korean, carry particles): a name written in
+# them is found anywhere in a text.
+_UNSPACED = re.compile(r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff]")
+
+
+def _normalised(text: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text)).casefold()
+
+
+def _refers_to(text: str, name: str, formula: str, *, question: bool = False) -> bool:
+    """Whether a text is about the open molecule: it gives its name (as a word; anywhere, for a name in
+    a script without spaces) or its formula (subscript digits read as digits), or, as a question, asks
+    about "this molecule"."""
+    norm = _normalised(text)
+    if question and (_THIS_MOLECULE.search(norm) or _THIS_MOLECULE_UNSPACED.search(norm.replace(" ", ""))):
+        return True
+    name = _normalised(name).strip()
+    if len(name) >= 3:
+        if _UNSPACED.search(name):
+            if name.replace(" ", "") in norm.replace(" ", ""):
+                return True
+        elif re.search(rf"(?<![^\W_]){re.escape(name)}(?![^\W_])", norm):
+            return True
+    return len(formula) >= 3 and re.search(
+        rf"(?<![A-Za-z0-9]){re.escape(formula)}(?![A-Za-z0-9])", unicodedata.normalize("NFKC", text)) is not None
+
+
+#: A tool run on a structure: the tool, the SMILES the model gave ("" for the open molecule), the structure.
+Computed = tuple[str, str, Molecule]
+
+
+def _structure_check(params: AiQueryParams, open_block: str, computed: list[Computed],
+                     answer: str) -> tuple[list[Computed], bool]:
+    """The tool runs that computed other structures in place of the open molecule, when the question or
+    the answer is about the open molecule, and whether the question is (else only the answer names it).
+    Nothing when no molecule is open, when no tool ran on a structure or one ran on the open molecule
+    (however its SMILES was written), or when only the answer names the open molecule and the user
+    wrote the SMILES that the tools computed."""
+    molecule = params.molecule
+    if molecule is None or not open_block or not computed:
+        return [], False
+    if any(not smiles or _block(structure) == open_block for _, smiles, structure in computed):
+        return [], False
+    asked = _refers_to(params.prompt, molecule.name, molecule.formula, question=True)
+    if not asked:
+        typed = [params.prompt, *(str(turn.get("content", "")) for turn in params.history if turn.get("role") == "user")]
+        words = {word.strip(".,;:!?\"'«»“”„()") for text in typed for word in text.split()}
+        if not _refers_to(answer, molecule.name, molecule.formula) or any(smiles in words for _, smiles, _ in computed):
+            return [], False
+    return computed, asked
+
+
+def _listed(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _check_message(molecule: Molecule, computed: list[Computed], asked: bool) -> str:
+    """What the model is told when its tools computed other structures than the open molecule."""
+    formula, smiles = molecule.formula, molecule.meta.smiles
+    try:  # from the structure itself: the editor's formula and SMILES may predate an edit
+        from ..chem import convert
+
+        fresh = convert.annotate(molecule)
+        formula, smiles = fresh.formula or formula, fresh.meta.smiles or smiles
+    except Exception:
+        pass
+    name = " ".join(molecule.name.split())[:120]
+    if name:
+        details = ", ".join(part for part in (formula, f"SMILES {smiles}" if smiles else "") if part)
+        opened = f"'{name}' ({details})" if details else f"'{name}'"
+    else:
+        opened = f"{formula} (SMILES {smiles})" if formula and smiles else formula or (f"SMILES {smiles}" if smiles else "unnamed")
+    others = list(dict.fromkeys(f"{given} ({structure.formula})" if structure.formula else given
+                                for _, given, structure in computed))
+    one = len(others) == 1
+    runs = _listed(list(dict.fromkeys(tool for tool, _, _ in computed)))
+    text = (f"Check: the molecule open in the editor is {opened}, but the tools computed "
+            f"{'a different structure' if one else 'different structures'}: {_listed(others)}. ")
+    if asked:
+        return text + (f"The question is about the open molecule: call {runs} again without the smiles argument, so "
+                       "that the tools compute the open molecule, then rewrite the answer using only those results.")
+    return text + (f"If the question is about the open molecule, call {runs} again without the smiles argument, so "
+                   "that the tools compute the open molecule, and rewrite the answer using only those results. "
+                   f"If it is about {'that structure' if one else 'those structures'}, rewrite the answer so that it "
+                   f"names {'it' if one else 'them'}, not the open molecule.")
 
 
 def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
     started = time.perf_counter()
     locale = params.locale if params.locale in LANGUAGE else "en"
     user_turns = [str(turn.get("content", "")) for turn in params.history if turn.get("role") == "user"]
-    if policy.declines(params.prompt, user_turns, _structure_blocks(params.molecule)):
+    blocks = _structure_blocks(params.molecule)
+    if policy.declines(params.prompt, user_turns, blocks):
         text = REFUSAL[locale]
         ctx.notify("ai.delta", {"text": text})
         return {"answer": text, "toolCalls": [], "sources": [], "confidence": "high", "model": "policy",
@@ -239,6 +363,8 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
     messages.append({"role": "user", "content": params.prompt})
 
     tool_ctx = tools.ToolContext(params.molecule, ctx)
+    open_block = blocks[0] if blocks else ""
+    computed: list[Computed] = []
     calls: list[dict[str, Any]] = []
     pool: list[float] = []
     _collect(params.prompt, pool)
@@ -253,8 +379,9 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
     final = ""
     executed = 0
     runs: dict[str, int] = {}
-    verifying = False  # the draft had unsupported numbers: the next turn must call a tool
+    verifying = False  # a check sent the draft back: the next turn must call a tool
     verified = False
+    checked = False  # the structure check sent a draft back
     for _round in range(MAX_ROUNDS):
         ctx.notify("ai.status", {"stage": "thinking"})
         turn: dict[str, Any] = llm.stream_chat(messages, tools.schemas(), ctx, stream,
@@ -262,6 +389,14 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
         verifying = False
         if not turn["tool_calls"]:
             final = turn["content"]
+            others, asked = _structure_check(params, open_block, computed, final) if not checked else ([], False)
+            if others and params.molecule is not None:
+                checked = True
+                verifying = asked  # a question about the open molecule must compute it; otherwise the model may keep its answer
+                ctx.notify("ai.reset", {})
+                messages.append({"role": "assistant", "content": final})
+                messages.append({"role": "user", "content": _check_message(params.molecule, others, asked)})
+                continue
             draft_unsupported = [n for n in _numbers(final) if not _grounded(n, pool)]
             if draft_unsupported and not verified:
                 verified = verifying = True
@@ -289,7 +424,9 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
             else:
                 executed += 1
                 runs[name] = runs.get(name, 0) + 1
+                before = len(tool_ctx.structures)
                 ok, result, duration = tools.execute(name, call["arguments"], tool_ctx)
+                computed += [(name, given, structure) for given, structure in tool_ctx.structures[before:]]
             _collect(result, pool)
             summary = _summary(call["name"], result)
             try:
@@ -306,7 +443,7 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
         final = final or "I could not complete the request within the tool-call limit."
 
     unsupported = [n for n in _numbers(final) if not _grounded(n, pool)]
-    if unsupported:
+    if unsupported or _structure_check(params, open_block, computed, final)[0]:
         confidence = "low"
     elif calls and all(c["ok"] for c in calls):
         confidence = "high"

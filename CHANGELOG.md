@@ -46,6 +46,15 @@ entry for its version (`scripts/release_assets.py`).
 * A file whose title is longer than 256 characters could not be opened; the name is now shortened.
 * A molecule's name could add links, images or HTML to an exported Markdown report.
 * The desktop library's JSON import did not check the molecules it read.
+* In the light theme, the shortcut label on the Repair button, warning notes and warning badges
+  (not converged, predicted element, low confidence) had less contrast than small text needs. They
+  now meet WCAG AA, and so does every status colour on every background it is used on.
+* The macOS and Windows installers ran the compute engine on Python 3.12.10, which lacks the
+  security fixes of Python 3.12.11 and later; Linux already had 3.12.16. Every installer is now
+  built with the same pinned Python 3.12.16.
+* The third-party notices left out the libraries built into the Python packages (libcint, libxc,
+  OpenBLAS, HDF5, Boost, HarfBuzz and others) and into the Python interpreter (OpenSSL, SQLite,
+  zlib, libffi, Expat and others). They are listed now, with their licence texts.
 
 ### Known limits
 

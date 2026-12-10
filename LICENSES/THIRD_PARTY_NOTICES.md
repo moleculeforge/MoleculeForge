@@ -8,7 +8,9 @@ and the PyInstaller bootloader its own exception. LGPL components (xtb with dftd
 tblite; Meeko; libquadmath; OpenMM's GPU platforms; s-dftd3's D3 data; cairo, in RDKit's Windows
 build) run as separate processes or ship as replaceable files: Meeko as plain Python source in the
 sidecar's `_internal/meeko/`, the D3 data as `_internal/mfcompute/qc/data/d3.npz`. Where the source
-of MPL- or LGPL-licensed code is published is stated next to it.
+of MPL- or LGPL-licensed code is published is stated next to it. The sidecar's Python interpreter is
+a python-build-standalone build of CPython: the libraries built into it are listed with the binaries
+that carry them, and CPython's `license.rst` holds the licences of the code CPython itself includes.
 
 ## Compute sidecar (Python)
 
@@ -42,8 +44,25 @@ of MPL- or LGPL-licensed code is published is stated next to it.
 | typing-inspection | 0.4.5 | MIT | python/typing-inspection-0.4.5/LICENSE |
 | typing_extensions | 4.16.0 | PSF-2.0 | python/typing_extensions-4.16.0/LICENSE |
 | uharfbuzz | 0.57.0 | Apache License 2.0 | python/uharfbuzz-0.57.0/LICENSE |
-| CPython | 3.12.13 | PSF-2.0 | python/CPython-3.12.13/LICENSE.txt |
+| CPython | 3.12.16 | PSF-2.0 | python/CPython-3.12.16/LICENSE.txt<br>python/CPython-3.12.16/license.rst |
 | PyInstaller-bootloader | 6.22.3 | GPL-2.0-or-later WITH Bootloader-exception | python/PyInstaller-bootloader-6.22.3/COPYING.txt |
+
+## Libraries inside the sidecar's Python interpreter
+
+| Component | Version | Licence | Used for | Text |
+|---|---|---|---|---|
+| OpenSSL | 3.5.10 | Apache-2.0 | in libpython3.12.so.1.0 | interpreter/OpenSSL-3.5.10/LICENSE.txt |
+| SQLite | 3.54.1 | blessing | in libpython3.12.so.1.0 | interpreter/SQLite-3.54.1/LICENSE.md |
+| zlib | 1.4 | Zlib | in libpython3.12.so.1.0 | interpreter/zlib-1.4/LICENSE |
+| bzip2 | 1.0.8 | bzip2-1.0.6 | in libpython3.12.so.1.0 | interpreter/bzip2-1.0.8/LICENSE |
+| XZ Utils (liblzma) | 5.8.4 | 0BSD | in libpython3.12.so.1.0 | interpreter/XZ_Utils_liblzma-5.8.4/COPYING<br>interpreter/XZ_Utils_liblzma-5.8.4/COPYING.0BSD |
+| Expat | 2.11.0 | MIT | in libpython3.12.so.1.0 | interpreter/Expat-2.11.0/COPYING |
+| libffi | 3.8.2 | MIT | in libpython3.12.so.1.0 | interpreter/libffi-3.8.2/LICENSE |
+| mpdecimal (libmpdec) | 4.0.0 | BSD-2-Clause | in libpython3.12.so.1.0 | interpreter/mpdecimal_libmpdec-4.0.0/COPYRIGHT.txt |
+| ncurses | 6.5 | X11 | in libpython3.12.so.1.0 | interpreter/ncurses-6.5/COPYING |
+| libedit | 20260512-3.1 | BSD-3-Clause | in libpython3.12.so.1.0 | interpreter/libedit-20260512-3.1/COPYING |
+| libuuid | 1.0.3 | BSD-3-Clause | in libpython3.12.so.1.0 | interpreter/libuuid-1.0.3/COPYING<br>interpreter/libuuid-1.0.3/source-headers.txt |
+| GCC runtime libraries (libgcc, libatomic) | 15.2.0 | GPL-3.0-or-later WITH GCC-exception-3.1 | in libpython3.12.so.1.0, libpython3.so | interpreter/GCC_runtime_libraries_libgcc_libatomic-15.2.0/COPYING3<br>interpreter/GCC_runtime_libraries_libgcc_libatomic-15.2.0/COPYING.RUNTIME |
 
 ## Libraries inside the sidecar's Python packages
 

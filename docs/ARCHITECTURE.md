@@ -185,7 +185,12 @@ data folder.
    out (mypy, SQLAlchemy, RDKit's Contrib scripts and sping fonts; on Windows also the time-zone
    data and the app-local UCRT), and RDKit, OpenMM, gemmi and uharfbuzz ship their modules only in
    the archive, not also as `.py` files.
-5. `scripts/collect_licenses.py`: licence texts for every bundled component, written to `LICENSES/`.
+5. `scripts/collect_licenses.py`: licence texts for every bundled component, written to `LICENSES/`,
+   including the libraries built into the sidecar's Python interpreter. That interpreter is uv's
+   managed CPython, a python-build-standalone build whose version the release pins; the script
+   finds each library in the interpreter's binaries, lists those the frozen sidecar ships, takes
+   the versions from the binaries and the build's download list, and stops on any binary no rule
+   explains.
 6. `scripts/stage_resources.py`: stages the installer payload, using hard links.
 7. `tauri build`: builds the installers (`.deb` on Linux, `.msi` and NSIS `.exe` on Windows, `.dmg`
    on macOS; see `.github/workflows/release.yml`). The NSIS `.exe` uses zlib rather than Tauri's

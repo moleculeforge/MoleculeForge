@@ -5,11 +5,13 @@ stay the single source of truth; the English defaults below are used for anythin
 (and are checked against ``ui/src/locales`` by ``ui/scripts/check-i18n.mjs``). Numbers are
 rendered from the report itself, never re-computed or rounded beyond the stated digits.
 
-The PDF embeds IBM Plex Sans (Latin with Vietnamese, Greek, Cyrillic) and IBM Plex Sans Thai
-(SIL OFL 1.1), shapes text with HarfBuzz so Thai vowels and tone marks stack correctly, and
-includes a 2D depiction whose atom numbers match the 1-based labels used throughout the report.
-Chinese, Japanese and Korean text uses the Adobe standard CJK fonts that PDF readers supply (not
-embedded: a CJK font is 10-20 MB); Han characters take the forms of the report's language.
+The PDF embeds IBM Plex Sans (Latin with Vietnamese, Greek, Cyrillic), IBM Plex Sans Thai and
+IBM Plex Sans JP, KR and SC (all SIL OFL 1.1; only the glyphs a report uses), shapes text with
+HarfBuzz so Thai vowels and tone marks stack correctly, and includes a 2D depiction whose atom
+numbers match the 1-based labels used throughout the report. Han characters take the forms of the
+report's language (the Chinese forms in reports in the other languages), and Chinese and Japanese
+lines never start with closing punctuation. A CJK character that none of the embedded faces has
+falls back to the Adobe standard CJK fonts that PDF readers supply, which are not embedded.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import base64
 import io
 import itertools
 import re
+import threading
 import time
 import unicodedata
 from collections.abc import Iterable
@@ -290,57 +293,120 @@ def _depiction_png(molecule: dict[str, Any], width: int = 520, height: int = 300
         return None
 
 
-#: Embedded faces: family -> (regular name, bold name, regular file, bold file).
+#: Embedded faces: family -> (regular name, bold name, regular file, bold file). The CJK families are
+#: IBM Plex Sans JP, KR and SC, which draw Han characters in Japanese, Korean and Chinese forms.
 _EMBEDDED = {
     "sans": ("PlexSans", "PlexSans-SemiBold", "IBMPlexSans-Regular.ttf", "IBMPlexSans-SemiBold.ttf"),
     "thai": ("PlexSansThai", "PlexSansThai-SemiBold", "IBMPlexSansThai-Regular.ttf", "IBMPlexSansThai-SemiBold.ttf"),
+    "ja": ("PlexSansJP", "PlexSansJP-SemiBold", "IBMPlexSansJP-Regular.ttf", "IBMPlexSansJP-SemiBold.ttf"),
+    "ko": ("PlexSansKR", "PlexSansKR-SemiBold", "IBMPlexSansKR-Regular.ttf", "IBMPlexSansKR-SemiBold.ttf"),
+    "zh": ("PlexSansSC", "PlexSansSC-SemiBold", "IBMPlexSansSC-Regular.ttf", "IBMPlexSansSC-SemiBold.ttf"),
 }
-#: Adobe standard CJK fonts (reportlab has their metrics; readers supply the glyphs). No bold faces.
-_CJK = {"ja": "HeiseiKakuGo-W5", "ko": "HYGothic-Medium", "zh": "STSong-Light"}
+#: The faces tried, in order, for a Han character in a report in each language (Korean Hanja are closer to
+#: the Japanese forms than to the simplified Chinese ones); reports in other languages use the Chinese order.
+_HAN_ORDER = {"zh": ("zh", "ja", "ko"), "ja": ("ja", "zh", "ko"), "ko": ("ko", "ja", "zh")}
+#: The CJK faces by size (2.5, 5.7 and 8.5 MB), for symbols the Latin and Thai faces lack.
+_SYMBOL_ORDER = ("ko", "ja", "zh")
+#: The last resort for a CJK character that no embedded face has: the Adobe standard CJK fonts, which PDF
+#: readers supply (reportlab has their metrics; nothing is embedded, there are no bold faces, and their
+#: encodings reach only the Basic Multilingual Plane). Their families are "<language>-reader".
+_READER_CJK = {"ja": "HeiseiKakuGo-W5", "ko": "HYGothic-Medium", "zh": "STSong-Light"}
+
+
+def _is_thai(cp: int) -> bool:
+    return 0x0E00 <= cp <= 0x0E7F
+
+
+def _cjk_order(cp: int, cjk: str) -> tuple[str, ...] | None:
+    """The CJK faces to try for code point ``cp`` in a report whose Han characters take ``cjk``'s forms,
+    or None for a character of another script."""
+    if 0x3040 <= cp <= 0x30FF or 0x31F0 <= cp <= 0x31FF or 0xFF66 <= cp <= 0xFF9F:
+        return ("ja",)  # kana
+    if 0xAC00 <= cp <= 0xD7AF or 0x1100 <= cp <= 0x11FF or 0x3130 <= cp <= 0x318F:
+        return ("ko",)  # hangul
+    if (0x2E80 <= cp <= 0x2FDF or 0x3000 <= cp <= 0x303F or 0x3400 <= cp <= 0x4DBF or 0x4E00 <= cp <= 0x9FFF
+            or 0xF900 <= cp <= 0xFAFF or 0xFF00 <= cp <= 0xFF65 or 0xFFE0 <= cp <= 0xFFEF or 0x20000 <= cp <= 0x3FFFF):
+        return _HAN_ORDER[cjk]  # Han and CJK punctuation
+    return None
 
 
 class _Fonts:
-    """The report's fonts and, for each character, the face that can print it."""
+    """The report's fonts and, for each character, the face that can print it.
+
+    Plex Sans and Plex Sans Thai are registered at once; a CJK face (5-8 MB each) is read only when a
+    report has a character for it, so reports without Chinese, Japanese or Korean text do not pay for it.
+    """
 
     def __init__(self) -> None:
         from reportlab.pdfbase import pdfmetrics
         from reportlab.pdfbase.cidfonts import UnicodeCIDFont
-        from reportlab.pdfbase.ttfonts import TTFont
 
-        font_dir = paths.data_dir() / "fonts"
+        self.font_dir = paths.data_dir() / "fonts"
         self.faces: dict[str, tuple[str, str]] = {}
         self.cmaps: dict[str, Any] = {}
-        for family, (regular, bold, regular_file, bold_file) in _EMBEDDED.items():
-            if not (font_dir / regular_file).exists():
-                continue
-            face = TTFont(regular, str(font_dir / regular_file))
-            pdfmetrics.registerFont(face)
-            pdfmetrics.registerFont(TTFont(bold, str(font_dir / bold_file)))
-            pdfmetrics.registerFontFamily(regular, normal=regular, bold=bold, italic=regular, boldItalic=bold)
-            self.faces[family] = (regular, bold)
-            self.cmaps[family] = face.face.charToGlyph
+        self._absent: set[str] = set()
+        self._lock = threading.Lock()
+        for family in ("sans", "thai"):
+            self._embedded(family)
         if "thai" not in self.faces:
-            raise FileNotFoundError(f"report fonts missing from {font_dir}")
+            raise FileNotFoundError(f"report fonts missing from {self.font_dir}")
         if "sans" not in self.faces:  # an install from before 2.0: Plex Sans Thai alone (no Cyrillic, no Vietnamese)
             self.faces["sans"], self.cmaps["sans"] = self.faces["thai"], self.cmaps["thai"]
-        for lang, name in _CJK.items():
+        for lang, name in _READER_CJK.items():
             pdfmetrics.registerFont(UnicodeCIDFont(name))
-            self.faces[lang] = (name, name)
+            self.faces[f"{lang}-reader"] = (name, name)
+
+    def _embedded(self, family: str) -> bool:
+        """Registers an embedded family's two faces the first time it is asked for; False if they are not installed."""
+        if family in self.faces:
+            return True
+        with self._lock:
+            if family in self.faces:
+                return True
+            if family in self._absent:
+                return False
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.ttfonts import TTFont
+
+            regular, bold, regular_file, bold_file = _EMBEDDED[family]
+            if not ((self.font_dir / regular_file).exists() and (self.font_dir / bold_file).exists()):
+                self._absent.add(family)
+                return False
+            face = TTFont(regular, str(self.font_dir / regular_file))
+            pdfmetrics.registerFont(face)
+            pdfmetrics.registerFont(TTFont(bold, str(self.font_dir / bold_file)))
+            pdfmetrics.registerFontFamily(regular, normal=regular, bold=bold, italic=regular, boldItalic=bold)
+            self.cmaps[family] = face.face.charToGlyph
+            self.faces[family] = (regular, bold)  # last: another thread may read the cmap as soon as it sees the face
+            return True
 
     def family(self, ch: str, primary: str, cjk: str) -> str:
+        """The family that prints ``ch`` in a paragraph whose own face is ``primary``, in a report whose Han
+        characters take the forms of ``cjk`` (zh, ja or ko)."""
         cp = ord(ch)
-        if 0x0E00 <= cp <= 0x0E7F:
+        if _is_thai(cp):
             return "thai"
-        if 0x3040 <= cp <= 0x30FF or 0x31F0 <= cp <= 0x31FF or 0xFF66 <= cp <= 0xFF9F:
-            return "ja"  # kana
-        if 0xAC00 <= cp <= 0xD7AF or 0x1100 <= cp <= 0x11FF or 0x3130 <= cp <= 0x318F:
-            return "ko"  # hangul
-        if (0x2E80 <= cp <= 0x2FDF or 0x3000 <= cp <= 0x303F or 0x3400 <= cp <= 0x4DBF or 0x4E00 <= cp <= 0x9FFF
-                or 0xF900 <= cp <= 0xFAFF or 0xFF00 <= cp <= 0xFF65 or 0xFFE0 <= cp <= 0xFFEF or 0x20000 <= cp <= 0x3FFFF):
-            return cjk  # Han and CJK punctuation, in the forms of the report's language
-        if cp in self.cmaps[primary]:
-            return primary
-        return next((f for f in ("sans", "thai") if cp in self.cmaps[f]), primary)
+        order = _cjk_order(cp, cjk)
+        if order is None:
+            if cp in self.cmaps[primary]:
+                return primary
+            found = next((f for f in ("sans", "thai") if cp in self.cmaps[f]), None)
+            if found is None:
+                # A symbol neither Plex Sans face has (the structure checks' ∠): the CJK faces carry many, so it comes
+                # from one already read if it can, else from the smallest that has it.
+                found = next((lang for lang in sorted(_SYMBOL_ORDER, key=lambda f: f not in self.faces)
+                              if self._embedded(lang) and cp in self.cmaps[lang]), None)
+            return found or primary
+        for lang in order:
+            if self._embedded(lang) and cp in self.cmaps[lang]:
+                return lang
+        # No embedded face has it. A reader's CJK font may, within the Basic Multilingual Plane (its CMap is
+        # UCS-2); beyond that the report's own face prints its .notdef glyph, which keeps the reader's fonts out
+        # of the file. Either way ReportLab writes code 0 for a character the face lacks, so it is not in the
+        # text a reader copies.
+        if cp > 0xFFFF and order[0] in self.faces:
+            return order[0]
+        return f"{order[0]}-reader"
 
     def markup(self, text: str, *, primary: str, cjk: str, bold: bool) -> str:
         """Escaped paragraph markup: runs the paragraph's own face cannot print get a <font> tag."""
@@ -353,10 +419,20 @@ class _Fonts:
                 out.append(f'<font name="{self.faces[family][1 if bold else 0]}">{chunk}</font>')
         return "".join(out)
 
-    @staticmethod
-    def needs_cjk(markup: str) -> bool:
-        """Whether the markup uses a reader-supplied CJK font (HarfBuzz shaping cannot handle those)."""
-        return any(f'name="{name}"' in markup for name in _CJK.values())
+    def shaped(self, text: str, primary: str, cjk: str) -> bool:
+        """Whether HarfBuzz shapes the paragraph, which Thai needs to place its vowels and tone marks.
+
+        CJK text is left unshaped: a reader's font cannot be shaped at all, and in a shaped run reportlab
+        maps each glyph back to one of the characters that share it (子 comes back as the Kangxi radical
+        ⼦), so text copied from or searched in the PDF would differ. A paragraph with Thai and embedded
+        CJK text is shaped all the same: misplaced Thai marks would show, where those characters would not.
+        """
+        families = {self.family(c, primary, cjk) for c in text}
+        if any(f.endswith("-reader") for f in families):
+            return False
+        if families.isdisjoint(_HAN_ORDER):
+            return True
+        return any(_is_thai(ord(c)) for c in text)
 
 
 _FONTS: _Fonts | None = None
@@ -388,10 +464,13 @@ def to_pdf(model: _Model, locale: str = "en") -> bytes:
     fonts = _register_fonts()
     language = locale.split("-")[0].lower()
     primary = "thai" if language == "th" else "sans"
-    cjk = language if language in _CJK else "zh"
+    cjk = language if language in _HAN_ORDER else "zh"
     regular, bold = fonts.faces[primary]
     ink, muted, line, accent = colors.HexColor("#1B1F24"), colors.HexColor("#5B636E"), colors.HexColor("#D9DDE3"), colors.HexColor("#C2410C")
-    base = ParagraphStyle("base", fontName=regular, fontSize=9.5, leading=14, textColor=ink, shaping=1)
+    # Chinese and Japanese break lines between any two characters but never before closing punctuation
+    # such as 。 or 、 (which may hang into the margin instead); Korean, like the other languages, breaks at spaces.
+    wrap = {"wordWrap": "CJK"} if language in ("zh", "ja") else {}
+    base = ParagraphStyle("base", fontName=regular, fontSize=9.5, leading=14, textColor=ink, shaping=1, **wrap)
     small = ParagraphStyle("small", parent=base, fontSize=8, leading=11, textColor=muted)
     cell = ParagraphStyle("cell", parent=base, fontSize=8, leading=10.5)
     cell_r = ParagraphStyle("cellR", parent=cell, alignment=TA_RIGHT)
@@ -402,9 +481,12 @@ def to_pdf(model: _Model, locale: str = "en") -> bytes:
     unshaped: dict[str, Any] = {}
 
     def p(text: str, style: Any = base) -> Any:
+        # Composed forms: decomposed Hangul (as macOS file names hold it) and the CJK compatibility ideographs
+        # then print from the embedded faces, which have the composed syllables and the unified ideographs.
+        text = unicodedata.normalize("NFC", text)
         markup = fonts.markup(text, primary=primary, cjk=cjk, bold=style.fontName == bold)
-        if fonts.needs_cjk(markup):  # CJK needs no shaping, and the CJK fonts do not support it
-            style = unshaped.setdefault(style.name, ParagraphStyle(f"{style.name}-cjk", parent=style, shaping=0))
+        if not fonts.shaped(text, primary, cjk):
+            style = unshaped.setdefault(style.name, ParagraphStyle(f"{style.name}-unshaped", parent=style, shaping=0))
         return Paragraph(markup, style)
 
     L = model.label

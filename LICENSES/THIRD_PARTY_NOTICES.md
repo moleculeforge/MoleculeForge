@@ -648,6 +648,9 @@ that carry them, and CPython's `license.rst` holds the licences of the code CPyt
 | xtb/toml-f | 0.5.2 | Apache-2.0 OR MIT | engines/xtb/toml-f-0.5.2/LICENSE-Apache<br>engines/xtb/toml-f-0.5.2/LICENSE-MIT |
 | IBM-Plex-Sans-Thai | 1.1.0 | OFL-1.1 | fonts/IBM-Plex-Sans-Thai-1.1.0/OFL.txt |
 | IBM-Plex-Sans | 2.0.0 | OFL-1.1 | fonts/IBM-Plex-Sans-2.0.0/OFL.txt |
+| IBM-Plex-Sans-JP | 3.0.0 | OFL-1.1 | fonts/IBM-Plex-Sans-JP-3.0.0/OFL.txt |
+| IBM-Plex-Sans-KR | 1.1.0 | OFL-1.1 | fonts/IBM-Plex-Sans-KR-1.1.0/OFL.txt |
+| IBM-Plex-Sans-SC | 1.1.0 | OFL-1.1 | fonts/IBM-Plex-Sans-SC-1.1.0/OFL.txt |
 
 ## Data and code adapted into MoleculeForge's sources
 

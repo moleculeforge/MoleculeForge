@@ -177,6 +177,32 @@ def test_report_prints_the_interface_wording_of_methods() -> None:
     assert "— M1 (D1)" in md and "— M2\n" in md and "only one" not in md and "(GFN2-xTB total energy)" in md
 
 
+def _poppler() -> str | None:
+    """Poppler's pdftotext, if installed. Other builds (xpdf's, on GitHub's Windows machines) cannot read a PDF
+    from standard input, write Latin-1 by default and extract CJK text their own way."""
+    import shutil
+    import subprocess
+
+    tool = shutil.which("pdftotext")
+    if tool is None:
+        return None
+    version = subprocess.run([tool, "-v"], capture_output=True, text=True, errors="replace")
+    return tool if "poppler" in (version.stdout + version.stderr).lower() else None
+
+
+def _pdftotext(tool: str, raw: bytes, *options: str) -> str:
+    """The text pdftotext reads from a PDF, in UTF-8."""
+    import subprocess
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf = Path(tmp) / "report.pdf"
+        pdf.write_bytes(raw)
+        done = subprocess.run([tool, "-enc", "UTF-8", *options, str(pdf), "-"], capture_output=True)
+    assert done.returncode == 0, done.stderr.decode("utf-8", errors="replace")
+    return done.stdout.decode("utf-8")
+
+
 def _report_texts(lang: str) -> tuple[dict[str, str], str]:
     """A locale's report labels (as the UI sends them) and every text the PDF can show in it."""
     locales = ROOT / "ui" / "src" / "locales" / lang
@@ -190,51 +216,157 @@ def _report_texts(lang: str) -> tuple[dict[str, str], str]:
 
 
 def test_report_pdf_prints_every_interface_language() -> None:
-    """Each character of each locale's report labels and messages goes to a face that has it.
+    """Each character of each locale's report labels and messages goes to an embedded face that has it,
+    and the PDF's text layer gives the words back.
 
-    Latin (Vietnamese included) and Cyrillic come from IBM Plex Sans, Thai from IBM Plex Sans Thai,
-    Chinese, Japanese and Korean from the readers' standard CJK fonts in the report's own forms.
+    Latin (Vietnamese included) and Cyrillic come from IBM Plex Sans, Thai from IBM Plex Sans Thai, and
+    Chinese, Japanese and Korean from IBM Plex Sans SC, JP and KR, Han characters in the report's own forms.
     """
-    import shutil
-    import subprocess
-
     from mfcompute.chem import geometry
     from mfcompute.jobs import JobContext
 
     fonts = report._register_fonts()
     assert fonts.faces["sans"] != fonts.faces["thai"], "IBM Plex Sans is installed (scripts/fetch_engines.py --only fonts)"
+    poppler = _poppler()
     rep = geometry.repair(convert.parse("smiles", "CC(=O)O", name="acetic acid")[0], refine="auto", force_field="auto", ctx=JobContext("r"))
     data = json.loads(json.dumps(rep, default=lambda o: o.model_dump(mode="json")))
     languages = sorted(p.name for p in (ROOT / "ui" / "src" / "locales").iterdir() if (p / "common.json").exists())
     assert len(languages) >= 12
+    readers = [name.encode() for name in report._READER_CJK.values()]
     for lang in languages:
         labels, text = _report_texts(lang)
         language = lang.split("-")[0]
-        primary, cjk = ("thai" if language == "th" else "sans"), (language if language in report._CJK else "zh")
+        primary, cjk = ("thai" if language == "th" else "sans"), (language if language in report._HAN_ORDER else "zh")
         for ch in sorted(set(text) - set(" \n{}#")):
             family = fonts.family(ch, primary, cjk)
-            if family in report._CJK:
-                assert family == cjk or family in ("ja", "ko"), (lang, ch)
-            else:
-                assert ord(ch) in fonts.cmaps[family], f"{lang}: {ch!r} (U+{ord(ch):04X}) is not in {family}"
+            assert family in report._EMBEDDED, f"{lang}: {ch!r} (U+{ord(ch):04X}) needs a font the PDF reader supplies"
+            assert ord(ch) in fonts.cmaps[family], f"{lang}: {ch!r} (U+{ord(ch):04X}) is not in {family}"
+            order = report._cjk_order(ord(ch), cjk)
+            if order and language in report._HAN_ORDER:
+                assert family == order[0], f"{lang}: {ch!r} is printed in the {family} forms, not the {order[0]} ones"
         pdf = report.export(data, "pdf", lang, labels)
         raw = base64.b64decode(pdf["data"])
         assert raw.startswith(b"%PDF"), lang
-        if language in report._CJK:
-            assert report._CJK[language].encode() in raw, f"{lang}: the report uses the {language} CJK font"
-        elif language != "th" and shutil.which("pdftotext"):  # shaped Thai does not extract back to plain text
-            out = subprocess.run(["pdftotext", "-", "-"], input=raw, capture_output=True, check=True).stdout.decode("utf-8")
-            assert labels["title"] in out and labels["remainingIssues"] in out, lang
+        assert not [name for name in readers if name in raw], f"{lang}: the report uses a font the PDF reader supplies"
+        if poppler:
+            out = "".join(_pdftotext(poppler, raw).split())
+            assert "\ufffd" not in out, f"{lang}: a character has no glyph in the face it was given"
+            if language != "th":  # shaped Thai does not extract back to plain text
+                assert "∠" in out, f"{lang}: the structure checks' angle sign"
+                for key in ("title", "remainingIssues"):
+                    assert "".join(labels[key].split()) in out, (lang, key)
 
 
 def test_report_fonts_split_mixed_scripts() -> None:
     """A run of text in another script is wrapped in that script's face; the paragraph's own stays bare."""
     fonts = report._register_fonts()
-    sans, thai, ja = fonts.faces["sans"][0], fonts.faces["thai"][0], report._CJK["ja"]
+    sans, thai = fonts.faces["sans"][0], fonts.faces["thai"][0]
     assert fonts.markup("Углерод <C>", primary="sans", cjk="zh", bold=False) == "Углерод &lt;C&gt;"
     assert fonts.markup("กรด acetic", primary="sans", cjk="zh", bold=False) == f'<font name="{thai}">กรด</font> acetic'
     assert fonts.markup("acetic กรด", primary="thai", cjk="zh", bold=False) == "acetic กรด"
-    assert fonts.markup("酢酸 1", primary="sans", cjk="ja", bold=True) == f'<font name="{ja}">酢酸</font> 1'
+    assert fonts.markup("酢酸 1", primary="sans", cjk="ja", bold=True) == '<font name="PlexSansJP-SemiBold">酢酸</font> 1'
+    assert fonts.markup("아세트산", primary="sans", cjk="zh", bold=False) == '<font name="PlexSansKR">아세트산</font>'
     assert fonts.markup("Углерод", primary="thai", cjk="zh", bold=True) == f'<font name="{fonts.faces["sans"][1]}">Углерод</font>'
-    assert fonts.family("漢", "sans", "ko") == "ko" and fonts.family("한", "sans", "ja") == "ko" and fonts.family("か", "sans", "zh") == "ja"
+    assert fonts.family("한", "sans", "ja") == "ko" and fonts.family("か", "sans", "zh") == "ja"
     assert sans != thai
+
+
+def test_report_han_characters_take_the_report_languages_forms_then_fall_back() -> None:
+    """A Han character comes from the report language's face, else from the next embedded face that has it; only one
+    that no embedded face has comes from the reader's font (within the BMP) or is kept as text in the report's face."""
+    fonts = report._register_fonts()
+    assert [fonts.family("酸", "sans", lang) for lang in ("zh", "ja")] == ["zh", "ja"]
+    assert fonts.family("酸", "thai", "zh") == "zh"  # reports in other languages use the Chinese forms
+    assert fonts.family("酸", "sans", "ko") == "ja"  # Plex Sans KR has no Hanja; the Japanese forms are closer to Korean ones
+    assert fonts.family("这", "sans", "ja") == "zh" and fonts.family("这", "sans", "ko") == "zh"  # simplified Chinese only
+    assert fonts.family("𠮷", "sans", "zh") == "ja"  # beyond the BMP, in Plex Sans JP only
+    assert fonts.family("\uffe9", "sans", "ko") == "ko-reader"  # a halfwidth arrow: in no embedded face
+    assert fonts.family("𫟷", "sans", "zh") == "zh"  # livermorium's Chinese name: in no face, and no reader's font reaches it
+
+
+def test_report_reads_a_cjk_face_only_when_a_report_needs_it() -> None:
+    """The CJK faces are 2.5-8.5 MB each: a report without Chinese, Japanese or Korean text reads none of them."""
+    fonts = report._Fonts()
+    fonts.markup("Acetic acid, C2H4O2 กรดอะซิติก", primary="sans", cjk="zh", bold=True)
+    assert set(fonts.faces) == {"sans", "thai", "ja-reader", "ko-reader", "zh-reader"}
+    assert fonts.family("乙", "sans", "zh") == "zh" and "zh" in fonts.faces and "ja" not in fonts.faces and "ko" not in fonts.faces
+
+
+def test_report_prints_every_character_of_its_own_wording() -> None:
+    """The report's own strings (the structure checks' ∠, units, arrows) print from an embedded face: a symbol that
+    neither Plex Sans face has comes from a CJK face, an English report reading only the smallest of them."""
+    import io
+    import tokenize
+
+    source = Path(report.__file__).read_text(encoding="utf-8")
+    literals = "".join(tok.string for tok in tokenize.generate_tokens(io.StringIO(source).readline) if tok.type == tokenize.STRING)
+    fonts = report._Fonts()
+    for ch in sorted({c for c in literals if ord(c) > 127}):
+        family = fonts.family(ch, "sans", "zh")
+        assert family in report._EMBEDDED and ord(ch) in fonts.cmaps[family], f"{ch!r} (U+{ord(ch):04X}) has no glyph in {family}"
+    fresh = report._Fonts()
+    assert fresh.family("∠", "sans", "zh") == "ko" and "zh" not in fresh.faces and "ja" not in fresh.faces
+    assert fresh.family("∠", "sans", "ja") == "ko"  # KR is loaded now: no other face is read for a symbol
+
+
+def test_report_shapes_thai_and_leaves_cjk_unshaped() -> None:
+    """Shaping places Thai marks; shaped CJK text would copy back wrong (子 as the Kangxi radical ⼦)."""
+    fonts = report._register_fonts()
+    assert fonts.shaped("acetic acid", "sans", "zh") and fonts.shaped("กรดอะซิติก", "thai", "zh")
+    assert not fonts.shaped("乙酸分子", "sans", "zh")
+    assert not fonts.shaped("酢酸 acetic", "thai", "ja")  # Latin in a Thai report's face is not Thai
+    assert fonts.shaped("กรด 乙酸", "thai", "zh")  # misplaced Thai marks would show; the Chinese copies back nearly whole
+    assert not fonts.shaped("กรด \uffe9", "thai", "zh")  # a reader's font cannot be shaped
+
+
+def _report_text(lang: str, name: str, *, layout: bool = False) -> tuple[bytes, str]:
+    """A PDF report for a molecule called ``name`` and what pdftotext reads from it."""
+    poppler = _poppler()
+    if poppler is None:
+        pytest.skip("Poppler's pdftotext is not installed")
+    data = {"status": "repaired", "molecule": {"name": name}, "methods": [{"stage": "sanitize", "method": "M1", "details": ""}],
+            "residualEnergy": {"value": -1.0, "unit": "Eh", "method": "GFN2-xTB total energy", "kind": "total", "model": "GFN2-xTB"}}
+    raw = base64.b64decode(report.export(data, "pdf", lang, {})["data"])
+    return raw, _pdftotext(poppler, raw, *(["-layout"] if layout else []))
+
+
+def test_report_pdf_gives_cjk_text_back_as_written() -> None:
+    """The text layer holds the characters a CJK name was written with; decomposed Hangul is composed first, and
+    a CJK compatibility ideograph becomes its unified twin, so both print from the embedded faces."""
+    import unicodedata
+
+    _, out = _report_text("zh-Hans", "乙酸分子")
+    assert "乙酸分子" in "".join(out.split())  # 子 is U+5B50, not the Kangxi radical U+2F26
+    raw, out = _report_text("ko", unicodedata.normalize("NFD", "아세트산") + " \uf900")
+    flat = "".join(out.split())
+    assert "아세트산" in flat and "\u8c48" in flat and "\uf900" not in flat
+    assert not [name for name in report._READER_CJK.values() if name.encode() in raw]
+
+
+@pytest.mark.parametrize(("lang", "name"), [("ja", "あ。" * 60), ("zh-Hans", "乙、" * 60)])
+def test_report_pdf_breaks_chinese_and_japanese_lines_before_no_closing_punctuation(lang: str, name: str) -> None:
+    """Every other character of the name (120, the most a report prints) is a mark that must not start a line;
+    the title's lines hold 29 characters, so breaking between any two would start every other line with one."""
+    _, out = _report_text(lang, name, layout=True)
+    lines = [line.strip() for line in out.splitlines() if name[0] in line]
+    assert len(lines) >= 4, "the name takes several lines"
+    assert not [line for line in lines if line[0] in "。、"], lang
+    assert "".join(out.split()).count(name[1]) == 60, "every mark is printed"
+
+
+def test_report_without_the_cjk_faces_uses_the_readers_fonts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fonts fetched before 2.0 have no CJK faces: CJK text then comes from the reader's fonts, unshaped, as it did."""
+    import shutil
+
+    from mfcompute import paths
+
+    (tmp_path / "fonts").mkdir()
+    for family in ("sans", "thai"):
+        for file in report._EMBEDDED[family][2:]:
+            shutil.copyfile(paths.data_dir() / "fonts" / file, tmp_path / "fonts" / file)
+    monkeypatch.setattr(paths, "data_dir", lambda: tmp_path)
+    fonts = report._Fonts()
+    assert fonts.family("酸", "sans", "ja") == "ja-reader" and fonts.family("한", "sans", "zh") == "ko-reader"
+    assert fonts.family("𫟷", "sans", "zh") == "zh-reader"
+    assert fonts.markup("酢酸", primary="sans", cjk="ja", bold=True) == f'<font name="{report._READER_CJK["ja"]}">酢酸</font>'
+    assert not fonts.shaped("กรด 乙酸", "thai", "zh")

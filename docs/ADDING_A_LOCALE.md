@@ -57,9 +57,11 @@ English (`en`) is the reference. A language is shipped only when it is complete.
 5. Run the unit tests (`pnpm --dir ui test`), then switch to the new language in the app and walk
    through every view. Long words can wrap differently; check the toolbar and the inspector.
 
-The PDF repair report embeds IBM Plex Sans (Latin with Vietnamese, Greek, Cyrillic) and IBM Plex
-Sans Thai, and prints Chinese, Japanese and Korean with the standard CJK fonts that PDF readers
-supply. A script outside those (Arabic, Hebrew, Devanagari, …) needs an OFL font with TrueType
+The PDF repair report embeds IBM Plex Sans (Latin with Vietnamese, Greek, Cyrillic), IBM Plex Sans
+Thai, and IBM Plex Sans JP, KR and SC for Japanese, Korean and Chinese, each read only when a report
+needs it; Chinese characters take the forms of the report's language (`_HAN_ORDER` in
+`compute/mfcompute/chem/report.py`; IBM Plex Sans KR has no Chinese characters, so Korean reports
+take the Japanese forms). A script outside those (Arabic, Hebrew, Devanagari, …) needs an OFL font with TrueType
 outlines added to `scripts/engines.lock.json` (`fonts`) and to `_EMBEDDED` in
 `compute/mfcompute/chem/report.py`; `tests/unit/compute/test_descriptors_and_depiction.py` fails
 while any character of a locale's report text has no face.

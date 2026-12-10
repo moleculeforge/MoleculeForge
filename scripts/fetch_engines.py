@@ -216,7 +216,8 @@ def woff_to_ttf(woff: bytes) -> bytes:
 
 def fetch_fonts() -> None:
     """PDF report fonts (OFL-1.1): IBM Plex Sans for Latin (Vietnamese included), Greek and Cyrillic,
-    IBM Plex Sans Thai for Thai. Chinese, Japanese and Korean use the readers' standard CJK fonts."""
+    IBM Plex Sans Thai for Thai, and IBM Plex Sans JP, KR and SC for Japanese, Korean and Chinese
+    (Han characters in each language's forms)."""
     dest = ROOT / "data" / "fonts"
     for spec in LOCK["fonts"]:
         if all((dest / name).exists() for name in spec["files"]) and (dest / "OFL.txt").exists():

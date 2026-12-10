@@ -256,6 +256,8 @@ LEFT_OUT = re.compile(r"^(_tkinter|_dbm|_gdbm|_crypt|_test\w*|_ctypes_test|xxlim
                       re.I)
 # CPython's own binaries: libpython, pythonXY.dll and the extension modules.
 CPYTHON_BINARY = re.compile(r"^(lib)?python3[\d.]*\.(dll|dylib|so(\.\d+)*)$|\.pyd$|\.cpython-[^/]*\.so$", re.I)
+# The interpreter's own library (not the stable-ABI python3.dll or libpython3.so), which every freeze carries.
+PYTHON_LIBRARY = re.compile(r"^python3\d+\.dll$|^libpython3\.\d+\.(dylib|so\.\d+(\.\d+)*)$", re.I)
 
 
 def read_url(url: str) -> bytes:
@@ -511,7 +513,7 @@ def interpreter_binaries(home: Path) -> list[Path]:
 
 def shipped_binaries(binaries: list[Path], frozen: Path | None) -> list[Path]:
     """The binaries that the frozen sidecar carries (by file name) or, before freezing, all but LEFT_OUT. Stops the
-    collection if the frozen sidecar carries one of LEFT_OUT."""
+    collection if the frozen sidecar carries one of LEFT_OUT, or not the interpreter's own library."""
     if frozen is None or not frozen.is_dir():
         return [b for b in binaries if not LEFT_OUT.search(b.name)]
     names = {p.name.lower() for p in frozen.rglob("*") if p.is_file()}
@@ -520,6 +522,12 @@ def shipped_binaries(binaries: list[Path], frozen: Path | None) -> list[Path]:
     if left_out:
         raise SystemExit("The frozen sidecar carries interpreter binaries that the licence notices leave out (LEFT_OUT "
                          f"in scripts/collect_licenses.py): {', '.join(left_out)}")
+    library = sorted(b.name for b in binaries if PYTHON_LIBRARY.search(b.name))
+    if library and not any(PYTHON_LIBRARY.search(b.name) for b in shipped):
+        # Matching by name would otherwise list none of the interpreter's libraries, and say nothing.
+        raise SystemExit(f"The frozen sidecar at {frozen} carries no {' or '.join(library)}: it was frozen with another "
+                         "interpreter, or the library was renamed. Collect the licences with the interpreter that froze "
+                         "it (--python-home).")
     return shipped
 
 

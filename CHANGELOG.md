@@ -27,8 +27,8 @@ entry for its version (`scripts/release_assets.py`).
   architecture, with equations and search.
 * **12 languages:** Bahasa Indonesia, Deutsch, English, Español, Français, Português (Brasil),
   Tiếng Việt, Русский, ไทย, 日本語, 简体中文 and 한국어, with each language's number formats,
-  plural forms and line breaking. PDF reports print every one of them, and the assistant answers in
-  the language you choose.
+  plural forms and line breaking. PDF reports print every one of them, with their fonts embedded,
+  and the assistant answers in the language you choose.
 
 ### Improved
 
@@ -43,6 +43,10 @@ entry for its version (`scripts/release_assets.py`).
   on any drawing.
 * The assistant declined some ordinary questions ("What makes sarin so toxic?", bomb calorimeters,
   castor oil) and misread numbers such as "3,657" when checking them against the tools' results.
+* The assistant could give another structure's values as the open molecule's, when the model ran a
+  tool on a SMILES of its own (once ethane's, for ethanol). It now checks which structure each tool
+  computed, and has the model correct such an answer.
+* PDF repair reports printed the angle sign (∠) of each bond-angle row as an empty box.
 * A molecule's name, which can come from any file, reached the assistant as if it were the app's
   own instructions, and the check that declines requests to make hazardous substances did not read
   it. The assistant now treats a name as data, and the check reads it.
@@ -64,8 +68,6 @@ entry for its version (`scripts/release_assets.py`).
   molecules.
 * The translations into the ten new languages have not yet been reviewed by native speakers, and
   the manual is in English in every language.
-* PDF reports in Chinese, Japanese and Korean use the PDF reader's own fonts for those scripts,
-  which are not embedded in the file.
 
 ## 1.0.1
 

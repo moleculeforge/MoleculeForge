@@ -93,6 +93,11 @@ jobs:
       VULKAN_SHA256_LINUX: 616a25a9d8b33336e83957f97ca273b8e95461649723354300d02c26ae52a1f6
       VULKAN_VERSION_WINDOWS: 1.4.357.0
       VULKAN_SHA256_WINDOWS: 81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d
+      # The sidecar is frozen with uv's managed CPython (a python-build-standalone build), never with a
+      # Python the runner image carries: the macOS and Windows images have python.org's 3.12.10, the last
+      # 3.12 with installers, which lacks the security fixes of 3.12.11 and later. setup-uv pins the
+      # version and uv, which maps it to one build.
+      UV_PYTHON_PREFERENCE: only-managed
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -116,7 +121,8 @@ jobs:
         with: { node-version: 22 }
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          python-version: "3.12"
+          version: "0.13.13"
+          python-version: "3.12.16"
           enable-cache: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         with: { toolchain: stable }

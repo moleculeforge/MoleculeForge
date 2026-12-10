@@ -505,7 +505,7 @@ export function CanvasView() {
             data-testid="repair-button"
           >
             {t("canvas.repair")}
-            {!phone && <Kbd tone="inverse">⇧R</Kbd>}
+            {!phone && <Kbd tone="accent">⇧R</Kbd>}
           </Button>
         </div>
       </div>

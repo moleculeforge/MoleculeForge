@@ -169,12 +169,19 @@ export function shortcutLabel(text: string): string {
   return IS_MAC ? text.replace(/\bCtrl\b ?/g, "⌘").replace(/\bAlt\b ?/g, "⌥") : text;
 }
 
-export function Kbd({ children, tone = "default" }: { children: ReactNode; tone?: "default" | "inverse" }) {
+/**
+ * A shortcut label. `inverse` sits on an ink-coloured surface (tooltips); `accent` on a primary
+ * button, where it takes the button's own text colour with an outline instead of a fill, which
+ * would lower the contrast of such small text below 4.5:1.
+ */
+export function Kbd({ children, tone = "default" }: { children: ReactNode; tone?: "default" | "inverse" | "accent" }) {
   return (
     <kbd
       className={cx(
         "ltr-run inline-flex h-5 min-w-5 items-center justify-center rounded-sm px-1 font-mono text-2xs",
-        tone === "inverse" ? "bg-bg/15 text-bg" : "bg-surface-2 text-ink-2 hairline",
+        tone === "inverse" && "bg-bg/15 text-bg",
+        tone === "accent" && "text-accent-on ring-1 ring-inset ring-accent-on/40",
+        tone === "default" && "bg-surface-2 text-ink-2 hairline",
       )}
     >
       {typeof children === "string" ? shortcutLabel(children) : children}

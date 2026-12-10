@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type CDPSession, type Page, test } from "@playwright/test";
+import { LOCALES, accessibilityProblems, layoutProblems, startIn } from "./languages";
 
 /**
  * MoleculeForge Lite on a phone (Pixel 7 emulation, the Android app's WebView renders the same
@@ -118,3 +119,19 @@ test("phone views pass an accessibility scan", async ({ page }) => {
     expect(serious.map((v) => `${view}: ${v.id} (${v.nodes.length})`)).toEqual([]);
   }
 });
+
+// Every interface language fits the tab bar and the screen, and passes axe (languages.spec.ts: a laptop).
+for (const locale of LOCALES) {
+  test(`every phone view fits and passes an accessibility scan in ${locale}`, async ({ page }) => {
+    await startIn(page, locale);
+    await page.getByTestId("template-benzene").tap();
+    const problems: string[] = [];
+    for (const view of ["build", "elements", "library", "simulate", "quantum"] as const) {
+      await page.getByTestId(`nav-${view}`).tap();
+      await expect(page.getByTestId(`nav-${view}`)).toHaveAttribute("aria-current", "page");
+      await page.waitForTimeout(500);
+      problems.push(...(await layoutProblems(page, view)), ...(await accessibilityProblems(page, view)));
+    }
+    expect(problems).toEqual([]);
+  });
+}

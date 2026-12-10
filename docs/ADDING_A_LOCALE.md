@@ -63,3 +63,9 @@ supply. A script outside those (Arabic, Hebrew, Devanagari, …) needs an OFL fo
 outlines added to `scripts/engines.lock.json` (`fonts`) and to `_EMBEDDED` in
 `compute/mfcompute/chem/report.py`; `tests/unit/compute/test_descriptors_and_depiction.py` fails
 while any character of a locale's report text has no face.
+
+The manual (Manual view, F1) shows the documents in `docs/`. To translate one, add
+`docs/i18n/<language>/<FILE>.md` (for example `docs/i18n/th/USER_GUIDE.md`) with the same headings in
+the same order, so that links between chapters still find their place (`tests/unit/ui/manual.test.ts`
+checks this). A document without a translation is shown in English with a note in the reader's
+language.

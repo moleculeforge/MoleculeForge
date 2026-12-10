@@ -8,7 +8,7 @@ export const LOCALES = ["en", "th", "zh-Hans", "ja", "ko", "es", "fr", "de", "pt
 export async function startIn(page: Page, locale: string): Promise<void> {
   await page.addInitScript((code) => {
     try {
-      localStorage.setItem("moleculeforge.onboarding", "done");
+      localStorage.setItem("moleculeforge.onboarding", "done-3d");
       localStorage.setItem("moleculeforge.locale", code);
     } catch {
       /* storage unavailable: defaults apply */

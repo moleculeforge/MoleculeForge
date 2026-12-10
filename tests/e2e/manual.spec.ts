@@ -12,7 +12,7 @@ test.use({ actionTimeout: 30_000 });
 async function start(page: Page, locale = "en"): Promise<void> {
   await page.addInitScript((lng) => {
     try {
-      localStorage.setItem("moleculeforge.onboarding", "done");
+      localStorage.setItem("moleculeforge.onboarding", "done-3d");
       localStorage.setItem("moleculeforge.locale", lng);
       localStorage.setItem("moleculeforge.theme", "light");
       localStorage.removeItem("moleculeforge.manualPlace");

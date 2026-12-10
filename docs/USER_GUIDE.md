@@ -84,7 +84,8 @@ you export are downloaded by the browser; on Android, a **Save as** screen asks 
 
 ## Your first molecule (about one minute)
 
-The first time you open the app, a short guide builds water with you:
+The first time you open the app, and once after updating from version 1, a short guide builds
+water with you:
 
 1. Press **O**, then click the 3D view to place an oxygen atom.
 2. The builder adds its two hydrogens at once, where VSEPR theory puts them. (With **Automatic

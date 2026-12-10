@@ -20,7 +20,8 @@ entry for its version (`scripts/release_assets.py`).
   geometry, attach rings, groups and biomolecular fragments from the build palette, type exact
   distances, angles and dihedrals, and move atoms with one undoable drag. **Symmetry** finds the
   point group and makes a structure exactly symmetric. The 2D sketch is still there and follows
-  every 3D edit.
+  every 3D edit. The first-run guide now builds water in 3D, and is shown once to anyone updating
+  from 1.0.
 * **The manual** (F1 or Ctrl+6, and a help button on each screen): the user guide, how
   MoleculeForge and its science work, the quantum-chemistry reference, the validation report and the
   architecture, with equations and search.

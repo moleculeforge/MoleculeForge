@@ -49,9 +49,6 @@ entry for its version (`scripts/release_assets.py`).
 * In the light theme, the shortcut label on the Repair button, warning notes and warning badges
   (not converged, predicted element, low confidence) had less contrast than small text needs. They
   now meet WCAG AA, and so does every status colour on every background it is used on.
-* The macOS and Windows installers ran the compute engine on Python 3.12.10, which lacks the
-  security fixes of Python 3.12.11 and later; Linux already had 3.12.16. Every installer is now
-  built with the same pinned Python 3.12.16.
 * The third-party notices left out the libraries built into the Python packages (libcint, libxc,
   OpenBLAS, HDF5, Boost, HarfBuzz and others) and into the Python interpreter (OpenSSL, SQLite,
   zlib, libffi, Expat and others). They are listed now, with their licence texts.
@@ -72,6 +69,10 @@ entry for its version (`scripts/release_assets.py`).
   GitHub's Windows machines it installs in 28–39 seconds instead of 112–169.
 * serde_json 1.0.157 in the desktop app, which fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
 * A release is published only from a tag that names the version the code states.
+* Every installer runs the compute engine on the same pinned Python 3.12.16. 1.0.0's macOS and
+  Windows installers had Python 3.12.10, which lacks the security fixes of 3.12.11 and later.
+* The Android app's build no longer fails on the day a newer Gradle or library version is
+  published; such versions are taken up after a week, as the web app's packages are.
 
 ## 1.0.0
 

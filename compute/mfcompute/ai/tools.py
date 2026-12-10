@@ -16,7 +16,8 @@ from ..rpc import RpcError
 ToolFn = Callable[[dict[str, Any], "ToolContext"], dict[str, Any]]
 
 _MOLECULE_ARG = {
-    "smiles": {"type": "string", "description": "SMILES of the molecule. Omit to use the molecule currently open in MoleculeForge."},
+    "smiles": {"type": "string", "description": ("SMILES of a molecule other than the one open in MoleculeForge. "
+                                                 "Omit to use the open molecule.")},
 }
 
 
@@ -24,13 +25,19 @@ class ToolContext:
     def __init__(self, molecule: Molecule | None, job: JobContext) -> None:
         self.molecule = molecule
         self.job = job
+        #: Each structure a tool was run on, in order: the SMILES the model gave ("" for the open
+        #: molecule) and the structure. The assistant checks that the answer is about what was computed.
+        self.structures: list[tuple[str, Molecule]] = []
 
     def resolve(self, args: dict[str, Any]) -> Molecule:
         smiles = args.get("smiles")
         if isinstance(smiles, str) and smiles.strip():
-            return convert.parse("smiles", smiles.strip())[0]
+            molecule = convert.parse("smiles", smiles.strip())[0]
+            self.structures.append((smiles.strip(), molecule))
+            return molecule
         if self.molecule is None or not self.molecule.atoms:
             raise RpcError(-32002, "No molecule is open and no SMILES was given", {"code": "NO_MOLECULE"})
+        self.structures.append(("", self.molecule))
         return self.molecule
 
 

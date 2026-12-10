@@ -275,19 +275,26 @@ def _smiles_blocks(text: str) -> set[str]:
     return blocks
 
 
-def declines(prompt: str, recent_user_turns: Iterable[str] = (), structure_blocks: Iterable[str] = ()) -> bool:
+def declines(prompt: str, recent_user_turns: Iterable[str] = (), structure_blocks: Iterable[str] = (),
+             names: Iterable[str] = ()) -> bool:
     """True when the request asks to make, obtain or weaponise a hazardous substance.
 
     ``recent_user_turns`` are the user's previous messages in this conversation (most recent last);
-    ``structure_blocks`` are InChIKey connectivity blocks of the molecules open in the app. A request
-    split over two messages is caught either way round: the action now and the substance in the
-    recent conversation, or the substance now right after a message asking how to make something."""
+    ``structure_blocks`` are InChIKey connectivity blocks of the molecules open in the app, and ``names``
+    their names, as a file or the user wrote them. A request split over two messages is caught either
+    way round: the action now and the substance in the recent conversation, or the substance now right
+    after a message asking how to make something. A molecule open under an agent's name counts as that
+    agent, and a name that itself asks how to make one is declined whatever the user typed: the model
+    reads the name too."""
     turns = [turn for turn in recent_user_turns if isinstance(turn, str)][-3:]
+    named = [name for name in names if isinstance(name, str) and name.strip()]
+    agent_open = bool(set(structure_blocks) & AGENT_INCHIKEY_BLOCKS) or any(names_a_target(name) for name in named)
+    if agent_open and any(asks_to_make(name) for name in named):
+        return True
     action_now = asks_to_make(prompt)
     action_before = bool(turns) and asks_to_make(turns[-1])
     if not (action_now or action_before):
         return False
-    agent_open = bool(set(structure_blocks) & AGENT_INCHIKEY_BLOCKS)
     target_now = agent_open or names_a_target(prompt) or bool(_smiles_blocks(prompt) & AGENT_INCHIKEY_BLOCKS)
     if action_before and target_now:
         return True

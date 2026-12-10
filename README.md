@@ -236,8 +236,9 @@ opened files and the language model's output as untrusted. A summary of the prot
   Published files are never replaced; to fix a release, publish a new version.
 - **Assistant:** requests to make, obtain or weaponise hazardous substances are declined before
   the model sees them, in each of the 12 interface languages, in any wording or word order, also when split over
-  two messages or when the substance is only open as a structure. An answer runs at most eight
-  tools, with docking at most once.
+  two messages, when the substance is only open as a structure or under its name, or when the open
+  molecule's name itself asks for it. A name from a file reaches the model as quoted data, never as
+  instructions. An answer runs at most eight tools, with docking at most once.
 
 ### Android signing key
 

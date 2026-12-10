@@ -1,10 +1,12 @@
 """Security review F-27: the release pipeline never replaces a published release, never publishes
-code that is not on main, and never lets an older version become the latest release."""
+code that is not on main, and never lets an older version become the latest release. It also
+releases a tag only when the code states the tag's version."""
 
 from __future__ import annotations
 
 import importlib.util
 import json
+from collections import Counter
 from pathlib import Path
 from types import ModuleType
 
@@ -58,9 +60,44 @@ def test_new_versions_on_main_may_be_released(tag: str, releases: list[dict[str,
     assert guard.problems(tag, True, releases) == []
 
 
+def test_every_file_states_the_same_version() -> None:
+    """A version raised in some files and not others fails here, on the pull request, rather than
+    when the release is tagged."""
+    stated = guard.stated_versions(ROOT)
+    assert all(stated.values()), f"these files state no version: {[n for n, v in stated.items() if not v]}"
+    common = Counter(v for versions in stated.values() for v in versions).most_common(1)[0][0]
+    differ = {name: versions for name, versions in stated.items() if set(versions) != {common}}
+    assert not differ, f"most files say {common}, these do not: {differ}"
+    assert guard.version_of("v" + common), common  # X.Y.Z, as release tags are
+
+
+@pytest.mark.parametrize(
+    ("tag", "stated", "reasons"),
+    [
+        ("v1.3.0", {"a.json": ["1.2.0"], "b.toml": ["1.2.0"]}, ["the code says 1.2.0, not 1.3.0"]),  # not raised at all
+        ("v1.3.0", {"a.json": ["1.3.0"], "b.toml": ["1.2.0"]}, ["b.toml says 1.2.0, not 1.3.0"]),   # raised in one file only
+        ("v1.3.0", {"a.json": ["1.3.0"], "guide.md": ["1.2.0", "1.3.0"]}, ["guide.md says 1.2.0, 1.3.0, not 1.3.0"]),
+        ("v1.3.0", {"a.json": ["1.3.0"], "c.py": []}, ["c.py states no version"]),                 # the version moved
+        ("v1.3.0", {"a.json": [], "c.py": []}, ["a.json states no version", "c.py states no version"]),
+        ("v1.3.0", {"a.json": ["1.3.0-rc1"]}, ["the code says 1.3.0-rc1, not 1.3.0"]),
+    ],
+)
+def test_a_tag_must_name_the_version_the_code_states(tag: str, stated: dict[str, list[str]], reasons: list[str]) -> None:
+    found = guard.problems(tag, True, PUBLISHED, stated)
+    assert len(found) == len(reasons) and all(any(r in p for p in found) for r in reasons), found
+
+
+def test_the_version_the_code_states_may_be_released() -> None:
+    assert guard.problems("v1.3.0", True, PUBLISHED, {"a.json": ["1.3.0"], "guide.md": ["1.3.0", "1.3.0"]}) == []
+
+
 def test_command_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    current = "v" + guard.stated_versions(ROOT)["app-shell/src-tauri/tauri.conf.json"][0]
     listing = tmp_path / "releases.json"
-    listing.write_text(json.dumps(PUBLISHED), encoding="utf-8")
-    assert guard.main(["--tag", "v1.1.1", "--on-main", "yes", "--releases", str(listing)]) == 0
-    assert guard.main(["--tag", "v1.1.0", "--on-main", "yes", "--releases", str(listing)]) == 1
-    assert "::error::" in capsys.readouterr().out
+    listing.write_text(json.dumps([{"tagName": "v0.9.0", "isDraft": False}]), encoding="utf-8")
+    assert guard.main(["--tag", current, "--on-main", "yes", "--releases", str(listing)]) == 0
+    assert guard.main(["--tag", "v999.0.0", "--on-main", "yes", "--releases", str(listing)]) == 1  # the code is not 999.0.0
+    listing.write_text(json.dumps([{"tagName": current, "isDraft": False}]), encoding="utf-8")
+    assert guard.main(["--tag", current, "--on-main", "yes", "--releases", str(listing)]) == 1      # already published
+    out = capsys.readouterr().out
+    assert "the code says" in out and "already published" in out

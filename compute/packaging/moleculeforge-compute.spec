@@ -6,20 +6,39 @@
 # replaceable, as their licences require: Meeko ships as plain source files in _internal/meeko/
 # (not inside the compiled archive), xtb is a separate executable, and OpenMM's LGPL GPU platforms
 # are separate shared libraries. Nothing GPL is linked into this process.
+#
+# The build leaves out what the sidecar never loads (see EXCLUDED_MODULES and UNUSED_DATA), and the
+# modules of RDKit, OpenMM, gemmi and uharfbuzz go only into the archive, not also as .py files:
+# fewer files for the installer to write and for antivirus software to check (BUILD_LOG.md,
+# *Installer timing*).
 import importlib.util
 import os
+import sys
 import sysconfig
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+
+# pydantic's optional mypy plugins import mypy (installed for development), and RDKit's MolDb loaders
+# import SQLAlchemy (installed for the element-data scripts); the sidecar uses neither.
+EXCLUDED_MODULES = ["tkinter", "matplotlib", "IPython", "pytest", "PyQt5", "PySide6", "notebook", "mendeleev",
+                    "pandas", "mypy", "pydantic.mypy", "pydantic.v1.mypy", "sqlalchemy"]
+if sys.platform == "win32":
+    # zoneinfo brings the tzdata package (600 files) on Windows; the sidecar never uses time zones.
+    EXCLUDED_MODULES.append("tzdata")
+# RDKit's Contrib scripts and the fonts of its old sping drawing code, which the sidecar never runs.
+UNUSED_DATA = {("rdkit", "Contrib"), ("rdkit", "sping")}
+# Their modules work from the archive. PySCF, PyBerny and molsym keep their sources as files too, as
+# before (they are not built for Windows), and Meeko ships as source on purpose (see above).
+MODULES_ONLY = {"rdkit", "openmm", "gemmi", "uharfbuzz"}
 
 site = Path(sysconfig.get_paths()["purelib"])
 datas, binaries, hiddenimports = [], [], []
 for package in ("rdkit", "openmm", "pyscf", "meeko", "gemmi", "uharfbuzz", "berny", "molsym"):
     if importlib.util.find_spec(package) is None:  # PySCF and PyBerny are not published for Windows
         continue
-    d, b, h = collect_all(package)
-    datas += d
+    d, b, h = collect_all(package, include_py_files=package not in MODULES_ONLY)
+    datas += [entry for entry in d if tuple(Path(entry[1]).parts[:2]) not in UNUSED_DATA]
     binaries += b
     hiddenimports += h
 datas += collect_data_files("reportlab")
@@ -41,10 +60,21 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyQt5", "PySide6", "notebook", "mendeleev", "pandas"],
+    excludes=EXCLUDED_MODULES,
     noarchive=False,
 )
 a.pure = [entry for entry in a.pure if entry[0] != "meeko" and not entry[0].startswith("meeko.")]
+
+
+def app_local_ucrt(name: str) -> bool:
+    """Windows 10 and later resolve the api-ms-win-* API sets themselves and always use the system's
+    Universal CRT, so these copies are never loaded (MoleculeForge needs Windows 10 1809 or later)."""
+    name = Path(name).name.lower()
+    return name.startswith("api-ms-win-") or name == "ucrtbase.dll"
+
+
+if sys.platform == "win32":
+    a.binaries = [entry for entry in a.binaries if not app_local_ucrt(entry[0])]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,

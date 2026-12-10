@@ -23,14 +23,3 @@ id = "RUSTSEC-2024-0370"
 ignoreUntil = 2027-06-30
 reason = """'proc-macro-error is unmaintained' (informational). A compile-time procedural macro used by the
 GTK3 bindings; it is not part of the shipped binary's runtime and no fixed version exists."""
-
-[[IgnoredVulns]]
-id = "GHSA-3924-r96c-gp9w"
-ignoreUntil = 2026-12-14
-reason = """minimatch 11.0.9: a '__proto__' key in the options passed to minimatch() poisons its shared matcher cache,
-so one caller's options (e.g. nocase) carry over to later calls with the same pattern (Low, CVSS 3.7). It is used
-only by typescript-eslint's parser (a development tool, never shipped), only for typed linting
-(parserOptions.projectService), which ui/eslint.config.js does not enable, and then with fixed options
-({ dot: true }), never options read from JSON. The fixed 11.0.10 (2026-11-30) is held back by the 7-day
-minimumReleaseAge in pnpm-workspace.yaml until 2026-12-07 19:39 UTC; the lockfile moves to it then. This entry
-expires on 2026-12-14, so CI fails again if that has not happened."""

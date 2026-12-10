@@ -146,14 +146,25 @@ data folder.
    derails xtb's optimiser, so their libraries are relinked to the prefix's OpenBLAS and signed
    again ad hoc. The change is recorded in conda-meta and, because the libraries are LGPL,
    described in the third-party notices.
-2. `scripts/build_elements.py`, `scripts/build_library.py`: the data sets.
-3. `pyinstaller packaging/moleculeforge-compute.spec`: the frozen sidecar. OpenMM plugin libraries
-   keep their layout; LGPL components remain replaceable files.
-4. `scripts/collect_licenses.py`: licence texts for every bundled component, written to `LICENSES/`.
-5. `scripts/stage_resources.py`: stages the installer payload, using hard links.
-6. `tauri build`: builds the installers (`.deb` on Linux, `.msi` and NSIS `.exe` on Windows, `.dmg`
-   on macOS; see `.github/workflows/release.yml`). The Linux AppImage comes from
-   `scripts/build_appimage.py`, because Tauri's AppImage step cannot scan the engine payload.
+2. `scripts/slim_engines.py` (Windows): the engine folders keep only the programs and libraries the
+   engines load, half as many files for the installer to write. Each conda engine keeps
+   its executable and the DLLs it imports, delay-loads or forwards to; the runtime copies conda
+   puts in the prefix root, the API-set forwarders and app-local `ucrtbase.dll` (Windows 10 and
+   later always use their own) and the command-line tools of dependencies go. llama.cpp keeps every
+   ggml back-end, which it loads at run time, and drops the Visual C++ DLLs nothing imports.
+3. `scripts/build_elements.py`, `scripts/build_library.py`: the data sets.
+4. `pyinstaller packaging/moleculeforge-compute.spec`: the frozen sidecar. OpenMM plugin libraries
+   keep their layout; LGPL components remain replaceable files. What the sidecar never uses is left
+   out (mypy, SQLAlchemy, RDKit's Contrib scripts and sping fonts; on Windows also the time-zone
+   data and the app-local UCRT), and RDKit, OpenMM, gemmi and uharfbuzz ship their modules only in
+   the archive, not also as `.py` files.
+5. `scripts/collect_licenses.py`: licence texts for every bundled component, written to `LICENSES/`.
+6. `scripts/stage_resources.py`: stages the installer payload, using hard links.
+7. `tauri build`: builds the installers (`.deb` on Linux, `.msi` and NSIS `.exe` on Windows, `.dmg`
+   on macOS; see `.github/workflows/release.yml`). The NSIS `.exe` uses zlib rather than Tauri's
+   default LZMA: unpacking LZMA took most of the time spent installing (BUILD_LOG.md, *Installer
+   timing*). The Linux AppImage comes from `scripts/build_appimage.py`, because Tauri's AppImage
+   step cannot scan the engine payload.
 
 ## MoleculeForge Lite (web trial and Android app)
 

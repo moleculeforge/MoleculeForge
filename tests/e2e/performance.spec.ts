@@ -83,12 +83,31 @@ async function frameTimes(page: Page, run: () => Promise<void>): Promise<{ media
   return { median: at(0.5), p95: at(0.95), max: sorted[sorted.length - 1] ?? 0, frames: frames.length };
 }
 
+/**
+ * Open a file with Ctrl+O. On CI the file chooser once never appeared after the shortcut (the
+ * test then waited out its 40-minute limit; the same steps passed in the next test and in every
+ * other run), so a shortcut that brings no chooser within 15 s is pressed again, up to three times.
+ */
+async function openWithShortcut(page: Page, file: { name: string; mimeType: string; buffer: Buffer }): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const chooser = page.waitForEvent("filechooser", { timeout: 15_000 });
+    await page.keyboard.press("Control+o");
+    let opened;
+    try {
+      opened = await chooser;
+    } catch (err) {
+      if (attempt >= 3) throw err;
+      continue;
+    }
+    await opened.setFiles(file);
+    return;
+  }
+}
+
 /** Open a water box, then measure frame times while orbiting the 3D view for four seconds. */
 async function orbit(page: Page, waters: number): Promise<number> {
   await start(page);
-  const chooser = page.waitForEvent("filechooser");
-  await page.keyboard.press("Control+o");
-  await (await chooser).setFiles({ name: `water-${waters}.pdb`, mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(waters)) });
+  await openWithShortcut(page, { name: `water-${waters}.pdb`, mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(waters)) });
   await expect(page.getByTestId("formula")).toHaveText(`H${waters * 2}O${waters}`, { timeout: 300_000 });
   await page.waitForTimeout(3000);
   const viewer = page.getByTestId("viewer-3d");

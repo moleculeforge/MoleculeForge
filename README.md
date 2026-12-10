@@ -18,14 +18,14 @@ your computer, with no network access at runtime, in English and Thai.
 ## Install
 
 Download the installer for your system from the GitHub **Releases** page: the `-setup.exe` (or
-`.msi`) for Windows, the `.dmg` for macOS (Apple silicon or Intel, macOS 14 or later), the `.deb`
-or `.AppImage` for Linux. Each installer already contains the calculation engines, the data and the
+`.msi`) for Windows, the `.dmg` for macOS (Apple silicon or Intel, macOS 14 or later), the `.deb` or
+`.AppImage` for Linux. Each installer already contains the calculation engines, the data and the
 language model; there is nothing else to set up and the app never goes online. The macOS and Linux
-installers are larger than GitHub's 2 GB limit per file, so they are published in two parts that
-are joined with one command before installing. The installers are not code-signed, so Windows and
-macOS ask for confirmation on first launch. Windows installers cannot exceed 2 GB, so they bundle a
-smaller model, and B3LYP (PySCF) is not available on Windows. The
-[user guide](docs/USER_GUIDE.md#installing) covers all of this step by step.
+installers are larger than GitHub's 2 GB limit per file, so they are published in two parts that are
+joined with one command before installing. The installers are not code-signed, so Windows and macOS
+ask for confirmation on first launch. On Windows, installing can take several minutes. Windows
+installers cannot exceed 2 GB, so they bundle a smaller model, and B3LYP (PySCF) is not available on
+Windows. The [user guide](docs/USER_GUIDE.md#installing) covers all of this step by step.
 
 ## Try it: MoleculeForge Lite (web and Android)
 
@@ -72,6 +72,12 @@ pnpm install
 python3 scripts/fetch_engines.py
 ```
 
+On Windows, then leave out the engine files that are never loaded (elsewhere this does nothing):
+
+```bash
+python3 scripts/slim_engines.py --platform windows-x64
+```
+
 ```bash
 (cd compute && uv run pyinstaller packaging/moleculeforge-compute.spec --noconfirm)
 ```
@@ -103,6 +109,8 @@ sets, run `scripts/build_elements.py` (needs the `data` dependency group) and
 `scripts/build_library.py`. Installers for all three operating systems are built by
 `.github/workflows/release.yml`; pushing a tag such as `v1.0.0` also publishes them as a GitHub
 release (`scripts/release_assets.py` splits files of 2 GB or more and writes the release notes).
+Raise the version in every file that `scripts/release_guard.py` lists before tagging, or the
+release stops before anything is built.
 On Windows, llama.cpp is built with clang and Ninja (`choco install ninja llvm`) and needs the
 Vulkan SDK version that the release workflow installs (older Windows SDKs keep SPIRV-Headers' CMake
 package where CMake does not look); on macOS, set `MACOSX_DEPLOYMENT_TARGET=14.0`.
@@ -207,8 +215,9 @@ opened files and the language model's output as untrusted. A summary of the prot
   version, run `python3 scripts/lock_conda_engines.py --micromamba engines/.tools/micromamba` and
   update the hashes in the lock file. Android dependencies are checksum-verified by Gradle.
 - **Releases:** a tag is released only if it is `vX.Y.Z`, points to a commit on `main`, is newer
-  than every published release, and has not been published before (`scripts/release_guard.py`),
-  and only once the tests have passed on every platform against the sidecar its installers contain.
+  than every published release, has not been published before and is the version that every file
+  of the code states (`scripts/release_guard.py`), and only once the tests have passed on every
+  platform against the sidecar its installers contain.
   Published files are never replaced; to fix a release, publish a new version.
 - **Assistant:** requests to make, obtain or weaponise hazardous substances are declined before
   the model sees them, in English and Thai, in any wording or word order, also when split over

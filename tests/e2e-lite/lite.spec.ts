@@ -154,6 +154,20 @@ test("library: 187 prebuilt molecules, sorting, and a saved molecule survives a 
   await expect(page.locator('[data-testid^="library-card-"]').first()).toContainText("neopentyl alcohol");
 });
 
+test("the molecule on the canvas is there again when the trial is closed and opened again", async ({ page, context }) => {
+  await start(page);
+  await drawWater(page);
+  await expect(page.getByTestId("formula")).toHaveText("H2O");
+  // Closed at once, as when the browser or the phone ends the app, then opened again.
+  await page.close();
+  const again = await context.newPage();
+  await again.goto("");
+  await expect(again.getByTestId("engine-status")).toHaveClass(/success/, { timeout: 120_000 });
+  await expect(again.getByTestId("formula")).toHaveText("H2O");
+  await expect(again.getByRole("heading", { level: 1 })).toContainText("•");
+  await expect(again.getByTestId("validation-status")).toHaveAttribute("data-status", "valid");
+});
+
 test("a shared link shows the app's name, description and icon", async ({ page, request }) => {
   await page.goto("");
   const property = (name: string) => page.locator(`meta[property="${name}"]`);

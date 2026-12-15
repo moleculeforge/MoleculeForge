@@ -67,6 +67,15 @@ entry for its version (`scripts/release_assets.py`).
   threw its result away. The job now keeps running, the view shows its progress and its Cancel button
   when you come back, and results are shown for the structure they were computed for.
 * Undoing a rename did not bring the old name back.
+* Starting a new molecule, or opening a file, a library molecule or a calculation's structure,
+  replaced the molecule on the canvas and erased its undo history, with no way to get it back. Each is
+  now one undoable step, and the notice that reports it has an Undo button that brings the molecule
+  back. (Opening a file without a 2D drawing also added a separate "Clean up layout" step; the drawing
+  is now part of the opening.)
+* Closing the app, reloading the web trial, or Android ending the app in the background lost the
+  molecule on the canvas. It is now kept on the device and opens again at the next start, its unsaved
+  changes still marked. Where a screen that shows the molecule hits an error, its panel also offers
+  New molecule, so that a molecule it cannot show is not opened again at every start.
 * A file whose title is longer than 256 characters could not be opened; the name is now shortened.
 * A molecule's name could add links, images or HTML to an exported Markdown report.
 * The desktop library's JSON import did not check the molecules it read.

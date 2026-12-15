@@ -12,7 +12,7 @@ import { errorText } from "@/lib/errors";
 import { trimHydrogens } from "@/lib/build3d";
 import { applyCorrected, type Doc, forgetStereo, sameStructure, stereoKnown, toRdkitLayout, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
-import { useEditor } from "@/state/editor";
+import { type Command, useEditor } from "@/state/editor";
 import { useValidation } from "@/state/validation";
 
 export interface Focus {
@@ -195,6 +195,20 @@ export function redoEdit(): void {
   const before = useEditor.getState().doc;
   useEditor.getState().redo();
   if (useEditor.getState().doc !== before) refreshValidation();
+}
+
+/**
+ * Undo `step` (a molecule opened in place of another) and every step taken since (a check's automatic fix, edits),
+ * bringing back the document before it, then check that: the Undo of the notice that reports the step. Nothing
+ * happens once `step` is no longer in the history (undone already, or dropped by an edit made after undoing it).
+ * The step is recognised by its time, label and starting document, which a drawing folded into it keeps.
+ */
+export function undoBackTo(step: Command): void {
+  const isStep = (c: Command) => c.at === step.at && c.label === step.label && c.before === step.before;
+  const inHistory = () => useEditor.getState().past.some(isStep);
+  if (!inHistory()) return;
+  while (inHistory()) useEditor.getState().undo();
+  refreshValidation();
 }
 
 export function scheduleRelax(delay = 350): void {

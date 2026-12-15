@@ -216,9 +216,10 @@ export function QuantumView() {
   };
   const openImported = () => {
     if (!resultMolecule) return;
-    // As any opened structure: checked, and drawn afresh in 2D (its hydrogens, issues and drawing are its own).
-    loadMolecule(resultMolecule, null, { show: false });
-    pushToast({ tone: "success", title: t("quantum.openedInBuild") });
+    // As any opened structure: checked, drawn afresh in 2D, and one undoable step (the notice offers the molecule
+    // it puts away back).
+    const undo = loadMolecule(resultMolecule, null, { show: false });
+    pushToast({ tone: "success", title: t("quantum.openedInBuild"), action: undo });
   };
 
   const onAnimate = useCallback((d: number[][] | null) => setVibration(d), []);

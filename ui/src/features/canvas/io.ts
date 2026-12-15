@@ -5,18 +5,40 @@ import type { Molecule } from "@/ipc/schema";
 import { errorText } from "@/lib/errors";
 import { MOLECULE_FILTERS, fileStem, formatFromName, openTextFile, saveFile } from "@/lib/files";
 import { applyCorrected, type Doc, emptyDoc, insertFragment, layoutFrom3D, newId, normalizeLayout, stereoKnown, toRdkitLayout, type Vec2 } from "@/lib/molecule";
-import { useApp } from "@/state/app";
+import { type Toast, useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
+import { readLastDocument } from "@/state/lastDocument";
 import { useValidation } from "@/state/validation";
-import { cancelRelax, commit, validate } from "./actions";
+import { cancelRelax, commit, undoBackTo, validate } from "./actions";
 
 const toast = (...args: Parameters<ReturnType<typeof useApp.getState>["pushToast"]>) => useApp.getState().pushToast(...args);
 
-export function newDocument(): void {
+/**
+ * Put `next` in place of the open document as one undoable step (`label` names it in the history). When that
+ * puts a molecule away, returns the Undo for the notice that reports the step: it brings the molecule back.
+ */
+function replaceDocument(label: string, next: Doc): Toast["action"] {
+  const before = useEditor.getState().doc;
   cancelRelax();
-  useEditor.getState().load(emptyDoc());
+  useEditor.getState().replace(label, next);
+  const step = useEditor.getState().past.at(-1)!;
+  return before.molecule.atoms.length > 0 ? { label: i18next.t("action.undo"), run: () => undoBackTo(step) } : undefined;
+}
+
+/** Start a new, empty molecule. The one on the canvas is put away as one undoable step, and the notice says so. */
+export function newDocument(): void {
+  const undo = replaceDocument(i18next.t("palette.new"), emptyDoc());
   useValidation.getState().set({ status: "idle", issues: [], implicitH: [], hybridization: [], hideCarbonH: false });
   useApp.getState().setView("build");
+  if (undo) toast({ tone: "info", title: i18next.t("palette.new"), action: undo });
+}
+
+/**
+ * The way out an error panel offers in a part that shows the open molecule, while one is open: starting a new
+ * one (`ErrorBoundary`'s `recover`).
+ */
+export function newMoleculeWayOut(): { label: string; run: () => void } | undefined {
+  return useEditor.getState().doc.molecule.atoms.length > 0 ? { label: i18next.t("palette.new"), run: newDocument } : undefined;
 }
 
 /** Opened structures usually carry every hydrogen explicitly; draw them skeletal by default. */
@@ -30,16 +52,39 @@ function hasExplicitCarbonH(molecule: Molecule): boolean {
 
 /**
  * Open `molecule` as the document (a file, a library entry, a calculation's structure) and check it; with
- * `show`, the Build view opens on it.
+ * `show`, the Build view opens on it. Opening is one undoable step, its 2D drawing included: when it puts a
+ * molecule away, the returned Undo, for the notice that reports the opening, brings that molecule back.
  */
-export function loadMolecule(molecule: Molecule, layout: Vec2[] | null, { show = true }: { show?: boolean } = {}): void {
+export function loadMolecule(molecule: Molecule, layout: Vec2[] | null, { show = true }: { show?: boolean } = {}): Toast["action"] {
   const doc: Doc = { molecule, layout: normalizeLayout(molecule, layout && layout.length === molecule.atoms.length ? layout : layoutFrom3D(molecule)) };
-  cancelRelax();
-  useEditor.getState().load(doc);
+  const undo = replaceDocument(i18next.t("io.opened", { name: molecule.name }), doc);
   useValidation.getState().set({ hideCarbonH: hasExplicitCarbonH(molecule) });
   if (show) useApp.getState().setView("build");
   void validate({ atoms: [], bonds: [] }, false, { relax: false });
-  if (!layout) void relayout();
+  if (!layout) void relayout({ amend: true });
+  return undo;
+}
+
+/**
+ * Open the document kept from the last session (`state/lastDocument.ts`), as it was left: its unsaved changes
+ * still marked, with no history. Returns whether there was one; `checkOpenDocument` checks it once the engine
+ * is ready.
+ */
+export function restoreLastDocument(): boolean {
+  const kept = readLastDocument();
+  if (!kept) return false;
+  useEditor.getState().load(kept.doc, { dirty: kept.dirty });
+  useValidation.getState().set({ hideCarbonH: hasExplicitCarbonH(kept.doc.molecule) });
+  return true;
+}
+
+/**
+ * Check the open document if nothing has checked it yet (one restored before the engine was ready). It is
+ * reported, not fixed: the structure is as the user left it.
+ */
+export function checkOpenDocument(): void {
+  if (useEditor.getState().doc.molecule.atoms.length === 0 || useValidation.getState().status !== "idle") return;
+  void validate({ atoms: [], bonds: [] }, false, { relax: false, fix: false });
 }
 
 /**
@@ -94,11 +139,12 @@ export async function openMoleculeFile(): Promise<void> {
     const { molecules } = await api.convert({ source: format, target: "molecule", data: file.text, name: file.name.replace(/\.[^.]+$/, "") });
     const first = molecules?.[0];
     if (!first) throw new Error("empty");
-    loadMolecule({ ...first, id: newId(), name: first.name || file.name.replace(/\.[^.]+$/, "") }, null);
+    const undo = loadMolecule({ ...first, id: newId(), name: first.name || file.name.replace(/\.[^.]+$/, "") }, null);
     toast({
       tone: "success",
       title: i18next.t("io.opened", { name: file.name }),
       body: molecules!.length > 1 ? i18next.t("io.openedFirstOf", { count: molecules!.length }) : undefined,
+      action: undo,
     });
   } catch (err) {
     toast({ tone: "danger", title: i18next.t("io.openFailed"), body: errorText(err) });
@@ -161,5 +207,7 @@ export async function openFromLibrary(id: string, asFragment: boolean): Promise<
     window.dispatchEvent(new Event("mf:fit3d"));
     return;
   }
-  loadMolecule({ ...entry.molecule, id: entry.source === "user" ? entry.molecule.id : newId() }, layout);
+  const undo = loadMolecule({ ...entry.molecule, id: entry.source === "user" ? entry.molecule.id : newId() }, layout);
+  // Opening from the library is a single click: when it puts a molecule away, the notice offers it back.
+  if (undo) toast({ tone: "success", title: i18next.t("io.opened", { name: entry.name }), action: undo });
 }

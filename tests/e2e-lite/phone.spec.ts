@@ -87,6 +87,18 @@ test("touch drawing, pinch zoom and the inspector sheet", async ({ page, context
   await expect(page.getByRole("radio", { name: "Split view" })).toHaveCount(0);
 });
 
+test("a molecule left open is there again after Android ends the app in the background", async ({ page, context }) => {
+  await start(page);
+  await page.getByTestId("template-benzene").tap();
+  await expect(page.getByTestId("phone-formula")).toHaveText("C6H6");
+  // Ended at once (the system reclaiming the memory of an app in the background), then opened again.
+  await page.close();
+  const again = await context.newPage();
+  await again.goto("");
+  await expect(again.getByTestId("engine-status")).toHaveClass(/success/, { timeout: 120_000 });
+  await expect(again.getByTestId("phone-formula")).toHaveText("C6H6");
+});
+
 test("every view fits the screen and properties run", async ({ page }) => {
   await start(page);
   await page.getByTestId("template-benzene").tap();

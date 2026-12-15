@@ -45,7 +45,13 @@ interface EditorState {
   amend: (next: Doc) => void;
   undo: () => void;
   redo: () => void;
-  load: (doc: Doc) => void;
+  /**
+   * Replace the document (a new molecule, an opened file, a library molecule) as one undoable step: undo brings
+   * back the one before, with its own history before it. The new document has nothing unsaved.
+   */
+  replace: (label: string, next: Doc) => void;
+  /** Start afresh with `doc` and no history (the document kept from the last session). */
+  load: (doc: Doc, options?: { dirty?: boolean }) => void;
   setSelection: (selection: Selection) => void;
   setTool: (tool: Tool) => void;
   setElement: (element: string) => void;
@@ -117,7 +123,15 @@ export const useEditor = create<EditorState>((set, get) => ({
       dirty: true,
     }));
   },
-  load: (doc) => set({ doc, past: [], future: [], selection: EMPTY_SELECTION, dirty: false }),
+  replace: (label, next) =>
+    set((s) => ({
+      doc: next,
+      past: [...s.past, { label, before: s.doc, after: next, at: Date.now() }],
+      future: [],
+      selection: EMPTY_SELECTION,
+      dirty: false,
+    })),
+  load: (doc, { dirty = false } = {}) => set({ doc, past: [], future: [], selection: EMPTY_SELECTION, dirty }),
   setSelection: (selection) => set({ selection }),
   setTool: (tool) => set({ tool }),
   setElement: (element) => set({ element, tool: "atom" }),

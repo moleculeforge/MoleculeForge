@@ -55,6 +55,13 @@ runs the chemistry and simulation work.
   (with the standard input handle on Windows) becomes the null device, so neither a library nor a
   child process can read the request pipe. On Windows a read waiting on a synchronous pipe blocks
   every other use of it, so anything else touching the pipe would wait for the next request.
+* **Ending.** On `system.shutdown`, or when stdin closes (then after up to 30 s for the requests
+  still running), the sidecar cancels every job, stops the engines and the model server, ends the
+  PySCF workers still running (`server.stop_workers`: `os._exit` skips multiprocessing's own
+  clean-up) and exits. A worker whose sidecar is killed or crashes ends by itself
+  (`jobs.exit_with_parent`), and the next sidecar to start stops a model server that a killed or
+  crashed sidecar left running (`llm.stop_orphaned_servers`, never another open copy's). An engine
+  run that a killed sidecar leaves ends when it finishes, or when its output can no longer be written.
 * **Progress details.** A job says what it is doing as a code from `mfcompute/progress.py` with
   its parameters (`detail: {code, params}`, such as `hessianDisplacement` with `done` and `total`)
   and the same sentence in English as `message`, for logs. The UI shows the catalogue's

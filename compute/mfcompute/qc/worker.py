@@ -18,6 +18,7 @@ from typing import Any
 
 import numpy as np
 
+from ..jobs import exit_with_parent
 from ..progress import Param, ProgressCode, say
 from . import analysis, dispersion, excited, gaussian_basis, nmr, optimize, vib
 from .errors import QcError
@@ -626,6 +627,7 @@ def volume_main(payload: dict[str, Any], channel: Any) -> None:  # pragma: no co
     """Child-process entry point: a grid of one orbital, the density or the potential from a checkpoint."""
     import base64
 
+    exit_with_parent()
     devnull = os.open(os.devnull, os.O_WRONLY)
     os.dup2(devnull, 1)
     os.dup2(devnull, 2)
@@ -660,6 +662,7 @@ def _fail(channel: Any, kind: str, err: QcError, trace: str | None = None) -> No
 
 def main(payload: dict[str, Any], channel: Any) -> None:  # pragma: no cover - runs in a child process
     """Child-process entry point."""
+    exit_with_parent()
     devnull = os.open(os.devnull, os.O_WRONLY)  # stray library output must not reach the protocol channel
     os.dup2(devnull, 1)
     os.dup2(devnull, 2)

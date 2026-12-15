@@ -1,11 +1,11 @@
 {
   "code": {
     "AROMATIC_INVALID": "Цикл, содержащий атомы {atomList}, не может быть ароматическим в нарисованном виде (нет допустимой структуры Кекуле).",
-    "ATOMS_OVERLAP": "Атомы {a} и {b} занимают одно и то же положение (расстояние {distance} Å).",
-    "BOND_TOO_LONG": "Длина связи {a}–{b} — {length} Å; ожидается около {expected} Å.",
-    "BOND_TOO_SHORT": "Длина связи {a}–{b} — {length} Å; ожидается около {expected} Å.",
+    "ATOMS_OVERLAP": "Атомы {a} и {b} занимают одно и то же положение (расстояние {distance, number} Å).",
+    "BOND_TOO_LONG": "Длина связи {a}–{b} — {length, number} Å; ожидается около {expected, number} Å.",
+    "BOND_TOO_SHORT": "Длина связи {a}–{b} — {length, number} Å; ожидается около {expected, number} Å.",
     "CHARGE_UNUSUAL": "У атома {atom} ({element}) необычный формальный заряд: {charge}.",
-    "CLASH": "Несвязанные атомы {a} и {b} находятся всего в {distance} Å друг от друга (минимум — {limit} Å).",
+    "CLASH": "Несвязанные атомы {a} и {b} находятся всего в {distance, number} Å друг от друга (минимум — {limit, number} Å).",
     "DUPLICATE_BOND": "Атомы {a} и {b} связаны дважды.",
     "EMPTY": "Холст пуст.",
     "FRAGMENTS": "Структура состоит из несвязанных фрагментов: {count}.",
@@ -21,7 +21,7 @@
   "fix": {
     "clearIsotope": "У атома {atom} удалён недопустимый изотоп.",
     "kekulize": "Атомам {atoms} назначена допустимая структура Кекуле.",
-    "moveAtom": "Атом {atom} перемещён на длину связи {length} Å.",
+    "moveAtom": "Атом {atom} перемещён на длину связи {length, number} Å.",
     "removeAtom": "Атом водорода {atom} удалён, чтобы освободить валентность.",
     "removeBond": "Связь {a}–{b} удалена.",
     "setBondOrder": "Связь {a}–{b} изменена с {from, select, single {одинарной} double {двойной} triple {тройной} aromatic {ароматической} other {{from}}} на {to, select, single {одинарную} double {двойную} triple {тройную} aromatic {ароматическую} other {{to}}}.",

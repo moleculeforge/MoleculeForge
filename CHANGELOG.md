@@ -91,6 +91,23 @@ entry for its version (`scripts/release_assets.py`).
   could hold hundreds of megabytes of memory. It now keeps the most recent steps within about
   100 MB, which is about thirty openings of a 20,000-atom structure, and the latest step can always
   be undone.
+* Number fields were the browser's own, which reads numbers in the system's format: on an English
+  system the Windows app dropped a typed decimal comma, so "1,5" became 15, which a pressure or a
+  scan distance accepts. An emptied field showed 0, and an emptied dynamics setting ran with it and
+  failed with "Invalid params" in English; typing over a selected number could put the old number
+  back at the first key (selecting 1 and typing 0.98 gave 1.98). Number fields now write numbers with
+  the interface language's decimal mark and take a comma or a point in every language; text such as
+  1,000, which could be 1 or 1000, is not guessed at where the field takes both. A number outside the
+  field's range is marked, the last allowed one stays in use and is shown again when the field is
+  left, and the arrow keys step the number.
+* In Spanish, French, German, Brazilian Portuguese, Russian, Vietnamese and Indonesian, problem and
+  fix messages and the repair report (Markdown and PDF, desktop and web) wrote decimals with a point
+  next to text in those languages. They now use the language's decimal mark ("2,5 Å"), and the
+  assistant's list of numbers that did not come from a tool is separated with semicolons where the
+  decimal mark is a comma.
+* The builder's value field (set a distance, angle or dihedral) refused the minus sign (−) and the
+  full-width digits that Japanese and Chinese input methods type, and phones showed a number pad
+  without a minus sign for a dihedral.
 * A file whose title is longer than 256 characters could not be opened; the name is now shortened.
 * A molecule's name could add links, images or HTML to an exported Markdown report.
 * The desktop library's JSON import did not check the molecules it read.

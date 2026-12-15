@@ -1,11 +1,11 @@
 {
   "code": {
     "AROMATIC_INVALID": "Vòng chứa các nguyên tử {atomList} không thể là vòng thơm như cách vẽ hiện tại (không có cấu trúc Kekulé hợp lệ).",
-    "ATOMS_OVERLAP": "Nguyên tử {a} và {b} chiếm cùng một vị trí (cách nhau {distance} Å).",
-    "BOND_TOO_LONG": "Liên kết {a}–{b} dài {length} Å; giá trị chuẩn khoảng {expected} Å.",
-    "BOND_TOO_SHORT": "Liên kết {a}–{b} dài {length} Å; giá trị chuẩn khoảng {expected} Å.",
+    "ATOMS_OVERLAP": "Nguyên tử {a} và {b} chiếm cùng một vị trí (cách nhau {distance, number} Å).",
+    "BOND_TOO_LONG": "Liên kết {a}–{b} dài {length, number} Å; giá trị chuẩn khoảng {expected, number} Å.",
+    "BOND_TOO_SHORT": "Liên kết {a}–{b} dài {length, number} Å; giá trị chuẩn khoảng {expected, number} Å.",
     "CHARGE_UNUSUAL": "Nguyên tử {element} số {atom} có điện tích hình thức bất thường: {charge}.",
-    "CLASH": "Hai nguyên tử không liên kết {a} và {b} chỉ cách nhau {distance} Å (tối thiểu {limit} Å).",
+    "CLASH": "Hai nguyên tử không liên kết {a} và {b} chỉ cách nhau {distance, number} Å (tối thiểu {limit, number} Å).",
     "DUPLICATE_BOND": "Nguyên tử {a} và {b} bị liên kết hai lần.",
     "EMPTY": "Khung vẽ đang trống.",
     "FRAGMENTS": "Cấu trúc có {count} mảnh rời nhau.",
@@ -21,7 +21,7 @@
   "fix": {
     "clearIsotope": "Đã xóa đồng vị không hợp lệ trên nguyên tử {atom}.",
     "kekulize": "Đã gán cấu trúc Kekulé hợp lệ cho các nguyên tử {atoms}.",
-    "moveAtom": "Đã dời nguyên tử {atom} đến độ dài liên kết {length} Å.",
+    "moveAtom": "Đã dời nguyên tử {atom} đến độ dài liên kết {length, number} Å.",
     "removeAtom": "Đã xóa nguyên tử hydrogen {atom} để giải phóng một hóa trị.",
     "removeBond": "Đã xóa liên kết {a}–{b}.",
     "setBondOrder": "Đã đổi liên kết {a}–{b} từ liên kết {from, select, single {đơn} double {đôi} triple {ba} aromatic {thơm} other {{from}}} thành liên kết {to, select, single {đơn} double {đôi} triple {ba} aromatic {thơm} other {{to}}}.",

@@ -95,10 +95,16 @@ def _lines(strings: dict[str, Any] | None, key: str) -> list[str]:
     return [_text(v) for v in value[:MAX_LINES] if isinstance(v, str)]
 
 
-def _fmt(value: Any, digits: int = 4) -> str:
+def _decimal(strings: dict[str, Any] | None) -> str:
+    """The reader's decimal mark, which the interface sends with the labels: "," or "." (the default)."""
+    mark = (strings or {}).get("decimal")
+    return mark if mark in (".", ",") else "."
+
+
+def _fmt(value: Any, digits: int = 4, decimal: str = ".") -> str:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return "—"
-    return f"{value:.{digits}f}"
+    return f"{value:.{digits}f}".replace(".", decimal)
 
 
 def _atoms_label(change: dict[str, Any]) -> str:
@@ -119,6 +125,7 @@ class _Model:
 
     def __init__(self, report: dict[str, Any], strings: dict[str, Any] | None) -> None:
         self.label = _labels(strings)
+        self.decimal = _decimal(strings)
         molecule = _obj(report.get("molecule"))
         self.molecule: dict[str, Any] = molecule
         self.name = _text(molecule.get("name") or "", 120) or "molecule"
@@ -131,10 +138,10 @@ class _Model:
         energy_method = (strings or {}).get("energyMethod")
         if not (isinstance(energy_method, str) and energy_method.strip()):
             energy_method = residual.get("method")
-        self.energy = (f"{_fmt(residual.get('value'), 6)} {_text(residual.get('unit'), 20)} ({_text(energy_method, 120)})"
+        self.energy = (f"{self.fmt(residual.get('value'), 6)} {_text(residual.get('unit'), 20)} ({_text(energy_method, 120)})"
                        if isinstance(residual.get("value"), (int, float)) else "—")
         rmsd = _obj(report.get("rmsd"))
-        self.rmsd = f"{_fmt(rmsd.get('value'), 4)} Å" if isinstance(rmsd.get("value"), (int, float)) else "—"
+        self.rmsd = f"{self.fmt(rmsd.get('value'), 4)} Å" if isinstance(rmsd.get("value"), (int, float)) else "—"
         self.duration = f"{int(report['durationMs'])} ms" if isinstance(report.get("durationMs"), (int, float)) else "—"
         self.fix_lines = _lines(strings, "fixLines") or [
             _text((f.get("fix") or {}).get("description")) for f in (report.get("fixesApplied") or [])[:MAX_LINES] if isinstance(f, dict)
@@ -160,7 +167,7 @@ class _Model:
         self.angle_rows = [r for r in (check.get("angleTable") or []) if isinstance(r, dict)][:MAX_TABLE_ROWS]
         contact = _obj(check.get("minNonBondedDistance"))
         pair = contact.get("atoms") if isinstance(contact.get("atoms"), list) else None
-        self.contact = (f"{_fmt(contact.get('value'), 3)} Å" + (f" ({pair[0] + 1}–{pair[1] + 1})" if pair and len(pair) == 2 else "")
+        self.contact = (f"{self.fmt(contact.get('value'), 3)} Å" + (f" ({pair[0] + 1}–{pair[1] + 1})" if pair and len(pair) == 2 else "")
                         if isinstance(contact.get("value"), (int, float)) else None)
         methods = [m for m in (report.get("methods") or []) if isinstance(m, dict)]
         # The UI's translations line up with report.methods one for one; otherwise the engine's English.
@@ -171,6 +178,10 @@ class _Model:
             (self.stage(_text(m.get("stage"), 40)), name, detail) for m, name, detail in zip(methods, names, details, strict=True)
         ][:50]
         self.generated = time.strftime("%Y-%m-%d %H:%M")
+
+    def fmt(self, value: Any, digits: int) -> str:
+        """A number with `digits` decimals and the reader's decimal mark."""
+        return _fmt(value, digits, self.decimal)
 
     def stage(self, stage: str) -> str:
         return self.stage_names.get(stage, stage)
@@ -183,21 +194,21 @@ class _Model:
             delta = c.get("delta")
             sign = "+" if isinstance(delta, (int, float)) and delta > 0 else ""
             sep = "" if unit == "°" else " "
-            rows.append([_atoms_label(c), f"{_fmt(c.get('old'), digits)}{sep}{unit}", f"{_fmt(c.get('new'), digits)}{sep}{unit}",
-                         f"{sign}{_fmt(delta, digits)}{sep}{unit}", _text(c.get("rule"), 60)])
+            rows.append([_atoms_label(c), f"{self.fmt(c.get('old'), digits)}{sep}{unit}", f"{self.fmt(c.get('new'), digits)}{sep}{unit}",
+                         f"{sign}{self.fmt(delta, digits)}{sep}{unit}", _text(c.get("rule"), 60)])
         return rows
 
     def check_rows(self) -> list[list[str]]:
         rows = []
         for r in self.bond_rows:
             ref = _obj(r.get("reference"))
-            rows.append([_text(r.get("type"), 60), str(r.get("count", "")), f"{_fmt(r.get('mean'), 4)} Å",
-                         f"{_fmt(ref.get('low'), 2)}–{_fmt(ref.get('high'), 2)} Å",
+            rows.append([_text(r.get("type"), 60), str(r.get("count", "")), f"{self.fmt(r.get('mean'), 4)} Å",
+                         f"{self.fmt(ref.get('low'), 2)}–{self.fmt(ref.get('high'), 2)} Å",
                          self.label["ok"] if r.get("withinTenPercent") else self.label["check"]])
         for r in self.angle_rows:
             ideal = r.get("ideal")
-            rows.append([f"∠ {_text(r.get('class'), 40)}", str(r.get("count", "")), f"{_fmt(r.get('mean'), 2)}°",
-                         f"{_fmt(ideal, 2)}°" if isinstance(ideal, (int, float)) else "—",
+            rows.append([f"∠ {_text(r.get('class'), 40)}", str(r.get("count", "")), f"{self.fmt(r.get('mean'), 2)}°",
+                         f"{self.fmt(ideal, 2)}°" if isinstance(ideal, (int, float)) else "—",
                          self.label["ok"] if r.get("withinTenPercent") else self.label["check"]])
         return rows
 

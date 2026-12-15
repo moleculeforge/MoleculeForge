@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -175,6 +176,35 @@ def test_report_prints_the_interface_wording_of_methods() -> None:
     # Lists that do not line up with the report's methods are ignored: the engine's English stays.
     md = report.export(data, "markdown", "de", {"methodNames": ["only one"], "methodDetails": ["x"], "energyMethod": " "})["data"]
     assert "— M1 (D1)" in md and "— M2\n" in md and "only one" not in md and "(GFN2-xTB total energy)" in md
+
+
+def test_report_writes_numbers_with_the_readers_decimal_mark() -> None:
+    """Every number in the report takes the decimal mark the interface sends (its labels are in the reader's language
+    too): 1,5400 Å in German, 1.5400 Å in English; never grouped, and "." for anything but "," or "."."""
+    data = {
+        "status": "repaired", "molecule": {"name": "x"}, "durationMs": 1234,
+        "residualEnergy": {"value": -1.5, "unit": "Eh", "method": "GFN2-xTB total energy"},
+        "rmsd": {"value": 0.0123},
+        "changes": {
+            "bonds": [{"atoms": [0, 1], "elements": ["C", "C"], "old": 1.6, "new": 1.54, "delta": -0.06, "unit": "Å", "rule": "r"}],
+            "angles": [{"atoms": [0, 1, 2], "elements": ["H", "C", "C"], "old": 100.0, "new": 109.47, "delta": 9.47, "unit": "°", "rule": "r"}],
+        },
+        "geometryCheck": {
+            "bondTable": [{"type": "C–C", "count": 1, "mean": 1.54, "reference": {"low": 1.39, "high": 1.69}, "withinTenPercent": True}],
+            "angleTable": [{"class": "sp3", "count": 2, "mean": 109.47, "ideal": 109.5, "withinTenPercent": True}],
+            "minNonBondedDistance": {"value": 2.512, "atoms": [0, 3]},
+        },
+    }
+    md = report.export(data, "markdown", "de", {"decimal": ","})["data"]
+    for text in ("-1,500000 Eh", "0,0123 Å", "1,6000 Å", "1,5400 Å", "-0,0600 Å", "100,00°", "109,47°", "+9,47°",
+                 "1,39–1,69 Å", "109,50°", "2,512 Å", "1234 ms"):
+        assert text in md, text
+    body = md.split("Computed offline")[0]  # the footer names the version, 2.0.0
+    assert not re.search(r"\d\.\d", body), re.findall(r".{12}\d\.\d.{12}", body)
+    english = report.export(data, "markdown", "en", {})["data"]
+    assert "-1.500000 Eh" in english and "1.39–1.69 Å" in english and "+9.47°" in english
+    assert report.export(data, "markdown", "en", {"decimal": "·"})["data"] == english
+    assert base64.b64decode(report.export(data, "pdf", "de", {"decimal": ","})["data"]).startswith(b"%PDF")
 
 
 def _poppler() -> str | None:

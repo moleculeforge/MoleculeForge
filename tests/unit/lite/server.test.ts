@@ -386,6 +386,34 @@ describe("lite: exported files keep their structure (security review F-26)", () 
     for (const active of [/!\[/, /(?<!\\)<img/, /(?<!\\)\[click/, /(?<!\\)<b>/]) expect(md).not.toMatch(active);
   });
 
+  it("writes the report's numbers with the reader's decimal mark, as the desktop does", async () => {
+    // Same report and expected text as test_report_writes_numbers_with_the_readers_decimal_mark.
+    const report = {
+      status: "repaired", molecule: { name: "x" }, durationMs: 1234,
+      residualEnergy: { value: -1.5, unit: "Eh", method: "GFN2-xTB total energy" },
+      rmsd: { value: 0.0123 },
+      changes: {
+        bonds: [{ atoms: [0, 1], elements: ["C", "C"], old: 1.6, new: 1.54, delta: -0.06, unit: "Å", rule: "r" }],
+        angles: [{ atoms: [0, 1, 2], elements: ["H", "C", "C"], old: 100.0, new: 109.47, delta: 9.47, unit: "°", rule: "r" }],
+      },
+      geometryCheck: {
+        bondTable: [{ type: "C–C", count: 1, mean: 1.54, reference: { low: 1.39, high: 1.69 }, withinTenPercent: true }],
+        angleTable: [{ class: "sp3", count: 2, mean: 109.47, ideal: 109.5, withinTenPercent: true }],
+        minNonBondedDistance: { value: 2.512, atoms: [0, 3] },
+      },
+    };
+    const exported = async (strings: Record<string, unknown>) => ((await call("report.export", { report, format: "markdown", locale: "de", strings })).result as { data: string }).data;
+    const german = await exported({ decimal: "," });
+    for (const expected of ["-1,500000 Eh", "0,0123 Å", "1,6000 Å", "1,5400 Å", "-0,0600 Å", "100,00°", "109,47°", "+9,47°", "1,39–1,69 Å", "109,50°", "2,512 Å", "1234 ms"]) {
+      expect(german).toContain(expected);
+    }
+    // The footer names the version (2.0.0); nothing above it keeps a point between digits.
+    expect(german.split("Computed offline")[0]).not.toMatch(/\d\.\d/);
+    const english = await exported({});
+    for (const expected of ["-1.500000 Eh", "1.39–1.69 Å", "+9.47°"]) expect(english).toContain(expected);
+    expect(await exported({ decimal: "·" })).toBe(english);
+  });
+
   it("imports crafted names as single lines and refuses control characters in IDs", async () => {
     const conv = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: "CC(C)(C)C(C)(C)CCO", name: "x" });
     const molecule = (conv.result as { molecules: Molecule[] }).molecules[0]!;

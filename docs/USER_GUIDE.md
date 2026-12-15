@@ -334,9 +334,13 @@ also prefer one of the others). Switch at any time with the language button in t
 command palette (**Ctrl K**); no restart is needed and the choice is remembered. The web edition
 downloads only the language you use.
 
-Numbers follow the language you choose (1,54 Å in German or Russian, for example), and where the
-decimal mark is a comma, lists of decimals are separated by semicolons so that 0,12; 3,40 cannot be
-misread. Files you export (MOL, SDF, XYZ, PDB, CSV, JSON and Gaussian input) always use the decimal
+Numbers follow the language you choose (1,54 Å in German or Russian, for example), in results,
+messages and repair reports, and where the decimal mark is a comma, lists of decimals are separated
+by semicolons so that 0,12; 3,40 cannot be misread. Number fields take a comma or a point in every
+language, and the arrow keys step their number up or down. Leave out thousands separators: where
+1,000 could be 1 or 1000 and the field takes both, it is marked rather than guessed. A number outside
+a field's range is marked in red; the last number the field could take stays in use, and comes back
+when you leave the field. Files you export (MOL, SDF, XYZ, PDB, CSV, JSON and Gaussian input) always use the decimal
 point, so other programs can read them. Element names follow each language's chemical nomenclature;
 Vietnamese uses the names of the 2018 general-education programme (IUPAC names, with 13 traditional
 ones kept, such as nitơ, natri and sắt). Names of molecules, from the library or from your files,

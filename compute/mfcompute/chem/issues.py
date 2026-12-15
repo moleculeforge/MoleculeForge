@@ -45,6 +45,11 @@ FIX_DESCRIPTIONS: dict[str, str] = {
 
 DISPLAY_INDEX_KEYS = ("atom", "a", "b")
 
+# The parameters of issues and fixes that are decimals (Å), every other one being a whole number or text. The
+# interface's catalogues write these with the reader's decimal mark ({length, number}), which ui/scripts/check-i18n.mjs
+# checks in every language, and tests/unit/compute/test_issue_codes.py checks that no other parameter is a decimal.
+DECIMAL_PARAMS = frozenset({"distance", "expected", "length", "limit"})
+
 
 def display_params(params: dict[str, Any]) -> dict[str, Any]:
     """Atom numbers shown to people are 1-based, matching the editor labels."""

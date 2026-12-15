@@ -12,7 +12,7 @@ import type { RepairReport } from "@/ipc/schema";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { base64ToBytes, saveFile } from "@/lib/files";
-import { formatNumber } from "@/lib/i18n";
+import { decimalMark, formatNumber } from "@/lib/i18n";
 import { applyCorrected, sameStructure, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
@@ -146,11 +146,16 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   );
 }
 
-/** Every label in the exported report, already in the reader's language (locale files stay the single source). */
-function reportStrings(report: RepairReport): Record<string, string | string[] | Record<string, string>> {
-  const labels = (i18next.getResourceBundle(i18next.resolvedLanguage ?? "en", "common") as { report?: Record<string, string> }).report ?? {};
+/**
+ * Every label in the exported report, already in the reader's language (locale files stay the single source), and
+ * the language's decimal mark, which the exporters write the report's numbers with.
+ */
+export function reportStrings(report: RepairReport): Record<string, string | string[] | Record<string, string>> {
+  const lng = i18next.resolvedLanguage ?? "en";
+  const labels = (i18next.getResourceBundle(lng, "common") as { report?: Record<string, string> }).report ?? {};
   return {
     ...labels,
+    decimal: decimalMark(lng),
     statusText: i18next.t(`repair.status.${report.status}`),
     fixLines: report.fixesApplied.map((f) => `${fixText(f)} — ${fixReasonText(f)}`),
     issueLines: (report.finalIssues ?? []).filter((i) => i.severity !== "info").map((i) => issueText(i.code, i.params, i.message)),

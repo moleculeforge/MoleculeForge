@@ -1,11 +1,11 @@
 {
   "code": {
     "AROMATIC_INVALID": "Le cycle contenant les atomes {atomList} ne peut pas être aromatique tel qu'il est dessiné (aucune structure de Kekulé valide).",
-    "ATOMS_OVERLAP": "Les atomes {a} et {b} occupent la même position (distants de {distance} Å).",
-    "BOND_TOO_LONG": "La liaison {a}–{b} mesure {length} Å ; valeur attendue : environ {expected} Å.",
-    "BOND_TOO_SHORT": "La liaison {a}–{b} mesure {length} Å ; valeur attendue : environ {expected} Å.",
+    "ATOMS_OVERLAP": "Les atomes {a} et {b} occupent la même position (distants de {distance, number} Å).",
+    "BOND_TOO_LONG": "La liaison {a}–{b} mesure {length, number} Å ; valeur attendue : environ {expected, number} Å.",
+    "BOND_TOO_SHORT": "La liaison {a}–{b} mesure {length, number} Å ; valeur attendue : environ {expected, number} Å.",
     "CHARGE_UNUSUAL": "L'atome {atom} ({element}) porte une charge formelle inhabituelle : {charge}.",
-    "CLASH": "Les atomes non liés {a} et {b} ne sont qu'à {distance} Å l'un de l'autre (minimum : {limit} Å).",
+    "CLASH": "Les atomes non liés {a} et {b} ne sont qu'à {distance, number} Å l'un de l'autre (minimum : {limit, number} Å).",
     "DUPLICATE_BOND": "Les atomes {a} et {b} sont liés deux fois.",
     "EMPTY": "Le canevas est vide.",
     "FRAGMENTS": "La structure comporte {count} fragments déconnectés.",
@@ -21,7 +21,7 @@
   "fix": {
     "clearIsotope": "Isotope non valide retiré de l'atome {atom}.",
     "kekulize": "Structure de Kekulé valide attribuée aux atomes {atoms}.",
-    "moveAtom": "Atome {atom} déplacé à une longueur de liaison de {length} Å.",
+    "moveAtom": "Atome {atom} déplacé à une longueur de liaison de {length, number} Å.",
     "removeAtom": "Atome d'hydrogène {atom} supprimé pour libérer une valence.",
     "removeBond": "Liaison {a}–{b} supprimée.",
     "setBondOrder": "Liaison {a}–{b} changée de {from, select, single {simple} double {double} triple {triple} aromatic {aromatique} other {{from}}} en {to, select, single {simple} double {double} triple {triple} aromatic {aromatique} other {{to}}}.",

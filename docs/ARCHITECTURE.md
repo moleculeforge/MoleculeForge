@@ -201,7 +201,20 @@ data folder.
   229, which is all Safari gives for the Enter that ends a composition), and dialogs stay open on its
   Escape (`keepOpenWhileComposing`).
 * `src/locales/`: ICU message files. `ui/scripts/check-i18n.mjs` fails CI on any missing key,
-  placeholder mismatch, untranslated value family or hard-coded JSX text.
+  placeholder mismatch (in name or in kind), untranslated value family or hard-coded JSX text, and
+  on an engine decimal (`DECIMAL_PARAMS` in `compute/mfcompute/chem/issues.py`) written without
+  `, number`.
+* **Numbers in every language** (`src/lib/i18n.ts`). Numbers are written with the interface
+  language's decimal mark: `formatNumber` for results, `{x, number}` in messages for the engines'
+  numbers, and `decimal` in the strings sent with a report, which both engines' report writers use.
+  Numbers are typed in `NumberField` (`src/design-system/number-field.tsx`) or the builder's value
+  field: text fields read by `readDecimal`, which takes a comma or a point, a minus sign and the
+  full-width digits of input methods, and refuses grouping and exponents; where the mark could also be
+  the language's thousands separator before three digits ("1,000" in English), `readDecimalReadings`
+  gives both readings, and the field keeps the one its range allows, or neither. The browser's number field
+  is not used, because it reads the system's format, not the interface's (Chromium on an English
+  system drops a typed comma); `NumberField` keeps its own text, passes on only numbers its limit
+  allows, and has the spin button role and arrow-key steps of the field it replaces.
 * Failures are contained. Each view is wrapped in an error boundary, and a separate boot script
   shows a readable message if the app cannot start, so the window is never blank. The boundaries of
   the views that show the open molecule, and the app's own, also offer New molecule while one is

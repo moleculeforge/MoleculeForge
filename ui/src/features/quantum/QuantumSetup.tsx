@@ -2,8 +2,9 @@
 import { ChevronDown, Download, FileUp, Play, Square } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { NumberField } from "@/design-system/number-field";
 import { Badge, Button, Field, ProgressBar, Segmented, Switch, cx, inputClass } from "@/design-system/primitives";
-import { QC_CHOICES, QC_LIMITS, QC_SCAN_LIMITS, type QcBasis, type QcCatalog, type QcLimit, type QcMethod, type QcSettings, type QcTask, withinLimit } from "@/ipc/qc";
+import { QC_CHOICES, QC_LIMITS, QC_SCAN_LIMITS, type QcBasis, type QcCatalog, type QcMethod, type QcSettings, type QcTask } from "@/ipc/qc";
 import { progressText } from "@/lib/progress";
 import { useQuantum } from "@/state/quantum";
 import { COORDINATE_ATOMS, type ScanType, scanRange } from "./scan";
@@ -34,32 +35,6 @@ function Section({ title, children, defaultOpen = true, testId }: { title: strin
         </div>
       )}
     </section>
-  );
-}
-
-/** A number field that commits only values `limit` allows (a whole number for an integer member). */
-function NumberInput({ id, value, onChange, limit, step = 1, testId }: { id: string; value: number; onChange: (v: number) => void; limit: QcLimit; step?: number; testId?: string }) {
-  // Edit as text so that an intermediate "-" or "0." is not lost; commit numbers only.
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  return (
-    <input
-      id={id}
-      type="number"
-      inputMode="decimal"
-      className={inputClass}
-      value={text}
-      min={limit.min}
-      max={limit.max}
-      step={step}
-      data-testid={testId}
-      onChange={(e) => {
-        setText(e.target.value);
-        const v = Number(e.target.value);
-        if (e.target.value.trim() !== "" && withinLimit(limit, v)) onChange(v);
-      }}
-      onBlur={() => setText(String(value))}
-    />
   );
 }
 
@@ -171,10 +146,10 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
 
       <div className="grid grid-cols-2 gap-3">
         <Field label={t("quantum.charge")} htmlFor="qc-charge">
-          <NumberInput id="qc-charge" value={settings.charge} limit={QC_LIMITS.charge} onChange={(charge) => setSettings({ charge })} testId="qc-charge" />
+          <NumberField id="qc-charge" value={settings.charge} limit={QC_LIMITS.charge} onChange={(charge) => setSettings({ charge })} testId="qc-charge" />
         </Field>
         <Field label={t("quantum.multiplicity")} htmlFor="qc-mult">
-          <NumberInput id="qc-mult" value={settings.multiplicity} limit={QC_LIMITS.multiplicity} onChange={(multiplicity) => setSettings({ multiplicity })} testId="qc-multiplicity" />
+          <NumberField id="qc-mult" value={settings.multiplicity} limit={QC_LIMITS.multiplicity} onChange={(multiplicity) => setSettings({ multiplicity })} testId="qc-multiplicity" />
         </Field>
       </div>
       <p className={cx("-mt-2 text-2xs leading-4", parityError ? "text-danger" : "text-ink-3")} data-testid="qc-electrons">
@@ -194,7 +169,7 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
         {task.excitedStates && (
           <div className="grid grid-cols-2 gap-3 ps-3">
             <Field label={t("quantum.states")} htmlFor="qc-states">
-              <NumberInput id="qc-states" value={task.excitedStates.states} limit={QC_LIMITS.states} onChange={(states) => setTask({ excitedStates: { ...task.excitedStates!, states } })} />
+              <NumberField id="qc-states" value={task.excitedStates.states} limit={QC_LIMITS.states} onChange={(states) => setTask({ excitedStates: { ...task.excitedStates!, states } })} />
             </Field>
             <div className="flex flex-col justify-end gap-2">
               <Switch id="qc-tda" label={t("quantum.tda")} checked={task.excitedStates.tda} onChange={(tda) => setTask({ excitedStates: { ...task.excitedStates!, tda } })} />
@@ -236,7 +211,7 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
             </select>
           </Field>
           <Field label={t("quantum.maxSteps")} htmlFor="qc-maxsteps">
-            <NumberInput id="qc-maxsteps" value={task.optimization.maxSteps} limit={QC_LIMITS.maxSteps} onChange={(maxSteps) => setTask({ optimization: { ...task.optimization, maxSteps } })} />
+            <NumberField id="qc-maxsteps" value={task.optimization.maxSteps} limit={QC_LIMITS.maxSteps} onChange={(maxSteps) => setTask({ optimization: { ...task.optimization, maxSteps } })} />
           </Field>
           <Switch id="qc-calcfc" label={task.type === "ts" ? t("quantum.calcfcTs") : t("quantum.calcfc")} checked={task.type === "ts" || task.optimization.calcfc} onChange={(calcfc) => setTask({ optimization: { ...task.optimization, calcfc } })} />
         </Section>
@@ -255,10 +230,10 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={t("quantum.ircPoints")} htmlFor="qc-irc-points">
-              <NumberInput id="qc-irc-points" value={task.irc.maxPoints} limit={QC_LIMITS.maxPoints} onChange={(maxPoints) => setTask({ irc: { ...task.irc, maxPoints } })} />
+              <NumberField id="qc-irc-points" value={task.irc.maxPoints} limit={QC_LIMITS.maxPoints} onChange={(maxPoints) => setTask({ irc: { ...task.irc, maxPoints } })} />
             </Field>
             <Field label={t("quantum.ircStep")} htmlFor="qc-irc-step">
-              <NumberInput id="qc-irc-step" value={task.irc.stepSize} limit={QC_LIMITS.stepSize} step={0.01} onChange={(stepSize) => setTask({ irc: { ...task.irc, stepSize } })} />
+              <NumberField id="qc-irc-step" value={task.irc.stepSize} limit={QC_LIMITS.stepSize} step={0.01} onChange={(stepSize) => setTask({ irc: { ...task.irc, stepSize } })} />
             </Field>
           </div>
           <p className="text-2xs leading-4 text-ink-3">{t("quantum.ircHint")}</p>
@@ -311,13 +286,13 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
           </Field>
           <div className="grid grid-cols-3 gap-2">
             <Field label={t("quantum.from")} htmlFor="qc-scan-start">
-              <NumberInput id="qc-scan-start" value={scan.start} step={scan.coordinate.type === "distance" ? 0.05 : 5} limit={QC_SCAN_LIMITS[scan.coordinate.type as ScanType]} onChange={(start) => setTask({ scan: { ...scan, start } })} />
+              <NumberField id="qc-scan-start" value={scan.start} step={scan.coordinate.type === "distance" ? 0.05 : 5} limit={QC_SCAN_LIMITS[scan.coordinate.type as ScanType]} onChange={(start) => setTask({ scan: { ...scan, start } })} />
             </Field>
             <Field label={t("quantum.to")} htmlFor="qc-scan-stop">
-              <NumberInput id="qc-scan-stop" value={scan.stop} step={scan.coordinate.type === "distance" ? 0.05 : 5} limit={QC_SCAN_LIMITS[scan.coordinate.type as ScanType]} onChange={(stop) => setTask({ scan: { ...scan, stop } })} />
+              <NumberField id="qc-scan-stop" value={scan.stop} step={scan.coordinate.type === "distance" ? 0.05 : 5} limit={QC_SCAN_LIMITS[scan.coordinate.type as ScanType]} onChange={(stop) => setTask({ scan: { ...scan, stop } })} />
             </Field>
             <Field label={t("quantum.steps")} htmlFor="qc-scan-steps">
-              <NumberInput id="qc-scan-steps" value={scan.steps} limit={QC_LIMITS.steps} onChange={(steps) => setTask({ scan: { ...scan, steps } })} />
+              <NumberField id="qc-scan-steps" value={scan.steps} limit={QC_LIMITS.steps} onChange={(steps) => setTask({ scan: { ...scan, steps } })} />
             </Field>
           </div>
           <p className="text-2xs text-ink-3">{scan.coordinate.type === "distance" ? t("quantum.unitAngstrom") : t("quantum.unitDegree")}</p>
@@ -364,13 +339,13 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
         <Section title={t("quantum.thermo")} defaultOpen={false}>
           <div className="grid grid-cols-3 gap-2">
             <Field label={t("quantum.temperature")} htmlFor="qc-temp">
-              <NumberInput id="qc-temp" value={task.thermo.temperature} limit={QC_LIMITS.temperature} step={0.01} onChange={(temperature) => setTask({ thermo: { ...task.thermo, temperature } })} />
+              <NumberField id="qc-temp" value={task.thermo.temperature} limit={QC_LIMITS.temperature} step={0.01} onChange={(temperature) => setTask({ thermo: { ...task.thermo, temperature } })} />
             </Field>
             <Field label={t("quantum.pressure")} htmlFor="qc-press">
-              <NumberInput id="qc-press" value={task.thermo.pressure} limit={QC_LIMITS.pressure} step={0.1} onChange={(pressure) => setTask({ thermo: { ...task.thermo, pressure } })} />
+              <NumberField id="qc-press" value={task.thermo.pressure} limit={QC_LIMITS.pressure} step={0.1} onChange={(pressure) => setTask({ thermo: { ...task.thermo, pressure } })} />
             </Field>
             <Field label={t("quantum.scale")} htmlFor="qc-scale">
-              <NumberInput id="qc-scale" value={task.thermo.scale} limit={QC_LIMITS.scale} step={0.001} onChange={(scale) => setTask({ thermo: { ...task.thermo, scale } })} />
+              <NumberField id="qc-scale" value={task.thermo.scale} limit={QC_LIMITS.scale} step={0.001} onChange={(scale) => setTask({ thermo: { ...task.thermo, scale } })} />
             </Field>
           </div>
           <p className="text-2xs leading-4 text-ink-3">{t("quantum.scaleHint")}</p>
@@ -410,7 +385,7 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
         {correlated(method) && <Switch id="qc-fc" label={t("quantum.frozenCore")} checked={settings.frozenCore} onChange={(frozenCore) => setSettings({ frozenCore })} />}
         <Switch id="qc-stable" label={t("quantum.stability")} checked={settings.stable} onChange={(stable) => setSettings({ stable })} />
         <Field label={t("quantum.memory")} htmlFor="qc-mem">
-          <NumberInput id="qc-mem" value={settings.maxMemoryMb} limit={QC_LIMITS.maxMemoryMb} step={256} onChange={(maxMemoryMb) => setSettings({ maxMemoryMb })} />
+          <NumberField id="qc-mem" value={settings.maxMemoryMb} limit={QC_LIMITS.maxMemoryMb} step={256} onChange={(maxMemoryMb) => setSettings({ maxMemoryMb })} />
         </Field>
       </Section>
 

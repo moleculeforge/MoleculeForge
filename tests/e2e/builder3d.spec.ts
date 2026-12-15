@@ -145,6 +145,14 @@ test("build in 3D: place, grow, attach, move, set a bond length, then see it in 
   await expect(measurement).toContainText(/Distance\s*2\.5\s*Å/);
   await page.keyboard.press("Control+z");
   await expect(measurement).toContainText(/Distance\s*1\.[34]\d*\s*Å/);
+  // A decimal comma is read in English too; "1,450" cannot be 1450 Å, so it is 1.45.
+  await page.getByTestId("geometry-value").fill("1,450");
+  // A click has no time limit of its own: a field that refused the text would leave it waiting for the whole test.
+  await expect(page.getByTestId("geometry-set")).toBeEnabled();
+  await page.getByTestId("geometry-set").click();
+  await expect(measurement).toContainText(/Distance\s*1\.45\s*Å/);
+  await page.keyboard.press("Control+z");
+  await expect(measurement).toContainText(/Distance\s*1\.[34]\d*\s*Å/);
 
   // The 2D sketch, shown again, is redrawn for the edits made in 3D (and the layout is remembered).
   await page.getByRole("radio", { name: "2D and 3D side by side" }).click();

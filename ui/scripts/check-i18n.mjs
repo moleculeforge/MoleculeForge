@@ -2,14 +2,17 @@
 /**
  * i18n coverage gate (run in CI and by `pnpm i18n:check`). Fails when:
  *  1. a locale is missing a key that English has, or has an extra one;
- *  2. a message is not valid ICU MessageFormat, or its placeholders differ from English;
+ *  2. a message is not valid ICU MessageFormat, or its placeholders differ from English: by name, or by being
+ *     written plainly where English formats a number, or as a number where English shows a value as it is;
  *  3. a key used in the UI source does not exist;
  *  4. a value family produced by the data or the compute sidecar has no translation
  *     (element names, categories, crystal structures, uses, notes, issue codes, fixes,
  *     library categories, pKa groups, property names, job stages, heat-map properties, simulation
  *     warnings, progress details, and the repair report's method names, details, energies and
  *     failure reasons);
- *  5. an issue/fix template uses a placeholder the sidecar does not send;
+ *  5. an issue/fix template uses a placeholder the sidecar does not send, or shows a decimal it sends
+ *     (chem/issues.py DECIMAL_PARAMS) without number formatting, which would print 1.543 where the
+ *     language writes 1,543;
  *  6. JSX contains hard-coded user-facing English text;
  *  7. a plural lacks a form its language needs (Russian one/few/many/other, French one/many/other…),
  *     or has a form its language never uses;
@@ -59,6 +62,42 @@ function argNames(message, where) {
     fail(`${where}: invalid ICU message (${err.message}): ${message}`);
   }
   return names;
+}
+
+/** Each placeholder's kinds: "argument" (plain), "number", "date", "time", "select", "plural". */
+function argKinds(message) {
+  const kinds = new Map();
+  const add = (name, kind) => kinds.set(name, new Set([...(kinds.get(name) ?? []), kind]));
+  const NAMES = { [TYPE.argument]: "argument", [TYPE.number]: "number", [TYPE.date]: "date", [TYPE.time]: "time", [TYPE.select]: "select", [TYPE.plural]: "plural" };
+  const walk = (nodes) => {
+    for (const n of nodes) {
+      if (n.type in NAMES) add(n.value, NAMES[n.type]);
+      if (n.type === TYPE.select || n.type === TYPE.plural) for (const opt of Object.values(n.options)) walk(opt.value);
+      if (n.type === TYPE.tag) walk(n.children);
+    }
+  };
+  try {
+    walk(parse(message, { requiresOtherClause: true }));
+  } catch {
+    // reported as invalid ICU by argNames
+  }
+  return kinds;
+}
+const kindText = (kinds) => [...kinds].sort().map(([name, set]) => `${name}:${[...set].sort().join("+")}`).join(",");
+const COUNTED = new Set(["plural", "number", "argument"]);
+/**
+ * Whether a translation writes a placeholder as English does, where it matters: a number English formats is formatted
+ * (or counted) in every language, so it takes the language's digits and marks; a value English shows as it is, which
+ * may be text, is never formatted as a number (that prints NaN); select, date and time stay. A count English chooses
+ * its noun by (plural) may be written as it is in a language without plural forms, or in a sentence that needs none.
+ */
+function compatibleKinds(en, other) {
+  for (const k of ["select", "date", "time"]) if (en.has(k) !== other.has(k)) return false;
+  const a = [...en].filter((k) => COUNTED.has(k));
+  const b = [...other].filter((k) => COUNTED.has(k));
+  if (a.includes("plural")) return true;
+  if (a.includes("number")) return b.length > 0 && !b.includes("argument");
+  return b.every((k) => k === "argument");
 }
 
 // ---- 8: offered languages and catalogue folders ------------------------------------------
@@ -114,6 +153,13 @@ for (const ns of NAMESPACES) {
       const a = [...argNames(en[key], `en/${ns}:${key}`)].sort().join(",");
       const b = [...argNames(other[key], `${lng}/${ns}:${key}`)].sort().join(",");
       if (a !== b) fail(`${lng}/${ns}:${key}: placeholders {${b}} differ from English {${a}}`);
+      else {
+        const ka = argKinds(en[key]);
+        const kb = argKinds(other[key]);
+        if ([...ka].some(([name, kinds]) => !compatibleKinds(kinds, kb.get(name) ?? new Set()))) {
+          fail(`${lng}/${ns}:${key}: placeholders ${kindText(kb)} are not written as English writes them (${kindText(ka)})`);
+        }
+      }
     }
     for (const key of Object.keys(other)) if (!(key in en)) fail(`${lng}/${ns}: extra key ${key} (not in English)`);
   }
@@ -197,6 +243,19 @@ for (const m of block(issuesPy, "FIX_DESCRIPTIONS").matchAll(/"(\w+)": "((?:[^"\
   }
 }
 if (!validatePy.includes('"params": display_params(describe)')) fail("chem/validate.py no longer sends display params with fixes");
+// Decimals the engines send in issue and fix parameters are written by the catalogue with the language's decimal mark.
+const decimalBlock = /^DECIMAL_PARAMS = frozenset\(\{([^}]*)\}\)/m.exec(issuesPy);
+if (!decimalBlock) fail("chem/issues.py no longer declares DECIMAL_PARAMS");
+const DECIMAL_PARAMS = new Set([...(decimalBlock?.[1] ?? "").matchAll(/"(\w+)"/g)].map((m) => m[1]));
+for (const lng of LOCALES) {
+  for (const [key, message] of Object.entries(catalog[lng].issues)) {
+    for (const [name, kinds] of argKinds(message)) {
+      if (DECIMAL_PARAMS.has(name) && (kinds.size !== 1 || !kinds.has("number"))) {
+        fail(`${lng}/issues:${key}: {${name}} is a decimal; write {${name}, number} so that it takes the language's decimal mark`);
+      }
+    }
+  }
+}
 
 // Report labels are sent raw to the sidecar (chem/report.py substitutes {version}, {shown}, {total}).
 const reportKeys = [...block(py("chem/report.py"), "DEFAULTS").matchAll(/^\s+"(\w+)": "/gm)].map((m) => m[1]);

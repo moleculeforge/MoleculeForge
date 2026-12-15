@@ -34,7 +34,7 @@ import { api } from "@/ipc/api";
 import { type BondOrderT, MAX_NAME_LENGTH, type Molecule, type PropertyValue } from "@/ipc/schema";
 import { centroidOf, rotateAtoms, translateAtoms } from "@/lib/build3d";
 import { ELEMENT_KEYS, QUICK_ELEMENTS, elementInk } from "@/lib/chemistry";
-import { nameInSentence } from "@/lib/i18n";
+import { formatDecimal, nameInSentence, readDecimalReadings } from "@/lib/i18n";
 import { composing, shortcutKey } from "@/lib/keys";
 import { angle, type Doc, dihedral, distance, formulaOf, type Vec3 } from "@/lib/molecule";
 import { readPreference, writePreference } from "@/lib/preferences";
@@ -88,14 +88,14 @@ const sameGhost = (a: Ghost | null, b: Ghost | null) =>
 
 /** Type a distance, angle or dihedral for the selected atoms and set it exactly. */
 function GeometryEditor({ kind, atoms, value, unit }: { kind: GeometryKind; atoms: number[]; value: number; unit: string }) {
-  const { t } = useTranslation();
-  const [text, setText] = useState(() => value.toFixed(kind === "distance" ? 3 : 1));
-  // A decimal comma is as good as a point.
-  const parsed = Number(text.trim().replace(",", "."));
-  const valid =
-    text.trim() !== "" &&
-    Number.isFinite(parsed) &&
-    (kind === "distance" ? parsed > 0.3 && parsed < 50 : kind === "angle" ? parsed > 0 && parsed <= 180 : parsed >= -360 && parsed <= 360);
+  const { t, i18n } = useTranslation();
+  // Shown with the language's decimal mark; a comma or a point is taken either way, and a thousands separator where
+  // only that reading fits (readDecimalReadings).
+  const [text, setText] = useState(() => formatDecimal(value, i18n.language, kind === "distance" ? 3 : 1));
+  const inRange = (v: number) => (kind === "distance" ? v > 0.3 && v < 50 : kind === "angle" ? v > 0 && v <= 180 : v >= -360 && v <= 360);
+  const fits = readDecimalReadings(text, i18n.language).filter(inRange);
+  const parsed = fits.length === 1 ? fits[0]! : NaN;
+  const valid = Number.isFinite(parsed);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (valid) setGeometry(kind, atoms, parsed);
@@ -105,7 +105,10 @@ function GeometryEditor({ kind, atoms, value, unit }: { kind: GeometryKind; atom
       <label className="min-w-0 flex-1">
         <span className="text-2xs text-ink-3">{t("inspector.setTo", { unit })}</span>
         <input
-          inputMode="decimal"
+          // Phones' decimal pads have no minus sign, which a dihedral may need.
+          inputMode={kind === "dihedral" ? "text" : "decimal"}
+          autoComplete="off"
+          spellCheck={false}
           value={text}
           onChange={(e) => setText(e.target.value)}
           aria-invalid={!valid}

@@ -22,8 +22,11 @@ English (`en`) is the reference. A language is shipped only when it is complete.
    `other` only: `"{count, plural, one {# molecule} other {# molecules}}"`. Use `select` for
    grammatical gender. Never build a sentence by concatenating fragments in code; where a value
    would need a case ending or an article, rephrase ("Element selected: {element}"). Numbers that
-   code passes in are already formatted for the language; element names inside sentences arrive
-   in lower case, except in German.
+   the interface passes in are already formatted for the language. The engines' numbers arrive as
+   numbers: where English writes `{length, number}`, write it so too, so that the number takes your
+   language's decimal mark ("2,5 Å" in German); a plural may stand where English has a number or a
+   plural, since languages count differently. Element names inside sentences arrive in lower case,
+   except in German.
 3. Register the language in `ui/src/lib/i18n.ts` by adding `{ code, label, dir }` to `LOCALES`; the
    label is the language's own name. Only English is bundled: the other catalogues are found by
    their folder name and downloaded the first time the language is used, so nothing needs
@@ -41,7 +44,9 @@ English (`en`) is the reference. A language is shipped only when it is complete.
    ```
 
    It fails if any key is missing or extra, if a message is not valid ICU, if placeholders differ
-   from English, or if any value produced by the data or the compute engine (element symbols,
+   from English in name or in kind (plain, number, plural, select, date, time; a plural may stand
+   for a number), if an engine's decimal (a name in `DECIMAL_PARAMS`, `compute/mfcompute/chem/issues.py`)
+   is written without `, number`, or if any value produced by the data or the compute engine (element symbols,
    categories, crystal structures, uses, notes, reason codes, fixes, library families, pKa
    groups, property names, job stages, live progress details, simulation and quantum-chemistry
    warnings, report labels, the repair report's method names, details, energy notes and failure

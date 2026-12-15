@@ -148,17 +148,80 @@ export function formatNumber(value: number, lng: string, maximumFractionDigits =
 }
 
 /**
+ * A number to be edited: `digits` decimals with the language's decimal mark, never grouped or in scientific
+ * notation, so that readDecimal takes it back as it is.
+ */
+export function formatDecimal(value: number, lng: string, digits: number): string {
+  try {
+    return new Intl.NumberFormat(lng, { useGrouping: false, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+  } catch {
+    return value.toFixed(digits);
+  }
+}
+
+/**
+ * A number to be edited as it is: the language's decimal mark and at most 10 decimals, never grouped or in
+ * scientific notation, so that readDecimal takes it back (-0 is written 0).
+ */
+export function formatPlain(value: number, lng: string): string {
+  try {
+    return new Intl.NumberFormat(lng, { useGrouping: false, maximumFractionDigits: 10 }).format(value + 0);
+  } catch {
+    return String(value + 0);
+  }
+}
+
+/**
+ * A number as people type it, or NaN: digits with a decimal comma or point, after a hyphen or minus sign (−). Input
+ * methods' full-width forms (－１．５) count as their ASCII ones; grouping, exponents and anything else do not.
+ */
+export function readDecimal(text: string): number {
+  const s = typed(text);
+  if (!/^[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(s)) return NaN;
+  return Number(s.replace(",", "."));
+}
+
+/** Typed text as readDecimal reads it: full-width forms folded, spaces trimmed, minus signs as hyphens. */
+const typed = (text: string) => text.normalize("NFKC").trim().replace(/[‐‑−]/g, "-");
+
+/**
+ * What `text` may mean as a number in language `lng`: readDecimal's reading, and also the whole number it would be
+ * where its mark is the language's thousands separator before three digits ("1,000" in English, "1.000" in German),
+ * which a person may type for 1000. A field that knows the numbers it takes keeps the one reading it allows and
+ * refuses the text when it allows both, rather than guess; none for text that is no number.
+ */
+export function readDecimalReadings(text: string, lng: string): number[] {
+  const value = readDecimal(text);
+  if (Number.isNaN(value)) return [];
+  const grouped = /^([-+]?)([1-9]\d{0,2})([.,])(\d{3})$/.exec(typed(text));
+  if (!grouped || grouped[3] !== groupMark(lng) || grouped[3] === decimalMark(lng)) return [value];
+  return [value, Number(`${grouped[1]}${grouped[2]}${grouped[4]}`)];
+}
+
+/** The language's thousands separator ("," in English, "." in German, a space in French). */
+function groupMark(lng: string): string {
+  try {
+    return new Intl.NumberFormat(lng).formatToParts(10_000_000).find((p) => p.type === "group")?.value ?? ",";
+  } catch {
+    return ",";
+  }
+}
+
+/**
  * Already formatted numbers as a list. Where the decimal mark is a comma, a comma between the
  * numbers would be ambiguous ("0,12, 0,34"), so those languages separate them with semicolons.
  */
 export function formatNumberList(values: string[], lng: string): string {
-  let decimal = ".";
+  return values.join(decimalMark(lng) === "," ? "; " : ", ");
+}
+
+/** The language's decimal mark, "." for an unknown language tag. */
+export function decimalMark(lng: string): string {
   try {
-    decimal = new Intl.NumberFormat(lng).formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ".";
+    return new Intl.NumberFormat(lng).formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ".";
   } catch {
-    // An unknown language tag: keep the English separator.
+    return ".";
   }
-  return values.join(decimal === "," ? "; " : ", ");
 }
 
 /**

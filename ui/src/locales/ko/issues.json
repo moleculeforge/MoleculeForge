@@ -1,11 +1,11 @@
 {
   "code": {
     "AROMATIC_INVALID": "{atomList} 원자를 포함하는 고리는 그려진 대로는 방향족일 수 없습니다(유효한 케쿨레 구조가 없음).",
-    "ATOMS_OVERLAP": "{a}번 원자와 {b}번 원자가 같은 위치에 있습니다(거리 {distance} Å).",
-    "BOND_TOO_LONG": "{a}–{b} 결합의 길이는 {length} Å입니다. 예상값은 약 {expected} Å입니다.",
-    "BOND_TOO_SHORT": "{a}–{b} 결합의 길이는 {length} Å입니다. 예상값은 약 {expected} Å입니다.",
+    "ATOMS_OVERLAP": "{a}번 원자와 {b}번 원자가 같은 위치에 있습니다(거리 {distance, number} Å).",
+    "BOND_TOO_LONG": "{a}–{b} 결합의 길이는 {length, number} Å입니다. 예상값은 약 {expected, number} Å입니다.",
+    "BOND_TOO_SHORT": "{a}–{b} 결합의 길이는 {length, number} Å입니다. 예상값은 약 {expected, number} Å입니다.",
     "CHARGE_UNUSUAL": "{atom}번 {element} 원자의 형식 전하({charge})가 일반적이지 않습니다.",
-    "CLASH": "결합하지 않은 {a}번 원자와 {b}번 원자 사이의 거리가 {distance} Å에 불과합니다(최소 {limit} Å).",
+    "CLASH": "결합하지 않은 {a}번 원자와 {b}번 원자 사이의 거리가 {distance, number} Å에 불과합니다(최소 {limit, number} Å).",
     "DUPLICATE_BOND": "{a}번 원자와 {b}번 원자 사이에 결합이 두 번 지정되어 있습니다.",
     "EMPTY": "캔버스가 비어 있습니다.",
     "FRAGMENTS": "구조가 서로 연결되지 않은 조각 {count}개로 이루어져 있습니다.",
@@ -21,7 +21,7 @@
   "fix": {
     "clearIsotope": "{atom}번 원자의 잘못된 동위 원소 지정을 지웠습니다.",
     "kekulize": "{atoms} 원자에 유효한 케쿨레 구조를 지정했습니다.",
-    "moveAtom": "{atom}번 원자를 결합 길이 {length} Å 위치로 옮겼습니다.",
+    "moveAtom": "{atom}번 원자를 결합 길이 {length, number} Å 위치로 옮겼습니다.",
     "removeAtom": "원자가를 비우기 위해 {atom}번 수소 원자를 제거했습니다.",
     "removeBond": "{a}–{b} 결합을 제거했습니다.",
     "setBondOrder": "{a}–{b} 결합을 {from, select, single {단일 결합} double {이중 결합} triple {삼중 결합} aromatic {방향족 결합} other {{from}}}에서 {to, select, single {단일 결합} double {이중 결합} triple {삼중 결합} aromatic {방향족 결합} other {{to}}}으로 바꿨습니다.",

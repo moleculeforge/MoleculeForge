@@ -3,7 +3,8 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { Copy, Eye, EyeOff, Loader2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge, Button, Field, Segmented, Switch, cx, inputClass } from "@/design-system/primitives";
+import { NumberField } from "@/design-system/number-field";
+import { Badge, Button, Field, Segmented, Switch, cx } from "@/design-system/primitives";
 import type { QcResult } from "@/ipc/qc";
 import { errorText } from "@/lib/errors";
 import { formatNumber, formatNumberList } from "@/lib/i18n";
@@ -30,6 +31,14 @@ import {
 } from "./spectra";
 import { SpectrumPlot } from "./SpectrumPlot";
 import { buildSurfaces, DEFAULT_ISO, type SurfaceKind } from "./surfaces";
+
+/** What the spectrum controls take: a frequency scale factor, line widths in cm⁻¹ (HWHM) and eV (σ), a laser in nm. */
+const SPECTRUM_LIMITS = {
+  scale: { min: 0.5, max: 1.5 },
+  lineWidth: { min: 1, max: 100 },
+  laser: { min: 200, max: 2000 },
+  bandWidth: { min: 0.05, max: 2 },
+} as const;
 
 export interface ResultsProps {
   result: QcResult;
@@ -413,10 +422,10 @@ function Vibrations({ result, onAnimate }: { result: QcResult; onAnimate: (d: nu
       )}
       <div className="flex flex-wrap items-end gap-3">
         <Field label={t("quantum.scale")} htmlFor="qc-vib-scale">
-          <input id="qc-vib-scale" type="number" step={0.001} min={0.5} max={1.5} className={cx(inputClass, "w-28")} value={scale} onChange={(e) => Number(e.target.value) > 0 && setScale(Number(e.target.value))} />
+          <NumberField id="qc-vib-scale" step={0.001} limit={SPECTRUM_LIMITS.scale} className="w-28" value={scale} onChange={setScale} />
         </Field>
         <Field label={t("quantum.lineWidth")} htmlFor="qc-vib-width">
-          <input id="qc-vib-width" type="number" step={1} min={1} max={100} className={cx(inputClass, "w-28")} value={hwhm} onChange={(e) => Number(e.target.value) > 0 && setHwhm(Number(e.target.value))} />
+          <NumberField id="qc-vib-width" step={1} limit={SPECTRUM_LIMITS.lineWidth} className="w-28" value={hwhm} onChange={setHwhm} />
         </Field>
       </div>
       {vib.ir && (
@@ -443,7 +452,7 @@ function Vibrations({ result, onAnimate }: { result: QcResult; onAnimate: (d: nu
             <div className="flex items-center gap-2">
               <Segmented label={t("quantum.ramanQuantity")} value={raman} onChange={setRaman} size="sm" options={[{ value: "activity", label: t("quantum.ramanActivity") }, { value: "intensity", label: t("quantum.ramanIntensity") }]} />
               {raman === "intensity" && (
-                <input aria-label={t("quantum.laser")} type="number" min={200} max={2000} className={cx(inputClass, "h-7 w-24")} value={laser} onChange={(e) => Number(e.target.value) >= 200 && setLaser(Number(e.target.value))} />
+                <NumberField aria-label={t("quantum.laser")} limit={SPECTRUM_LIMITS.laser} className="h-7 w-24" value={laser} onChange={setLaser} />
               )}
             </div>
           </div>
@@ -518,7 +527,7 @@ function ExcitedStates({ result }: { result: QcResult }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
         <Field label={t("quantum.bandWidth")} htmlFor="qc-uv-sigma">
-          <input id="qc-uv-sigma" type="number" step={0.05} min={0.05} max={2} className={cx(inputClass, "w-28")} value={sigma} onChange={(e) => Number(e.target.value) > 0 && setSigma(Number(e.target.value))} />
+          <NumberField id="qc-uv-sigma" step={0.05} limit={SPECTRUM_LIMITS.bandWidth} className="w-28" value={sigma} onChange={setSigma} />
         </Field>
         <p className="pb-2 text-2xs text-ink-3">{result.excitedStatesMethod}</p>
       </div>

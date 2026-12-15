@@ -4,6 +4,7 @@ import { Activity, Atom, Cpu, Download, FlaskConical, Gauge, Play, Square, Therm
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Formula } from "@/design-system/formula";
+import { NumberField } from "@/design-system/number-field";
 import { Badge, Button, EmptyState, Field, Panel, PanelHeader, ProgressBar, Segmented, Switch, cx, inputClass } from "@/design-system/primitives";
 import { Quantity } from "@/design-system/quantity";
 import { api, type LibraryItem } from "@/ipc/api";
@@ -28,6 +29,11 @@ import { HelpButton } from "../manual/HelpButton";
 type Job = "properties" | "minimize" | "md" | "dock";
 
 const METHODS = ["auto", "MMFF94", "MMFF94s", "UFF", "GFN-FF", "GFN2-xTB"];
+/** What a dynamics run takes here: a temperature in kelvin, and whole steps of 1 fs (the engine allows more of both). */
+const MD_LIMITS = {
+  temperature: { min: 10, max: 2000 },
+  steps: { min: 1000, max: 1_000_000, integer: true },
+} as const;
 /** MoleculeForge Lite minimises with OpenChemLib's MMFF94/MMFF94s; the rest need the desktop engines. */
 const LITE_METHODS = new Set(["auto", "MMFF94", "MMFF94s"]);
 
@@ -227,10 +233,10 @@ export function SimulateView() {
         {job === "md" && !IS_LITE && (
           <div className="space-y-3">
             <Field label={t("simulate.temperature")} htmlFor="md-t" hint="K">
-              <input id="md-t" type="number" min={10} max={2000} className={inputClass} value={temperature} onChange={(e) => setTemperature(Number(e.target.value))} />
+              <NumberField id="md-t" limit={MD_LIMITS.temperature} value={temperature} onChange={setTemperature} />
             </Field>
             <Field label={t("simulate.steps")} htmlFor="md-steps" hint={t("simulate.stepsHint", { ps: formatNumber(steps / 1000, i18n.language, 3) })}>
-              <input id="md-steps" type="number" min={1000} max={1000000} step={1000} className={inputClass} value={steps} onChange={(e) => setSteps(Number(e.target.value))} />
+              <NumberField id="md-steps" limit={MD_LIMITS.steps} step={1000} value={steps} onChange={setSteps} />
             </Field>
           </div>
         )}

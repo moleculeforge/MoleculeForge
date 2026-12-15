@@ -24,7 +24,8 @@ type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
 const text = (v: unknown, limit = 400) => String(v ?? "").slice(0, limit);
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const fmt = (v: unknown, digits = 4) => (num(v) ? v.toFixed(digits) : "—");
+/** A number with `digits` decimals and the reader's decimal mark ("," or "."). */
+const fixed = (v: unknown, digits: number, decimal: string) => (num(v) ? v.toFixed(digits).replace(".", decimal) : "—");
 /**
  * Text as literal Markdown on one line: a backslash before each character that could open a link or
  * an image, raw HTML or an autolink, emphasis, code or a table cell, so a name read from a file cannot
@@ -46,6 +47,9 @@ export function slug(name: string): string {
 }
 
 export function toMarkdown(report: Obj, strings: Obj = {}): string {
+  // The decimal mark the interface sends with the labels, as chem/report.py reads it.
+  const decimal = strings["decimal"] === "," ? "," : ".";
+  const fmt = (v: unknown, digits = 4) => fixed(v, digits, decimal);
   const L = { ...DEFAULTS };
   for (const [k, v] of Object.entries(strings)) if (k in DEFAULTS && typeof v === "string" && v.trim()) L[k] = v.slice(0, 400);
   const lines = (key: string): string[] => {

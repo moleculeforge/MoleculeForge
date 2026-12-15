@@ -55,6 +55,17 @@ entry for its version (`scripts/release_assets.py`).
   engine was killed or crashed ends by itself.
 * If the compute engine was killed or crashed, the assistant's model server kept its model in
   memory until the computer restarted. The app now stops it the next time it starts.
+* After an undo or redo, the sketch and the inspector showed the hydrogens and problems of the
+  structure before it until the next edit: undoing a charge put on ammonia, for example, drew its
+  nitrogen without hydrogens.
+* A check that finished after an undo, a new document or an opened file was applied to that
+  structure: an undone correction could come back, and the previous molecule could reappear in a new
+  document.
+* Adding hydrogens, saving to the library and a repair could overwrite what changed while they ran:
+  edits made meanwhile, or a file opened during a repair.
+* Leaving the Simulate view during a job left the job running unseen, with no way to cancel it, and
+  threw its result away. The job now keeps running, the view shows its progress and its Cancel button
+  when you come back, and results are shown for the structure they were computed for.
 * Undoing a rename did not bring the old name back.
 * A file whose title is longer than 256 characters could not be opened; the name is now shortened.
 * A molecule's name could add links, images or HTML to an exported Markdown report.

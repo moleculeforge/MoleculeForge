@@ -101,6 +101,8 @@ runs the chemistry and simulation work.
   the 3D view; structures over 500 atoms, opened files, library entries and repaired structures
   keep their coordinates until the user asks for a relaxation. A deterministic 0.02 Å nudge
   breaks the symmetry of exactly linear or planar sketches, so they are never left on a saddle point.
+  Undo and redo check the structure they restore without fixing it (`undoEdit`, `redoEdit`), so its
+  hydrogens, hybridisation and issues are its own, and an undone fix stays undone.
 * **One-click repair (§7.4, `mfcompute/chem/geometry.py`).** The stages are: detect, fix chemistry,
   perceive hybridisation and VSEPR, add hydrogens, choose a start geometry (keep a usable one,
   otherwise ETKDGv3), minimise with MMFF94 (UFF as fallback), then refine. Hydrides of one heavy atom
@@ -165,7 +167,15 @@ data folder.
   `simulate` and `assistant`. The 3D viewer draws atoms and bonds as two instanced meshes with three
   levels of detail (≤ 300, ≤ 1,500 and more atoms) and turns off multisampling when WebGL runs on a
   CPU rasteriser.
-* `src/state/`: zustand stores. The editor store holds documents with unlimited undo and redo.
+* `src/state/`: zustand stores. The editor store holds documents with unlimited undo and redo. The
+  quantum and simulation stores hold the running job (its structure and the handle that cancels it)
+  and the last result, so that a job keeps running, and stays cancellable, while another view is open.
+* **Results follow their structure.** Whatever the engine computes for a structure (a check, its
+  hydrogens, an added set of hydrogens, a repair, a library save, a calculation's geometry, a
+  simulation's results) is applied to, or shown for, only that structure: the same atoms joined by the
+  same bonds (`sameStructure` in `src/lib/molecule.ts`; coordinates may differ). An answer that arrives
+  after an edit, an undo, a new document or another file is dropped, computed again (hydrogens), or
+  kept with the structure it is for (simulation results come back when an undo restores it).
 * `src/locales/`: ICU message files. `ui/scripts/check-i18n.mjs` fails CI on any missing key,
   placeholder mismatch, untranslated value family or hard-coded JSX text.
 * Failures are contained. Each view is wrapped in an error boundary, and a separate boot script

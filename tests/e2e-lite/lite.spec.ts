@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { openFile } from "../e2e/structures";
 
 /**
  * MoleculeForge Lite (web trial / Android): the same journey as the desktop app on the in-browser
@@ -141,9 +142,7 @@ test("library: 187 prebuilt molecules, sorting, and a saved molecule survives a 
 
   // Open a SMILES file (a molecule that is not prebuilt), save it, reload: it is still in "Mine".
   await page.keyboard.press("Control+1");
-  const chooser = page.waitForEvent("filechooser");
-  await page.keyboard.press("Control+o");
-  await (await chooser).setFiles({ name: "neopentyl-alcohol.smi", mimeType: "text/plain", buffer: Buffer.from("CC(C)(C)CO neopentyl alcohol\n") });
+  await openFile(page, { name: "neopentyl-alcohol.smi", mimeType: "text/plain", buffer: Buffer.from("CC(C)(C)CO neopentyl alcohol\n") });
   await expect(page.getByTestId("formula")).toHaveText("C5H12O");
   await page.getByRole("button", { name: "Save to library" }).click();
   await expect(page.getByText("Saved to the library").first()).toBeVisible();

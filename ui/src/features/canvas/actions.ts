@@ -10,7 +10,7 @@ import { RpcError } from "@/ipc/client";
 import type { FixLog, ValidationResult } from "@/ipc/schema";
 import { errorText } from "@/lib/errors";
 import { trimHydrogens } from "@/lib/build3d";
-import { applyCorrected, type Doc, forgetStereo, stereoKnown, toRdkitLayout, withCoordinates } from "@/lib/molecule";
+import { applyCorrected, type Doc, forgetStereo, sameStructure, stereoKnown, toRdkitLayout, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { useValidation } from "@/state/validation";
@@ -101,11 +101,17 @@ async function refreshWedges(): Promise<void> {
  * large systems are relaxed only on request ("Relax now", Repair). */
 export const LIVE_PHYSICS_MAX_ATOMS = 500;
 
+/** Whether the open structure is still `molecule`: what was checked for it is then still true. */
+const stillOpen = (molecule: Doc["molecule"]) => sameStructure(useEditor.getState().doc.molecule, molecule);
+
 /**
  * Validate the document; `relax: false` skips the live-physics relaxation (a loaded file or
- * library entry already has its own 3D coordinates).
+ * library entry already has its own 3D coordinates), and `fix: false` only reports what is wrong
+ * (a structure the user went back to by undo or redo is theirs to keep). A check describes only the
+ * structure it was given: if another is open by the time it answers (an undo, a new document, an
+ * opened file), the answer is dropped, and that structure's own check decides.
  */
-export async function validate(focus: Focus, announce: boolean, { relax = true }: { relax?: boolean } = {}): Promise<void> {
+export async function validate(focus: Focus, announce: boolean, { relax = true, fix = true }: { relax?: boolean; fix?: boolean } = {}): Promise<void> {
   const seq = ++validationSeq;
   const doc = useEditor.getState().doc;
   const store = useValidation.getState();
@@ -116,8 +122,8 @@ export async function validate(focus: Focus, announce: boolean, { relax = true }
   store.set({ status: "checking" });
   const started = performance.now();
   try {
-    const result = await api.validateBonds(doc.molecule, focus.atoms, focus.bonds, true);
-    if (seq !== validationSeq) return; // a newer edit superseded this check
+    const result = await api.validateBonds(doc.molecule, focus.atoms, focus.bonds, fix);
+    if (seq !== validationSeq || !stillOpen(doc.molecule)) return; // a newer check, or another structure
     const toast = useApp.getState().pushToast;
     let current = useEditor.getState().doc;
     if (result.status === "fixed") {
@@ -129,11 +135,11 @@ export async function validate(focus: Focus, announce: boolean, { relax = true }
         title: i18next.t("validation.fixed"),
         body: describeFixes(result)[0],
         details: describeFixes(result),
-        action: { label: i18next.t("action.undo"), run: () => useEditor.getState().undo() },
+        action: { label: i18next.t("action.undo"), run: undoEdit },
       });
     } else if (result.status === "valid" && announce) {
       toast({ tone: "success", title: i18next.t("validation.valid") });
-    } else if (result.status === "invalid") {
+    } else if (result.status === "invalid" && fix) {
       const first = result.issues.find((i) => i.severity === "error");
       toast({
         tone: "danger",
@@ -142,7 +148,7 @@ export async function validate(focus: Focus, announce: boolean, { relax = true }
       });
     }
     const sanitized = await api.sanitize(current.molecule).catch(() => null);
-    if (seq !== validationSeq) return;
+    if (seq !== validationSeq || !stillOpen(current.molecule)) return;
     const implicitH: number[] = [];
     const hybridization: string[] = [];
     sanitized?.atoms.forEach((a) => {
@@ -160,12 +166,35 @@ export async function validate(focus: Focus, announce: boolean, { relax = true }
       scheduleRelax();
     }
   } catch (err) {
-    if (seq !== validationSeq) return;
+    if (seq !== validationSeq || !stillOpen(doc.molecule)) return;
     useValidation.getState().set({ status: "invalid" });
     if (err instanceof RpcError) {
       useApp.getState().pushToast({ tone: "danger", title: i18next.t("validation.error"), body: errorText(err) });
     }
   }
+}
+
+/**
+ * Check the structure an undo or redo brought back: hydrogens, hybridisation and issues then describe it, not
+ * the structure before. Nothing is fixed or relaxed: the structure and its coordinates are as the user had them.
+ */
+export function refreshValidation(): void {
+  cancelRelax();
+  void validate({ atoms: [], bonds: [] }, false, { relax: false, fix: false });
+}
+
+/** Undo the latest edit, then check the structure it brings back. Every undo goes through here. */
+export function undoEdit(): void {
+  const before = useEditor.getState().doc;
+  useEditor.getState().undo();
+  if (useEditor.getState().doc !== before) refreshValidation();
+}
+
+/** Redo the edit undone last, then check the structure it brings back. Every redo goes through here. */
+export function redoEdit(): void {
+  const before = useEditor.getState().doc;
+  useEditor.getState().redo();
+  if (useEditor.getState().doc !== before) refreshValidation();
 }
 
 export function scheduleRelax(delay = 350): void {

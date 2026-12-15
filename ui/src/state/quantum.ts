@@ -107,6 +107,12 @@ interface QuantumState {
   settings: QcSettings;
   task: QcTask;
   running: Running | null;
+  /**
+   * The running calculation's structure, and the handle that cancels it. Both live here, not in the view,
+   * so that a calculation left running while another view was open can still be followed and cancelled.
+   */
+  runningMolecule: Molecule | null;
+  controller: AbortController | null;
   /** Log lines streamed by the running calculation. */
   log: string[];
   /** Optimisation (or IRC, scan) steps streamed while it runs. */
@@ -117,7 +123,9 @@ interface QuantumState {
   setCatalog: (catalog: QcCatalog) => void;
   setSettings: (patch: Partial<QcSettings>) => void;
   setTask: (patch: Partial<QcTask>) => void;
-  start: () => void;
+  start: (molecule: Molecule, controller: AbortController) => void;
+  /** Cancel the running calculation (it then finishes as cancelled). */
+  cancel: () => void;
   progress: (running: Running, log?: string, frame?: QcFrame) => void;
   finish: (result: QcResult | null, molecule: Molecule | null) => void;
   clear: () => void;
@@ -134,6 +142,8 @@ export const useQuantum = create<QuantumState>((set, get) => ({
   settings: initial.settings,
   task: initial.task,
   running: null,
+  runningMolecule: null,
+  controller: null,
   log: [],
   frames: [],
   result: null,
@@ -154,7 +164,8 @@ export const useQuantum = create<QuantumState>((set, get) => ({
     persist(get().settings, task);
     set({ task });
   },
-  start: () => set({ running: { percent: 0, stage: "quantum", message: "" }, log: [], frames: [] }),
+  start: (molecule, controller) => set({ running: { percent: 0, stage: "quantum", message: "" }, runningMolecule: molecule, controller, log: [], frames: [] }),
+  cancel: () => get().controller?.abort(),
   progress: (running, log, frame) =>
     set((s) => ({
       running,
@@ -162,6 +173,7 @@ export const useQuantum = create<QuantumState>((set, get) => ({
       log: log === undefined ? s.log : [...s.log.slice(-4999), ...log.split("\n")],
       frames: frame ? [...s.frames.slice(-999), frame] : s.frames,
     })),
-  finish: (result, molecule) => set((s) => ({ running: null, result: result ?? s.result, resultMolecule: result ? molecule : s.resultMolecule })),
+  finish: (result, molecule) =>
+    set((s) => ({ running: null, runningMolecule: null, controller: null, result: result ?? s.result, resultMolecule: result ? molecule : s.resultMolecule })),
   clear: () => set({ result: null, resultMolecule: null, log: [], frames: [] }),
 }));

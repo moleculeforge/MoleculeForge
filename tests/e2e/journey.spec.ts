@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { waterBox } from "./structures";
+import { openFile, waterBox } from "./structures";
 
 /** §9.4: build water from blank → validate → repair → simulate → read the dashboard → save to the
  * library → switch language → ask the assistant to explain the result and confirm it used tools. */
@@ -136,9 +136,7 @@ test("library: sort by molecular weight and by name", async ({ page }) => {
 
 test("quantum: a structure larger than a calculation takes is stopped before Run, with the reason", async ({ page }) => {
   await start(page);
-  const chooser = page.waitForEvent("filechooser");
-  await page.keyboard.press("Control+o");
-  await (await chooser).setFiles({ name: "water-167.pdb", mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(167)) });
+  await openFile(page, { name: "water-167.pdb", mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(167)) });
   await expect(page.getByTestId("formula")).toHaveText("H334O167", { timeout: 300_000 });
 
   await page.keyboard.press("Control+5");

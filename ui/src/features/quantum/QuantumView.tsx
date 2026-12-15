@@ -4,7 +4,7 @@
  * built, following Gaussian 16's conventions so that numbers can be compared with Gaussian's.
  */
 import { Atom, Check, FlaskConical, Import, Sigma } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Formula } from "@/design-system/formula";
 import { Badge, Button, EmptyState, Panel, PanelHeader, Segmented } from "@/design-system/primitives";
@@ -15,7 +15,7 @@ import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { fileStem, openTextFile, saveFile } from "@/lib/files";
 import { formatNumber } from "@/lib/i18n";
-import { angle, covalentRadius, dihedral, distance, emptyMolecule, formulaOf, layoutFrom3D, withCoordinates } from "@/lib/molecule";
+import { angle, covalentRadius, dihedral, distance, emptyMolecule, formulaOf, geometryOffered, withCoordinates } from "@/lib/molecule";
 import { advance, progressText } from "@/lib/progress";
 import { warningLines } from "@/lib/warnings";
 import { useApp } from "@/state/app";
@@ -23,7 +23,7 @@ import { useEditor } from "@/state/editor";
 import { useQuantum } from "@/state/quantum";
 import { useValidation } from "@/state/validation";
 import { DesktopOnly } from "../../app/LiteNotice";
-import { addHydrogens } from "../canvas/io";
+import { addHydrogens, loadMolecule } from "../canvas/io";
 import { type RenderStyle, Viewer3D, type ViewerSurface } from "../canvas/Viewer3D";
 import { Log, QuantumResults } from "./QuantumResults";
 import { QuantumSetup } from "./QuantumSetup";
@@ -61,7 +61,7 @@ export function QuantumView() {
   const elements = useApp((s) => s.elements);
   const pushToast = useApp((s) => s.pushToast);
   const sidecar = useApp((s) => s.sidecar);
-  const { catalog, settings, task, running, result, resultMolecule, frames, log } = useQuantum();
+  const { catalog, settings, task, running, runningMolecule, result, resultMolecule, frames, log } = useQuantum();
   const [route, setRoute] = useState<{ text: string | null; error: string | null }>({ text: null, error: null });
   const [surfaces, setSurfaces] = useState<ViewerSurface[]>([]);
   const [vibration, setVibration] = useState<number[][] | null>(null);
@@ -69,7 +69,6 @@ export function QuantumView() {
   const [picked, setPicked] = useState<number[]>([]);
   const [style, setStyle] = useState<RenderStyle>("ball-and-stick");
   const [preparing, setPreparing] = useState(false);
-  const controller = useRef<AbortController | null>(null);
   const molecule = doc.molecule;
 
   useEffect(() => {
@@ -103,16 +102,21 @@ export function QuantumView() {
           ? t("quantum.no3D")
           : null;
 
-  // The Gaussian route line for this set-up, refreshed shortly after each change.
+  // The Gaussian route line for this set-up, refreshed shortly after each change; an answer that arrives
+  // after a newer change is for a set-up no longer shown.
   useEffect(() => {
     if (!catalog?.available || molecule.atoms.length === 0) return;
+    let live = true;
     const timer = window.setTimeout(() => {
       qcApi
         .exportInput(molecule, settings, task)
-        .then((r) => setRoute({ text: r.route, error: null }))
-        .catch((err) => setRoute({ text: null, error: errorText(err) }));
+        .then((r) => live && setRoute({ text: r.route, error: null }))
+        .catch((err) => live && setRoute({ text: null, error: errorText(err) }));
     }, 300);
-    return () => window.clearTimeout(timer);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
   }, [catalog, molecule, settings, task]);
 
   // Picked atoms belong to one structure; a new result or an edited molecule starts afresh.
@@ -121,13 +125,12 @@ export function QuantumView() {
   const run = async () => {
     if (blocker || running) return;
     const ctl = new AbortController();
-    controller.current = ctl;
+    const input = molecule;
     const store = useQuantum.getState();
-    store.start();
+    store.start(input, ctl);
     setSurfaces([]);
     setVibration(null);
     setGeometry(null);
-    const input = molecule;
     try {
       const res = await qcApi.run(input, settings, task, {
         signal: ctl.signal,
@@ -143,8 +146,6 @@ export function QuantumView() {
     } catch (err) {
       useQuantum.getState().finish(null, null);
       if (!(err instanceof RpcError && err.cancelled)) pushToast({ tone: "danger", title: t("quantum.failed"), body: errorText(err) });
-    } finally {
-      controller.current = null;
     }
   };
 
@@ -180,19 +181,20 @@ export function QuantumView() {
     }
   };
 
-  // What the viewer shows: a streamed step while running; a chosen profile point; the result's geometry.
+  // What the viewer shows: a streamed step (of the structure being computed) while running; a chosen profile
+  // point; the result's geometry.
   const shown = useMemo(() => {
-    if (running && frames.length > 0) return withCoordinates({ molecule, layout: [] }, frames[frames.length - 1]!.coordinates).molecule;
+    if (running && frames.length > 0) return withCoordinates({ molecule: runningMolecule ?? molecule, layout: [] }, frames[frames.length - 1]!.coordinates).molecule;
     if (result && resultMolecule) {
       const coords = geometry ?? result.coordinates;
       return withCoordinates({ molecule: resultMolecule, layout: [] }, coords).molecule;
     }
     return molecule;
-  }, [running, frames, result, resultMolecule, geometry, molecule]);
+  }, [running, runningMolecule, frames, result, resultMolecule, geometry, molecule]);
 
-  const sameGraph = !!resultMolecule && resultMolecule.atoms.length === molecule.atoms.length && resultMolecule.atoms.every((a, i) => a.el === molecule.atoms[i]?.el);
-  const geometryChanged =
-    !!result && sameGraph && result.coordinates.some((c, i) => Math.hypot(c[0]! - molecule.atoms[i]!.x, c[1]! - molecule.atoms[i]!.y, c[2]! - molecule.atoms[i]!.z) > 1e-4);
+  // The geometry shown (the result's, or a chosen point of its profile) is offered to the open structure only if
+  // that is the structure computed and its coordinates differ.
+  const offered = result ? geometryOffered(resultMolecule, geometry ?? result.coordinates, molecule) : null;
   /** The present value of a scan coordinate in the structure being built (Å or degrees). */
   const measure = useCallback(
     (atoms: number[]): number | null => {
@@ -206,14 +208,16 @@ export function QuantumView() {
     [molecule, no3D],
   );
   const applyGeometry = () => {
-    if (!result) return;
-    const coords = geometry ?? result.coordinates;
-    useEditor.getState().execute(t("history.quantumGeometry"), withCoordinates(useEditor.getState().doc, coords));
+    const doc = useEditor.getState().doc;
+    const coords = result ? geometryOffered(resultMolecule, geometry ?? result.coordinates, doc.molecule) : null;
+    if (!coords) return;
+    useEditor.getState().execute(t("history.quantumGeometry"), withCoordinates(doc, coords));
     pushToast({ tone: "success", title: t("quantum.geometryApplied") });
   };
   const openImported = () => {
     if (!resultMolecule) return;
-    useEditor.getState().load({ molecule: resultMolecule, layout: layoutFrom3D(resultMolecule) });
+    // As any opened structure: checked, and drawn afresh in 2D (its hydrogens, issues and drawing are its own).
+    loadMolecule(resultMolecule, null, { show: false });
     pushToast({ tone: "success", title: t("quantum.openedInBuild") });
   };
 
@@ -269,7 +273,7 @@ export function QuantumView() {
             canRun={!blocker && sidecar === "ready"}
             blocker={blocker}
             onRun={() => void run()}
-            onCancel={() => controller.current?.abort()}
+            onCancel={() => useQuantum.getState().cancel()}
             onExport={() => void exportInput()}
             onImport={() => void importOutput()}
           />
@@ -298,7 +302,7 @@ export function QuantumView() {
                     { value: "spacefill", label: t("quantum.styleSpace") },
                   ]}
                 />
-                {geometryChanged && (
+                {offered && (
                   <Button size="sm" variant="secondary" icon={<Check className="size-3.5" />} onClick={applyGeometry} data-testid="qc-use-geometry">
                     {t("quantum.useGeometry")}
                   </Button>

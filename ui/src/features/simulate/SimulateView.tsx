@@ -8,16 +8,17 @@ import { Badge, Button, EmptyState, Field, Panel, PanelHeader, ProgressBar, Segm
 import { Quantity } from "@/design-system/quantity";
 import { api, type LibraryItem } from "@/ipc/api";
 import { RpcError } from "@/ipc/client";
-import type { Molecule, Progress, PropertyValue, SimulationResult } from "@/ipc/schema";
+import type { PropertyValue, SimulationResult } from "@/ipc/schema";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { saveFile } from "@/lib/files";
 import { formatNumber } from "@/lib/i18n";
-import { withCoordinates, formulaOf } from "@/lib/molecule";
-import { advance, progressText, type RunningJob } from "@/lib/progress";
+import { formulaOf, sameStructure } from "@/lib/molecule";
+import { progressText } from "@/lib/progress";
 import { warningLines } from "@/lib/warnings";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
+import { useSimulation } from "@/state/simulation";
 import { DesktopOnly } from "../../app/LiteNotice";
 import { Viewer3D } from "../canvas/Viewer3D";
 import { IrSpectrum, LineChart, OrbitalLevels } from "./charts";
@@ -99,10 +100,10 @@ export function SimulateView() {
   const [steps, setSteps] = useState(10000);
   const [receptorId, setReceptorId] = useState<string>("");
   const [library, setLibrary] = useState<LibraryItem[]>([]);
-  const [running, setRunning] = useState<RunningJob | null>(null);
-  const [controller, setController] = useState<AbortController | null>(null);
-  const [result, setResult] = useState<SimulationResult | null>(null);
-  const [preview, setPreview] = useState<Molecule | null>(null);
+  const running = useSimulation((s) => s.running);
+  const preview = useSimulation((s) => s.preview);
+  const stored = useSimulation((s) => s.result);
+  const storedFor = useSimulation((s) => s.resultMolecule);
   const [mode, setMode] = useState<number | null>(null);
 
   useEffect(() => {
@@ -110,44 +111,34 @@ export function SimulateView() {
   }, []);
 
   const molecule = doc.molecule;
+  // A result describes the structure it was computed for, and is shown only while that structure is open (an
+  // edit, an undo or another molecule opened since has its own results to compute).
+  const result = stored && storedFor && sameStructure(storedFor, molecule) ? stored : null;
   const shown = preview ?? result?.geometry ?? molecule;
 
   const run = async () => {
-    if (molecule.atoms.length === 0) return;
+    if (molecule.atoms.length === 0 || useSimulation.getState().running) return;
     const ctl = new AbortController();
-    setController(ctl);
-    setRunning({ percent: 0, stage: "start", message: "" });
-    setResult(null);
+    const input = molecule;
+    const store = useSimulation.getState();
+    store.start(input, ctl);
     setMode(null);
-    let streamBase: Molecule | null = null;
-    const onProgress = (p: Progress) => {
-      setRunning((prev) => advance(prev, p));
-      const frame = p.data?.frame;
-      if (Array.isArray(frame)) {
-        streamBase ??= molecule;
-        if ((frame as unknown[]).length === streamBase.atoms.length) {
-          setPreview(withCoordinates({ molecule: streamBase, layout: [] }, frame as number[][]).molecule);
-        }
-      }
-    };
+    const onProgress = store.progress;
     try {
       let res: SimulationResult;
-      if (job === "properties") res = await api.properties(molecule, IS_LITE ? "fast" : level, IS_LITE ? false : withMd, { signal: ctl.signal, onProgress });
-      else if (job === "minimize") res = await api.minimize(molecule, method, { signal: ctl.signal, onProgress });
-      else if (job === "md") res = await api.md(molecule, { temperatureK: temperature, steps, reportEvery: Math.max(10, Math.round(steps / 200)) }, { signal: ctl.signal, onProgress });
+      if (job === "properties") res = await api.properties(input, IS_LITE ? "fast" : level, IS_LITE ? false : withMd, { signal: ctl.signal, onProgress });
+      else if (job === "minimize") res = await api.minimize(input, method, { signal: ctl.signal, onProgress });
+      else if (job === "md") res = await api.md(input, { temperatureK: temperature, steps, reportEvery: Math.max(10, Math.round(steps / 200)) }, { signal: ctl.signal, onProgress });
       else {
         const receptor = await api.libraryLoad(receptorId);
-        res = await api.dock(receptor.molecule, molecule, 8, { signal: ctl.signal, onProgress });
+        res = await api.dock(receptor.molecule, input, 8, { signal: ctl.signal, onProgress });
       }
-      setResult(res);
+      useSimulation.getState().finish(res);
     } catch (err) {
+      useSimulation.getState().finish(null);
       if (!(err instanceof RpcError && err.cancelled)) {
         pushToast({ tone: "danger", title: t("simulate.failed"), body: errorText(err) });
       }
-    } finally {
-      setPreview(null);
-      setRunning(null);
-      setController(null);
     }
   };
 
@@ -261,7 +252,7 @@ export function SimulateView() {
             </div>
             <ProgressBar value={running.percent} label={t("simulate.progress")} />
             <p className="truncate text-2xs text-ink-3" data-testid="sim-progress-detail">{progressText(running)}</p>
-            <Button variant="secondary" icon={<Square className="size-3.5" />} onClick={() => controller?.abort()} className="w-full">
+            <Button variant="secondary" icon={<Square className="size-3.5" />} onClick={() => useSimulation.getState().cancel()} className="w-full">
               {t("action.cancel")}
             </Button>
           </div>

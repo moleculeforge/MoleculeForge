@@ -35,6 +35,7 @@ import { type BondOrderT, MAX_NAME_LENGTH, type Molecule, type PropertyValue } f
 import { centroidOf, rotateAtoms, translateAtoms } from "@/lib/build3d";
 import { ELEMENT_KEYS, QUICK_ELEMENTS, elementInk } from "@/lib/chemistry";
 import { nameInSentence } from "@/lib/i18n";
+import { composing, shortcutKey } from "@/lib/keys";
 import { angle, type Doc, dihedral, distance, formulaOf, type Vec3 } from "@/lib/molecule";
 import { readPreference, writePreference } from "@/lib/preferences";
 import { useIsPhone } from "@/lib/useMedia";
@@ -138,6 +139,8 @@ function NameField({ id, name }: { id: string; name: string }) {
       maxLength={MAX_NAME_LENGTH}
       onChange={(e) => setDraft(e.target.value)}
       onKeyDown={(e) => {
+        // Enter and Escape that an input method uses to choose or drop a conversion are its own.
+        if (composing(e)) return;
         if (e.key === "Enter") e.currentTarget.blur();
         else if (e.key === "Escape") {
           cancelled.current = true;
@@ -247,27 +250,30 @@ export function CanvasView() {
   // Keyboard shortcuts (ignored while typing in inputs).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Not in a text field (where an input method may be composing) or a dialog.
       const target = e.target as HTMLElement;
       if (target.closest("input, textarea, [contenteditable=true], [role=dialog]")) return;
       const editor = useEditor.getState();
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "z") {
+      // The same keys on every keyboard layout (see shortcutKey); AltGr (Ctrl and Alt on Windows) types characters.
+      const key = shortcutKey(e);
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      if (mod && key === "z") {
         e.preventDefault();
         if (e.shiftKey) redoEdit();
         else undoEdit();
         return;
       }
-      if (mod && e.key.toLowerCase() === "y") {
+      if (mod && key === "y") {
         e.preventDefault();
         redoEdit();
         return;
       }
-      if (mod && e.key.toLowerCase() === "a") {
+      if (mod && key === "a") {
         e.preventDefault();
         editor.setSelection({ atoms: editor.doc.molecule.atoms.map((a) => a.i), bonds: editor.doc.molecule.bonds.map((_b, i) => i) });
         return;
       }
-      if (mod || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         deleteSelection();
@@ -277,7 +283,6 @@ export function CanvasView() {
         editor.setSelection({ atoms: [], bonds: [] });
         return;
       }
-      const key = e.key.toLowerCase();
       if (e.shiftKey) {
         if (key === "r") setRepairOpen(true);
         if (key === "h") void addHydrogens();

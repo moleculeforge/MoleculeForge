@@ -115,7 +115,7 @@ Build opens in the 3D builder: you build the molecule where it lives, in three d
 | Select | **V**, then click atoms (Shift-click adds more). **Delete** removes the selection; with automatic hydrogens, the neighbours get their hydrogens back |
 | Erase | **E**, then click an atom or a bond |
 | Turn, zoom, pan | Drag empty space to turn the view, scroll to zoom, right-drag to pan |
-| Undo / redo | **Ctrl Z** / **Ctrl Y** (⌘ on macOS); unlimited. Starting a new molecule, and opening one (a file, a library molecule, a calculation's structure), are steps too: the molecule they replace is one undo away, and the notice that reports them has an **Undo** button that brings it back |
+| Undo / redo | **Ctrl Z** / **Ctrl Y** (⌘ on macOS), back to the start of the session. On large structures the history keeps about 100 MB of steps and lets the oldest go (a 20,000-atom structure can be opened some thirty times over and each opening undone); the latest step can always be undone. Starting a new molecule, and opening one (a file, a library molecule, a calculation's structure), are steps too: the molecule they replace is one undo away, and the notice that reports them has an **Undo** button that brings it back |
 | Clean up 3D geometry | The lightning button: one force-field relaxation of the whole structure, as its own undo step |
 | Fit to view | **Shift F** (F on its own picks fluorine) |
 | 2D sketch | The layout switch at the bottom: 2D only, 2D and 3D side by side, or 3D only. The choice is remembered. Edits made in 3D while the sketch was hidden are laid out afresh when it is shown again |
@@ -391,6 +391,15 @@ English, with a note saying so.
 ## Keyboard shortcuts
 
 On macOS, use ⌘ wherever Ctrl is written.
+
+Shortcuts work on any keyboard. Where it types Latin letters, a letter shortcut is the letter on the
+key (Z on a German keyboard, A on a French one); where it types another script (Russian, Greek, Thai,
+Korean, Arabic and others), it is the key in that letter's place on an English keyboard, as in other
+apps. Number shortcuts are the keys of the number row, whatever they type without Shift (é, & or ě
+on French and Czech keyboards). What you type with AltGr is never a shortcut. While an input method
+composes text (Japanese, Chinese, Korean, Vietnamese), Enter and Escape are its own: Enter chooses
+the conversion and Escape drops it, and only the next Enter sends a question, renames the molecule
+or opens a search result.
 
 | Anywhere | |
 |---|---|

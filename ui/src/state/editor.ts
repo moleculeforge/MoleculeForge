@@ -1,6 +1,6 @@
 /**
- * Editor store: the open document, selection, tool, and an unbounded undo/redo history
- * implemented with the command pattern over immutable snapshots.
+ * Editor store: the open document, selection, tool, and an undo/redo history implemented with the
+ * command pattern over immutable snapshots, bounded by the memory its snapshots hold.
  */
 import { create } from "zustand";
 import type { BondOrderT, Molecule } from "@/ipc/schema";
@@ -20,6 +20,59 @@ export interface Command {
   before: Doc;
   after: Doc;
   at: number;
+  /** About how much memory the step's document adds to the one before it (stepBytes). */
+  bytes: number;
+}
+
+/**
+ * The most memory the undo history may hold, by stepBytes' estimate. Its documents share what an edit leaves alone,
+ * but an opened structure is all new and a relaxed one moves every atom, so a session of opening large structures
+ * or relaxing held more and more memory, without end (a 20,000-atom structure is about 3 MB). Beyond this, the
+ * oldest steps are let go: a 20,000-atom structure can be opened about thirty times over and still be undone, a
+ * 500-atom one relaxed about 1,500 times. The step made last can always be undone, whatever its size.
+ */
+export const HISTORY_BYTES = 96 * 1024 * 1024;
+
+/**
+ * What a document's parts take in Chromium (as in Edge WebView2 and Android WebView), measured with V8's heap: an
+ * atom with its coordinates, a bond, a 2D point, a place in a list, and a step's other objects.
+ */
+const ATOM_BYTES = 90;
+const BOND_BYTES = 36;
+const POINT_BYTES = 32;
+const SLOT_BYTES = 4;
+const STEP_BYTES = 300;
+
+function listBytes<T>(list: readonly T[], base: readonly T[], item: number): number {
+  if (list === base) return 0;
+  let bytes = list.length * SLOT_BYTES;
+  for (let i = 0; i < list.length; i++) if (list[i] !== base[i]) bytes += item;
+  return bytes;
+}
+
+/** About how much memory `doc` adds to `base`, the document it was made from: the parts it does not share with it. */
+export function stepBytes(doc: Doc, base: Doc): number {
+  return (
+    STEP_BYTES +
+    listBytes(doc.molecule.atoms, base.molecule.atoms, ATOM_BYTES) +
+    listBytes(doc.molecule.bonds, base.molecule.bonds, BOND_BYTES) +
+    listBytes(doc.layout, base.layout, POINT_BYTES)
+  );
+}
+
+/** `past` less its oldest steps beyond `budget` bytes, counting `future`'s too; the last step is always kept. */
+export function boundHistory(past: Command[], future: Command[], budget = HISTORY_BYTES): Command[] {
+  let total = 0;
+  for (const step of future) total += step.bytes;
+  for (let i = past.length - 1; i >= 0; i--) {
+    total += past[i]!.bytes;
+    if (total > budget && i < past.length - 1) return past.slice(i + 1);
+  }
+  return past;
+}
+
+function step(label: string, before: Doc, after: Doc): Command {
+  return { label, before, after, at: Date.now(), bytes: stepBytes(after, before) };
 }
 
 interface EditorState {
@@ -86,7 +139,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     if (before === next) return;
     set((s) => ({
       doc: next,
-      past: [...s.past, { label, before, after: next, at: Date.now() }],
+      past: boundHistory([...s.past, step(label, before, next)], []),
       future: [],
       selection: selection ?? clampSelection(s.selection, next),
       dirty: true,
@@ -97,7 +150,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     set((s) => {
       const last = s.past[s.past.length - 1];
       if (!last) return { doc: next };
-      return { doc: next, past: [...s.past.slice(0, -1), { ...last, after: next }] };
+      return { doc: next, past: boundHistory([...s.past.slice(0, -1), { ...last, after: next, bytes: stepBytes(next, last.before) }], s.future) };
     }),
   undo: () => {
     const { past } = get();
@@ -126,7 +179,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   replace: (label, next) =>
     set((s) => ({
       doc: next,
-      past: [...s.past, { label, before: s.doc, after: next, at: Date.now() }],
+      past: boundHistory([...s.past, step(label, s.doc, next)], []),
       future: [],
       selection: EMPTY_SELECTION,
       dirty: false,

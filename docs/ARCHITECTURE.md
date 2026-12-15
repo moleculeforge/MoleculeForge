@@ -167,8 +167,11 @@ data folder.
   `simulate` and `assistant`. The 3D viewer draws atoms and bonds as two instanced meshes with three
   levels of detail (≤ 300, ≤ 1,500 and more atoms) and turns off multisampling when WebGL runs on a
   CPU rasteriser.
-* `src/state/`: zustand stores. The editor store holds documents with unlimited undo and redo.
-  Putting another document in place of the open one (a new molecule, an opened file, a library
+* `src/state/`: zustand stores. The editor store holds documents with undo and redo, bounded by the
+  memory they hold: each step records what its document adds to the one before (`stepBytes`: the
+  atoms, bonds and drawing positions it does not share with it, at sizes measured in Chromium), and
+  the oldest steps are let go beyond `HISTORY_BYTES` (96 MB); the last step is always kept. Putting
+  another document in place of the open one (a new molecule, an opened file, a library
   molecule, a calculation's structure) is one more step (`replace`); the Undo of the notice that
   reports it takes that step back with every step since (`undoBackTo`), and does nothing once the
   step has left the history. Only the document kept from the last session starts without history
@@ -190,6 +193,13 @@ data folder.
   same bonds (`sameStructure` in `src/lib/molecule.ts`; coordinates may differ). An answer that arrives
   after an edit, an undo, a new document or another file is dropped, computed again (hydrogens), or
   kept with the structure it is for (simulation results come back when an undo restores it).
+* **Keys on every keyboard** (`src/lib/keys.ts`). Shortcuts read `shortcutKey(e)`: the Latin letter
+  or digit typed; else, for a letter key that types another script, the letter of the key's place
+  (`KeyboardEvent.code`), and for the number row its digit; never a character typed with AltGr, and
+  Ctrl shortcuts also require Alt up, since Windows reports AltGr as Ctrl and Alt. Text fields leave
+  Enter and Escape to an input method while it composes (`composing(e)`: `isComposing`, or key code
+  229, which is all Safari gives for the Enter that ends a composition), and dialogs stay open on its
+  Escape (`keepOpenWhileComposing`).
 * `src/locales/`: ICU message files. `ui/scripts/check-i18n.mjs` fails CI on any missing key,
   placeholder mismatch, untranslated value family or hard-coded JSX text.
 * Failures are contained. Each view is wrapped in an error boundary, and a separate boot script

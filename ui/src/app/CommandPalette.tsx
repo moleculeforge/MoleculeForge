@@ -8,8 +8,8 @@ import { Kbd } from "@/design-system/primitives";
 import { api, type LibraryItem } from "@/ipc/api";
 import { changeLanguage, LOCALES } from "@/lib/i18n";
 import { useApp } from "@/state/app";
-import { useEditor } from "@/state/editor";
 import { openHelp } from "../features/manual/help";
+import { redoEdit, undoEdit } from "../features/canvas/actions";
 import { addHydrogens, exportMolecule, newDocument, openFromLibrary, openMoleculeFile, relayout, saveToLibrary } from "../features/canvas/io";
 
 export function CommandPalette() {
@@ -47,8 +47,8 @@ export function CommandPalette() {
                 ))}
               </Command.Group>
               <Command.Group heading={t("palette.edit")} className={group}>
-                <Command.Item className={item} onSelect={() => run(() => useEditor.getState().undo())}>{t("action.undo")}<Kbd>Ctrl Z</Kbd></Command.Item>
-                <Command.Item className={item} onSelect={() => run(() => useEditor.getState().redo())}>{t("action.redo")}<Kbd>Ctrl Y</Kbd></Command.Item>
+                <Command.Item className={item} onSelect={() => run(undoEdit)}>{t("action.undo")}<Kbd>Ctrl Z</Kbd></Command.Item>
+                <Command.Item className={item} onSelect={() => run(redoEdit)}>{t("action.redo")}<Kbd>Ctrl Y</Kbd></Command.Item>
                 <Command.Item className={item} onSelect={() => run(() => void relayout())}>{t("canvas.cleanLayout")}</Command.Item>
                 <Command.Item className={item} onSelect={() => run(() => void addHydrogens())}>{t("canvas.addHydrogens")}<Kbd>⇧H</Kbd></Command.Item>
               </Command.Group>

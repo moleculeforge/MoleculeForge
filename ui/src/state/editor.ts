@@ -53,7 +53,12 @@ interface EditorState {
   setFragment: (key: string, atom?: number | null) => void;
   setAutoH: (on: boolean) => void;
   rename: (name: string) => void;
-  markSaved: (molecule?: Molecule) => void;
+  /**
+   * The document was saved. With `molecule` (as the library stored it: its id, InChIKey, category) saved from
+   * `savedFrom`: if the document is still `savedFrom`, it becomes `molecule`; if it was edited meanwhile, the
+   * edits are kept, unsaved, and only the library id is taken, so that the next save updates the same entry.
+   */
+  markSaved: (molecule?: Molecule, savedFrom?: Doc) => void;
 }
 
 const EMPTY_SELECTION: Selection = { atoms: [], bonds: [] };
@@ -126,8 +131,12 @@ export const useEditor = create<EditorState>((set, get) => ({
     const doc = get().doc;
     get().execute("rename", { ...doc, molecule: { ...doc.molecule, name } });
   },
-  markSaved: (molecule) =>
-    set((s) => ({ dirty: false, doc: molecule ? { ...s.doc, molecule: { ...molecule } } : s.doc })),
+  markSaved: (molecule, savedFrom) =>
+    set((s) => {
+      if (!molecule) return { dirty: false };
+      if (savedFrom && s.doc !== savedFrom) return { doc: { ...s.doc, molecule: { ...s.doc.molecule, id: molecule.id } } };
+      return { dirty: false, doc: { ...s.doc, molecule: { ...molecule } } };
+    }),
 }));
 
 function clampSelection(selection: Selection, doc: Doc): Selection {

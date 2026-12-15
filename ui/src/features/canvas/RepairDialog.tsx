@@ -13,10 +13,10 @@ import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { base64ToBytes, saveFile } from "@/lib/files";
 import { formatNumber } from "@/lib/i18n";
-import { applyCorrected, withCoordinates } from "@/lib/molecule";
+import { applyCorrected, sameStructure, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
-import { fixReasonText, fixText, issueText, validate } from "./actions";
+import { cancelRelax, fixReasonText, fixText, issueText, validate } from "./actions";
 import { energyMethod, failureText, methodDetails, methodName } from "./repairText";
 
 type Phase = { kind: "running"; percent: number; stage: string } | { kind: "done"; report: RepairReport } | { kind: "error"; message: string };
@@ -28,7 +28,13 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 
   useEffect(() => {
     if (!open) return;
+    // The repair streams its own geometry: live physics would draw another over it.
+    cancelRelax();
     const start = useEditor.getState().doc;
+    // The repair is for this structure. Shortcuts still work while the dialog is open (a file opened, a new
+    // document, an undo from the command palette): once another structure is open, the repair stops and
+    // touches nothing.
+    const ours = () => sameStructure(useEditor.getState().doc.molecule, start.molecule);
     const job = new AbortController();
     controller.current = job;
     setPhase({ kind: "running", percent: 0, stage: "detect" });
@@ -36,6 +42,10 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
       .repairGeometry(start.molecule, {
         signal: job.signal,
         onProgress: (p) => {
+          if (!ours()) {
+            job.abort();
+            return;
+          }
           setPhase({ kind: "running", percent: p.percent, stage: p.stage });
           const frame = p.data?.frame;
           const current = useEditor.getState().doc;
@@ -45,6 +55,10 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         },
       })
       .then((report) => {
+        if (!ours()) {
+          onOpenChange(false);
+          return;
+        }
         useEditor.getState().preview(start);
         if (report.status === "repaired") {
           const map = report.atomMap ?? start.molecule.atoms.map((_a, i) => i);
@@ -57,7 +71,7 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         setPhase({ kind: "done", report });
       })
       .catch((err: unknown) => {
-        useEditor.getState().preview(start);
+        if (ours()) useEditor.getState().preview(start);
         if (err instanceof RpcError && err.cancelled) {
           onOpenChange(false);
           return;

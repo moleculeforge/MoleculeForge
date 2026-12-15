@@ -42,7 +42,7 @@ import { useApp } from "@/state/app";
 import { type Tool, useEditor } from "@/state/editor";
 import { issueAtoms, useValidation } from "@/state/validation";
 import { ElementPicker } from "../periodic/ElementPicker";
-import { issueText, relaxNow, scheduleWedges } from "./actions";
+import { issueText, redoEdit, relaxNow, scheduleWedges, undoEdit } from "./actions";
 import {
   clickAtom,
   clickBond,
@@ -253,13 +253,13 @@ export function CanvasView() {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        if (e.shiftKey) editor.redo();
-        else editor.undo();
+        if (e.shiftKey) redoEdit();
+        else undoEdit();
         return;
       }
       if (mod && e.key.toLowerCase() === "y") {
         e.preventDefault();
-        editor.redo();
+        redoEdit();
         return;
       }
       if (mod && e.key.toLowerCase() === "a") {
@@ -460,10 +460,10 @@ export function CanvasView() {
         </div>
         </div>
         <div className="ms-auto flex items-center gap-1 max-md:ms-0 max-md:w-full">
-          <IconButton label={t("action.undo")} shortcut="Ctrl Z" disabled={!canUndo} onClick={() => useEditor.getState().undo()}>
+          <IconButton label={t("action.undo")} shortcut="Ctrl Z" disabled={!canUndo} onClick={undoEdit}>
             <Undo2 className="size-4" />
           </IconButton>
-          <IconButton label={t("action.redo")} shortcut="Ctrl Y" disabled={!canRedo} onClick={() => useEditor.getState().redo()}>
+          <IconButton label={t("action.redo")} shortcut="Ctrl Y" disabled={!canRedo} onClick={redoEdit}>
             <Redo2 className="size-4" />
           </IconButton>
           {sketchVisible && (

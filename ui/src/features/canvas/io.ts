@@ -8,11 +8,12 @@ import { applyCorrected, type Doc, emptyDoc, insertFragment, layoutFrom3D, newId
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { useValidation } from "@/state/validation";
-import { commit, validate } from "./actions";
+import { cancelRelax, commit, validate } from "./actions";
 
 const toast = (...args: Parameters<ReturnType<typeof useApp.getState>["pushToast"]>) => useApp.getState().pushToast(...args);
 
 export function newDocument(): void {
+  cancelRelax();
   useEditor.getState().load(emptyDoc());
   useValidation.getState().set({ status: "idle", issues: [], implicitH: [], hybridization: [], hideCarbonH: false });
   useApp.getState().setView("build");
@@ -27,11 +28,16 @@ function hasExplicitCarbonH(molecule: Molecule): boolean {
   });
 }
 
-export function loadMolecule(molecule: Molecule, layout: Vec2[] | null): void {
+/**
+ * Open `molecule` as the document (a file, a library entry, a calculation's structure) and check it; with
+ * `show`, the Build view opens on it.
+ */
+export function loadMolecule(molecule: Molecule, layout: Vec2[] | null, { show = true }: { show?: boolean } = {}): void {
   const doc: Doc = { molecule, layout: normalizeLayout(molecule, layout && layout.length === molecule.atoms.length ? layout : layoutFrom3D(molecule)) };
+  cancelRelax();
   useEditor.getState().load(doc);
   useValidation.getState().set({ hideCarbonH: hasExplicitCarbonH(molecule) });
-  useApp.getState().setView("build");
+  if (show) useApp.getState().setView("build");
   void validate({ atoms: [], bonds: [] }, false, { relax: false });
   if (!layout) void relayout();
 }
@@ -54,13 +60,23 @@ export async function relayout({ amend = false }: { amend?: boolean } = {}): Pro
   window.dispatchEvent(new Event("mf:fit2d"));
 }
 
-export async function addHydrogens(): Promise<void> {
-  const doc = useEditor.getState().doc;
-  if (doc.molecule.atoms.length === 0) return;
+/**
+ * Make every hydrogen explicit, placed by the force field. The hydrogens are for the structure as it is when
+ * they arrive: an edit made while they were computed (an atom added, a bond, a move) is kept, and they are
+ * computed again for it, up to `attempts` times, after which the edits win and nothing is added.
+ */
+export async function addHydrogens({ attempts = 3 }: { attempts?: number } = {}): Promise<void> {
+  cancelRelax(); // live physics would move the atoms these hydrogens are placed around
   try {
-    const { molecule } = await api.relax(doc.molecule, { addHydrogens: true });
-    const next = applyCorrected(doc, molecule, doc.molecule.atoms.map((_a, i) => i));
-    commit(i18next.t("history.addHydrogens"), next, { atoms: [], bonds: [] });
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const doc = useEditor.getState().doc;
+      if (doc.molecule.atoms.length === 0) return;
+      const { molecule } = await api.relax(doc.molecule, { addHydrogens: true });
+      if (useEditor.getState().doc !== doc) continue; // edited meanwhile: these hydrogens are for the structure before
+      const next = applyCorrected(doc, molecule, doc.molecule.atoms.map((_a, i) => i));
+      commit(i18next.t("history.addHydrogens"), next, { atoms: [], bonds: [] });
+      return;
+    }
   } catch (err) {
     toast({ tone: "danger", title: i18next.t("canvas.addHydrogensFailed"), body: errorText(err) });
   }
@@ -121,7 +137,9 @@ export async function saveToLibrary(overwrite = false): Promise<void> {
       });
       return;
     }
-    if (result.molecule) useEditor.getState().markSaved({ ...result.molecule });
+    // The saved molecule (its library id, InChIKey and category) replaces the open one only if that is still
+    // what was saved; edits made while saving are kept, and the next save updates the same entry.
+    if (result.molecule) useEditor.getState().markSaved({ ...result.molecule }, doc);
     toast({
       tone: "success",
       title: i18next.t("library.saved"),

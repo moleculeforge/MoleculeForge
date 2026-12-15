@@ -187,7 +187,8 @@ Every edit is checked within a fraction of a second. Problems are outlined in re
 plain language, for example *"C atom 1 has 5 bonds; the maximum with charge 0 is 4."* Atom
 numbers match the numbers in the repair report and the measure tool. When a fix is unambiguous,
 MoleculeForge applies it and tells you **"Bond connection fixed successfully."**, and **Undo**
-reverses it.
+reverses it. Undo and redo bring back the checks of the structure they restore (its hydrogens and
+problems); a fix you undid is not made again.
 
 ## One-click repair
 
@@ -241,7 +242,10 @@ Choose a job, then press **Run**:
 
 Every number shows its unit and the method that produced it (hover for details), and uncertainties
 where they are known. Export results as CSV or JSON. Long jobs show their progress and can be
-cancelled. The hardware panel shows how many CPU cores and which GPU are being used.
+cancelled; a job keeps running while you work in another view, and coming back shows its progress
+and its **Cancel** button. Results are shown for the structure they were computed for: after an edit
+they are put aside, and an undo that brings that structure back shows them again. The hardware panel
+shows how many CPU cores and which GPU are being used.
 
 ## Quantum chemistry (Quantum)
 
@@ -272,8 +276,8 @@ output file (`.log` or `.out`) and shows its results here, structure, energies, 
 thermochemistry and spectra included, so results from both programs can be compared side by side.
 
 Press **Run**. The calculation log streams in as it runs (each SCF cycle and optimisation step), the
-structure in the viewer follows an optimisation step by step, and **Cancel** stops the job at once.
-Results appear in tabs:
+structure in the viewer follows an optimisation step by step, and **Cancel** stops the job at once,
+also after you have worked in another view meanwhile. Results appear in tabs:
 
 * **Summary**: level of theory, total energy and its parts, SCF convergence, HOMO–LUMO gap, dipole
   moment, point group, ⟨S²⟩ for open shells, and time taken. Warnings (an optimisation that did not
@@ -297,10 +301,11 @@ Results appear in tabs:
   point.
 * **Log**: the full calculation log, which **Copy** puts on the clipboard.
 
-**Use this geometry** puts an optimised (or chosen) structure back into Build as one undoable step,
-and **Open in Build** opens an imported structure there. How each method works, and which to choose,
-is explained in [How MoleculeForge works](PRINCIPLES.md); every setting and its Gaussian equivalent
-is listed in the [Quantum chemistry](QUANTUM.md) reference.
+**Use this geometry** puts an optimised (or chosen) structure back into Build as one undoable step;
+it is offered only while Build holds the structure that was computed (the same atoms joined by the
+same bonds). **Open in Build** opens an imported structure there. How each method works, and which
+to choose, is explained in [How MoleculeForge works](PRINCIPLES.md); every setting and its Gaussian
+equivalent is listed in the [Quantum chemistry](QUANTUM.md) reference.
 
 ## Assistant
 

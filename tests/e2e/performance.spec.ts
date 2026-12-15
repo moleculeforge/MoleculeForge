@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { waterBox } from "./structures";
+import { openFile, waterBox } from "./structures";
 
 /**
  * §10 performance, measured in the real UI against the real compute sidecar. The measured values
@@ -64,9 +64,7 @@ async function frameTimes(page: Page, run: () => Promise<void>): Promise<{ media
 /** Open a water box, then measure frame times while orbiting the 3D view for four seconds. */
 async function orbit(page: Page, waters: number): Promise<number> {
   await start(page);
-  const chooser = page.waitForEvent("filechooser");
-  await page.keyboard.press("Control+o");
-  await (await chooser).setFiles({ name: `water-${waters}.pdb`, mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(waters)) });
+  await openFile(page, { name: `water-${waters}.pdb`, mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(waters)) });
   await expect(page.getByTestId("formula")).toHaveText(`H${waters * 2}O${waters}`, { timeout: 300_000 });
   await page.waitForTimeout(3000);
   const viewer = page.getByTestId("viewer-3d");

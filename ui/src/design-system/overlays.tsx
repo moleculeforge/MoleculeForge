@@ -2,6 +2,7 @@ import * as RadixDialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Info, OctagonAlert, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { keepOpenWhileComposing } from "@/lib/keys";
 import { useTranslation } from "react-i18next";
 import { type Toast, useApp } from "@/state/app";
 import { cx } from "./primitives";
@@ -39,7 +40,8 @@ export function Dialog({
                 transition={{ duration: 0.16 }}
               />
             </RadixDialog.Overlay>
-            <RadixDialog.Content asChild>
+            {/* Escape that drops an input method's conversion in a field of the dialog does not close it. */}
+            <RadixDialog.Content asChild onEscapeKeyDown={keepOpenWhileComposing}>
               <motion.div
                 className={cx(
                   "fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl bg-surface-1 shadow-3 hairline",

@@ -9,6 +9,7 @@ import { type KeyboardEvent, type MouseEvent, useCallback, useDeferredValue, use
 import { useTranslation } from "react-i18next";
 import { EmptyState, cx, inputClass } from "@/design-system/primitives";
 import { errorText } from "@/lib/errors";
+import { composing } from "@/lib/keys";
 import { readPreference, writePreference } from "@/lib/preferences";
 import { useIsPhone } from "@/lib/useMedia";
 import { useApp } from "@/state/app";
@@ -137,6 +138,12 @@ export function ManualView() {
     if (isPhone) setQuery("");
   };
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    // Enter and Escape that an input method uses to choose or drop a conversion are its own; a search box would
+    // also empty itself on that Escape.
+    if (composing(e)) {
+      if (e.key === "Escape") e.preventDefault();
+      return;
+    }
     if (e.key === "Escape" && query) {
       e.stopPropagation();
       setQuery("");

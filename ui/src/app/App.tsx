@@ -8,6 +8,7 @@ import { Toaster } from "@/design-system/overlays";
 import { Badge, IconButton, Kbd, TooltipProvider, cx } from "@/design-system/primitives";
 import { IS_LITE } from "@/lib/edition";
 import { changeLanguage, LOCALES } from "@/lib/i18n";
+import { composing, shortcutKey } from "@/lib/keys";
 import { useApp, type View } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { AssistantPanel } from "../features/assistant/AssistantPanel";
@@ -84,20 +85,23 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "k") {
+      // Keys an input method is composing with are its own; AltGr (Ctrl and Alt on Windows) types characters.
+      if (composing(e)) return;
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      const key = shortcutKey(e);
+      if (mod && key === "k") {
         e.preventDefault();
         useApp.getState().setPaletteOpen(true);
-      } else if (mod && e.key.toLowerCase() === "j") {
+      } else if (mod && key === "j") {
         e.preventDefault();
         useApp.getState().toggleAssistant();
-      } else if (mod && e.key.toLowerCase() === "o") {
+      } else if (mod && key === "o") {
         e.preventDefault();
         void openMoleculeFile();
-      } else if (mod && ["1", "2", "3", "4", "5", "6"].includes(e.key)) {
+      } else if (mod && ["1", "2", "3", "4", "5", "6"].includes(key)) {
         e.preventDefault();
-        setView(NAV[Number(e.key) - 1]!.id);
-      } else if (e.key === "F1" && !mod && !e.altKey && !e.shiftKey) {
+        setView(NAV[Number(key) - 1]!.id);
+      } else if (e.key === "F1" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
         e.preventDefault();
         openHelp();
       }

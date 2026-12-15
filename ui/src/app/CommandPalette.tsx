@@ -7,6 +7,7 @@ import { Formula } from "@/design-system/formula";
 import { Kbd } from "@/design-system/primitives";
 import { api, type LibraryItem } from "@/ipc/api";
 import { changeLanguage, LOCALES } from "@/lib/i18n";
+import { keepOpenWhileComposing } from "@/lib/keys";
 import { useApp } from "@/state/app";
 import { openHelp } from "../features/manual/help";
 import { redoEdit, undoEdit } from "../features/canvas/actions";
@@ -30,7 +31,11 @@ export function CommandPalette() {
     <RadixDialog.Root open={open} onOpenChange={setOpen}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="fixed inset-0 z-40 bg-ink/25" />
-        <RadixDialog.Content className="fixed left-1/2 top-[14vh] z-50 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl bg-surface-1 shadow-3 hairline" aria-describedby={undefined}>
+        <RadixDialog.Content
+          className="fixed left-1/2 top-[14vh] z-50 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl bg-surface-1 shadow-3 hairline"
+          aria-describedby={undefined}
+          onEscapeKeyDown={keepOpenWhileComposing}
+        >
           <RadixDialog.Title className="sr-only">{t("palette.title")}</RadixDialog.Title>
           <Command label={t("palette.title")} loop>
             <Command.Input placeholder={t("palette.placeholder")} className="h-12 w-full border-b border-line bg-transparent px-4 text-md text-ink placeholder:text-ink-3 focus:outline-none" data-testid="palette-input" />

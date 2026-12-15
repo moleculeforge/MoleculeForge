@@ -76,6 +76,21 @@ entry for its version (`scripts/release_assets.py`).
   molecule on the canvas. It is now kept on the device and opens again at the next start, its unsaved
   changes still marked. Where a screen that shows the molecule hits an error, its panel also offers
   New molecule, so that a molecule it cannot show is not opened again at every start.
+* Keyboard shortcuts did nothing on keyboards that type another script (Russian, Thai, Korean, Greek,
+  Arabic, Hebrew and others), because Ctrl+Z, Ctrl+K and the one-letter tools read the character
+  typed. On French and Czech keyboards the number keys, which type é, & or ě without Shift, chose no
+  bond order or screen. Shortcuts now follow the letter on the key where the keyboard types Latin
+  letters and the key's place where it types another script, as the operating systems do, and
+  characters typed with AltGr are never taken for shortcuts.
+* With Japanese, Chinese, Korean or Vietnamese input, the Enter that chooses a conversion sent the
+  question to the assistant before it was finished, renamed the molecule before the name was typed,
+  or opened a search result in the manual or the periodic table; the Escape that drops a conversion
+  closed the command palette, emptied the manual's search or cancelled a rename. These keys are now
+  left to the input method.
+* The undo history had no limit, so a long session of edits and relaxations on a large structure
+  could hold hundreds of megabytes of memory. It now keeps the most recent steps within about
+  100 MB, which is about thirty openings of a 20,000-atom structure, and the latest step can always
+  be undone.
 * A file whose title is longer than 256 characters could not be opened; the name is now shortened.
 * A molecule's name could add links, images or HTML to an exported Markdown report.
 * The desktop library's JSON import did not check the molecules it read.

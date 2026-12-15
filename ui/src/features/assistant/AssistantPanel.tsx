@@ -10,6 +10,7 @@ import { rpc, RpcError } from "@/ipc/client";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { canChooseModel, chooseModelFile } from "@/lib/files";
+import { composing } from "@/lib/keys";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { DesktopOnly } from "../../app/LiteNotice";
@@ -303,7 +304,8 @@ export function AssistantPanel() {
                   aria-label={t("assistant.placeholder")}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    // Not the Enter that chooses an input method's conversion (Japanese, Chinese, Korean…).
+                    if (e.key === "Enter" && !e.shiftKey && !composing(e)) {
                       e.preventDefault();
                       void send(input);
                     }

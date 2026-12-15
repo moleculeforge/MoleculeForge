@@ -50,6 +50,11 @@ entry for its version (`scripts/release_assets.py`).
 * A molecule's name, which can come from any file, reached the assistant as if it were the app's
   own instructions, and the check that declines requests to make hazardous substances did not read
   it. The assistant now treats a name as data, and the check reads it.
+* A quantum calculation, or the DFT step of a geometry repair, kept running after the app was
+  closed, on every core, until it finished. Closing the app now ends it, and one whose compute
+  engine was killed or crashed ends by itself.
+* If the compute engine was killed or crashed, the assistant's model server kept its model in
+  memory until the computer restarted. The app now stops it the next time it starts.
 * Undoing a rename did not bring the old name back.
 * A file whose title is longer than 256 characters could not be opened; the name is now shortened.
 * A molecule's name could add links, images or HTML to an exported Markdown report.

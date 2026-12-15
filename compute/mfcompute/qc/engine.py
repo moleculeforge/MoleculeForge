@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import capabilities, paths
-from ..jobs import JobContext
+from ..jobs import JobContext, terminate_process
 from ..progress import relayed
 from ..rpc import CHEMISTRY_ERROR, ENGINE_UNAVAILABLE, INVALID_PARAMS, NOT_FOUND, TIMEOUT, RpcError
 from .errors import Param, QcError, QcErrorCode
@@ -74,6 +74,7 @@ def _spawn(target: Any, payload: dict[str, Any], ctx: JobContext, timeout: float
             try:
                 kind, *rest = channel.get(timeout=0.25)
             except queue.Empty:
+                ctx.check()  # a cancelled job's worker may have been ended for it (stop_workers): cancelled
                 if not proc.is_alive():
                     raise failure(ENGINE_UNAVAILABLE, "QC_PROCESS_STOPPED", {"engine": "pyscf", "exitCode": proc.exitcode}) from None
                 continue
@@ -93,9 +94,7 @@ def _spawn(target: Any, payload: dict[str, Any], ctx: JobContext, timeout: float
             elif kind == "result":
                 return dict(rest[0])
     finally:
-        if proc.is_alive():
-            proc.terminate()
-        proc.join(timeout=5)
+        terminate_process(proc)
 
 
 def run(request: dict[str, Any], ctx: JobContext, timeout: float = 7 * 24 * 3600.0) -> dict[str, Any]:

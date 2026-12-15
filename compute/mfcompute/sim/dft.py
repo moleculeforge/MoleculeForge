@@ -23,7 +23,7 @@ from typing import Any
 
 from rdkit import Chem
 
-from ..jobs import JobContext
+from ..jobs import JobContext, exit_with_parent, terminate_process
 from ..progress import Param, ProgressCode, relayed, say
 from ..qc.engine import failure
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
@@ -71,6 +71,7 @@ def can_optimize(mol: Chem.Mol) -> bool:
 
 
 def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - runs in a child process
+    exit_with_parent()
     try:
         import numpy as np
         from pyscf import dft, gto, lib
@@ -140,6 +141,7 @@ def _report(out: Any, percent: float, code: ProgressCode, **params: Param) -> No
 
 
 def _opt_worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - runs in a child process
+    exit_with_parent()
     try:
         import os
 
@@ -197,6 +199,7 @@ def _run(target: Any, payload: dict[str, Any], ctx: JobContext, percent_from: fl
             try:
                 kind, *rest = channel.get(timeout=0.25)
             except queue.Empty:
+                ctx.check()  # a cancelled job's worker may have been ended for it (stop_workers): cancelled
                 if not proc.is_alive():
                     raise failure(ENGINE_UNAVAILABLE, "QC_PROCESS_STOPPED", {"engine": "pyscf", "exitCode": proc.exitcode}) from None
                 continue
@@ -215,9 +218,7 @@ def _run(target: Any, payload: dict[str, Any], ctx: JobContext, percent_from: fl
             else:
                 return dict(rest[0])
     finally:
-        if proc.is_alive():
-            proc.terminate()
-        proc.join(timeout=5)
+        terminate_process(proc)
 
 
 def optimize(mol: Chem.Mol, ctx: JobContext, *, threads: int, percent_from: float, percent_to: float,

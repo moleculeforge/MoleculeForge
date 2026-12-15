@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import multiprocessing
+import os
 import subprocess
 import threading
 import time
 from collections.abc import Callable
+from multiprocessing.process import BaseProcess
 from typing import Any
 
 from .progress import Say
@@ -105,7 +108,25 @@ class JobContext:
         return int((time.perf_counter() - self.started) * 1000)
 
 
-def terminate_process(proc: subprocess.Popen[Any]) -> None:
+def terminate_process(proc: subprocess.Popen[Any] | BaseProcess) -> None:
+    """Ask a child to end (SIGTERM; TerminateProcess on Windows), give it 3 s, then kill it.
+
+    A spawned Python worker (``multiprocessing``) is never stopped this way while its job reads from it: a
+    worker ended in the middle of writing a message would leave that read waiting for ever. Its job stops it
+    itself, and the sidecar stops those left only as it exits (``server.stop_workers``)."""
+    if isinstance(proc, BaseProcess):
+        # Its job's thread may be joining it at the same time: a join can then return early, so whether
+        # it still runs is asked again rather than taken from the join.
+        if not proc.is_alive():
+            return
+        with contextlib.suppress(Exception):
+            proc.terminate()
+            proc.join(timeout=3)
+        if proc.is_alive():
+            with contextlib.suppress(Exception):
+                proc.kill()
+                proc.join(timeout=1)
+        return
     if proc.poll() is not None:
         return
     try:
@@ -114,6 +135,25 @@ def terminate_process(proc: subprocess.Popen[Any]) -> None:
     except Exception:  # escalate to kill on any failure
         with contextlib.suppress(Exception):
             proc.kill()
+
+
+def exit_with_parent() -> None:
+    """Called first in a spawned worker: the worker then ends as soon as the process that started it has.
+
+    A sidecar that shuts down stops its workers itself (``server.stop_workers``), but one that is killed
+    cannot: the desktop shell kills a sidecar still running 4 s after asking it to quit, and a crash or a
+    force-quit ends it the same way. Its quantum calculation would otherwise run on, on every core and for
+    hours, with no one to report to. ``multiprocessing.parent_process()`` sees the parent end: the pipe
+    only the parent holds open reaches its end, or on Windows the parent's process handle is signalled."""
+    parent = multiprocessing.parent_process()
+    if parent is None:  # not a spawned worker (a test calling the entry point itself)
+        return
+
+    def watch() -> None:
+        parent.join()
+        os._exit(1)
+
+    threading.Thread(target=watch, name="exit-with-parent", daemon=True).start()
 
 
 def run_process(

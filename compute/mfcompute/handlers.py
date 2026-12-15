@@ -63,8 +63,8 @@ def system_shutdown(params: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
     from . import runtime
 
     if runtime.SERVER is not None:
+        runtime.SERVER.shutting_down.set()  # first: a job starting from now on is cancelled as it starts
         runtime.SERVER.cancel_all()
-        runtime.SERVER.shutting_down.set()
     return {"ok": True}
 
 

@@ -155,7 +155,9 @@ describe("checks of the structure", () => {
     await flush();
     await flush();
     expect(useEditor.getState().doc.molecule.atoms).toHaveLength(0);
-    expect(useEditor.getState().past).toHaveLength(0);
+    // The drawing, then the new document (undoable since loop 44); no automatic fix after it.
+    expect(useEditor.getState().past).toHaveLength(2);
+    expect(useEditor.getState().past[1]!.after.molecule.atoms).toHaveLength(0);
     expect(useValidation.getState().status).toBe("idle");
     expect(useValidation.getState().implicitH).toEqual([]);
   });
@@ -181,7 +183,8 @@ describe("checks of the structure", () => {
     await flush();
     await flush();
     expect(useValidation.getState().status).toBe("idle");
-    expect(useApp.getState().toasts).toEqual([]);
+    // Only the notice of the new document (which offers the molecule back), no error.
+    expect(useApp.getState().toasts.map((toast) => toast.tone)).toEqual(["info"]);
   });
 
   it("undoing an auto-fix keeps the structure the user went back to, and the redo", async () => {

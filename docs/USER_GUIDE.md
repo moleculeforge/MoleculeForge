@@ -78,8 +78,9 @@ outward from an atom to bond a new one; with two fingers, drag to move the view 
 The bar under the tools shows whether all bonds are valid and the formula: tap it for the full
 inspector (name, weight, selection, settings).
 
-**Your saved molecules** are kept by the browser (or the app) on that device. Clearing the site's
-data, or uninstalling the app, removes them, so use **Library → Export SDF** to keep a copy. Files
+**Your saved molecules**, and the molecule open on the canvas, are kept by the browser (or the app)
+on that device. Clearing the site's data, or uninstalling the app, removes them, so use **Library →
+Export SDF** to keep a copy. Files
 you export are downloaded by the browser; on Android, a **Save as** screen asks where to put them.
 
 ## Your first molecule (about one minute)
@@ -114,7 +115,7 @@ Build opens in the 3D builder: you build the molecule where it lives, in three d
 | Select | **V**, then click atoms (Shift-click adds more). **Delete** removes the selection; with automatic hydrogens, the neighbours get their hydrogens back |
 | Erase | **E**, then click an atom or a bond |
 | Turn, zoom, pan | Drag empty space to turn the view, scroll to zoom, right-drag to pan |
-| Undo / redo | **Ctrl Z** / **Ctrl Y** (⌘ on macOS); unlimited |
+| Undo / redo | **Ctrl Z** / **Ctrl Y** (⌘ on macOS); unlimited. Starting a new molecule, and opening one (a file, a library molecule, a calculation's structure), are steps too: the molecule they replace is one undo away, and the notice that reports them has an **Undo** button that brings it back |
 | Clean up 3D geometry | The lightning button: one force-field relaxation of the whole structure, as its own undo step |
 | Fit to view | **Shift F** (F on its own picks fluorine) |
 | 2D sketch | The layout switch at the bottom: 2D only, 2D and 3D side by side, or 3D only. The choice is remembered. Edits made in 3D while the sketch was hidden are laid out afresh when it is shown again |
@@ -223,7 +224,8 @@ The library holds more than 180 prebuilt molecules, from water and ions to drugs
 acids and solvents, plus everything you save. It is arranged like a periodic table of families.
 You can search by name, formula or SMILES, filter to built-in molecules, your own molecules or
 favourites, sort by name, recently saved or molecular weight, and star a molecule as a favourite. The open and insert buttons on each card load the
-molecule into the editor or add it to the current drawing.
+molecule into the editor, in place of the one there (the notice's **Undo** brings that one back), or
+add it to the current drawing.
 
 * **Save to library** (inspector) files your molecule into a family automatically. If an identical
   structure already exists, the app tells you and offers to save it anyway.
@@ -303,7 +305,7 @@ also after you have worked in another view meanwhile. Results appear in tabs:
 
 **Use this geometry** puts an optimised (or chosen) structure back into Build as one undoable step;
 it is offered only while Build holds the structure that was computed (the same atoms joined by the
-same bonds). **Open in Build** opens an imported structure there. How each method works, and which
+same bonds). **Open in Build** opens an imported structure there, as one undoable step. How each method works, and which
 to choose, is explained in [How MoleculeForge works](PRINCIPLES.md); every setting and its Gaussian
 equivalent is listed in the [Quantum chemistry](QUANTUM.md) reference.
 
@@ -358,6 +360,14 @@ The moon and sun button switches between the light and dark themes.
 up to 64 MB (MoleculeForge Lite opens MOL, SDF and SMILES). Opened files are treated as untrusted and checked before use. **Export** writes the
 same formats; the round trip keeps connectivity, charges, isotopes, stereochemistry and coordinates.
 
+**Your work is kept.** The molecule on the canvas is kept on your computer or phone as you work (a
+moment after each change, and at once when you switch to another app), and it opens again the next
+time you start MoleculeForge or reload the web trial: unsaved changes are still marked (•), and it
+is checked again but not changed. Its undo history is not kept. Structures of more than about 9,000
+atoms are not kept, so save them to the library or export them. With the web trial open in several
+windows, a window you reload (as an update does to all of them) opens its own molecule, and the next
+start opens the molecule of the window you left last.
+
 ## The manual (Manual)
 
 **Manual** (Ctrl 6 or F1; on a phone, the book button in the top bar) holds this guide,
@@ -411,5 +421,8 @@ On macOS, use ⌘ wherever Ctrl is written.
   `~/Library/Application Support/org.moleculeforge.desktop` on macOS and
   `~/.local/share/org.moleculeforge.desktop` on Linux.
 * **The 3D view is empty**: your graphics driver does not provide WebGL. Everything else still works.
+* **"This part of the app hit an error"**: press **Try again**. Where the open molecule is shown
+  (Build, Simulate, Quantum), the panel also offers **New molecule**, for a molecule that this part
+  cannot show: the molecule is put away, one **Undo** away, rather than opened again at every start.
 * **The assistant is slow**: the local model runs on the CPU unless a supported GPU is found. The
   hardware panel in Simulate shows which is in use.

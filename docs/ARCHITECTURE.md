@@ -167,9 +167,23 @@ data folder.
   `simulate` and `assistant`. The 3D viewer draws atoms and bonds as two instanced meshes with three
   levels of detail (≤ 300, ≤ 1,500 and more atoms) and turns off multisampling when WebGL runs on a
   CPU rasteriser.
-* `src/state/`: zustand stores. The editor store holds documents with unlimited undo and redo. The
-  quantum and simulation stores hold the running job (its structure and the handle that cancels it)
-  and the last result, so that a job keeps running, and stays cancellable, while another view is open.
+* `src/state/`: zustand stores. The editor store holds documents with unlimited undo and redo.
+  Putting another document in place of the open one (a new molecule, an opened file, a library
+  molecule, a calculation's structure) is one more step (`replace`); the Undo of the notice that
+  reports it takes that step back with every step since (`undoBackTo`), and does nothing once the
+  step has left the history. Only the document kept from the last session starts without history
+  (`load`). The quantum and simulation stores hold the running job (its structure and the handle that
+  cancels it) and the last result, so that a job keeps running, and stays cancellable, while another
+  view is open.
+* **The open document is kept** (`src/state/lastDocument.ts`): in local storage, 300 ms after the
+  latest change (at least every 3 s while changes keep coming) and at once when the page is hidden
+  or closed; at most 2,000,000 characters of JSON (about 9,000 atoms), and nothing, rather than an
+  older document, when it cannot be written. Each window also keeps its own copy in session storage,
+  which a reload keeps: a reloaded window opens its own document (a web-trial update reloads every
+  window at once), and a new one the document of the window left last. `main.tsx` opens it before
+  the first render, with its unsaved mark, and checks it without fixes once the engine is ready
+  (`checkOpenDocument`). What is read back must match the molecule schema and be whole: one drawing
+  position per atom, atoms numbered in order, every bond between two different atoms that exist.
 * **Results follow their structure.** Whatever the engine computes for a structure (a check, its
   hydrogens, an added set of hydrogens, a repair, a library save, a calculation's geometry, a
   simulation's results) is applied to, or shown for, only that structure: the same atoms joined by the
@@ -179,7 +193,10 @@ data folder.
 * `src/locales/`: ICU message files. `ui/scripts/check-i18n.mjs` fails CI on any missing key,
   placeholder mismatch, untranslated value family or hard-coded JSX text.
 * Failures are contained. Each view is wrapped in an error boundary, and a separate boot script
-  shows a readable message if the app cannot start, so the window is never blank.
+  shows a readable message if the app cannot start, so the window is never blank. The boundaries of
+  the views that show the open molecule, and the app's own, also offer New molecule while one is
+  open: since the molecule is opened again at the next start, one that a view fails to show would
+  otherwise fail it at every start.
 
 ## Build pipeline
 

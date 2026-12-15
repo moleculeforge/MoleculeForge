@@ -18,7 +18,7 @@ import { QuantumView } from "../features/quantum/QuantumView";
 import { SimulateView } from "../features/simulate/SimulateView";
 import { CommandPalette } from "./CommandPalette";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { openMoleculeFile } from "../features/canvas/io";
+import { newMoleculeWayOut, openMoleculeFile } from "../features/canvas/io";
 import { openHelp } from "../features/manual/help";
 import { AboutLite, TrialBanner } from "./LiteNotice";
 import { Logo } from "./Logo";
@@ -26,6 +26,9 @@ import { Onboarding } from "./Onboarding";
 
 // The manual is its own chunk: its renderer and documents load the first time it is opened.
 const ManualView = lazy(() => import("../features/manual/ManualView").then((m) => ({ default: m.ManualView })));
+
+/** The views that show the open molecule. */
+const MOLECULE_VIEWS = new Set<View>(["build", "simulate", "quantum"]);
 
 /** ``phone: false``: not in the phone tab bar (the manual has a header button there instead). */
 const NAV: { id: View; icon: ReactNode; key: string; phone?: false }[] = [
@@ -205,7 +208,8 @@ export function App() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
             >
-              <ErrorBoundary key={view} area={view}>
+              {/* The views that show the open molecule offer a new one as a way out of an error. */}
+              <ErrorBoundary key={view} area={view} recover={MOLECULE_VIEWS.has(view) ? newMoleculeWayOut : undefined}>
                 {view === "build" && <CanvasView />}
                 {view === "elements" && <PeriodicTableView />}
                 {view === "library" && <LibraryView />}

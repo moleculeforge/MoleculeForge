@@ -10,8 +10,10 @@ import { isFramed, renderFramedNotice } from "@/lib/frame-guard";
 import { watchForUpdates } from "@/lib/sw-update";
 import { initI18n } from "@/lib/i18n";
 import { useApp } from "@/state/app";
+import { keepLastDocument } from "@/state/lastDocument";
 import { App } from "./app/App";
 import { ErrorBoundary } from "./app/ErrorBoundary";
+import { checkOpenDocument, newMoleculeWayOut, restoreLastDocument } from "./features/canvas/io";
 
 /** Lite's engine announces "ready" once RDKit, OpenChemLib and the data have loaded in its worker
  * (several megabytes on a first visit), or "engine.failed" when this browser cannot run it. */
@@ -35,9 +37,13 @@ function waitForLiteEngine(): Promise<void> {
 async function bootstrap(): Promise<void> {
   document.documentElement.dataset.theme = useApp.getState().theme;
   await initI18n();
+  // The molecule left on the canvas last time is there again (closing the app loses nothing), and from now on
+  // the one open is kept for the next start.
+  restoreLastDocument();
+  keepLastDocument();
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <ErrorBoundary area="app">
+      <ErrorBoundary area="app" recover={newMoleculeWayOut}>
         {/* Slides and springs stand still when the system asks for reduced motion; fades remain. */}
         <MotionConfig reducedMotion="user">
           <App />
@@ -56,6 +62,7 @@ async function bootstrap(): Promise<void> {
     useApp.getState().setCapabilities(caps);
     useApp.getState().setElements(elements.elements);
     useApp.getState().setSidecar("ready");
+    checkOpenDocument();
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     useApp.getState().setSidecar("error", message);

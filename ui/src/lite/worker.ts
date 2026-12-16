@@ -10,7 +10,7 @@ import { setElements, type ElementsPayload } from "./engine/elements";
 import { Library } from "./engine/library";
 import { loadOCL } from "./engine/ocl";
 import { loadRDKit, setRDKitWasmUrl } from "./engine/rdkit";
-import { LiteServer, setReload } from "./engine/server";
+import { LiteServer, setReload, setStoragePersistent } from "./engine/server";
 import { openStore } from "./engine/storage";
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -60,6 +60,7 @@ async function start(): Promise<void> {
   await rdkitReady;
   loading(75, "forcefield");
   await oclReady;
+  setStoragePersistent(store.persistent);
   const library = new Library(store);
   await library.load(libraryData as Parameters<Library["load"]>[0]);
   setReload(async () => {

@@ -826,7 +826,12 @@ export function Log({ lines, live = false }: { lines: readonly string[]; live?: 
           variant="ghost"
           icon={<Copy className="size-3.5" />}
           onClick={() => {
-            void navigator.clipboard?.writeText(lines.join("\n")).then(() => pushToast({ tone: "success", title: t("quantum.logCopied") }));
+            // No clipboard (an insecure page, an older web view) or no permission: say so, rather than nothing.
+            const copied = navigator.clipboard?.writeText(lines.join("\n")) ?? Promise.reject(new Error("no clipboard"));
+            void copied.then(
+              () => pushToast({ tone: "success", title: t("quantum.logCopied") }),
+              () => pushToast({ tone: "danger", title: t("quantum.logCopyFailed") }),
+            );
           }}
         >
           {t("quantum.copyLog")}

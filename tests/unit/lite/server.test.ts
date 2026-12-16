@@ -15,8 +15,8 @@ import { DETAILS, METHOD_NAMES } from "@/lite/engine/geometry";
 import { Library } from "@/lite/engine/library";
 import { loadOCL } from "@/lite/engine/ocl";
 import { loadRDKit } from "@/lite/engine/rdkit";
-import { LiteServer } from "@/lite/engine/server";
-import { MemoryStore } from "@/lite/engine/storage";
+import { LiteServer, setStoragePersistent } from "@/lite/engine/server";
+import { MemoryStore, openStore } from "@/lite/engine/storage";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 let server: LiteServer;
@@ -283,6 +283,57 @@ describe("lite server: library", () => {
     expect((await call("library.load", { id: builtIn })).error).toBeUndefined();
     for (const params of [{ z: 0 }, { z: 119 }, { symbol: "Xx" }]) {
       expect([params, (await call("elements.get", params)).error]).toMatchObject([params, { code: -32005, data: { code: "ELEMENT_NOT_FOUND" } }]);
+    }
+  });
+});
+
+describe("lite server: storage the browser refuses or damages (audit loop 48)", () => {
+  it("says when the browser keeps nothing it saves", async () => {
+    // Node has no IndexedDB, as a browser that blocks site data refuses it: memory for this session, said so.
+    expect((await openStore("probe")).persistent).toBe(false);
+    const refusing = {
+      open: () => {
+        const request: { onerror?: () => void; onsuccess?: () => void; onupgradeneeded?: () => void; error: Error; result: unknown } = {
+          error: new Error("The user denied permission to access the database."),
+          result: null,
+        };
+        setTimeout(() => request.onerror?.(), 0);
+        return request;
+      },
+    };
+    (globalThis as { indexedDB?: unknown }).indexedDB = refusing;
+    try {
+      const store = await openStore("probe");
+      expect([store instanceof MemoryStore, store.persistent]).toEqual([true, false]);
+    } finally {
+      delete (globalThis as { indexedDB?: unknown }).indexedDB;
+    }
+    expect(CapabilitiesSchema.parse((await call("system.capabilities")).result).storage).toEqual({ persistent: true });
+    setStoragePersistent(false);
+    try {
+      expect(CapabilitiesSchema.parse((await call("system.capabilities")).result).storage).toEqual({ persistent: false });
+    } finally {
+      setStoragePersistent(true);
+    }
+  });
+
+  it("lists the library when an entry in the browser's storage is damaged", async () => {
+    const store = new MemoryStore(true);
+    const library = new Library(store);
+    await library.load(JSON.parse(readFileSync(`${ROOT}data/molecules/library.json`, "utf8")));
+    const saved = await library.save({ molecule: { ...water(), id: "user-kept", name: "kept water" }, overwrite: true });
+    expect(saved).toMatchObject({ saved: true });
+    const id = (saved as { id: string }).id;
+    const whole = (await store.get<Record<string, unknown>>(`mol:${id}`))!;
+    await store.set("mol:user-no-tags", { ...whole, id: "user-no-tags", name: "no tags", tags: undefined });
+    await store.set("mol:user-no-name", { ...whole, id: "user-no-name", name: 42 });
+    await store.set("mol:user-no-atoms", { ...whole, id: "user-no-atoms", name: "no atoms", molecule: { bonds: [] } });
+    await store.set("mol:user-text", "not a record");
+    await store.set("mol:user-null", null);
+    for (const params of [{ source: "user" }, { source: "user", query: "water" }, { source: "user", sort: "weight" }, { sort: "recent", limit: 5 }]) {
+      const listed = await library.list(params);
+      expect([params, z.array(LibraryItemSchema).safeParse(listed.items).success]).toEqual([params, true]);
+      if (params.source === "user") expect([params, listed.items.map((i) => i.id)]).toEqual([params, [id]]);
     }
   });
 });

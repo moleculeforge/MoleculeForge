@@ -55,6 +55,25 @@ function record(mol: Molecule, options: { layout: unknown; tags: string[]; descr
   };
 }
 
+/**
+ * A saved molecule whole enough to list and open, as record() writes it (1.0.x wrote the same). Anything else in the
+ * store (the favourites of the built-in molecules, or an entry damaged in the browser's storage) is left out, so
+ * that it cannot stop the whole library from being listed.
+ */
+function isUserRecord(v: unknown): v is LibraryRecord {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  const molecule = r.molecule as { atoms?: unknown; bonds?: unknown } | null | undefined;
+  const text = (x: unknown) => typeof x === "string";
+  return (
+    text(r.id) && text(r.name) && text(r.formula) && text(r.category) && text(r.created) && r.source === "user" &&
+    typeof r.updated === "number" && typeof r.favorite === "boolean" && Array.isArray(r.tags) && r.tags.every(text) &&
+    (r.inchikey === null || text(r.inchikey)) && (r.smiles === null || text(r.smiles)) &&
+    (r.descriptors === null || (typeof r.descriptors === "object" && !Array.isArray(r.descriptors))) &&
+    typeof molecule === "object" && molecule !== null && Array.isArray(molecule.atoms) && Array.isArray(molecule.bonds)
+  );
+}
+
 /** Tokens as SQLite FTS5's unicode61 tokenizer sees them (letters and digits, case-folded). */
 function tokens(text: string): string[] {
   return (text.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).map((t) => t.normalize("NFKD").replace(/\p{M}/gu, (m) => (/[฀-๿]/.test(m) ? m : "")));
@@ -173,7 +192,12 @@ export class Library {
   }
 
   private async users(): Promise<LibraryRecord[]> {
-    return (await this.store.values<LibraryRecord | string[]>()).filter((v): v is LibraryRecord => !Array.isArray(v) && typeof v === "object" && v !== null && "molecule" in v);
+    return (await this.store.values<unknown>()).filter(isUserRecord);
+  }
+
+  /** Whether what this library saves outlives the page (storage.ts). */
+  get persistent(): boolean {
+    return this.store.persistent;
   }
 
   private async all(): Promise<LibraryRecord[]> {

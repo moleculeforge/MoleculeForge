@@ -133,6 +133,8 @@ export const CapabilitiesSchema = z
       model: Loose,
     }),
     selected: z.object({ openmmPlatform: z.string().nullable(), threads: z.number(), llmOffload: z.string() }),
+    /** The web edition's storage: not persistent when the browser refuses it (lite/engine/storage.ts). */
+    storage: z.object({ persistent: z.boolean() }).optional(),
   })
   .passthrough();
 export type Capabilities = z.infer<typeof CapabilitiesSchema>;
@@ -151,6 +153,14 @@ export const LibraryItemSchema = z.object({
   descriptors: z.record(z.string(), z.unknown()).nullable(),
 });
 export type LibraryItem = z.infer<typeof LibraryItemSchema>;
+
+/** library.list. ``recovered``: the desktop library was found damaged and set aside (data/library.py open_store),
+ *  with where it was kept and how many saved molecules were read back from it. */
+export const LibraryListSchema = z.object({
+  total: z.number(),
+  items: z.array(LibraryItemSchema),
+  recovered: z.object({ file: z.string(), kept: z.number() }).optional(),
+});
 
 const Layout2D = z.array(z.tuple([z.number(), z.number()]));
 
@@ -202,8 +212,7 @@ export const api = {
   /** Wedge/hash bonds for the 3D stereocentres; ``layout2d`` in RDKit orientation (y up). */
   wedges: (molecule: Molecule, layout2d: [number, number][], explicitH: boolean) =>
     rpc().call("chem.wedges", { molecule, layout2d, explicitH }, z.object({ wedges: z.array(WedgeSchema) })),
-  libraryList: (params: Record<string, unknown>) =>
-    rpc().call("library.list", params, z.object({ total: z.number(), items: z.array(LibraryItemSchema) })),
+  libraryList: (params: Record<string, unknown>) => rpc().call("library.list", params, LibraryListSchema),
   libraryLoad: (id: string) =>
     rpc().call(
       "library.load",

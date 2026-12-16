@@ -124,6 +124,26 @@ entry for its version (`scripts/release_assets.py`).
   one is saved, the browser's. The file types named in open and save dialogs ("Molecule files",
   "GGUF language model") are translated too, and the English technical detail on the start-up and
   crash screens is marked as English, so screen readers pronounce it as English.
+* A library file damaged by a crash or a failing disk made every library request fail, and some
+  damage listed no saved molecules at all, without a word. The desktop app now checks the library
+  when it opens it: a damaged one is set aside, never deleted, and a new library is started with the
+  built-in molecules and the saved molecules and favourites that can still be read from it, and the
+  library says where the damaged file is kept.
+* A damaged results cache made every property calculation fail, and a cache that could not be
+  written (a full disk) threw away a calculation that had finished. The cache now only saves time: a
+  damaged one is replaced, and one that cannot be used is passed by.
+* The library showed an empty list, without a word, when it could not be read, and a favourite that
+  could not be changed did nothing; both now say so, the first with a way to try again. A molecule
+  without a drawing no longer shows a loading placeholder for ever, and an earlier search's results
+  no longer replace a later one's. The docking view's list of library molecules and copying a log
+  also say when they fail.
+* In the web edition, a browser that refuses to store data (site data blocked in its settings) kept
+  saved molecules only until the tab was closed, after saying they were saved. A notice now says so,
+  at the top of the page and in the library, with how to keep a copy; and one damaged entry in the
+  browser's storage no longer stops the whole library from being listed.
+* French messages new in this version had ordinary spaces before colons and semicolons, so a line
+  could begin with the punctuation; the i18n check now refuses them. A Russian message used another
+  word for the compute engine, and one a wrong preposition.
 * A file whose title is longer than 256 characters could not be opened; the name is now shortened.
 * A molecule's name could add links, images or HTML to an exported Markdown report.
 * The desktop library's JSON import did not check the molecules it read.

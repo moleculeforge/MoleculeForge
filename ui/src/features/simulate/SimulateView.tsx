@@ -1,5 +1,6 @@
 /** Simulation engine dashboard (spec 7.8): run real local computations and read every property. */
 import * as Tabs from "@radix-ui/react-tabs";
+import i18next from "i18next";
 import { Activity, Atom, Cpu, Download, FlaskConical, Gauge, Play, Square, Thermometer, Waves } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -113,7 +114,11 @@ export function SimulateView() {
   const [mode, setMode] = useState<number | null>(null);
 
   useEffect(() => {
-    api.libraryList({ limit: 400 }).then((r) => setLibrary(r.items));
+    api.libraryList({ limit: 400 }).then(
+      (r) => setLibrary(r.items),
+      // The receptors to dock into come from the library: if it cannot be listed, say so (read when it fails).
+      (err: unknown) => useApp.getState().pushToast({ tone: "danger", title: i18next.t("library.loadFailed"), body: errorText(err) }),
+    );
   }, []);
 
   const molecule = doc.molecule;

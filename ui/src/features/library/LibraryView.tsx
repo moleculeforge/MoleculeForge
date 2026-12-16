@@ -1,7 +1,7 @@
 /** Molecule library (spec 7.6/7.7): periodic-table-style family grid, search, favourites, import/export. */
 import * as Select from "@radix-ui/react-select";
 import { motion } from "framer-motion";
-import { ArrowUpDown, ChevronDown, Download, FolderOpen, Heart, PackagePlus, PenLine, Search, Star, Trash2, Upload } from "lucide-react";
+import { ArrowUpDown, ChevronDown, Download, FolderOpen, Heart, OctagonAlert, PackagePlus, PenLine, RotateCcw, Search, Star, Trash2, TriangleAlert, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Formula } from "@/design-system/formula";
@@ -15,6 +15,7 @@ import { formatNumber } from "@/lib/i18n";
 import type { Vec2 } from "@/lib/molecule";
 import { useIsPhone } from "@/lib/useMedia";
 import { useApp } from "@/state/app";
+import { StorageNotice, useTemporaryStorage } from "../../app/LiteNotice";
 import { openFromLibrary } from "../canvas/io";
 import { deleteWithUndo } from "./deleteWithUndo";
 import { MoleculeThumbnail } from "./MoleculeThumbnail";
@@ -29,12 +30,17 @@ interface Category {
 
 function Card({ item, onChanged }: { item: LibraryItem; onChanged: () => void }) {
   const { t, i18n } = useTranslation();
-  const [preview, setPreview] = useState<{ molecule: Molecule; layout: Vec2[]; wedges: Wedge[] } | null>(null);
+  // null while loading; "none" when there is no drawing to show (no 2D layout, or the entry could not be read).
+  const [preview, setPreview] = useState<{ molecule: Molecule; layout: Vec2[]; wedges: Wedge[] } | "none" | null>(null);
   useEffect(() => {
     let live = true;
-    api.libraryLoad(item.id).then((entry) => {
-      if (live && entry.layout2d) setPreview({ molecule: entry.molecule, layout: entry.layout2d.map(([x, y]) => [x, -y] as Vec2), wedges: entry.wedges });
-    });
+    api.libraryLoad(item.id).then(
+      (entry) => {
+        if (!live) return;
+        setPreview(entry.layout2d ? { molecule: entry.molecule, layout: entry.layout2d.map(([x, y]) => [x, -y] as Vec2), wedges: entry.wedges } : "none");
+      },
+      () => live && setPreview("none"),
+    );
     return () => {
       live = false;
     };
@@ -49,7 +55,11 @@ function Card({ item, onChanged }: { item: LibraryItem; onChanged: () => void })
       data-testid={`library-card-${item.id}`}
     >
       <button className="relative aspect-[4/3] w-full overflow-hidden rounded-t-lg bg-surface-2/50" onClick={() => void openFromLibrary(item.id, false)} aria-label={t("library.open", { name: item.name })}>
-        {preview ? <MoleculeThumbnail molecule={preview.molecule} layout={preview.layout} wedges={preview.wedges} label={item.name} /> : <div className="skeleton absolute inset-3" />}
+        {preview === null ? (
+          <div className="skeleton absolute inset-3" />
+        ) : preview !== "none" ? (
+          <MoleculeThumbnail molecule={preview.molecule} layout={preview.layout} wedges={preview.wedges} label={item.name} />
+        ) : null}
       </button>
       <div className="flex flex-1 flex-col gap-1 border-t border-line p-3">
         <div className="flex items-start justify-between gap-2">
@@ -58,7 +68,11 @@ function Card({ item, onChanged }: { item: LibraryItem; onChanged: () => void })
             size="sm"
             label={item.favorite ? t("library.unfavorite") : t("library.favorite")}
             active={item.favorite}
-            onClick={() => void api.libraryFavorite(item.id, !item.favorite).then(onChanged)}
+            onClick={() =>
+              void api
+                .libraryFavorite(item.id, !item.favorite)
+                .then(onChanged, (err: unknown) => useApp.getState().pushToast({ tone: "danger", title: t("library.favoriteFailed"), body: errorText(err) }))
+            }
           >
             <Star className={cx("size-3.5", item.favorite && "fill-current")} />
           </IconButton>
@@ -118,19 +132,42 @@ export function LibraryView() {
   const [total, setTotal] = useState(0);
   const [version, setVersion] = useState(0);
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
+  /** Why the library could not be listed (shown with a way to try again), or null. */
+  const [loadError, setLoadError] = useState<unknown>(null);
+  /** The desktop library was found damaged and set aside (library.list), or null. */
+  const [recovered, setRecovered] = useState<{ file: string; kept: number } | null>(null);
+  const temporary = useTemporaryStorage();
 
   useEffect(() => {
-    api.libraryCategories().then((r) => setCategories(r.categories));
+    let live = true;
+    api.libraryCategories().then(
+      (r) => live && setCategories(r.categories),
+      (err: unknown) => live && setLoadError(err),
+    );
+    return () => {
+      live = false;
+    };
   }, [version]);
 
   useEffect(() => {
+    // Only the answer to the latest request is shown: an earlier search must not replace a later one's results.
+    let live = true;
     const timer = window.setTimeout(() => {
-      api.libraryList({ query, category, source, favoritesOnly, sort, limit: 400 }).then((r) => {
-        setItems(r.items);
-        setTotal(r.total);
-      });
+      api.libraryList({ query, category, source, favoritesOnly, sort, limit: 400 }).then(
+        (r) => {
+          if (!live) return;
+          setItems(r.items);
+          setTotal(r.total);
+          setRecovered(r.recovered ?? null);
+          setLoadError(null);
+        },
+        (err: unknown) => live && setLoadError(err),
+      );
     }, query ? 150 : 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
   }, [query, category, source, favoritesOnly, sort, version]);
 
   const grid = useMemo(() => [...categories].sort((a, b) => a.row - b.row || a.col - b.col), [categories]);
@@ -180,6 +217,29 @@ export function LibraryView() {
             </Button>
           </div>
         </header>
+
+        {loadError != null && (
+          <div role="alert" className="flex items-start gap-2 rounded bg-danger-soft/60 p-3 hairline" data-testid="library-load-failed">
+            <OctagonAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
+            <div className="min-w-0 flex-1 text-xs leading-5 text-ink-2">
+              <p className="font-semibold text-ink">{t("library.loadFailed")}</p>
+              <p className="mt-0.5 break-words">{errorText(loadError)}</p>
+            </div>
+            <Button size="sm" variant="secondary" icon={<RotateCcw className="size-3.5" />} onClick={refresh}>
+              {t("error.retry")}
+            </Button>
+          </div>
+        )}
+        {recovered && (
+          <div role="note" className="flex items-start gap-2 rounded bg-warning-soft/60 p-3 hairline" data-testid="library-recovered">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+            <div className="min-w-0 flex-1 text-xs leading-5 text-ink-2">
+              <p className="font-semibold text-ink">{t("library.recoveredTitle")}</p>
+              <p className="mt-0.5 break-words">{t("library.recoveredBody", { kept: recovered.kept, file: recovered.file })}</p>
+            </div>
+          </div>
+        )}
+        {temporary && <StorageNotice />}
 
         <section aria-label={t("library.families")}>
           {phone ? (

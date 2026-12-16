@@ -80,7 +80,8 @@ inspector (name, weight, selection, settings).
 
 **Your saved molecules**, and the molecule open on the canvas, are kept by the browser (or the app)
 on that device. Clearing the site's data, or uninstalling the app, removes them, so use **Library →
-Export SDF** to keep a copy. Files
+Export SDF** to keep a copy. A browser set to block site data keeps nothing: a notice at the top of
+the page and in the library then says that what you save lasts only until the tab is closed. Files
 you export are downloaded by the browser; on Android, a **Save as** screen asks where to put them.
 
 ## Your first molecule (about one minute)
@@ -230,6 +231,9 @@ add it to the current drawing.
 * **Save to library** (inspector) files your molecule into a family automatically. If an identical
   structure already exists, the app tells you and offers to save it anyway.
 * **Import / Export**: SDF or JSON, for moving collections between computers.
+* **A damaged library file** (after a crash or a failing disk) is set aside, never deleted, and a
+  new library is started with the built-in molecules and the saved molecules and favourites that
+  could still be read from it. For a week the library says so, and where the damaged file is kept.
 
 ## Simulate
 

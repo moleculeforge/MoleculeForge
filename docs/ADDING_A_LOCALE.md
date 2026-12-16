@@ -47,7 +47,9 @@ English (`en`) is the reference. A language is shipped only when it is complete.
    pnpm --dir ui i18n:check
    ```
 
-   It fails if any key is missing or extra, if a message is not valid ICU, if placeholders differ
+   It fails if any key is missing or extra, if a message is not valid ICU, if French text has an
+   ordinary space where its typography needs a no-break one (U+00A0 before ":" and inside « », U+202F
+   before ";", "!" and "?"), if placeholders differ
    from English in name or in kind (plain, number, plural, select, date, time; a plural may stand
    for a number), if an engine's decimal (a name in `DECIMAL_PARAMS`, `compute/mfcompute/chem/issues.py`)
    is written without `, number`, or if any value produced by the data or the compute engine (element symbols,

@@ -35,7 +35,7 @@ import { type BondOrderT, MAX_NAME_LENGTH, type Molecule, type PropertyValue } f
 import { centroidOf, rotateAtoms, translateAtoms } from "@/lib/build3d";
 import { ELEMENT_KEYS, QUICK_ELEMENTS, elementInk } from "@/lib/chemistry";
 import { formatDecimal, nameInSentence, readDecimalReadings } from "@/lib/i18n";
-import { composing, shortcutKey } from "@/lib/keys";
+import { composing, navigatingByKeyboard, shortcutKey } from "@/lib/keys";
 import { angle, type Doc, dihedral, distance, formulaOf, type Vec3 } from "@/lib/molecule";
 import { readPreference, writePreference } from "@/lib/preferences";
 import { useIsPhone } from "@/lib/useMedia";
@@ -66,6 +66,7 @@ import { fragment3D } from "./fragments3d";
 import { addHydrogens, relayout, saveToLibrary } from "./io";
 import { RepairDialog } from "./RepairDialog";
 import { Sketch2D } from "./Sketch2D";
+import { SmilesField } from "./SmilesField";
 import { SymmetryPanel } from "./SymmetryPanel";
 import { type AtomPick, type DragMotion, type HoverTarget, type RenderStyle, Viewer3D } from "./Viewer3D";
 import { HelpButton } from "../manual/HelpButton";
@@ -193,6 +194,8 @@ export function CanvasView() {
   const relaxing = useValidation((s) => s.relaxing);
   const hybridization = useValidation((s) => s.hybridization);
   const implicitH = useValidation((s) => s.implicitH);
+  /** Atoms drawn and hydrogens implied, as the inspector counts them and the 2D drawing's name says. */
+  const atomTotal = useMemo(() => doc.molecule.atoms.length + implicitH.reduce((sum, h) => sum + (h ?? 0), 0), [doc.molecule, implicitH]);
   const [layout, setLayoutState] = useState<Layout>(savedLayout);
   const setLayout = useCallback((next: Layout) => {
     writePreference("canvasLayout", next);
@@ -289,7 +292,18 @@ export function CanvasView() {
       if (e.shiftKey) {
         if (key === "r") setRepairOpen(true);
         if (key === "h") void addHydrogens();
-        if (key === "b") showPalette(!paletteShown);
+        if (key === "b") {
+          // Shown while the person moves through the interface with Tab, the palette takes the focus (its search
+          // field); a mouse user's focus stays put, so that their next shortcut is not typed into the search. Closed
+          // from inside, the palette gives the focus back to its button rather than to nowhere.
+          const inside = document.activeElement?.closest('[data-testid="build-palette"]') != null;
+          const into = !paletteShown && navigatingByKeyboard();
+          showPalette(!paletteShown);
+          window.requestAnimationFrame(() => {
+            if (into) document.querySelector<HTMLInputElement>('[data-testid="build-search"]')?.focus();
+            else if (inside) document.querySelector<HTMLButtonElement>('[data-testid="build-palette-toggle"]')?.focus();
+          });
+        }
         // F alone picks fluorine, so fitting the view to the structure is Shift F.
         if (key === "f") {
           window.dispatchEvent(new Event("mf:fit2d"));
@@ -533,7 +547,13 @@ export function CanvasView() {
         )}
         {/* Panes */}
         <div className="relative flex min-w-0 flex-1">
-          {sketchVisible && <Sketch2D className={cx("min-w-0 flex-1", shown === "split" && "border-e border-line")} />}
+          {sketchVisible && (
+            <Sketch2D
+              className={cx("min-w-0 flex-1", shown === "split" && "border-e border-line")}
+              formula={(quick?.formula?.value as string) ?? formulaOf(m, implicitH)}
+              atoms={atomTotal}
+            />
+          )}
           {(shown === "split" || shown === "3d") && (
             <div className="relative min-w-0 flex-1">
               <Viewer3D
@@ -648,13 +668,14 @@ export function CanvasView() {
               </div>
               <div>
                 <p className="text-2xs text-ink-3">{t("inspector.atoms")}</p>
-                <p className="font-mono text-sm text-ink">{m.atoms.length + implicitH.reduce((s, h) => s + (h ?? 0), 0)}</p>
+                <p className="font-mono text-sm text-ink">{atomTotal}</p>
               </div>
               <div>
                 <p className="text-2xs text-ink-3">{t("inspector.bonds")}</p>
                 <p className="font-mono text-sm text-ink">{m.bonds.length}</p>
               </div>
             </div>
+            <SmilesField id="molecule-smiles" />
             <div className="mt-4 flex gap-2">
               <Button size="sm" variant="secondary" icon={<Save className="size-3.5" />} onClick={() => void saveToLibrary()} disabled={m.atoms.length === 0} data-testid="save-library">
                 {t("inspector.save")}

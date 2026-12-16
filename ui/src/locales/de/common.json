@@ -170,7 +170,9 @@
     "relaxing": "Wird relaxiert…",
     "renderStyle": "3D-Darstellung",
     "repair": "Reparieren",
-    "sketchLabel": "2D-Struktureditor",
+    "sketchEmptyLabel": "Leere 2D-Zeichnung",
+    "sketchLabel": "2D-Zeichnung von {formula}, {count, plural, one {# Atom} other {# Atome}}",
+    "smilesBuilt": "Aus SMILES aufgebaut",
     "style": {
       "ballStick": "Kugel-Stab",
       "spacefill": "Kalottenmodell",
@@ -183,6 +185,8 @@
     },
     "toolbar": "Zeichenwerkzeuge",
     "viewerEmpty": "Wählen Sie ein Element und klicken Sie hier, um es zu platzieren. Klicken Sie auf ein Atom, um die Struktur von dort aus zu erweitern.",
+    "viewerEmptyLabel": "Leere 3D-Ansicht",
+    "viewerKeys": "Die Pfeiltasten drehen die Struktur, Plus und Minus zoomen, und 0 passt sie an die Ansicht an.",
     "viewerLabel": "3D-Ansicht von {formula}, {count, plural, one {# Atom} other {# Atome}}",
     "webglMissing": "3D-Ansicht nicht verfügbar: Der Grafiktreiber dieses Computers stellt kein WebGL bereit. Zeichnen, Validierung und Berechnungen funktionieren weiterhin."
   },
@@ -383,6 +387,8 @@
     "showCarbon": "Kohlenstoffsymbole anzeigen",
     "showCarbonH": "Wasserstoffatome am Kohlenstoff anzeigen",
     "simulate": "Simulieren",
+    "smiles": "SMILES",
+    "smilesHint": "Geben Sie einen SMILES-String ein oder fügen Sie ihn ein, und drücken Sie die Eingabetaste, um ihn anstelle dieser Struktur aufzubauen. Rückgängig stellt diese wieder her.",
     "symmetry": {
       "exact": "Die Symmetrie ist exakt.",
       "loose": "Locker",

@@ -51,3 +51,18 @@ export function composing(e: NativeOrReact): boolean {
 export function keepOpenWhileComposing(e: KeyboardEvent): void {
   if (composing(e)) e.preventDefault();
 }
+
+/**
+ * Whether the person is moving through the interface with the keyboard: Tab was pressed since the last press of a
+ * mouse, pen or finger. A shortcut that shows a panel moves the focus into it only then, so that a mouse user's next
+ * shortcut (Shift+B and then 2, a double bond) still reaches the app rather than being typed into the panel's search.
+ */
+let tabbing = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", (e) => e.key === "Tab" && (tabbing = true), { capture: true });
+  window.addEventListener("pointerdown", () => (tabbing = false), { capture: true });
+}
+
+export function navigatingByKeyboard(): boolean {
+  return tabbing;
+}

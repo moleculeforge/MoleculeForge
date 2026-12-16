@@ -88,7 +88,7 @@ test("build in 3D: place, grow, attach, move, set a bond length, then see it in 
   await page.keyboard.press("c");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.getByTestId("formula")).toHaveText("CH4");
-  await expect(page.getByRole("img", { name: "3D view of CH4, 5 atoms" })).toBeVisible();
+  await expect(page.getByRole("application", { name: "3D view of CH4, 5 atoms" })).toBeVisible();
 
   // Carbon on the carbon: a new carbon in place of one of its hydrogens (ethane).
   let at = await atomPoint(page, 0);
@@ -102,7 +102,7 @@ test("build in 3D: place, grow, attach, move, set a bond length, then see it in 
   at = await atomPoint(page, 0);
   await page.mouse.click(at.x, at.y);
   await expect(page.getByTestId("formula")).toHaveText("C2H6O");
-  await expect(page.getByRole("img", { name: "3D view of C2H6O, 9 atoms" })).toBeVisible();
+  await expect(page.getByRole("application", { name: "3D view of C2H6O, 9 atoms" })).toBeVisible();
 
   // Every edit is one undo step.
   await page.keyboard.press("Control+z");

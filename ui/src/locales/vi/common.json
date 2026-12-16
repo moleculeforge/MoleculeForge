@@ -170,7 +170,9 @@
     "relaxing": "Đang tinh chỉnh hình học…",
     "renderStyle": "Kiểu hiển thị 3D",
     "repair": "Sửa chữa",
-    "sketchLabel": "Trình vẽ cấu trúc 2D",
+    "sketchEmptyLabel": "Hình vẽ 2D trống",
+    "sketchLabel": "Hình vẽ 2D của {formula}, {count, plural, other {# nguyên tử}}",
+    "smilesBuilt": "Đã dựng từ SMILES",
     "style": {
       "ballStick": "Quả cầu và que",
       "spacefill": "Mô hình đặc",
@@ -183,6 +185,8 @@
     },
     "toolbar": "Công cụ vẽ",
     "viewerEmpty": "Chọn một nguyên tố, rồi nhấp vào đây để đặt. Nhấp vào một nguyên tử để phát triển cấu trúc từ nguyên tử đó.",
+    "viewerEmptyLabel": "Khung nhìn 3D trống",
+    "viewerKeys": "Phím mũi tên xoay cấu trúc, phím cộng và trừ phóng to thu nhỏ, phím 0 làm cấu trúc vừa khung nhìn.",
     "viewerLabel": "Khung nhìn 3D của {formula}, {count, plural, other {# nguyên tử}}",
     "webglMissing": "Không có khung nhìn 3D: trình điều khiển đồ họa của máy tính này không hỗ trợ WebGL. Vẽ, kiểm tra và tính toán vẫn hoạt động bình thường."
   },
@@ -383,6 +387,8 @@
     "showCarbon": "Hiện ký hiệu carbon",
     "showCarbonH": "Hiện hydrogen gắn với carbon",
     "simulate": "Mô phỏng",
+    "smiles": "SMILES",
+    "smilesHint": "Nhập hoặc dán chuỗi SMILES rồi nhấn Enter để dựng cấu trúc đó thay cho cấu trúc này. Hoàn tác sẽ đưa cấu trúc này trở lại.",
     "symmetry": {
       "exact": "Phân tử đối xứng chính xác.",
       "loose": "Lỏng",

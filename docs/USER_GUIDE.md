@@ -115,11 +115,19 @@ Build opens in the 3D builder: you build the molecule where it lives, in three d
 | Measure and set geometry | **M**, then pick 2, 3 or 4 atoms: the inspector shows the distance, angle or dihedral, and a box to type an exact value. **Set** meets the value exactly by moving the smaller side of the bond, so the bulk of the molecule stays put. Inside a ring, or between two atoms of one molecule that are not bonded, the last atom you picked moves, with the groups it carries; between two molecules, the second molecule moves whole. A decimal comma works as well as a point |
 | Select | **V**, then click atoms (Shift-click adds more). **Delete** removes the selection; with automatic hydrogens, the neighbours get their hydrogens back |
 | Erase | **E**, then click an atom or a bond |
-| Turn, zoom, pan | Drag empty space to turn the view, scroll to zoom, right-drag to pan |
+| Turn, zoom, pan | Drag empty space to turn the view, scroll to zoom, right-drag to pan. From the keyboard, see below |
 | Undo / redo | **Ctrl Z** / **Ctrl Y** (⌘ on macOS), back to the start of the session. On large structures the history keeps about 100 MB of steps and lets the oldest go (a 20,000-atom structure can be opened some thirty times over and each opening undone); the latest step can always be undone. Starting a new molecule, and opening one (a file, a library molecule, a calculation's structure), are steps too: the molecule they replace is one undo away, and the notice that reports them has an **Undo** button that brings it back |
 | Clean up 3D geometry | The lightning button: one force-field relaxation of the whole structure, as its own undo step |
 | Fit to view | **Shift F** (F on its own picks fluorine) |
 | 2D sketch | The layout switch at the bottom: 2D only, 2D and 3D side by side, or 3D only. The choice is remembered. Edits made in 3D while the sketch was hidden are laid out afresh when it is shown again |
+| Build from a SMILES | Type or paste a SMILES string in the inspector's **SMILES** field and press **Enter**: the structure is built in 3D in place of the one on the canvas, and **Undo** in the notice brings that one back. Text after the SMILES names the molecule (`c1ccccc1O phenol`). The field shows the SMILES of the structure on the canvas as you build; **Escape** puts it back after you have typed over it |
+
+**Without a mouse.** Every control of Build is reached with **Tab**. The canvas itself takes a mouse,
+a pen or touch, so from the keyboard you build and change a structure with the **SMILES** field.
+Once the 3D view has the focus, the arrow keys turn the structure (in smaller steps with Shift),
+**+** and **-** zoom, and **0** or **Home** fit it to the view. Screen readers are told the formula
+and number of atoms each view shows. Changing a single atom, or setting a distance or angle, still
+needs a pointer to pick the atoms.
 
 **How the builder places atoms.** The geometry around each atom follows VSEPR theory: the number of
 electron domains is the number of bonded neighbours plus the lone pairs left from the atom's
@@ -426,10 +434,17 @@ or opens a search result.
 | Ctrl A | Select everything |
 | Delete or Backspace | Delete the selection |
 | Escape | Clear the selection |
-| Shift B | Show or hide the build palette (rings, groups, building blocks) |
+| Shift B | Show or hide the build palette (rings, groups, building blocks). While you move with Tab, showing it puts the focus in its search box |
+| Enter, in the SMILES field | Build the SMILES typed in place of the structure on the canvas (Escape puts back the structure's own) |
 | Shift H | Add missing hydrogens |
 | Shift R | One-click repair |
 | Shift F | Fit the structure to the view |
+
+| 3D view, once it has the focus | |
+|---|---|
+| Arrow keys | Turn the structure; with Shift, in smaller steps |
+| + and - | Zoom in and out |
+| 0 or Home | Fit the structure to the view |
 
 ## Troubleshooting
 

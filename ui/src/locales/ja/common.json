@@ -170,7 +170,9 @@
     "relaxing": "構造を緩和中…",
     "renderStyle": "3D表示スタイル",
     "repair": "修復",
-    "sketchLabel": "2D構造エディター",
+    "sketchEmptyLabel": "空の2D構造図",
+    "sketchLabel": "{formula}の2D構造図、{count, plural, other {原子#個}}",
+    "smilesBuilt": "SMILESから作成しました",
     "style": {
       "ballStick": "球棒モデル",
       "spacefill": "空間充填モデル",
@@ -183,6 +185,8 @@
     },
     "toolbar": "描画ツール",
     "viewerEmpty": "元素を選んでから、ここをクリックして配置します。原子をクリックすると、そこから構造を伸ばせます。",
+    "viewerEmptyLabel": "空の3D表示",
+    "viewerKeys": "矢印キーで構造を回転、プラスとマイナスで拡大・縮小、0で全体を表示します。",
     "viewerLabel": "{formula}の3D表示、{count, plural, other {原子#個}}",
     "webglMissing": "3D表示を利用できません。このコンピューターのグラフィックスドライバーがWebGLに対応していません。描画、検証、計算は引き続き利用できます。"
   },
@@ -383,6 +387,8 @@
     "showCarbon": "炭素の元素記号を表示",
     "showCarbonH": "炭素上の水素を表示",
     "simulate": "シミュレーション",
+    "smiles": "SMILES",
+    "smilesHint": "SMILES文字列を入力または貼り付けてEnterキーを押すと、この構造の代わりにその構造を作成します。元に戻すとこの構造が戻ります。",
     "symmetry": {
       "exact": "対称性は厳密です。",
       "loose": "緩い",

@@ -152,6 +152,33 @@ export async function openMoleculeFile(): Promise<void> {
   }
 }
 
+/** The longest SMILES the inspector's field builds (a small protein written out is about 10,000 characters). */
+export const MAX_SMILES_LENGTH = 20_000;
+
+/**
+ * Build the structure a SMILES string describes, in 3D, in place of the open one: one undoable step, whose notice's
+ * Undo brings the open one back, as opening a file is. Text after the SMILES names the molecule, as in a .smi file
+ * ("CCO ethanol"). This is the keyboard's and the screen reader's way to build and change a structure, since the
+ * canvas needs a pointer (SmilesField). Rejects with the engine's error, or PARSE_FAILED when nothing could be read.
+ */
+export async function buildFromSmiles(smiles: string): Promise<void> {
+  const text = smiles.trim();
+  const { molecules } = await api.convert({ source: "smiles", target: "molecule", data: text, name: "" });
+  const first = molecules?.[0];
+  if (!first) throw new RpcError(-32002, `No molecule could be read from the SMILES`, { code: "PARSE_FAILED", format: "smiles" });
+  const undo = loadMolecule({ ...first, id: newId(), name: first.name || "" }, null);
+  toast({ tone: "success", title: i18next.t("canvas.smilesBuilt"), action: undo });
+}
+
+/** The SMILES of `molecule` (hydrogens drawn or not), as the engine writes it, or "" when it cannot. */
+export async function smilesOf(molecule: Molecule): Promise<string> {
+  if (molecule.atoms.length === 0) return "";
+  const { data } = await api.convert({ source: "molecule", target: "smiles", molecule });
+  // The engine writes "SMILES name": the SMILES is what comes before the first space, and when it could not write
+  // one the line starts with the space (" phenol"), which must not make the name pass for the SMILES.
+  return (data ?? "").split("\n")[0]!.split(/[ \t]/)[0]!.trim();
+}
+
 export async function exportMolecule(format: "sdf" | "mol" | "smiles" | "inchi" | "xyz" | "pdb"): Promise<void> {
   const { molecule } = useEditor.getState().doc;
   if (molecule.atoms.length === 0) return;

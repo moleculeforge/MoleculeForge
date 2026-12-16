@@ -58,7 +58,11 @@ function distToSegment(p: Vec2, a: Vec2, b: Vec2): number {
   return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
 }
 
-export function Sketch2D({ className }: { className?: string }) {
+/**
+ * `formula` and `atoms` (hydrogens drawn or not) name the drawing for screen readers. The drawing is made with a
+ * pointer; the keyboard's way to build is the SMILES field in the inspector (SmilesField).
+ */
+export function Sketch2D({ className, formula = "", atoms = 0 }: { className?: string; formula?: string; atoms?: number }) {
   const { t } = useTranslation();
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
@@ -438,8 +442,8 @@ export function Sketch2D({ className }: { className?: string }) {
     <div className={cx("relative overflow-hidden bg-surface-1 grain", className)}>
       <svg
         ref={svgRef}
-        role="application"
-        aria-label={t("canvas.sketchLabel")}
+        role="img"
+        aria-label={doc.molecule.atoms.length > 0 ? t("canvas.sketchLabel", { formula, count: atoms }) : t("canvas.sketchEmptyLabel")}
         className="size-full touch-none select-none"
         style={{ cursor }}
         viewBox={viewBox}

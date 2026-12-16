@@ -170,7 +170,9 @@
     "relaxing": "Relajando…",
     "renderStyle": "Estilo 3D",
     "repair": "Reparar",
-    "sketchLabel": "Editor de estructuras 2D",
+    "sketchEmptyLabel": "Dibujo 2D vacío",
+    "sketchLabel": "Dibujo 2D de {formula}, {count, plural, one {# átomo} many {# de átomos} other {# átomos}}",
+    "smilesBuilt": "Estructura construida a partir de SMILES",
     "style": {
       "ballStick": "Bolas y varillas",
       "spacefill": "Relleno espacial",
@@ -183,6 +185,8 @@
     },
     "toolbar": "Herramientas de dibujo",
     "viewerEmpty": "Elige un elemento y haz clic aquí para colocarlo. Haz clic en un átomo para ampliar la estructura desde él.",
+    "viewerEmptyLabel": "Vista 3D vacía",
+    "viewerKeys": "Las flechas giran la estructura, más y menos acercan y alejan, y 0 la ajusta a la vista.",
     "viewerLabel": "Vista 3D de {formula}, {count, plural, one {# átomo} many {# de átomos} other {# átomos}}",
     "webglMissing": "Vista 3D no disponible: el controlador gráfico de este equipo no ofrece WebGL. El dibujo, la validación y los cálculos siguen funcionando."
   },
@@ -383,6 +387,8 @@
     "showCarbon": "Mostrar las etiquetas de carbono",
     "showCarbonH": "Mostrar los hidrógenos de los carbonos",
     "simulate": "Simular",
+    "smiles": "SMILES",
+    "smilesHint": "Escribe o pega una cadena SMILES y pulsa Intro para construirla en lugar de esta estructura. Deshacer recupera esta.",
     "symmetry": {
       "exact": "La simetría es exacta.",
       "loose": "Holgada",

@@ -170,7 +170,9 @@
     "relaxing": "Relaxing…",
     "renderStyle": "3D style",
     "repair": "Repair",
-    "sketchLabel": "2D structure editor",
+    "sketchEmptyLabel": "Empty 2D drawing",
+    "sketchLabel": "2D drawing of {formula}, {count, plural, one {# atom} other {# atoms}}",
+    "smilesBuilt": "Built from SMILES",
     "style": {
       "ballStick": "Ball and stick",
       "spacefill": "Space-filling",
@@ -183,6 +185,8 @@
     },
     "toolbar": "Drawing tools",
     "viewerEmpty": "Pick an element, then click here to place it. Click an atom to grow the structure from it.",
+    "viewerEmptyLabel": "Empty 3D view",
+    "viewerKeys": "Arrow keys turn the structure, plus and minus zoom, and 0 fits it to the view.",
     "viewerLabel": "3D view of {formula}, {count, plural, one {# atom} other {# atoms}}",
     "webglMissing": "3D view unavailable: this computer's graphics driver does not provide WebGL. Drawing, validation and calculations still work."
   },
@@ -383,6 +387,8 @@
     "showCarbon": "Show carbon labels",
     "showCarbonH": "Show hydrogens on carbon",
     "simulate": "Simulate",
+    "smiles": "SMILES",
+    "smilesHint": "Type or paste a SMILES string and press Enter to build it in place of this structure. Undo brings this one back.",
     "symmetry": {
       "exact": "The symmetry is exact.",
       "loose": "Loose",

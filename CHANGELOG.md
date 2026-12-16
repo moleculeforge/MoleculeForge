@@ -153,6 +153,14 @@ entry for its version (`scripts/release_assets.py`).
 * The third-party notices left out the libraries built into the Python packages (libcint, libxc,
   OpenBLAS, HDF5, Boost, HarfBuzz and others) and into the Python interpreter (OpenSSL, SQLite,
   zlib, libffi, Expat and others). They are listed now, with their licence texts.
+* A structure could be built and changed only with a mouse, a pen or touch: the keyboard reached
+  every Build tool but neither the 2D sketch nor the 3D view, so a keyboard or screen-reader user
+  could open molecules but not build one, nor turn the 3D view. The inspector now has a **SMILES**
+  field that shows the open structure's SMILES and, on Enter, builds the one typed in its place, as
+  one step that Undo takes back. The 3D view takes the keyboard focus: the arrow keys turn it, plus
+  and minus zoom, and 0 fits it to the view. A screen reader is told the 2D drawing's formula and
+  number of atoms instead of "2D structure editor", and Shift+B puts the focus in the build
+  palette's search box, and back on the palette button when it closes from inside.
 
 ### Known limits
 

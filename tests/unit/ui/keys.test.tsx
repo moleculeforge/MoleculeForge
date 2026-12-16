@@ -192,6 +192,7 @@ describe("every key handler in the interface", () => {
       "features/assistant/AssistantPanel.tsx",
       "features/canvas/BuildPalette.tsx",
       "features/canvas/CanvasView.tsx",
+      "features/canvas/SmilesField.tsx",
       "features/manual/ManualView.tsx",
       "features/periodic/PeriodicTableView.tsx",
     ]);

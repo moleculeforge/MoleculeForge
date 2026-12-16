@@ -218,6 +218,14 @@ data folder.
   Enter and Escape to an input method while it composes (`composing(e)`: `isComposing`, or key code
   229, which is all Safari gives for the Enter that ends a composition), and dialogs stay open on its
   Escape (`keepOpenWhileComposing`).
+* **Building without a pointer.** The canvas takes a mouse, a pen or touch; the keyboard and screen
+  readers build through the inspector's SMILES field (`SmilesField`, with `smilesOf` and
+  `buildFromSmiles` in `src/features/canvas/io.ts`), which shows the open structure's SMILES and
+  builds the one typed in its place as one undoable step. The 3D view is a focusable
+  `role="application"` whose keys (`viewKeys.ts`) turn, zoom and fit the camera; both views are named
+  by formula and atom count. A shortcut that shows a panel moves the focus into it only while the
+  person moves with Tab (`navigatingByKeyboard()` in `src/lib/keys.ts`), so that a mouse user's next
+  shortcut still reaches the app.
 * `src/locales/`: ICU message files. `ui/scripts/check-i18n.mjs` fails CI on any missing key,
   placeholder mismatch (in name or in kind), untranslated value family or hard-coded JSX text, and
   on an engine decimal (`DECIMAL_PARAMS` in `compute/mfcompute/chem/issues.py`) written without

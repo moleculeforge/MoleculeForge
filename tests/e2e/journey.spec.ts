@@ -91,10 +91,10 @@ test("a ring template dragged onto the sketch is inserted where it is dropped", 
   await page.getByTestId("template-benzene").dragTo(sketch, { targetPosition: { x: 180, y: 140 } });
   await expect(page.getByTestId("formula")).toHaveText("C6H6");
   // 2D and 3D show one document: the 3D view follows the sketch.
-  await expect(page.getByRole("img", { name: "3D view of C6H6, 6 atoms" })).toBeVisible();
+  await expect(page.getByRole("application", { name: "3D view of C6H6, 6 atoms" })).toBeVisible();
   await page.keyboard.press("Control+z");
   await expect(page.getByTestId("formula")).not.toHaveText("C6H6");
-  await expect(page.getByRole("img", { name: /3D view of C6H6/ })).toHaveCount(0);
+  await expect(page.getByRole("application", { name: /3D view of C6H6/ })).toHaveCount(0);
 });
 
 test("periodic table: all elements, search, detail with units, heat map and trends", async ({ page }) => {

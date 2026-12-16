@@ -170,7 +170,9 @@
     "relaxing": "Merelaksasi…",
     "renderStyle": "Gaya 3D",
     "repair": "Perbaiki",
-    "sketchLabel": "Editor struktur 2D",
+    "sketchEmptyLabel": "Gambar 2D kosong",
+    "sketchLabel": "Gambar 2D {formula}, {count, plural, other {# atom}}",
+    "smilesBuilt": "Dibangun dari SMILES",
     "style": {
       "ballStick": "Bola dan tongkat",
       "spacefill": "Pengisi ruang",
@@ -183,6 +185,8 @@
     },
     "toolbar": "Alat gambar",
     "viewerEmpty": "Pilih unsur, lalu klik di sini untuk menempatkannya. Klik atom untuk mengembangkan struktur dari atom itu.",
+    "viewerEmptyLabel": "Tampilan 3D kosong",
+    "viewerKeys": "Tombol panah memutar struktur, plus dan minus memperbesar dan memperkecil, dan 0 memaskannya ke tampilan.",
     "viewerLabel": "Tampilan 3D {formula}, {count, plural, other {# atom}}",
     "webglMissing": "Tampilan 3D tidak tersedia: driver grafis komputer ini tidak menyediakan WebGL. Fitur menggambar, validasi, dan perhitungan tetap berfungsi."
   },
@@ -383,6 +387,8 @@
     "showCarbon": "Tampilkan label karbon",
     "showCarbonH": "Tampilkan hidrogen pada karbon",
     "simulate": "Simulasikan",
+    "smiles": "SMILES",
+    "smilesHint": "Ketik atau tempel string SMILES lalu tekan Enter untuk membangunnya sebagai pengganti struktur ini. Urungkan mengembalikan struktur ini.",
     "symmetry": {
       "exact": "Simetrinya tepat.",
       "loose": "Longgar",

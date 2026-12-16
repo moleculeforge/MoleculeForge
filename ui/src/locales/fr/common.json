@@ -170,7 +170,9 @@
     "relaxing": "Relaxation…",
     "renderStyle": "Style 3D",
     "repair": "Réparer",
-    "sketchLabel": "Éditeur de structure 2D",
+    "sketchEmptyLabel": "Dessin 2D vide",
+    "sketchLabel": "Dessin 2D de {formula}, {count, plural, one {# atome} many {# d'atomes} other {# atomes}}",
+    "smilesBuilt": "Structure construite à partir du SMILES",
     "style": {
       "ballStick": "Boules et bâtonnets",
       "spacefill": "Compact",
@@ -183,6 +185,8 @@
     },
     "toolbar": "Outils de dessin",
     "viewerEmpty": "Choisissez un élément, puis cliquez ici pour le placer. Cliquez sur un atome pour prolonger la structure à partir de celui-ci.",
+    "viewerEmptyLabel": "Vue 3D vide",
+    "viewerKeys": "Les flèches font tourner la structure, plus et moins zooment, et 0 l'ajuste à la vue.",
     "viewerLabel": "Vue 3D de {formula}, {count, plural, one {# atome} many {# d'atomes} other {# atomes}}",
     "webglMissing": "Vue 3D indisponible : le pilote graphique de cet ordinateur ne fournit pas WebGL. Le dessin, la validation et les calculs fonctionnent toujours."
   },
@@ -383,6 +387,8 @@
     "showCarbon": "Afficher les symboles des carbones",
     "showCarbonH": "Afficher les hydrogènes des carbones",
     "simulate": "Simuler",
+    "smiles": "SMILES",
+    "smilesHint": "Saisissez ou collez une chaîne SMILES et appuyez sur Entrée pour la construire à la place de cette structure. Annuler rétablit celle-ci.",
     "symmetry": {
       "exact": "La symétrie est exacte.",
       "loose": "Large",

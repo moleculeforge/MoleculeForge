@@ -170,7 +170,9 @@
     "relaxing": "正在弛豫结构…",
     "renderStyle": "3D 样式",
     "repair": "修复",
-    "sketchLabel": "2D 结构编辑器",
+    "sketchEmptyLabel": "空的 2D 结构图",
+    "sketchLabel": "{formula} 的 2D 结构图，{count, plural, other {# 个原子}}",
+    "smilesBuilt": "已根据 SMILES 构建",
     "style": {
       "ballStick": "球棍模型",
       "spacefill": "空间填充模型",
@@ -183,6 +185,8 @@
     },
     "toolbar": "绘图工具",
     "viewerEmpty": "选择一个元素，然后点击此处放置。点击原子可从该原子延伸结构。",
+    "viewerEmptyLabel": "空的 3D 视图",
+    "viewerKeys": "方向键旋转结构，加号和减号缩放，0 键使其适应视图。",
     "viewerLabel": "{formula} 的 3D 视图，{count, plural, other {# 个原子}}",
     "webglMissing": "3D 视图不可用：这台计算机的显卡驱动不支持 WebGL。绘图、验证和计算功能仍可正常使用。"
   },
@@ -383,6 +387,8 @@
     "showCarbon": "显示碳原子符号",
     "showCarbonH": "显示碳上的氢原子",
     "simulate": "模拟",
+    "smiles": "SMILES",
+    "smilesHint": "输入或粘贴 SMILES 字符串并按 Enter，即可用它替换当前结构；撤销可恢复当前结构。",
     "symmetry": {
       "exact": "对称性是严格的。",
       "loose": "宽松",

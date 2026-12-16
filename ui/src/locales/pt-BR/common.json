@@ -170,7 +170,9 @@
     "relaxing": "Relaxando…",
     "renderStyle": "Estilo 3D",
     "repair": "Reparar",
-    "sketchLabel": "Editor de estruturas 2D",
+    "sketchEmptyLabel": "Desenho 2D vazio",
+    "sketchLabel": "Desenho 2D de {formula}, {count, plural, one {# átomo} many {# de átomos} other {# átomos}}",
+    "smilesBuilt": "Estrutura construída a partir de SMILES",
     "style": {
       "ballStick": "Esferas e bastões",
       "spacefill": "Preenchimento espacial",
@@ -183,6 +185,8 @@
     },
     "toolbar": "Ferramentas de desenho",
     "viewerEmpty": "Escolha um elemento e clique aqui para colocá-lo. Clique em um átomo para expandir a estrutura a partir dele.",
+    "viewerEmptyLabel": "Vista 3D vazia",
+    "viewerKeys": "As setas giram a estrutura, mais e menos aproximam e afastam, e 0 a ajusta à vista.",
     "viewerLabel": "Vista 3D de {formula}, {count, plural, one {# átomo} many {# de átomos} other {# átomos}}",
     "webglMissing": "Vista 3D indisponível: o driver gráfico deste computador não oferece WebGL. O desenho, a validação e os cálculos continuam funcionando."
   },
@@ -383,6 +387,8 @@
     "showCarbon": "Mostrar rótulos dos carbonos",
     "showCarbonH": "Mostrar hidrogênios nos carbonos",
     "simulate": "Simular",
+    "smiles": "SMILES",
+    "smilesHint": "Digite ou cole uma string SMILES e pressione Enter para construí-la no lugar desta estrutura. Desfazer traz esta de volta.",
     "symmetry": {
       "exact": "A simetria é exata.",
       "loose": "Folgada",

@@ -6,7 +6,7 @@
  * For building it can highlight what the pointer is over, preview the atom a click would add, and
  * let a drag move atoms instead of turning the view.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -15,6 +15,7 @@ import type { Molecule } from "@/ipc/schema";
 import { CPK_FALLBACK } from "@/lib/chemistry";
 import { covalentRadius, formulaOf } from "@/lib/molecule";
 import { useApp } from "@/state/app";
+import { viewKey } from "./viewKeys";
 
 export type RenderStyle = "ball-and-stick" | "spacefill" | "sticks";
 
@@ -146,6 +147,9 @@ export function Viewer3D({
   const theme = useApp((s) => s.theme);
   const elements = useApp((s) => s.elements);
   const host = useRef<HTMLDivElement>(null);
+  const keysHelp = useId();
+  /** Fits this view to the structure (Shift F fits every view through the "mf:fit3d" event; 0 or Home only this one). */
+  const fitRef = useRef<(() => void) | null>(null);
   const [webglMissing, setWebglMissing] = useState(false);
   const three = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -761,20 +765,64 @@ export function Viewer3D({
       state.camera.position.copy(sphere.center.clone().add(new THREE.Vector3(0, 0, dist)));
       state.requestRender();
     };
+    fitRef.current = handler;
     window.addEventListener("mf:fit3d", handler);
-    return () => window.removeEventListener("mf:fit3d", handler);
+    return () => {
+      fitRef.current = null;
+      window.removeEventListener("mf:fit3d", handler);
+    };
   }, [molecule]);
+
+  /** The keyboard's way to look round the structure: turn, zoom and fit (viewKeys.ts), as dragging and the wheel do. */
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const action = viewKey(e.nativeEvent);
+    const state = three.current;
+    if (!action || !state || molecule.atoms.length === 0) return;
+    e.preventDefault();
+    if (action.kind === "fit") {
+      fitRef.current?.();
+      return;
+    }
+    const { camera, controls } = state;
+    const offset = camera.position.clone().sub(controls.target);
+    if (action.kind === "turn") {
+      const spherical = new THREE.Spherical().setFromVector3(offset);
+      spherical.theta += action.azimuth;
+      spherical.phi = THREE.MathUtils.clamp(spherical.phi + action.polar, 0.05, Math.PI - 0.05);
+      offset.setFromSpherical(spherical);
+    } else {
+      const dist = THREE.MathUtils.clamp(offset.length() * action.factor, 1, 1000);
+      offset.setLength(dist);
+      camera.near = Math.max(0.05, dist / 200);
+      camera.far = Math.max(camera.far, dist * 20);
+      camera.updateProjectionMatrix();
+    }
+    camera.position.copy(controls.target).add(offset);
+    camera.lookAt(controls.target);
+    state.requestRender();
+  };
 
   return (
     <div
       ref={host}
-      className={cx("relative overflow-hidden bg-viewport", className)}
+      className={cx("relative overflow-hidden bg-viewport outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent", className)}
       data-testid={testId}
       data-atoms={molecule.atoms.length}
       data-surfaces={surfaces?.length ?? 0}
-      role="img"
-      aria-label={t("canvas.viewerLabel", { count: molecule.atoms.length, formula: formula || molecule.formula || formulaOf(molecule) })}
+      // Focusable and turned from the keyboard (onKeyDown), so a widget of its own, not a picture.
+      role="application"
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      aria-label={
+        molecule.atoms.length > 0
+          ? t("canvas.viewerLabel", { count: molecule.atoms.length, formula: formula || molecule.formula || formulaOf(molecule) })
+          : t("canvas.viewerEmptyLabel")
+      }
+      aria-describedby={keysHelp}
     >
+      <p id={keysHelp} className="sr-only">
+        {t("canvas.viewerKeys")}
+      </p>
       {webglMissing && (
         <p className="absolute inset-0 grid place-items-center p-6 text-center text-xs leading-5 text-ink-3" data-testid="webgl-missing">
           {t("canvas.webglMissing")}

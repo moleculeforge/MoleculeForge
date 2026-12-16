@@ -28,7 +28,8 @@ interface AppState {
   view: View;
   theme: Theme;
   sidecar: "starting" | "ready" | "error";
-  sidecarError: string | null;
+  /** Why the compute engine is unavailable (an error, shown with errorText in the reader's current language). */
+  sidecarError: unknown;
   /** Lite only: how far the in-browser engine has loaded (0-100) while it starts. */
   engineProgress: number | null;
   capabilities: Capabilities | null;
@@ -42,7 +43,7 @@ interface AppState {
   /** Opens the manual at a document and, optionally, a heading anchor in it. */
   openManual: (doc: DocId, anchor?: string) => void;
   setTheme: (theme: Theme) => void;
-  setSidecar: (state: AppState["sidecar"], error?: string) => void;
+  setSidecar: (state: AppState["sidecar"], error?: unknown) => void;
   setEngineProgress: (percent: number | null) => void;
   setCapabilities: (caps: Capabilities) => void;
   setElements: (elements: Element[]) => void;

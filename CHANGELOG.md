@@ -108,6 +108,22 @@ entry for its version (`scripts/release_assets.py`).
 * The builder's value field (set a distance, angle or dihedral) refused the minus sign (−) and the
   full-width digits that Japanese and Chinese input methods type, and phones showed a number pad
   without a minus sign for a dihedral.
+* Opening a molecule, or importing a library file or a quantum output file, showed nothing at all
+  when the file could not be read, and so did exporting the library or a simulation result when
+  the export failed; the web edition also ignored a file over 64 MB without a word. Each now says
+  what went wrong.
+* Some messages stayed in English in every language: an engine that did not answer in time, did
+  not start or stopped; a molecule no longer in the library, a built-in molecule that cannot be
+  deleted and an unknown element; and the desktop app's own errors for a file that is too large,
+  cannot be read or written or is not text, an export that is too large and a model file that
+  cannot be read or is not a GGUF model. They are now in the interface language. A message the app
+  has no translation for starts with a sentence in the interface language and gives the original
+  English in brackets.
+* The screen shown when MoleculeForge cannot start and the notice shown when the web edition is
+  opened inside another site's page were in English; they now use the saved language or, before
+  one is saved, the browser's. The file types named in open and save dialogs ("Molecule files",
+  "GGUF language model") are translated too, and the English technical detail on the start-up and
+  crash screens is marked as English, so screen readers pronounce it as English.
 * A file whose title is longer than 256 characters could not be opened; the name is now shortened.
 * A molecule's name could add links, images or HTML to an exported Markdown report.
 * The desktop library's JSON import did not check the molecules it read.

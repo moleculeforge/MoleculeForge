@@ -136,10 +136,10 @@ export function LibraryView() {
   const grid = useMemo(() => [...categories].sort((a, b) => a.row - b.row || a.col - b.col), [categories]);
 
   const importFile = async () => {
-    const file = await openTextFile([{ name: "SDF / JSON", extensions: ["sdf", "json"] }]);
-    if (!file) return;
-    const format = file.name.toLowerCase().endsWith(".json") ? "json" : "sdf";
     try {
+      const file = await openTextFile([{ name: "SDF / JSON", extensions: ["sdf", "json"] }]);
+      if (!file) return;
+      const format = file.name.toLowerCase().endsWith(".json") ? "json" : "sdf";
       const result = await api.libraryImport(format, file.text);
       pushToast({ tone: "success", title: t("library.imported", { count: result.imported }), body: result.duplicates.length ? t("library.importDuplicates", { count: result.duplicates.length }) : undefined });
       refresh();
@@ -149,10 +149,14 @@ export function LibraryView() {
   };
 
   const exportAll = async (format: "sdf" | "json") => {
-    const ids = items.map((i) => i.id);
-    const result = await api.libraryExport(format, ids);
-    if (await saveFile(`moleculeforge-library.${format}`, result.data, [{ name: format.toUpperCase(), extensions: [format] }])) {
-      pushToast({ tone: "success", title: t("library.exported", { count: result.count }) });
+    try {
+      const ids = items.map((i) => i.id);
+      const result = await api.libraryExport(format, ids);
+      if (await saveFile(`moleculeforge-library.${format}`, result.data, [{ name: format.toUpperCase(), extensions: [format] }])) {
+        pushToast({ tone: "success", title: t("library.exported", { count: result.count }) });
+      }
+    } catch (err) {
+      pushToast({ tone: "danger", title: t("io.exportFailed"), body: errorText(err) });
     }
   };
 

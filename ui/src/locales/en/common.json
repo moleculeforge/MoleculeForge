@@ -29,7 +29,8 @@
       "failed": "Could not load that model",
       "hint": "Any GGUF model on this computer can be used. Larger models answer better but need more memory.",
       "menu": "Language model",
-      "useBundled": "Use the bundled model ({model})"
+      "useBundled": "Use the bundled model ({model})",
+      "fileType": "GGUF language model"
     },
     "offline": "Runs entirely on this computer. Nothing is sent online.",
     "placeholder": "Ask about this molecule…",
@@ -257,15 +258,28 @@
       "AI_START_TIMEOUT": "The local model did not become ready in time.",
       "DUPLICATE_BOND": "The same two atoms are bonded twice.",
       "ELEMENT_COVERAGE": "GFN methods cover H–Rn only.",
+      "ELEMENT_NOT_FOUND": "There is no element with this atomic number or symbol.",
       "EMBED_FAILED": "3D coordinates could not be generated for this structure.",
       "EMPTY_INPUT": "No molecule or data was given.",
       "ENGINE_FAILED": "The {program} calculation failed.",
       "ENGINE_NOT_BUNDLED": "{program} is not included in MoleculeForge on this platform.",
+      "ENGINE_NOT_RUNNING": "The compute engine is not running. Restart MoleculeForge to continue.",
       "ENGINE_RESTARTED": "The compute engine hit an internal error and restarted. Please try again.",
+      "ENGINE_START_TIMEOUT": "The compute engine did not start within {seconds, plural, one {# second} other {# seconds}}.",
+      "ENGINE_STOPPED": "The compute engine stopped unexpectedly. Restart MoleculeForge to continue.",
+      "EXPORT_TOO_LARGE": "The export is larger than {limit, number} MB and was not saved.",
+      "FILE_NOT_TEXT": "The file is not a UTF-8 text file.",
+      "FILE_TOO_LARGE": "The file is {size, number} MB; files of at most {limit, number} MB can be opened.",
+      "FILE_UNREADABLE": "The file could not be read: {detail}",
+      "FILE_UNWRITABLE": "The file could not be saved: {detail}",
       "IMPORT_INVALID_MOLECULE": "Molecule {position, number} in the file is not valid: {detail}",
       "IMPORT_NOT_JSON": "The file is not valid JSON.",
       "IMPORT_NO_MOLECULES": "The file holds no list of molecules.",
+      "LIBRARY_NOT_FOUND": "This molecule is no longer in the library.",
+      "LIBRARY_READ_ONLY": "Built-in molecules cannot be deleted.",
       "MD_UFF_LIMIT": "Dynamics with UFF is limited to {limit, number} atoms. Molecules with MMFF94 parameters run on OpenMM instead.",
+      "MODEL_NOT_GGUF": "The file is not a language model in GGUF format.",
+      "MODEL_UNREADABLE": "The model file could not be read: {detail}",
       "NO_FF_PARAMS": "The force field has no parameters for some atoms in this structure.",
       "PARSE_FAILED": "No molecule could be read from the {format} data.",
       "PDBQT_FAILED": "This molecule could not be prepared for docking: {reason}",
@@ -312,6 +326,7 @@
       "QC_UNSUPPORTED": "This combination is not available ({reason}).",
       "QC_WAVEFUNCTION_GONE": "The wavefunction of this calculation is no longer stored. Run it again.",
       "RECEPTOR_TOO_LARGE": "The receptor has more than {limit, number} atoms.",
+      "REQUEST_TIMEOUT": "The compute engine did not answer within {seconds, plural, one {# second} other {# seconds}}.",
       "SANITIZE_FAILED": "The structure is not chemically valid: {detail}",
       "SELF_BOND": "An atom cannot be bonded to itself.",
       "TOO_MANY_RECORDS": "The file has more than {limit, number} molecules. Split it into smaller files.",
@@ -319,7 +334,10 @@
       "UNSUPPORTED_FORMAT": "The {format} format is not supported."
     },
     "retry": "Try again",
-    "title": "This part of the app hit an error"
+    "title": "This part of the app hit an error",
+    "engine": "The compute engine reported an error",
+    "unexpected": "An unexpected error occurred",
+    "detail": "{message} ({detail})"
   },
   "history": {
     "addAtom": "Add atom",
@@ -386,7 +404,8 @@
     "openFailed": "Could not open the file",
     "opened": "Opened {name}",
     "openedFirstOf": "The file contains {count, plural, one {# molecule} other {# molecules}}; the first one is open.",
-    "unsupported": "Unsupported file type"
+    "unsupported": "Unsupported file type",
+    "moleculeFiles": "Molecule files"
   },
   "library": {
     "category": {

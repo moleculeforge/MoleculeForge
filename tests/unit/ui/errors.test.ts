@@ -100,10 +100,11 @@ describe("engine errors", () => {
     await i18n.changeLanguage("en");
   });
 
-  it("fall back to the engine's English when there is no message to make", async () => {
+  it("say in the reader's language that the engine failed, with its English after it, when there is no message to make", async () => {
     const { i18n, errorText } = await setup();
     await i18n.changeLanguage("de");
     const english = "atoms 1 and 2 are only 0.05 Å apart";
+    const shown = `Die Rechen-Engine hat einen Fehler gemeldet (${english})`;
     for (const data of [
       // a parameter the message needs is missing, or is not a finite number or text
       { code: "QC_ATOMS_OVERLAP", first: 1, second: 2 },
@@ -126,10 +127,11 @@ describe("engine errors", () => {
       null,
       undefined,
     ]) {
-      expect([data, errorText(failed(english, data))]).toEqual([data, english]);
+      expect([data, errorText(failed(english, data))]).toEqual([data, shown]);
     }
-    expect(errorText(new Error("disk full"))).toBe("disk full");
-    expect(errorText("plain text")).toBe("plain text");
+    // Anything that is not the engine's error is an unexpected one, with its own text after it.
+    expect(errorText(new Error("disk full"))).toBe("Ein unerwarteter Fehler ist aufgetreten (disk full)");
+    expect(errorText("plain text")).toBe("Ein unerwarteter Fehler ist aufgetreten (plain text)");
     await i18n.changeLanguage("en");
   });
 

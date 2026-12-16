@@ -29,7 +29,8 @@
       "failed": "Das Modell konnte nicht geladen werden",
       "hint": "Jedes GGUF-Modell auf diesem Computer kann verwendet werden. Größere Modelle antworten besser, brauchen aber mehr Arbeitsspeicher.",
       "menu": "Sprachmodell",
-      "useBundled": "Mitgeliefertes Modell verwenden ({model})"
+      "useBundled": "Mitgeliefertes Modell verwenden ({model})",
+      "fileType": "GGUF-Sprachmodell"
     },
     "offline": "Läuft vollständig auf diesem Computer. Es wird nichts ins Internet gesendet.",
     "placeholder": "Fragen Sie etwas zu diesem Molekül…",
@@ -257,15 +258,28 @@
       "AI_START_TIMEOUT": "Das lokale Modell war nicht rechtzeitig bereit.",
       "DUPLICATE_BOND": "Die Bindung zwischen denselben zwei Atomen ist zweimal angegeben.",
       "ELEMENT_COVERAGE": "GFN-Methoden decken nur H bis Rn ab.",
+      "ELEMENT_NOT_FOUND": "Es gibt kein Element mit dieser Ordnungszahl oder diesem Symbol.",
       "EMBED_FAILED": "Für diese Struktur konnten keine 3D-Koordinaten erzeugt werden.",
       "EMPTY_INPUT": "Es wurden weder ein Molekül noch Daten angegeben.",
       "ENGINE_FAILED": "Die Rechnung mit {program} ist fehlgeschlagen.",
       "ENGINE_NOT_BUNDLED": "{program} ist in MoleculeForge für diese Plattform nicht enthalten.",
+      "ENGINE_NOT_RUNNING": "Die Rechen-Engine läuft nicht. Starten Sie MoleculeForge neu, um fortzufahren.",
       "ENGINE_RESTARTED": "Die Rechen-Engine hatte einen internen Fehler und wurde neu gestartet. Bitte versuchen Sie es erneut.",
+      "ENGINE_START_TIMEOUT": "Die Rechen-Engine ist nicht innerhalb von {seconds, plural, one {# Sekunde} other {# Sekunden}} gestartet.",
+      "ENGINE_STOPPED": "Die Rechen-Engine wurde unerwartet beendet. Starten Sie MoleculeForge neu, um fortzufahren.",
+      "EXPORT_TOO_LARGE": "Der Export ist größer als {limit, number} MB und wurde nicht gespeichert.",
+      "FILE_NOT_TEXT": "Die Datei ist keine UTF-8-Textdatei.",
+      "FILE_TOO_LARGE": "Die Datei ist {size, number} MB groß; geöffnet werden können nur Dateien bis {limit, number} MB.",
+      "FILE_UNREADABLE": "Die Datei konnte nicht gelesen werden: {detail}",
+      "FILE_UNWRITABLE": "Die Datei konnte nicht gespeichert werden: {detail}",
       "IMPORT_INVALID_MOLECULE": "Molekül {position, number} der Datei ist ungültig: {detail}",
       "IMPORT_NOT_JSON": "Die Datei ist kein gültiges JSON.",
       "IMPORT_NO_MOLECULES": "Die Datei enthält keine Liste von Molekülen.",
+      "LIBRARY_NOT_FOUND": "Dieses Molekül ist nicht mehr in der Bibliothek.",
+      "LIBRARY_READ_ONLY": "Mitgelieferte Moleküle können nicht gelöscht werden.",
       "MD_UFF_LIMIT": "Dynamik mit UFF ist auf {limit, number} Atome begrenzt. Moleküle mit MMFF94-Parametern laufen stattdessen mit OpenMM.",
+      "MODEL_NOT_GGUF": "Die Datei ist kein Sprachmodell im GGUF-Format.",
+      "MODEL_UNREADABLE": "Die Modelldatei konnte nicht gelesen werden: {detail}",
       "NO_FF_PARAMS": "Das Kraftfeld hat für einige Atome dieser Struktur keine Parameter.",
       "PARSE_FAILED": "Aus den {format}-Daten konnte kein Molekül gelesen werden.",
       "PDBQT_FAILED": "Dieses Molekül konnte nicht für das Docking vorbereitet werden: {reason}",
@@ -312,6 +326,7 @@
       "QC_UNSUPPORTED": "Diese Kombination ist nicht verfügbar ({reason}).",
       "QC_WAVEFUNCTION_GONE": "Die Wellenfunktion dieser Rechnung ist nicht mehr gespeichert. Führen Sie die Rechnung erneut aus.",
       "RECEPTOR_TOO_LARGE": "Der Rezeptor hat mehr als {limit, number} Atome.",
+      "REQUEST_TIMEOUT": "Die Rechen-Engine hat nicht innerhalb von {seconds, plural, one {# Sekunde} other {# Sekunden}} geantwortet.",
       "SANITIZE_FAILED": "Die Struktur ist chemisch nicht gültig: {detail}",
       "SELF_BOND": "Ein Atom kann nicht an sich selbst gebunden sein.",
       "TOO_MANY_RECORDS": "Die Datei enthält mehr als {limit, number} Moleküle. Teilen Sie sie in kleinere Dateien auf.",
@@ -319,7 +334,10 @@
       "UNSUPPORTED_FORMAT": "Das Format {format} wird nicht unterstützt."
     },
     "retry": "Erneut versuchen",
-    "title": "In diesem Teil der App ist ein Fehler aufgetreten"
+    "title": "In diesem Teil der App ist ein Fehler aufgetreten",
+    "engine": "Die Rechen-Engine hat einen Fehler gemeldet",
+    "unexpected": "Ein unerwarteter Fehler ist aufgetreten",
+    "detail": "{message} ({detail})"
   },
   "history": {
     "addAtom": "Atom hinzufügen",
@@ -386,7 +404,8 @@
     "openFailed": "Die Datei konnte nicht geöffnet werden",
     "opened": "{name} geöffnet",
     "openedFirstOf": "Die Datei enthält {count, plural, one {# Molekül} other {# Moleküle}}; das erste ist geöffnet.",
-    "unsupported": "Nicht unterstützter Dateityp"
+    "unsupported": "Nicht unterstützter Dateityp",
+    "moleculeFiles": "Moleküldateien"
   },
   "library": {
     "category": {

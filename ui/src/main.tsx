@@ -4,7 +4,7 @@ import i18next from "i18next";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "@/ipc/api";
-import { rpc } from "@/ipc/client";
+import { RpcError, rpc } from "@/ipc/client";
 import { IS_LITE } from "@/lib/edition";
 import { isFramed, renderFramedNotice } from "@/lib/frame-guard";
 import { watchForUpdates } from "@/lib/sw-update";
@@ -54,7 +54,9 @@ async function bootstrap(): Promise<void> {
   try {
     // The desktop shell reports an engine that stopped unexpectedly as a notification.
     rpc().onNotification((method, params) => {
-      if (method === "sidecar.exit") useApp.getState().setSidecar("error", `Compute engine stopped (exit code ${String(params.code ?? "?")})`);
+      if (method !== "sidecar.exit") return;
+      const exitCode = typeof params.code === "number" ? params.code : null;
+      useApp.getState().setSidecar("error", new RpcError(-32001, `Compute engine stopped (exit code ${exitCode ?? "?"})`, { code: "ENGINE_STOPPED", exitCode }));
     });
     if (IS_LITE) await waitForLiteEngine();
     else await rpc().waitUntilReady(api.ping);
@@ -64,9 +66,10 @@ async function bootstrap(): Promise<void> {
     useApp.getState().setSidecar("ready");
     checkOpenDocument();
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    useApp.getState().setSidecar("error", message);
-    if (IS_LITE) useApp.getState().pushToast({ tone: "danger", title: i18next.t("lite.failed"), body: message });
+    // An engine that stopped while starting (sidecar.exit) keeps that reason rather than the timeout that follows.
+    if (useApp.getState().sidecar !== "error") useApp.getState().setSidecar("error", err);
+    // The title says what failed in the reader's language; the browser's own words follow as the detail.
+    if (IS_LITE) useApp.getState().pushToast({ tone: "danger", title: i18next.t("lite.failed"), body: err instanceof Error ? err.message : String(err) });
   }
 }
 

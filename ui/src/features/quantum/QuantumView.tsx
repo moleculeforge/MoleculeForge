@@ -160,9 +160,9 @@ export function QuantumView() {
   };
 
   const importOutput = async () => {
-    const file = await openTextFile([{ name: t("quantum.gaussianOutput"), extensions: ["log", "out", "txt"] }]);
-    if (!file) return;
     try {
+      const file = await openTextFile([{ name: t("quantum.gaussianOutput"), extensions: ["log", "out", "txt"] }]);
+      if (!file) return;
       const res = await qcApi.importOutput(file.text, file.name);
       forgetGrids();
       useQuantum.getState().finish(res, moleculeFromXyz(res.symbols, res.coordinates, fileStem(file.name)));

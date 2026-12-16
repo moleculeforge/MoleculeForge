@@ -19,8 +19,10 @@ use tauri::{Manager, RunEvent, State};
 static STARTED: OnceLock<Instant> = OnceLock::new();
 static INTERACTIVE: AtomicBool = AtomicBool::new(false);
 
+/// Relays one request to the sidecar. A request the shell refuses is a fault of the web view, never of the
+/// person, so it is reported as plain text (shown as an unexpected error); see files::ShellError.
 #[tauri::command]
-fn rpc_send(line: String, state: State<'_, SidecarState>, picked: State<'_, files::PickedModel>) -> Result<(), String> {
+fn rpc_send(line: String, state: State<'_, SidecarState>, picked: State<'_, files::PickedModel>) -> Result<(), files::ShellError> {
     sidecar::validate_request(&line)?;
     {
         let chosen = picked.0.lock().map_err(|_| "model state poisoned")?;

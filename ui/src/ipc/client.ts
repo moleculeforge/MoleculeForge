@@ -117,7 +117,8 @@ export class RpcClient {
             timer = setTimeout(() => {
               this.pending.delete(id);
               this.progress.delete(jobId);
-              reject(new RpcError(-32001, `${method} timed out after ${options.timeoutMs} ms`));
+              const seconds = Math.ceil((options.timeoutMs ?? 0) / 1000);
+              reject(new RpcError(-32001, `${method} timed out after ${options.timeoutMs} ms`, { code: "REQUEST_TIMEOUT", seconds }));
             }, options.timeoutMs);
           });
     try {
@@ -158,7 +159,10 @@ export class RpcClient {
       );
       await Promise.race([notified, Promise.all([attempt, new Promise((r) => setTimeout(r, 400))])]);
     }
-    if (!done) throw new Error("The compute engine did not start within 60 seconds.");
+    if (!done) {
+      const seconds = Math.round(timeoutMs / 1000);
+      throw new RpcError(-32001, `The compute engine did not start within ${seconds} seconds`, { code: "ENGINE_START_TIMEOUT", seconds });
+    }
   }
 
   async cancel(jobId: string): Promise<void> {

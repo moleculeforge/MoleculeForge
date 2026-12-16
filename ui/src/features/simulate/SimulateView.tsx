@@ -150,9 +150,13 @@ export function SimulateView() {
 
   const exportResult = async (format: "json" | "csv") => {
     if (!result) return;
-    const data = format === "json" ? resultToJson(result) : resultToCsv(result);
-    const name = exportFileName(molecule.name, result.method, format);
-    if (await saveFile(name, data, [{ name: format.toUpperCase(), extensions: [format] }])) pushToast({ tone: "success", title: t("simulate.exported", { name }) });
+    try {
+      const data = format === "json" ? resultToJson(result) : resultToCsv(result);
+      const name = exportFileName(molecule.name, result.method, format);
+      if (await saveFile(name, data, [{ name: format.toUpperCase(), extensions: [format] }])) pushToast({ tone: "success", title: t("simulate.exported", { name }) });
+    } catch (err) {
+      pushToast({ tone: "danger", title: t("io.exportFailed"), body: errorText(err) });
+    }
   };
 
   const vibration = useMemo(() => {

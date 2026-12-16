@@ -22,7 +22,7 @@ import { CommandPalette } from "./CommandPalette";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { newMoleculeWayOut, openMoleculeFile } from "../features/canvas/io";
 import { openHelp } from "../features/manual/help";
-import { AboutLite, TrialBanner } from "./LiteNotice";
+import { AboutLite, StorageBanner, TrialBanner } from "./LiteNotice";
 import { Logo } from "./Logo";
 import { Onboarding } from "./Onboarding";
 
@@ -203,6 +203,7 @@ export function App() {
             </div>
           </header>
           <TrialBanner />
+          <StorageBanner />
           <main className="min-h-0 flex-1">
             {/* Enter-only transition: an exit animation with mode="wait" can stall when the view
                 changes again mid-exit (e.g. opening a molecule from the library), leaving no view. */}

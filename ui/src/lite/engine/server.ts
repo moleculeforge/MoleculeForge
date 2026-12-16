@@ -228,6 +228,12 @@ export function setReload(fn: () => Promise<void>): void {
   reload = fn;
 }
 
+/** Whether the library is kept beyond this page (false when the browser refuses storage: storage.ts). */
+let storagePersistent = true;
+export function setStoragePersistent(persistent: boolean): void {
+  storagePersistent = persistent;
+}
+
 export function capabilities() {
   const cores = typeof navigator !== "undefined" && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : null;
   const memory = typeof navigator !== "undefined" && "deviceMemory" in navigator ? Number((navigator as unknown as { deviceMemory: number }).deviceMemory) * 2 ** 30 : 0;
@@ -243,6 +249,7 @@ export function capabilities() {
       xtb: unavailable, mopac: unavailable, vina: unavailable, llama: unavailable, model: { available: false, reason: "desktop-only" },
     },
     selected: { openmmPlatform: null, threads: 1, llmOffload: "none" },
+    storage: { persistent: storagePersistent },
     edition: "lite",
   };
 }

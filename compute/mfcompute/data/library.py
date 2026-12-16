@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
+import logging
 import math
+import os
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +23,7 @@ from ..chem import convert
 from ..jobs import JobContext
 from ..models import LibraryExportParams, LibraryImportParams, LibraryListParams, LibrarySaveParams, Molecule
 from ..progress import say
-from ..rpc import CONFLICT, INVALID_PARAMS, NOT_FOUND, RpcError
+from ..rpc import CONFLICT, INTERNAL_ERROR, INVALID_PARAMS, NOT_FOUND, RpcError
 from .categorize import CATEGORIES, CATEGORY_IDS, categorize
 
 SCHEMA = """
@@ -45,6 +49,42 @@ CREATE INDEX IF NOT EXISTS idx_molecules_category ON molecules(category);
 CREATE VIRTUAL TABLE IF NOT EXISTS molecules_fts USING fts5(id UNINDEXED, name, formula, smiles, tags, category, tokenize='unicode61');
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
+
+log = logging.getLogger(__name__)
+
+# SQLite's primary result codes for a file it cannot read as a database: damaged pages, or no database at all.
+# Anything else (a lock held by another copy of the app, a full disk, a read-only folder) is not damage.
+_SQLITE_CORRUPT, _SQLITE_NOTADB = 11, 26
+# How long the reader is told about a library that was set aside (library.list's "recovered").
+RECOVERY_NOTICE_DAYS = 7
+
+
+class LibraryDamaged(Exception):
+    """SQLite's own check found the library file damaged."""
+
+
+def is_damage(exc: BaseException) -> bool:
+    return isinstance(exc, LibraryDamaged) or (
+        isinstance(exc, sqlite3.DatabaseError) and (getattr(exc, "sqlite_errorcode", 0) & 0xFF) in (_SQLITE_CORRUPT, _SQLITE_NOTADB))
+
+
+def _guarded[**P, R](method: Callable[P, R]) -> Callable[P, R]:
+    """A library request that finds the file damaged marks the store so: the next request opens it again, sets
+    the damaged file aside and starts a new library (open_store); this one says what happened."""
+    @functools.wraps(method)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return method(*args, **kwargs)
+        except Exception as exc:
+            if not is_damage(exc):
+                raise
+            store = args[0]
+            if isinstance(store, LibraryStore):
+                store.damaged = True
+            log.warning("library file damaged: %s", exc)
+            raise RpcError(INTERNAL_ERROR, "The library file is damaged", {"code": "LIBRARY_DAMAGED"}) from None
+    return wrapper
+
 
 # Fixed SQL fragments chosen by a validated enum (never built from user text).
 _WEIGHT = "json_extract(m.descriptors, '$.molecularWeight')"
@@ -96,18 +136,33 @@ def imported_molecules(data: str) -> list[Molecule]:
 
 
 class LibraryStore:
-    def __init__(self, db_path: Path, bundle_path: Path) -> None:
+    def __init__(self, db_path: Path, bundle_path: Path, *, check: bool = False) -> None:
+        """Open (or create) the library at ``db_path``. With ``check``, SQLite's quick check runs first and a
+        damaged file raises LibraryDamaged before anything is written to it."""
         self._lock = threading.Lock()
+        self.damaged = False
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        self._conn.executescript(SCHEMA)
-        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(molecules)")}
-        if "wedges" not in columns:  # databases created before stereo wedges were stored
-            with contextlib.suppress(sqlite3.OperationalError):  # another app instance migrated first
-                self._conn.execute("ALTER TABLE molecules ADD COLUMN wedges TEXT")
-            self._conn.execute("DELETE FROM meta WHERE key='prebuiltVersion'")
-        self._bundle_path = bundle_path
-        self._sync_prebuilt()
+        try:
+            self._conn.row_factory = sqlite3.Row
+            if check:
+                problems = [str(row[0]) for row in self._conn.execute("PRAGMA quick_check(3)").fetchall()]
+                if problems != ["ok"]:
+                    raise LibraryDamaged(" ".join(" ".join(problems).split())[:300])
+            self._conn.executescript(SCHEMA)
+            columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(molecules)")}
+            if "wedges" not in columns:  # databases created before stereo wedges were stored
+                with contextlib.suppress(sqlite3.OperationalError):  # another app instance migrated first
+                    self._conn.execute("ALTER TABLE molecules ADD COLUMN wedges TEXT")
+                self._conn.execute("DELETE FROM meta WHERE key='prebuiltVersion'")
+            self._bundle_path = bundle_path
+            self._sync_prebuilt()
+        except BaseException:
+            self._conn.close()  # a file still open here could not be set aside on Windows
+            raise
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
 
     # -- prebuilt molecules ----------------------------------------------------------------
     def _sync_prebuilt(self) -> None:
@@ -132,7 +187,7 @@ class LibraryStore:
             self._conn.execute("INSERT OR REPLACE INTO meta VALUES ('prebuiltVersion', ?)", (version,))
 
     def _insert(self, mol: dict[str, Any], *, layout: Any, tags: list[str], descriptors: Any, favorite: bool,
-                wedges: Any = None) -> None:
+                wedges: Any = None, updated: float | None = None) -> None:
         meta = mol.get("meta", {})
         layout = layout if _valid_layout(layout, len(mol.get("atoms", []))) else None
         wedges = wedges if layout is not None and isinstance(wedges, list) else None
@@ -140,7 +195,7 @@ class LibraryStore:
             "INSERT OR REPLACE INTO molecules (id, name, formula, inchikey, smiles, category, source, created, updated, favorite,"
             " tags, molecule, layout2d, descriptors, wedges) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (mol["id"], mol.get("name", ""), mol.get("formula", ""), meta.get("inchikey"), meta.get("smiles"),
-             meta.get("category") or "other", meta.get("source", "user"), meta.get("created", ""), time.time(),
+             meta.get("category") or "other", meta.get("source", "user"), meta.get("created", ""), updated or time.time(),
              int(favorite), json.dumps(tags), json.dumps(mol), json.dumps(layout) if layout else None,
              json.dumps(descriptors) if descriptors else None, json.dumps(wedges) if wedges else None),
         )
@@ -157,6 +212,7 @@ class LibraryStore:
                 "tags": json.loads(row["tags"]), "created": row["created"],
                 "descriptors": json.loads(row["descriptors"]) if row["descriptors"] else None}
 
+    @_guarded
     def list(self, params: LibraryListParams) -> dict[str, Any]:
         clauses, args = [], []
         if params.query.strip():
@@ -177,8 +233,47 @@ class LibraryStore:
             rows = self._conn.execute(
                 f"SELECT * FROM molecules m {where} ORDER BY {ORDER[params.sort]} LIMIT ? OFFSET ?",
                 [*args, params.limit, params.offset]).fetchall()
-        return {"total": total, "items": [self._summary(r) for r in rows]}
+        out: dict[str, Any] = {"total": total, "items": [self._summary(r) for r in rows]}
+        notice = self.recovery_notice()
+        if notice is not None:
+            out["recovered"] = notice
+        return out
 
+    def recovery_notice(self) -> dict[str, Any] | None:
+        """Where an unreadable library was set aside and how many saved molecules were read from it, for
+        RECOVERY_NOTICE_DAYS after it happened (open_store)."""
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM meta WHERE key='recovered'").fetchone()
+        try:
+            notice = json.loads(row["value"]) if row else None
+            if isinstance(notice, dict) and time.time() - float(notice["at"]) < RECOVERY_NOTICE_DAYS * 86400:
+                return {"file": str(notice["file"]), "kept": int(notice["kept"])}
+        except (KeyError, TypeError, ValueError):
+            pass
+        return None
+
+    def restore(self, salvaged: Salvage, *, aside: Path) -> int:
+        """Put the molecules read from a damaged library (salvage) into this new one, and note where the
+        damaged file was set aside; returns how many saved molecules were kept."""
+        kept = 0
+        with self._lock, self._conn:
+            for row in salvaged.molecules:
+                try:
+                    molecule = Molecule.model_validate(json.loads(row["molecule"])).model_dump(mode="json")
+                    self._insert(molecule, layout=_loads(row.get("layout2d")), tags=_loads(row.get("tags")) or [],
+                                 descriptors=_loads(row.get("descriptors")), favorite=bool(row.get("favorite")),
+                                 wedges=_loads(row.get("wedges")), updated=float(row.get("updated") or 0) or None)
+                    kept += 1
+                except (ValueError, TypeError, KeyError, ValidationError, sqlite3.IntegrityError):
+                    continue  # this one cannot be read whole: it stays only in the damaged file
+            if salvaged.favourites:
+                marks = ",".join("?" * len(salvaged.favourites))
+                self._conn.execute(f"UPDATE molecules SET favorite=1 WHERE source='prebuilt' AND id IN ({marks})", salvaged.favourites)
+            self._conn.execute("INSERT OR REPLACE INTO meta VALUES ('recovered', ?)",
+                               (json.dumps({"file": str(aside), "kept": kept, "at": time.time()}),))
+        return kept
+
+    @_guarded
     def load(self, mol_id: str) -> dict[str, Any]:
         with self._lock:
             row = self._conn.execute("SELECT * FROM molecules WHERE id = ?", (mol_id,)).fetchone()
@@ -188,6 +283,7 @@ class LibraryStore:
                 "layout2d": json.loads(row["layout2d"]) if row["layout2d"] else None,
                 "wedges": json.loads(row["wedges"]) if row["wedges"] else []}
 
+    @_guarded
     def categories(self) -> dict[str, Any]:
         with self._lock:
             counts = dict(self._conn.execute("SELECT category, COUNT(*) FROM molecules GROUP BY category").fetchall())
@@ -195,6 +291,7 @@ class LibraryStore:
                                for c in CATEGORIES]}
 
     # -- mutations -----------------------------------------------------------------------------
+    @_guarded
     def save(self, params: LibrarySaveParams) -> dict[str, Any]:
         molecule = params.molecule
         rd = convert.to_rdkit(molecule)
@@ -225,6 +322,7 @@ class LibraryStore:
                          favorite=params.favorite, wedges=params.wedges)
         return {"saved": True, "id": mol_id, "category": category, "molecule": final}
 
+    @_guarded
     def delete(self, mol_id: str) -> dict[str, Any]:
         with self._lock, self._conn:
             row = self._conn.execute("SELECT source FROM molecules WHERE id = ?", (mol_id,)).fetchone()
@@ -236,6 +334,7 @@ class LibraryStore:
             self._conn.execute("DELETE FROM molecules_fts WHERE id = ?", (mol_id,))
         return {"deleted": True, "id": mol_id}
 
+    @_guarded
     def favorite(self, mol_id: str, favorite: bool) -> dict[str, Any]:
         with self._lock, self._conn:
             cur = self._conn.execute("UPDATE molecules SET favorite = ? WHERE id = ?", (int(favorite), mol_id))
@@ -243,6 +342,7 @@ class LibraryStore:
                 raise RpcError(NOT_FOUND, "Molecule not found", {"code": "LIBRARY_NOT_FOUND", "id": mol_id})
         return {"id": mol_id, "favorite": favorite}
 
+    @_guarded
     def import_data(self, params: LibraryImportParams, ctx: JobContext) -> dict[str, Any]:
         if params.format == "json":
             molecules = imported_molecules(params.data)
@@ -267,6 +367,7 @@ class LibraryStore:
             (saved if result["saved"] else duplicates).append(result.get("id") or result.get("duplicateOf"))
         return {"imported": len(saved), "duplicates": duplicates, "ids": saved}
 
+    @_guarded
     def export_data(self, params: LibraryExportParams) -> dict[str, Any]:
         with self._lock:
             if params.ids:
@@ -285,16 +386,118 @@ class LibraryStore:
         return {"format": params.format, "count": len(molecules), "data": data}
 
 
+def _loads(value: Any) -> Any:
+    return json.loads(value) if isinstance(value, (str, bytes)) and value else None
+
+
+class Salvage:
+    """What could still be read from a damaged library: its saved molecules (rows of the molecules table) and
+    the ids of its built-in molecules marked as favourites."""
+
+    def __init__(self) -> None:
+        self.molecules: list[dict[str, Any]] = []
+        self.favourites: list[str] = []
+
+
+# Rows probed one by one when a damaged table cannot be read straight through (rowids grow with each save).
+_MAX_PROBED_ROWS = 200_000
+
+
+def salvage(db_path: Path) -> Salvage:
+    """Read what can be read from a damaged library, row by row where the table cannot be read straight through.
+    Nothing is written to it (opened read-only)."""
+    found = Salvage()
+    try:
+        conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+    except (sqlite3.Error, OSError, ValueError):
+        return found
+    conn.row_factory = sqlite3.Row
+    rows: dict[str, dict[str, Any]] = {}
+    try:
+        try:
+            for row in conn.execute("SELECT * FROM molecules WHERE source = 'user'"):
+                rows[str(row["id"])] = dict(row)
+            whole = True
+        except sqlite3.Error:
+            whole = False  # a damaged page: what was read is kept, and the rest is tried row by row
+        if not whole:
+            try:
+                top = int(conn.execute("SELECT max(rowid) FROM molecules").fetchone()[0] or 0)
+            except (sqlite3.Error, TypeError, ValueError):
+                top = 0
+            for rowid in range(1, min(top, _MAX_PROBED_ROWS) + 1):
+                try:
+                    row = conn.execute("SELECT * FROM molecules WHERE rowid = ?", (rowid,)).fetchone()
+                except sqlite3.Error:
+                    continue
+                if row is not None and row["source"] == "user":
+                    rows.setdefault(str(row["id"]), dict(row))
+        with contextlib.suppress(sqlite3.Error):
+            found.favourites = [str(r[0]) for r in conn.execute("SELECT id FROM molecules WHERE source='prebuilt' AND favorite=1")]
+    finally:
+        conn.close()
+    found.molecules = list(rows.values())
+    return found
+
+
+def set_aside(db_path: Path) -> Path:
+    """Rename a damaged library (with its journal, if a write was interrupted) so that it is kept as it is and a
+    new one can be started in its place; returns its new path."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    aside = db_path.with_name(f"{db_path.stem}-damaged-{stamp}{db_path.suffix}")
+    n = 1
+    while aside.exists():
+        n += 1
+        aside = db_path.with_name(f"{db_path.stem}-damaged-{stamp}-{n}{db_path.suffix}")
+    os.replace(db_path, aside)
+    for suffix in ("-journal", "-wal", "-shm"):
+        extra = Path(f"{db_path}{suffix}")
+        if extra.exists():
+            with contextlib.suppress(OSError):
+                os.replace(extra, Path(f"{aside}{suffix}"))
+    return aside
+
+
+def open_store(db_path: Path, bundle_path: Path) -> LibraryStore:
+    """The library at ``db_path``. A file that SQLite cannot read as a database (damaged by a crash or a failing
+    disk) is set aside, never deleted, and a new library is started with the built-in molecules and the saved
+    molecules and favourites that could still be read from it; library.list then says so. If the damaged file
+    cannot be set aside (another copy of the app has it open), requests fail with LIBRARY_DAMAGED until it can."""
+    try:
+        return LibraryStore(db_path, bundle_path, check=True)
+    except Exception as exc:
+        if not is_damage(exc):
+            raise
+        log.warning("library %s is damaged (%s): setting it aside", db_path, exc)
+    found = salvage(db_path)
+    try:
+        aside = set_aside(db_path)
+    except OSError as exc:
+        log.warning("the damaged library could not be set aside: %s", exc)
+        raise RpcError(INTERNAL_ERROR, "The library file is damaged and could not be set aside",
+                       {"code": "LIBRARY_DAMAGED_IN_USE", "detail": str(exc)}) from None
+    store = LibraryStore(db_path, bundle_path)
+    kept = store.restore(found, aside=aside)
+    log.warning("new library started; %d saved molecule(s) recovered from %s", kept, aside)
+    return store
+
+
 _STORE: LibraryStore | None = None
 _STORE_LOCK = threading.Lock()
 
 
 def STORE() -> LibraryStore:
     """The process-wide store. Created under a lock: requests arrive on several worker threads and
-    the first construction migrates and seeds the database, which must happen exactly once."""
+    the first construction migrates and seeds the database, which must happen exactly once. A store
+    that found its file damaged is replaced (open_store)."""
     global _STORE
-    if _STORE is None:
+    store = _STORE
+    if store is None or store.damaged:
         with _STORE_LOCK:
-            if _STORE is None:
-                _STORE = LibraryStore(paths.user_dir() / "library.sqlite", paths.data_dir() / "molecules" / "library.json")
-    return _STORE
+            if _STORE is None or _STORE.damaged:
+                if _STORE is not None:
+                    with contextlib.suppress(sqlite3.Error):
+                        _STORE.close()
+                _STORE = open_store(paths.user_dir() / "library.sqlite", paths.data_dir() / "molecules" / "library.json")
+            store = _STORE
+    return store

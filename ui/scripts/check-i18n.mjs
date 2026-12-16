@@ -16,7 +16,9 @@
  *  6. JSX contains hard-coded user-facing English text;
  *  7. a plural lacks a form its language needs (Russian one/few/many/other, French one/many/other…),
  *     or has a form its language never uses;
- *  8. the languages offered in src/lib/locales.ts and the catalogues in src/locales differ.
+ *  8. the languages offered in src/lib/locales.ts and the catalogues in src/locales differ;
+ *  9. French text has an ordinary space where its typography needs a no-break one (before : ; ! ? and », after «),
+ *     which lets a line break leave the punctuation alone at the start of a line.
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -131,6 +133,34 @@ function checkPlurals(message, lng, where) {
   walk(nodes);
 }
 
+/** The text a message writes, without its ICU syntax (placeholders, plural and number options). */
+function literalText(message) {
+  let nodes;
+  try {
+    nodes = parse(message, { requiresOtherClause: true });
+  } catch {
+    return ""; // reported as invalid ICU elsewhere
+  }
+  const parts = [];
+  const walk = (list) => {
+    for (const n of list) {
+      if (n.type === TYPE.literal) parts.push(n.value);
+      else if (n.type === TYPE.select || n.type === TYPE.plural) for (const opt of Object.values(n.options)) walk(opt.value);
+      else if (n.type === TYPE.tag) walk(n.children);
+      else parts.push("\u2060"); // a value: not a space
+    }
+  };
+  walk(nodes);
+  return parts.join("");
+}
+
+// ---- 9: French typography: a no-break space (U+00A0) before ":" and inside « », a narrow one (U+202F) before ; ! ?
+function checkFrenchSpacing(message, where) {
+  const text = literalText(message);
+  const bad = /[ \t](?=[:;!?»])|«[ \t]/.exec(text);
+  if (bad) fail(`${where}: an ordinary space where French needs a no-break one: "${text.slice(Math.max(0, bad.index - 12), bad.index + 3)}"`);
+}
+
 // ---- 1 + 2: locale parity and ICU validity ---------------------------------------------
 const catalog = {};
 for (const lng of LOCALES) {
@@ -139,6 +169,7 @@ for (const lng of LOCALES) {
 }
 let total = 0;
 for (const lng of LOCALES) for (const ns of NAMESPACES) for (const [key, message] of Object.entries(catalog[lng][ns])) checkPlurals(message, lng, `${lng}/${ns}:${key}`);
+for (const ns of NAMESPACES) for (const [key, message] of Object.entries(catalog.fr?.[ns] ?? {})) checkFrenchSpacing(message, `fr/${ns}:${key}`);
 for (const ns of NAMESPACES) {
   const en = catalog.en[ns];
   total += Object.keys(en).length;

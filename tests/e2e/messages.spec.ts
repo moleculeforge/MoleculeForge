@@ -45,5 +45,6 @@ test("a library file too large to import is reported in the reader's language", 
   await importButton.click();
   await (await chooser).setFiles(hugeFile(testInfo.outputPath("enorme.sdf")));
   const toast = page.getByTestId("toast-danger").filter({ hasText: "Échec de l'importation" });
-  await expect(toast).toContainText("Le fichier fait 65 Mo ; seuls les fichiers de 64 Mo au plus peuvent être ouverts.");
+  // French sets a narrow no-break space before the semicolon (U+202F).
+  await expect(toast).toContainText("Le fichier fait 65 Mo\u202f; seuls les fichiers de 64 Mo au plus peuvent être ouverts.");
 });

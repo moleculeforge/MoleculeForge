@@ -17,9 +17,11 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import sqlite3
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -43,12 +45,62 @@ LIMITS = {
     "thorough": {"xtb": 2500, "hess": 250, "pm7": 600, "dft": 30, "pol": 16},
 }
 _CACHE_LOCK = threading.Lock()
+log = logging.getLogger(__name__)
+# SQLite's primary result codes for a file it cannot read as a database (damaged pages, or no database at all).
+_SQLITE_CORRUPT, _SQLITE_NOTADB = 11, 26
 
 
-def _cache() -> sqlite3.Connection:
-    conn = sqlite3.connect(paths.user_dir() / "results-cache.sqlite", check_same_thread=False)
-    conn.execute("CREATE TABLE IF NOT EXISTS results (key TEXT PRIMARY KEY, created REAL, payload TEXT)")
+def _cache_path() -> Path:
+    return paths.user_dir() / "results-cache.sqlite"
+
+
+def _open_cache() -> sqlite3.Connection:
+    conn = sqlite3.connect(_cache_path(), check_same_thread=False)
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS results (key TEXT PRIMARY KEY, created REAL, payload TEXT)")
+    except sqlite3.Error:
+        conn.close()
+        raise
     return conn
+
+
+def _cache_failed(exc: sqlite3.Error, doing: str) -> None:
+    """A cache that cannot be used costs a run its time, never its result. One SQLite cannot read as a database
+    (damaged by a crash, or not a database at all) is only a cache: it is removed, and the next run starts a new
+    one. Any other failure (a full disk, a read-only folder, another copy of the app holding it past the wait)
+    leaves it as it is."""
+    if (getattr(exc, "sqlite_errorcode", 0) & 0xFF) in (_SQLITE_CORRUPT, _SQLITE_NOTADB):
+        log.warning("results cache unreadable (%s): removed, a new one is started", exc)
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            with contextlib.suppress(OSError):
+                Path(f"{_cache_path()}{suffix}").unlink(missing_ok=True)
+    else:
+        log.warning("results cache not %s: %s", doing, exc)
+
+
+def _cached(key: str) -> dict[str, Any] | None:
+    """The result kept for ``key``, if the cache has a readable one."""
+    try:
+        with _CACHE_LOCK, contextlib.closing(_open_cache()) as conn:
+            row = conn.execute("SELECT payload FROM results WHERE key = ?", (key,)).fetchone()
+    except sqlite3.Error as exc:
+        _cache_failed(exc, "read")
+        return None
+    try:
+        value = json.loads(row[0]) if row else None
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _keep(key: str, result: dict[str, Any]) -> None:
+    """Keep ``result`` for the next run with the same key, if the cache can be written."""
+    payload = json.dumps(result, default=lambda o: o.model_dump(mode="json") if hasattr(o, "model_dump") else str(o))
+    try:
+        with _CACHE_LOCK, contextlib.closing(_open_cache()) as conn, conn:
+            conn.execute("INSERT OR REPLACE INTO results VALUES (?, ?, ?)", (key, time.time(), payload))
+    except sqlite3.Error as exc:
+        _cache_failed(exc, "written")
 
 
 def _cache_key(params: PropertiesParams, inchikey: str) -> str:
@@ -100,18 +152,14 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     inchikey = convert.annotate(params.molecule).meta.inchikey
     use_cache = "nocache" not in params.include and bool(inchikey)
     key = _cache_key(params, inchikey) if use_cache else ""
-    if use_cache:
-        with _CACHE_LOCK:
-            row = _cache().execute("SELECT payload FROM results WHERE key = ?", (key,)).fetchone()
-        if row:
-            cached = json.loads(row[0])
-            cached["jobId"] = ctx.job_id
-            served = single("cached")
-            cached["warnings"] = [*cached.get("warnings", []), *served["warnings"]]
-            cached["warningCodes"] = [*cached.get("warningCodes", []), *served["warningCodes"]]
-            ctx.progress(100, "done", say("cached"), force=True)
-            result_cached: dict[str, Any] = cached
-            return result_cached
+    cached = _cached(key) if use_cache else None
+    if cached is not None:
+        cached["jobId"] = ctx.job_id
+        served = single("cached")
+        cached["warnings"] = [*cached.get("warnings", []), *served["warnings"]]
+        cached["warningCodes"] = [*cached.get("warningCodes", []), *served["warningCodes"]]
+        ctx.progress(100, "done", say("cached"), force=True)
+        return cached
 
     props: dict[str, dict[str, Any]] = {}
     data: dict[str, Any] = {}
@@ -247,10 +295,6 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     # A result in which an engine failed (rather than being skipped by a size limit) is not
     # reproducible, so it is never cached: the next run must try the engine again.
     if use_cache and not failed_steps:
-        with _CACHE_LOCK:
-            conn = _cache()
-            conn.execute("INSERT OR REPLACE INTO results VALUES (?, ?, ?)",
-                         (key, time.time(), json.dumps(result, default=lambda o: o.model_dump(mode="json") if hasattr(o, "model_dump") else str(o))))
-            conn.commit()
+        _keep(key, result)
     ctx.progress(100, "done", say("propertiesDone"), force=True)
     return result

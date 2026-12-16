@@ -165,10 +165,11 @@ export class RpcClient {
     }
   }
 
+  /** Ask the engine to stop a job. An engine that cannot be reached has no job left to stop: nothing to report. */
   async cancel(jobId: string): Promise<void> {
-    await this.transport.send(
-      JSON.stringify({ jsonrpc: "2.0", id: `cancel-${jobId}`, method: "job.cancel", params: { jobId } }),
-    );
+    await this.transport
+      .send(JSON.stringify({ jsonrpc: "2.0", id: `cancel-${jobId}`, method: "job.cancel", params: { jobId } }))
+      .catch(() => undefined);
   }
 }
 

@@ -130,7 +130,9 @@ runs the chemistry and simulation work.
   `{value, unit, method, uncertainty?}`. Warnings come as English text (for exports and the
   assistant) and as codes with parameters that the UI translates. Results are cached by InChIKey
   and method. A result in which
-  an engine *failed* is never cached, so the next run tries the engine again.
+  an engine *failed* is never cached, so the next run tries the engine again. The cache only saves
+  time: one SQLite cannot read is replaced, and one that cannot be read or written (a full disk,
+  another copy of the app holding it) is passed by, never failing the calculation.
 * **Dynamics and docking.** MD uses OpenMM with MMFF94 expressed as custom forces (energies
   identical to RDKit's to machine precision, `tests/unit/compute/test_openmm_mmff.py`), or MoleculeForge's own BAOAB integrator on UFF forces.
   OpenMM runs on the fastest platform that opens a context on the machine (CUDA, HIP, OpenCL,
@@ -152,7 +154,12 @@ runs the chemistry and simulation work.
   invented, requires zero-correction validation and idempotent repair, and generates skeletal 2D
   layouts and stereo wedges. In the app the library lives in SQLite with FTS5
   (`mfcompute/data/library.py`). Prebuilt rows are re-synchronised whenever the bundled file's
-  content hash changes, and favourites are kept.
+  content hash changes, and favourites are kept. The library is opened with SQLite's quick check
+  (`open_store`): a file SQLite cannot read as a database is set aside as
+  `library-damaged-<time>.sqlite`, never deleted, and a new library is started with the saved
+  molecules and favourites read back from it (`salvage`, row by row past damaged pages), which
+  `library.list` reports as `recovered` for a week. Damage a later request meets marks the store,
+  and the next request opens the library again.
 * `data/knowledge/`: curated reference passages that the assistant retrieves with BM25.
 * `data/models/`: the GGUF language model, checked against its sha256: Qwen3-4B-Instruct-2507
   (Q4_K_M) on macOS and Linux, Qwen3-1.7B (Q4_K_M) on Windows, whose installers cannot exceed 2 GB.
@@ -284,7 +291,10 @@ that import to a stub, so none of it is in the installers.
   ring membership) are read back through its JSON output and SMARTS primitives. OpenChemLib
   provides what MinimalLib lacks: 3D conformers and the MMFF94/MMFF94s force field. Validation,
   fixes, repair, properties (descriptors, QED, Gasteiger charges, pKa estimates, shape, SASA), the
-  library (IndexedDB) and Markdown reports are ports of the Python modules.
+  library (IndexedDB) and Markdown reports are ports of the Python modules. A browser that refuses
+  IndexedDB (site data blocked) leaves the library in memory for the visit; the engine reports it
+  (`system.capabilities`, `storage.persistent`) and the UI says so at the top of the page and in the
+  library. A stored entry that is not whole is left out of the list rather than stopping it.
 * **Minimisation.** OpenChemLib's BFGS minimiser (a port of RDKit's) starts every run from the
   molecule's coordinates and writes its result back only when the run converges, so it cannot be
   run in 25-step chunks the way the sidecar streams RDKit's. `descend` in `src/lite/engine/ocl.ts`

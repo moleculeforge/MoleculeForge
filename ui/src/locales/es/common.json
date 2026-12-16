@@ -29,7 +29,8 @@
       "failed": "No se pudo cargar ese modelo",
       "hint": "Se puede usar cualquier modelo GGUF de este equipo. Los modelos más grandes responden mejor, pero necesitan más memoria.",
       "menu": "Modelo de lenguaje",
-      "useBundled": "Usar el modelo incluido ({model})"
+      "useBundled": "Usar el modelo incluido ({model})",
+      "fileType": "Modelo de lenguaje GGUF"
     },
     "offline": "Se ejecuta por completo en este equipo. No se envía nada a internet.",
     "placeholder": "Pregunta sobre esta molécula…",
@@ -257,15 +258,28 @@
       "AI_START_TIMEOUT": "El modelo local no estuvo listo a tiempo.",
       "DUPLICATE_BOND": "Los mismos dos átomos están enlazados dos veces.",
       "ELEMENT_COVERAGE": "Los métodos GFN solo cubren de H a Rn.",
+      "ELEMENT_NOT_FOUND": "No existe ningún elemento con este número atómico o símbolo.",
       "EMBED_FAILED": "No se pudieron generar coordenadas 3D para esta estructura.",
       "EMPTY_INPUT": "No se indicó ninguna molécula ni ningún dato.",
       "ENGINE_FAILED": "El cálculo con {program} falló.",
       "ENGINE_NOT_BUNDLED": "{program} no está incluido en MoleculeForge para esta plataforma.",
+      "ENGINE_NOT_RUNNING": "El motor de cálculo no está en ejecución. Reinicia MoleculeForge para continuar.",
       "ENGINE_RESTARTED": "El motor de cálculo sufrió un error interno y se reinició. Vuelve a intentarlo.",
+      "ENGINE_START_TIMEOUT": "El motor de cálculo no se inició en {seconds, plural, one {# segundo} many {# de segundos} other {# segundos}}.",
+      "ENGINE_STOPPED": "El motor de cálculo se detuvo inesperadamente. Reinicia MoleculeForge para continuar.",
+      "EXPORT_TOO_LARGE": "La exportación supera los {limit, number} MB y no se guardó.",
+      "FILE_NOT_TEXT": "El archivo no es un archivo de texto UTF-8.",
+      "FILE_TOO_LARGE": "El archivo ocupa {size, number} MB; solo se pueden abrir archivos de hasta {limit, number} MB.",
+      "FILE_UNREADABLE": "No se pudo leer el archivo: {detail}",
+      "FILE_UNWRITABLE": "No se pudo guardar el archivo: {detail}",
       "IMPORT_INVALID_MOLECULE": "La molécula {position, number} del archivo no es válida: {detail}",
       "IMPORT_NOT_JSON": "El archivo no es un JSON válido.",
       "IMPORT_NO_MOLECULES": "El archivo no contiene ninguna lista de moléculas.",
+      "LIBRARY_NOT_FOUND": "Esta molécula ya no está en la biblioteca.",
+      "LIBRARY_READ_ONLY": "Las moléculas predefinidas no se pueden eliminar.",
       "MD_UFF_LIMIT": "La dinámica con UFF está limitada a {limit, number} átomos. Las moléculas con parámetros MMFF94 se ejecutan con OpenMM.",
+      "MODEL_NOT_GGUF": "El archivo no es un modelo de lenguaje en formato GGUF.",
+      "MODEL_UNREADABLE": "No se pudo leer el archivo del modelo: {detail}",
       "NO_FF_PARAMS": "El campo de fuerza no tiene parámetros para algunos átomos de esta estructura.",
       "PARSE_FAILED": "No se pudo leer ninguna molécula de los datos {format}.",
       "PDBQT_FAILED": "No se pudo preparar esta molécula para el acoplamiento: {reason}",
@@ -312,6 +326,7 @@
       "QC_UNSUPPORTED": "Esta combinación no está disponible ({reason}).",
       "QC_WAVEFUNCTION_GONE": "La función de onda de este cálculo ya no está guardada. Vuelve a ejecutarlo.",
       "RECEPTOR_TOO_LARGE": "El receptor tiene más de {limit, number} átomos.",
+      "REQUEST_TIMEOUT": "El motor de cálculo no respondió en {seconds, plural, one {# segundo} many {# de segundos} other {# segundos}}.",
       "SANITIZE_FAILED": "La estructura no es químicamente válida: {detail}",
       "SELF_BOND": "Un átomo no puede enlazarse consigo mismo.",
       "TOO_MANY_RECORDS": "El archivo tiene más de {limit, number} moléculas. Divídelo en archivos más pequeños.",
@@ -319,7 +334,10 @@
       "UNSUPPORTED_FORMAT": "El formato {format} no es compatible."
     },
     "retry": "Reintentar",
-    "title": "Se produjo un error en esta parte de la aplicación"
+    "title": "Se produjo un error en esta parte de la aplicación",
+    "engine": "El motor de cálculo devolvió un error",
+    "unexpected": "Se produjo un error inesperado",
+    "detail": "{message} ({detail})"
   },
   "history": {
     "addAtom": "Añadir átomo",
@@ -386,7 +404,8 @@
     "openFailed": "No se pudo abrir el archivo",
     "opened": "Se abrió {name}",
     "openedFirstOf": "El archivo contiene {count, plural, one {# molécula} many {# de moléculas} other {# moléculas}}; se abrió la primera.",
-    "unsupported": "Tipo de archivo no compatible"
+    "unsupported": "Tipo de archivo no compatible",
+    "moleculeFiles": "Archivos de moléculas"
   },
   "library": {
     "category": {

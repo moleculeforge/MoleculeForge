@@ -29,7 +29,8 @@
       "failed": "이 모델을 불러올 수 없습니다",
       "hint": "이 컴퓨터에 있는 GGUF 모델이라면 무엇이든 사용할 수 있습니다. 모델이 클수록 답변이 좋아지지만 메모리가 더 많이 필요합니다.",
       "menu": "언어 모델",
-      "useBundled": "기본 제공 모델 사용({model})"
+      "useBundled": "기본 제공 모델 사용({model})",
+      "fileType": "GGUF 언어 모델"
     },
     "offline": "이 컴퓨터에서만 실행됩니다. 인터넷으로 전송되는 데이터는 없습니다.",
     "placeholder": "이 분자에 대해 질문하세요…",
@@ -257,15 +258,28 @@
       "AI_START_TIMEOUT": "로컬 모델이 제한 시간 안에 준비되지 않았습니다.",
       "DUPLICATE_BOND": "같은 두 원자 사이에 결합이 두 번 있습니다.",
       "ELEMENT_COVERAGE": "GFN 방법은 H부터 Rn까지만 지원합니다.",
+      "ELEMENT_NOT_FOUND": "이 원자 번호나 기호에 해당하는 원소가 없습니다.",
       "EMBED_FAILED": "이 구조의 3D 좌표를 생성할 수 없습니다.",
       "EMPTY_INPUT": "분자나 데이터가 주어지지 않았습니다.",
       "ENGINE_FAILED": "{program} 계산에 실패했습니다.",
       "ENGINE_NOT_BUNDLED": "이 플랫폼용 MoleculeForge에는 {program} 프로그램이 포함되어 있지 않습니다.",
+      "ENGINE_NOT_RUNNING": "계산 엔진이 실행 중이 아닙니다. 계속하려면 MoleculeForge를 다시 시작하세요.",
       "ENGINE_RESTARTED": "계산 엔진에서 내부 오류가 발생해 다시 시작했습니다. 다시 시도하세요.",
+      "ENGINE_START_TIMEOUT": "계산 엔진이 {seconds, number}초 안에 시작되지 않았습니다.",
+      "ENGINE_STOPPED": "계산 엔진이 예기치 않게 중지되었습니다. 계속하려면 MoleculeForge를 다시 시작하세요.",
+      "EXPORT_TOO_LARGE": "내보낼 데이터가 {limit, number}MB를 넘어 저장하지 않았습니다.",
+      "FILE_NOT_TEXT": "이 파일은 UTF-8 텍스트 파일이 아닙니다.",
+      "FILE_TOO_LARGE": "파일 크기가 {size, number}MB입니다. {limit, number}MB 이하의 파일만 열 수 있습니다.",
+      "FILE_UNREADABLE": "파일을 읽을 수 없습니다: {detail}",
+      "FILE_UNWRITABLE": "파일을 저장할 수 없습니다: {detail}",
       "IMPORT_INVALID_MOLECULE": "파일의 {position, number}번째 분자가 올바르지 않습니다: {detail}",
       "IMPORT_NOT_JSON": "이 파일은 올바른 JSON이 아닙니다.",
       "IMPORT_NO_MOLECULES": "이 파일에는 분자 목록이 없습니다.",
+      "LIBRARY_NOT_FOUND": "이 분자는 더 이상 보관함에 없습니다.",
+      "LIBRARY_READ_ONLY": "기본 제공 분자는 삭제할 수 없습니다.",
       "MD_UFF_LIMIT": "UFF를 사용하는 분자 동역학은 원자 {limit, number}개까지만 가능합니다. MMFF94 매개변수가 있는 분자는 대신 OpenMM에서 실행됩니다.",
+      "MODEL_NOT_GGUF": "이 파일은 GGUF 형식의 언어 모델이 아닙니다.",
+      "MODEL_UNREADABLE": "모델 파일을 읽을 수 없습니다: {detail}",
       "NO_FF_PARAMS": "이 구조의 일부 원자에는 역장 매개변수가 없습니다.",
       "PARSE_FAILED": "{format} 데이터에서 분자를 읽을 수 없습니다.",
       "PDBQT_FAILED": "이 분자를 도킹용으로 준비할 수 없습니다: {reason}",
@@ -312,6 +326,7 @@
       "QC_UNSUPPORTED": "이 조합은 사용할 수 없습니다({reason}).",
       "QC_WAVEFUNCTION_GONE": "이 계산의 파동 함수가 더 이상 저장되어 있지 않습니다. 다시 계산하세요.",
       "RECEPTOR_TOO_LARGE": "수용체의 원자가 {limit, number}개를 넘습니다.",
+      "REQUEST_TIMEOUT": "계산 엔진이 {seconds, number}초 안에 응답하지 않았습니다.",
       "SANITIZE_FAILED": "이 구조는 화학적으로 올바르지 않습니다: {detail}",
       "SELF_BOND": "원자는 자기 자신과 결합할 수 없습니다.",
       "TOO_MANY_RECORDS": "파일에 분자가 {limit, number}개보다 많습니다. 더 작은 파일로 나누세요.",
@@ -319,7 +334,10 @@
       "UNSUPPORTED_FORMAT": "{format} 형식은 지원하지 않습니다."
     },
     "retry": "다시 시도",
-    "title": "앱의 이 부분에서 오류가 발생했습니다"
+    "title": "앱의 이 부분에서 오류가 발생했습니다",
+    "engine": "계산 엔진에서 오류를 보고했습니다",
+    "unexpected": "예기치 않은 오류가 발생했습니다",
+    "detail": "{message} ({detail})"
   },
   "history": {
     "addAtom": "원자 추가",
@@ -386,7 +404,8 @@
     "openFailed": "파일을 열 수 없습니다",
     "opened": "{name} 열림",
     "openedFirstOf": "이 파일에는 {count, plural, other {분자 #개}}가 들어 있습니다. 첫 번째 분자를 열었습니다.",
-    "unsupported": "지원하지 않는 파일 형식"
+    "unsupported": "지원하지 않는 파일 형식",
+    "moleculeFiles": "분자 파일"
   },
   "library": {
     "category": {

@@ -29,7 +29,8 @@
       "failed": "このモデルを読み込めませんでした",
       "hint": "このコンピューター上のGGUFモデルであれば、どれでも使用できます。大きなモデルほど回答の質は上がりますが、より多くのメモリが必要です。",
       "menu": "言語モデル",
-      "useBundled": "付属のモデルを使用（{model}）"
+      "useBundled": "付属のモデルを使用（{model}）",
+      "fileType": "GGUF言語モデル"
     },
     "offline": "すべてこのコンピューター上で動作します。インターネットには何も送信されません。",
     "placeholder": "この分子について質問…",
@@ -257,15 +258,28 @@
       "AI_START_TIMEOUT": "ローカルモデルの準備が時間内に完了しませんでした。",
       "DUPLICATE_BOND": "同じ2つの原子の間に結合が二重に登録されています。",
       "ELEMENT_COVERAGE": "GFN法が扱えるのはHからRnまでです。",
+      "ELEMENT_NOT_FOUND": "この原子番号または元素記号の元素はありません。",
       "EMBED_FAILED": "この構造の3D座標を生成できませんでした。",
       "EMPTY_INPUT": "分子またはデータが指定されていません。",
       "ENGINE_FAILED": "{program}の計算に失敗しました。",
       "ENGINE_NOT_BUNDLED": "このプラットフォーム向けのMoleculeForgeには{program}が含まれていません。",
+      "ENGINE_NOT_RUNNING": "計算エンジンが実行されていません。続けるにはMoleculeForgeを再起動してください。",
       "ENGINE_RESTARTED": "計算エンジンで内部エラーが発生したため、再起動しました。もう一度お試しください。",
+      "ENGINE_START_TIMEOUT": "計算エンジンが{seconds, number}秒以内に起動しませんでした。",
+      "ENGINE_STOPPED": "計算エンジンが予期せず停止しました。続けるにはMoleculeForgeを再起動してください。",
+      "EXPORT_TOO_LARGE": "書き出すデータが{limit, number} MBを超えるため、保存しませんでした。",
+      "FILE_NOT_TEXT": "このファイルはUTF-8のテキストファイルではありません。",
+      "FILE_TOO_LARGE": "このファイルは{size, number} MBです。開けるのは{limit, number} MBまでのファイルです。",
+      "FILE_UNREADABLE": "ファイルを読み込めませんでした：{detail}",
+      "FILE_UNWRITABLE": "ファイルを保存できませんでした：{detail}",
       "IMPORT_INVALID_MOLECULE": "ファイル内の{position, number}番目の分子が正しくありません：{detail}",
       "IMPORT_NOT_JSON": "このファイルは正しいJSONではありません。",
       "IMPORT_NO_MOLECULES": "このファイルには分子のリストがありません。",
+      "LIBRARY_NOT_FOUND": "この分子はもうライブラリにありません。",
+      "LIBRARY_READ_ONLY": "付属の分子は削除できません。",
       "MD_UFF_LIMIT": "UFFによる分子動力学計算は{limit, number}原子までです。MMFF94のパラメーターがある分子は、代わりにOpenMMで計算します。",
+      "MODEL_NOT_GGUF": "このファイルはGGUF形式の言語モデルではありません。",
+      "MODEL_UNREADABLE": "モデルファイルを読み込めませんでした：{detail}",
       "NO_FF_PARAMS": "この構造の一部の原子には力場のパラメーターがありません。",
       "PARSE_FAILED": "{format}データから分子を読み込めませんでした。",
       "PDBQT_FAILED": "この分子をドッキング用に準備できませんでした：{reason}",
@@ -312,6 +326,7 @@
       "QC_UNSUPPORTED": "この組み合わせは利用できません（{reason}）。",
       "QC_WAVEFUNCTION_GONE": "この計算の波動関数はもう保存されていません。もう一度計算してください。",
       "RECEPTOR_TOO_LARGE": "受容体の原子数が{limit, number}を超えています。",
+      "REQUEST_TIMEOUT": "計算エンジンから{seconds, number}秒以内に応答がありませんでした。",
       "SANITIZE_FAILED": "この構造は化学的に正しくありません：{detail}",
       "SELF_BOND": "原子をそれ自身と結合させることはできません。",
       "TOO_MANY_RECORDS": "このファイルには{limit, number}個を超える分子が含まれています。小さなファイルに分割してください。",
@@ -319,7 +334,10 @@
       "UNSUPPORTED_FORMAT": "{format}形式には対応していません。"
     },
     "retry": "再試行",
-    "title": "アプリのこの部分でエラーが発生しました"
+    "title": "アプリのこの部分でエラーが発生しました",
+    "engine": "計算エンジンからエラーが報告されました",
+    "unexpected": "予期しないエラーが発生しました",
+    "detail": "{message}（{detail}）"
   },
   "history": {
     "addAtom": "原子を追加",
@@ -386,7 +404,8 @@
     "openFailed": "ファイルを開けませんでした",
     "opened": "{name}を開きました",
     "openedFirstOf": "このファイルには{count, plural, other {#個の分子}}が含まれています。最初の分子を開きました。",
-    "unsupported": "サポートされていないファイル形式です"
+    "unsupported": "サポートされていないファイル形式です",
+    "moleculeFiles": "分子ファイル"
   },
   "library": {
     "category": {

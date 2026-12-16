@@ -1,9 +1,10 @@
 /** Document-level commands shared by the Build view, the library and the command palette. */
 import i18next from "i18next";
 import { api } from "@/ipc/api";
+import { RpcError } from "@/ipc/client";
 import type { Molecule } from "@/ipc/schema";
 import { errorText } from "@/lib/errors";
-import { MOLECULE_FILTERS, fileStem, formatFromName, openTextFile, saveFile } from "@/lib/files";
+import { fileStem, formatFromName, moleculeFilters, openTextFile, saveFile } from "@/lib/files";
 import { applyCorrected, type Doc, emptyDoc, insertFragment, layoutFrom3D, newId, normalizeLayout, stereoKnown, toRdkitLayout, type Vec2 } from "@/lib/molecule";
 import { type Toast, useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
@@ -128,17 +129,17 @@ export async function addHydrogens({ attempts = 3 }: { attempts?: number } = {})
 }
 
 export async function openMoleculeFile(): Promise<void> {
-  const file = await openTextFile(MOLECULE_FILTERS);
-  if (!file) return;
-  const format = formatFromName(file.name);
-  if (!format) {
-    toast({ tone: "warning", title: i18next.t("io.unsupported"), body: file.name });
-    return;
-  }
   try {
+    const file = await openTextFile(moleculeFilters());
+    if (!file) return;
+    const format = formatFromName(file.name);
+    if (!format) {
+      toast({ tone: "warning", title: i18next.t("io.unsupported"), body: file.name });
+      return;
+    }
     const { molecules } = await api.convert({ source: format, target: "molecule", data: file.text, name: file.name.replace(/\.[^.]+$/, "") });
     const first = molecules?.[0];
-    if (!first) throw new Error("empty");
+    if (!first) throw new RpcError(-32002, `No molecule could be read from ${file.name}`, { code: "PARSE_FAILED", format });
     const undo = loadMolecule({ ...first, id: newId(), name: first.name || file.name.replace(/\.[^.]+$/, "") }, null);
     toast({
       tone: "success",

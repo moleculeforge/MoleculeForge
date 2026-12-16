@@ -41,8 +41,8 @@ def _quantum_dir() -> Path:
 
 def checkpoint_path(checkpoint: str) -> Path:
     """The wavefunction file of a finished job; ``checkpoint`` is the id its result returned."""
-    if not _CHECKPOINT_ID.match(checkpoint):
-        raise RpcError(INVALID_PARAMS, "invalid checkpoint id")
+    if not _CHECKPOINT_ID.match(checkpoint):  # never one this engine stored (a document from elsewhere): none is kept
+        raise failure(INVALID_PARAMS, "QC_WAVEFUNCTION_GONE")
     path = _quantum_dir() / f"{checkpoint}.chk"
     if not path.is_file():
         raise failure(NOT_FOUND, "QC_WAVEFUNCTION_GONE")

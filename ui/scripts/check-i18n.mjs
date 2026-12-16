@@ -5,18 +5,18 @@
  *  2. a message is not valid ICU MessageFormat, or its placeholders differ from English: by name, or by being
  *     written plainly where English formats a number, or as a number where English shows a value as it is;
  *  3. a key used in the UI source does not exist;
- *  4. a value family produced by the data or the compute sidecar has no translation
+ *  4. a value family produced by the data, the compute sidecar or the desktop shell has no translation
  *     (element names, categories, crystal structures, uses, notes, issue codes, fixes,
  *     library categories, pKa groups, property names, job stages, heat-map properties, simulation
- *     warnings, progress details, and the repair report's method names, details, energies and
- *     failure reasons);
+ *     warnings, progress details, error codes, and the repair report's method names, details,
+ *     energies and failure reasons);
  *  5. an issue/fix template uses a placeholder the sidecar does not send, or shows a decimal it sends
  *     (chem/issues.py DECIMAL_PARAMS) without number formatting, which would print 1.543 where the
  *     language writes 1,543;
  *  6. JSX contains hard-coded user-facing English text;
  *  7. a plural lacks a form its language needs (Russian one/few/many/other, French one/many/other…),
  *     or has a form its language never uses;
- *  8. the languages offered in src/lib/i18n.ts and the catalogues in src/locales differ.
+ *  8. the languages offered in src/lib/locales.ts and the catalogues in src/locales differ.
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -25,8 +25,8 @@ import { parse, TYPE } from "@formatjs/icu-messageformat-parser";
 
 const ui = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(ui, "..");
-// The languages offered (src/lib/i18n.ts), English first; each must have a folder of catalogues.
-const offered = [...readFileSync(join(ui, "src/lib/i18n.ts"), "utf8").matchAll(/\{ code: "([A-Za-z-]+)", label: "/g)].map((m) => m[1]);
+// The languages offered (src/lib/locales.ts), English first; each must have a folder of catalogues.
+const offered = [...readFileSync(join(ui, "src/lib/locales.ts"), "utf8").matchAll(/\{ code: "([A-Za-z-]+)", label: "/g)].map((m) => m[1]);
 const folders = readdirSync(join(ui, "src/locales")).filter((name) => statSync(join(ui, "src/locales", name)).isDirectory());
 // Checked: the languages that are both offered and present (a missing folder is reported below).
 const LOCALES = ["en", ...offered.filter((l) => l !== "en" && folders.includes(l))];
@@ -101,9 +101,9 @@ function compatibleKinds(en, other) {
 }
 
 // ---- 8: offered languages and catalogue folders ------------------------------------------
-if (!offered.includes("en")) fail("src/lib/i18n.ts: English is not among the LOCALES");
-for (const lng of offered) if (!folders.includes(lng)) fail(`src/lib/i18n.ts offers ${lng}, but src/locales/${lng} does not exist`);
-for (const name of folders) if (!offered.includes(name)) fail(`src/locales/${name} is not offered in src/lib/i18n.ts`);
+if (!offered.includes("en")) fail("src/lib/locales.ts: English is not among the LOCALES");
+for (const lng of offered) if (!folders.includes(lng)) fail(`src/lib/locales.ts offers ${lng}, but src/locales/${lng} does not exist`);
+for (const name of folders) if (!offered.includes(name)) fail(`src/locales/${name} is not offered in src/lib/locales.ts`);
 
 // ---- 7: plural forms, as CLDR defines them for each language ----------------------------
 function checkPlurals(message, lng, where) {
@@ -359,13 +359,14 @@ for (const s of stagesIn(["ai/assistant.py"])) requireKey("common", `assistant.s
   }
 }
 
-// Error codes: every coded error an engine raises has a translation, error.code.<CODE>, using only
-// the parameters sent with it, and every translation belongs to a code an engine raises. Quantum
-// errors are listed with their English templates in qc/errors.py (tests/unit/compute/test_qc_errors.py
-// checks each is raised with exactly its template's parameters); any other coded error is a literal
-// whose first key is its code ({"code": "X", ...} in compute/mfcompute, { code: "X", ... } in the Lite
-// engine), and is sent with the keys of that literal. Each place a code is raised must send every
-// parameter its English message uses. src/lib/errors.ts shows them.
+// Error codes: every coded error an engine, the desktop shell or the UI itself raises has a translation,
+// error.code.<CODE>, using only the parameters sent with it, and every translation belongs to a code
+// that is raised. Quantum errors are listed with their English templates in qc/errors.py
+// (tests/unit/compute/test_qc_errors.py checks each is raised with exactly its template's parameters);
+// any other coded error is a literal whose first key is its code ({"code": "X", ...} in compute/mfcompute
+// and in the shell's json!({...}) in app-shell/src-tauri/src, { code: "X", ... } anywhere in ui/src: the
+// Lite engine, the RPC client, file dialogs), and is sent with the keys of that literal. Each place a
+// code is raised must send every parameter its English message uses. src/lib/errors.ts shows them.
 {
   // DESKTOP_ONLY is shown with lite.error.<feature>; NO_MOLECULE answers the assistant's model, not a person.
   const UNTRANSLATED = new Set(["DESKTOP_ONLY", "NO_MOLECULE"]);
@@ -430,7 +431,8 @@ for (const s of stagesIn(["ai/assistant.py"])) requireKey("common", `assistant.s
   };
   const scans = [
     [files(join(repo, "compute/mfcompute"), ".py"), /"code": "([A-Z][A-Z0-9_]*)"/g],
-    [files(join(ui, "src/lite"), ".ts"), /\bcode: "([A-Z][A-Z0-9_]*)"/g],
+    [files(join(repo, "app-shell/src-tauri/src"), ".rs"), /"code": "([A-Z][A-Z0-9_]*)"/g],
+    [[...files(join(ui, "src"), ".ts"), ...files(join(ui, "src"), ".tsx")], /\bcode: "([A-Z][A-Z0-9_]*)"/g],
   ];
   for (const [paths, pattern] of scans) {
     for (const path of paths) {

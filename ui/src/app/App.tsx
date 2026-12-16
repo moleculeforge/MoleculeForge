@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Toaster } from "@/design-system/overlays";
 import { Badge, IconButton, Kbd, TooltipProvider, cx } from "@/design-system/primitives";
 import { IS_LITE } from "@/lib/edition";
+import { errorText } from "@/lib/errors";
 import { changeLanguage, LOCALES } from "@/lib/i18n";
 import { composing, shortcutKey } from "@/lib/keys";
 import { useApp, type View } from "@/state/app";
@@ -63,7 +64,7 @@ function SidecarStatus() {
     label = t(`status.${sidecar}`);
   }
   return (
-    <Badge tone={tone} data-testid="engine-status" title={sidecar === "error" && error ? error : label}>
+    <Badge tone={tone} data-testid="engine-status" title={sidecar === "error" && error != null ? errorText(error) : label}>
       <span className={cx("size-1.5 rounded-full", sidecar === "ready" ? "bg-success" : sidecar === "error" ? "bg-danger" : "animate-pulse bg-ink-3")} />
       {/* Phones show the dot; the label stays for screen readers. */}
       <span className="max-md:sr-only">{label}</span>

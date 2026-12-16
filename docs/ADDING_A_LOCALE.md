@@ -27,10 +27,14 @@ English (`en`) is the reference. A language is shipped only when it is complete.
    language's decimal mark ("2,5 Å" in German); a plural may stand where English has a number or a
    plural, since languages count differently. Element names inside sentences arrive in lower case,
    except in German.
-3. Register the language in `ui/src/lib/i18n.ts` by adding `{ code, label, dir }` to `LOCALES`; the
-   label is the language's own name. Only English is bundled: the other catalogues are found by
-   their folder name and downloaded the first time the language is used, so nothing needs
-   importing. If browsers announce the language under other tags (`in` for Indonesian, `zh-CN`
+3. Register the language in `ui/src/lib/locales.ts` by adding `{ code, label, dir }` to `LOCALES`; the
+   label is the language's own name. Then add its entry to `EARLY_TEXT` in
+   `ui/src/lib/early-text.ts`: the three sentences shown before any catalogue can load (the screen
+   shown when MoleculeForge cannot start, and the notice and link shown when the web edition is
+   opened inside another site's page). They are bundled with the first script, and the type check
+   (`tsc`) fails until the new language has them. Only English's catalogues are bundled: the other
+   catalogues are found by their folder name and downloaded the first time the language is used,
+   so nothing needs importing. If browsers announce the language under other tags (`in` for Indonesian, `zh-CN`
    for Simplified Chinese), extend `matchLocale` and its test. Right-to-left languages (ar, he,
    fa, ur) are detected automatically: `applyDirection` sets `<html dir="rtl">`, and every layout
    uses logical CSS properties (`ms-*`, `ps-*`, `start-*`, `text-start`), so the interface mirrors
@@ -57,8 +61,14 @@ English (`en`) is the reference. A language is shipped only when it is complete.
    Error messages are `error.code.<CODE>` in `common.json`. The engines send each error's code and
    parameters beside an English sentence (quantum errors are listed with that sentence in
    `compute/mfcompute/qc/errors.py`); translate the message, not the sentence, and keep its
-   placeholders. Two codes have no message: `DESKTOP_ONLY`, which the web edition shows with
-   `lite.error.*`, and `NO_MOLECULE`, which only the assistant's model reads.
+   placeholders. The gate collects the codes from the compute engine (`"code": "…"` in Python),
+   the desktop shell (`"code": "…"` in Rust: files too large, unreadable or not text, model files,
+   an engine that is not running) and the interface itself (`code: "…"` in TypeScript: time limits,
+   an engine that stopped). An error with no code, or with a code that has no message, is shown as
+   `error.detail`: a lead in the language (`error.engine` for the engine, `error.unexpected` for
+   anything else) followed by the English text in brackets; write the brackets your language uses
+   (full-width in Chinese and Japanese). Two codes have no message: `DESKTOP_ONLY`, which the web
+   edition shows with `lite.error.*`, and `NO_MOLECULE`, which only the assistant's model reads.
 5. Run the unit tests (`pnpm --dir ui test`), then switch to the new language in the app and walk
    through every view. Long words can wrap differently; check the toolbar and the inspector.
 

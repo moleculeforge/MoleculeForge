@@ -226,7 +226,7 @@ export class Library {
     const prebuilt = this.prebuilt.find((r) => r.id === id);
     if (prebuilt) return { ...prebuilt, favorite: this.favourites.has(id) };
     const user = await this.store.get<LibraryRecord>(`mol:${id}`);
-    if (!user) throw new RpcFailure(NOT_FOUND, "Molecule not found", { id });
+    if (!user) throw new RpcFailure(NOT_FOUND, "Molecule not found", { code: "LIBRARY_NOT_FOUND", id });
     return user;
   }
 
@@ -265,8 +265,8 @@ export class Library {
   }
 
   async delete(id: string) {
-    if (this.prebuilt.some((r) => r.id === id)) throw new RpcFailure(CONFLICT, "Prebuilt molecules are read-only", { id });
-    if (!(await this.store.get(`mol:${id}`))) throw new RpcFailure(NOT_FOUND, "Molecule not found", { id });
+    if (this.prebuilt.some((r) => r.id === id)) throw new RpcFailure(CONFLICT, "Prebuilt molecules are read-only", { code: "LIBRARY_READ_ONLY", id });
+    if (!(await this.store.get(`mol:${id}`))) throw new RpcFailure(NOT_FOUND, "Molecule not found", { code: "LIBRARY_NOT_FOUND", id });
     await this.store.delete(`mol:${id}`);
     return { deleted: true, id };
   }
@@ -279,7 +279,7 @@ export class Library {
       return { id, favorite };
     }
     const r = await this.store.get<LibraryRecord>(`mol:${id}`);
-    if (!r) throw new RpcFailure(NOT_FOUND, "Molecule not found", { id });
+    if (!r) throw new RpcFailure(NOT_FOUND, "Molecule not found", { code: "LIBRARY_NOT_FOUND", id });
     await this.store.set(`mol:${id}`, { ...r, favorite });
     return { id, favorite };
   }

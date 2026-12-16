@@ -183,7 +183,7 @@ class LibraryStore:
         with self._lock:
             row = self._conn.execute("SELECT * FROM molecules WHERE id = ?", (mol_id,)).fetchone()
         if row is None:
-            raise RpcError(NOT_FOUND, "Molecule not found", {"id": mol_id})
+            raise RpcError(NOT_FOUND, "Molecule not found", {"code": "LIBRARY_NOT_FOUND", "id": mol_id})
         return {**self._summary(row), "molecule": json.loads(row["molecule"]),
                 "layout2d": json.loads(row["layout2d"]) if row["layout2d"] else None,
                 "wedges": json.loads(row["wedges"]) if row["wedges"] else []}
@@ -229,9 +229,9 @@ class LibraryStore:
         with self._lock, self._conn:
             row = self._conn.execute("SELECT source FROM molecules WHERE id = ?", (mol_id,)).fetchone()
             if row is None:
-                raise RpcError(NOT_FOUND, "Molecule not found", {"id": mol_id})
+                raise RpcError(NOT_FOUND, "Molecule not found", {"code": "LIBRARY_NOT_FOUND", "id": mol_id})
             if row["source"] == "prebuilt":
-                raise RpcError(CONFLICT, "Prebuilt molecules are read-only", {"id": mol_id})
+                raise RpcError(CONFLICT, "Prebuilt molecules are read-only", {"code": "LIBRARY_READ_ONLY", "id": mol_id})
             self._conn.execute("DELETE FROM molecules WHERE id = ?", (mol_id,))
             self._conn.execute("DELETE FROM molecules_fts WHERE id = ?", (mol_id,))
         return {"deleted": True, "id": mol_id}
@@ -240,7 +240,7 @@ class LibraryStore:
         with self._lock, self._conn:
             cur = self._conn.execute("UPDATE molecules SET favorite = ? WHERE id = ?", (int(favorite), mol_id))
             if cur.rowcount == 0:
-                raise RpcError(NOT_FOUND, "Molecule not found", {"id": mol_id})
+                raise RpcError(NOT_FOUND, "Molecule not found", {"code": "LIBRARY_NOT_FOUND", "id": mol_id})
         return {"id": mol_id, "favorite": favorite}
 
     def import_data(self, params: LibraryImportParams, ctx: JobContext) -> dict[str, Any]:

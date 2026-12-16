@@ -37,7 +37,7 @@ export class ErrorBoundary extends Component<Props, { error: Error | null }> {
       <div role="alert" className="grid h-full place-items-center p-8" data-testid={`error-${this.props.area}`}>
         <div className="max-w-md rounded-lg bg-surface-1 p-5 text-center shadow-2 hairline">
           <p className="text-sm font-semibold text-ink">{i18next.t("error.title")}</p>
-          <p className="mt-2 break-words font-mono text-xs leading-5 text-ink-3">{error.message}</p>
+          <p lang="en" className="mt-2 break-words font-mono text-xs leading-5 text-ink-3">{error.message}</p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <button className="rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-on" onClick={this.retry}>
               {i18next.t("error.retry")}

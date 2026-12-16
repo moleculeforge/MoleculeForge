@@ -272,6 +272,19 @@ describe("lite server: library", () => {
     expect((await call("library.delete", { id })).result).toEqual({ deleted: true, id });
     expect((await call("library.delete", { id: "prebuilt-water" })).error?.code).toBeDefined();
   });
+
+  it("names a molecule gone from the library, a built-in one it cannot delete and an unknown element by code", async () => {
+    // Codes the interface shows in the reader's language (ui/src/lib/errors.ts), as the desktop engine sends them.
+    for (const [method, params] of [["library.load", { id: "user-gone" }], ["library.delete", { id: "user-gone" }], ["library.favorite", { id: "user-gone", favorite: true }]] as const) {
+      expect([method, (await call(method, params)).error]).toMatchObject([method, { code: -32005, data: { code: "LIBRARY_NOT_FOUND", id: "user-gone" } }]);
+    }
+    const builtIn = ((await call("library.list", { source: "prebuilt", limit: 1 })).result as { items: { id: string }[] }).items[0]!.id;
+    expect((await call("library.delete", { id: builtIn })).error).toMatchObject({ code: -32006, data: { code: "LIBRARY_READ_ONLY", id: builtIn } });
+    expect((await call("library.load", { id: builtIn })).error).toBeUndefined();
+    for (const params of [{ z: 0 }, { z: 119 }, { symbol: "Xx" }]) {
+      expect([params, (await call("elements.get", params)).error]).toMatchObject([params, { code: -32005, data: { code: "ELEMENT_NOT_FOUND" } }]);
+    }
+  });
 });
 
 describe("lite server: untrusted files (security review F-12, F-13)", () => {

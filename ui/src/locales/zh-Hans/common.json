@@ -29,7 +29,8 @@
       "failed": "无法加载该模型",
       "hint": "可以使用这台计算机上的任何 GGUF 模型。模型越大，回答越好，但所需内存也越多。",
       "menu": "语言模型",
-      "useBundled": "使用内置模型（{model}）"
+      "useBundled": "使用内置模型（{model}）",
+      "fileType": "GGUF 语言模型"
     },
     "offline": "完全在这台计算机上运行，不会向网络发送任何内容。",
     "placeholder": "询问有关此分子的问题…",
@@ -257,15 +258,28 @@
       "AI_START_TIMEOUT": "本地模型未能在规定时间内就绪。",
       "DUPLICATE_BOND": "同一对原子之间重复成键。",
       "ELEMENT_COVERAGE": "GFN 方法仅支持 H 至 Rn 的元素。",
+      "ELEMENT_NOT_FOUND": "不存在具有此原子序数或符号的元素。",
       "EMBED_FAILED": "无法为此结构生成 3D 坐标。",
       "EMPTY_INPUT": "未提供分子或数据。",
       "ENGINE_FAILED": "{program} 计算失败。",
       "ENGINE_NOT_BUNDLED": "此平台上的 MoleculeForge 未包含 {program}。",
+      "ENGINE_NOT_RUNNING": "计算引擎未在运行。请重新启动 MoleculeForge 以继续。",
       "ENGINE_RESTARTED": "计算引擎发生内部错误，已重新启动。请重试。",
+      "ENGINE_START_TIMEOUT": "计算引擎未在 {seconds, number} 秒内启动。",
+      "ENGINE_STOPPED": "计算引擎意外停止。请重新启动 MoleculeForge 以继续。",
+      "EXPORT_TOO_LARGE": "导出内容超过 {limit, number} MB，未保存。",
+      "FILE_NOT_TEXT": "该文件不是 UTF-8 文本文件。",
+      "FILE_TOO_LARGE": "该文件大小为 {size, number} MB，但只能打开不超过 {limit, number} MB 的文件。",
+      "FILE_UNREADABLE": "无法读取该文件：{detail}",
+      "FILE_UNWRITABLE": "无法保存该文件：{detail}",
       "IMPORT_INVALID_MOLECULE": "文件中的第 {position, number} 个分子无效：{detail}",
       "IMPORT_NOT_JSON": "该文件不是有效的 JSON。",
       "IMPORT_NO_MOLECULES": "该文件不含分子列表。",
+      "LIBRARY_NOT_FOUND": "该分子已不在分子库中。",
+      "LIBRARY_READ_ONLY": "内置分子无法删除。",
       "MD_UFF_LIMIT": "使用 UFF 的分子动力学最多支持 {limit, number} 个原子。具有 MMFF94 参数的分子会改用 OpenMM 运行。",
+      "MODEL_NOT_GGUF": "该文件不是 GGUF 格式的语言模型。",
+      "MODEL_UNREADABLE": "无法读取模型文件：{detail}",
       "NO_FF_PARAMS": "力场缺少此结构中部分原子的参数。",
       "PARSE_FAILED": "无法从 {format} 数据中读取分子。",
       "PDBQT_FAILED": "无法为分子对接准备此分子：{reason}",
@@ -312,6 +326,7 @@
       "QC_UNSUPPORTED": "不支持此组合（{reason}）。",
       "QC_WAVEFUNCTION_GONE": "此计算的波函数已不再保存。请重新计算。",
       "RECEPTOR_TOO_LARGE": "受体的原子数超过 {limit, number} 个。",
+      "REQUEST_TIMEOUT": "计算引擎未在 {seconds, number} 秒内响应。",
       "SANITIZE_FAILED": "该结构在化学上无效：{detail}",
       "SELF_BOND": "原子不能与自身成键。",
       "TOO_MANY_RECORDS": "该文件包含超过 {limit, number} 个分子。请将其拆分为较小的文件。",
@@ -319,7 +334,10 @@
       "UNSUPPORTED_FORMAT": "不支持 {format} 格式。"
     },
     "retry": "重试",
-    "title": "应用的这一部分出错了"
+    "title": "应用的这一部分出错了",
+    "engine": "计算引擎报告了错误",
+    "unexpected": "发生了意外错误",
+    "detail": "{message}（{detail}）"
   },
   "history": {
     "addAtom": "添加原子",
@@ -386,7 +404,8 @@
     "openFailed": "无法打开该文件",
     "opened": "已打开 {name}",
     "openedFirstOf": "该文件包含 {count, plural, other {# 个分子}}；已打开第一个。",
-    "unsupported": "不支持的文件类型"
+    "unsupported": "不支持的文件类型",
+    "moleculeFiles": "分子文件"
   },
   "library": {
     "category": {

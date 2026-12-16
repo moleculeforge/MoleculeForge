@@ -38,7 +38,7 @@ def get(z: int | None = None, symbol: str | None = None) -> dict[str, Any]:
         sym = symbol.strip().capitalize()
         if sym in _by_symbol():
             return dict(_by_symbol()[sym])
-    raise RpcError(NOT_FOUND, "Element not found", {"z": z, "symbol": symbol})
+    raise RpcError(NOT_FOUND, "Element not found", {"code": "ELEMENT_NOT_FOUND", "z": z, "symbol": symbol})
 
 
 @lru_cache(maxsize=512)

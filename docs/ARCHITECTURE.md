@@ -36,7 +36,13 @@ runs the chemistry and simulation work.
   `save_file`, `choose_model`) and listen to events. Nothing else is granted (see
   `app-shell/src-tauri/capabilities/main.json`). `choose_model` opens a native dialog for a GGUF
   file; `ai.configure` is then accepted only with that exact path. The page is served from the bundle with a strict
-  Content-Security-Policy whose `connect-src` allows only the Tauri IPC origin.
+  Content-Security-Policy whose `connect-src` allows only the Tauri IPC origin. A command that fails for a
+  reason a person can act on rejects with a code and its parameters (`files::ShellError`, such as
+  `{"code": "FILE_TOO_LARGE", "size": 65, "limit": 64}`: a file too large, unreadable or not text, an
+  export too large or unwritable, a model file unreadable or not GGUF, an engine not running), which
+  the UI translates as it does an engine's error; only internal faults (a poisoned lock, a request the
+  shell refuses) stay English sentences. The dialogs' file-type names come from the UI in the
+  interface language, without control characters and at most 100 characters long (`dialog_label`).
 * **Shell ↔ sidecar.** The shell spawns the sidecar with `MF_RESOURCE_DIR` (bundled engines and data)
   and `MF_DATA_DIR` (per-user state), relays one JSON-RPC request per line to its stdin, and forwards
   every stdout line to the window. Before relaying, `sidecar::validate_request` checks the request is a
@@ -81,11 +87,16 @@ runs the chemistry and simulation work.
   across the process boundary with its `engine` and `category`. Any other error writes its code as
   the first key of its data, in Python and in the web edition's engine alike. The UI shows the
   catalogue's `error.code.<CODE>` with the data's strings and finite numbers as parameters, leaving
-  out names i18next reads as options (`ui/src/lib/errors.ts`). An unknown code, a missing parameter
-  or a message that cannot be formatted shows the English text instead. `check-i18n.mjs` fails if a
-  raised code has no translation, if a translation uses a parameter that some place raising its
-  code does not send, if a parameter name is one the UI leaves out, or if a translation belongs to
-  no code; `tests/unit/compute/test_qc_errors.py` checks each quantum raise against its template.
+  out names i18next reads as options (`ui/src/lib/errors.ts`). The desktop shell's errors and the
+  UI's own (the RPC client's time limits, an engine that stopped) carry codes in the same way. An
+  error without a code, with a code this UI has no message for, or whose message cannot be
+  formatted, is named in the reader's language, `error.engine` for the engine's and
+  `error.unexpected` for anything else, with its own English text after it in brackets
+  (`error.detail`; at most 300 characters), so it can still be looked up. `check-i18n.mjs` collects
+  the raised codes from the compute engine, the desktop shell and the UI, and fails if one has no
+  translation, if a translation uses a parameter that some place raising its code does not send, if
+  a parameter name is one the UI leaves out, or if a translation belongs to no code;
+  `tests/unit/compute/test_qc_errors.py` checks each quantum raise against its template.
 * **UI client.** `ui/src/ipc/client.ts` sends requests, validates every response with zod, supports
   per-call timeouts, and becomes ready either on the sidecar's `ready` notification or on the first
   successful `system.ping`. `ui/src/ipc/api.ts` is the typed method surface.
@@ -216,10 +227,14 @@ data folder.
   system drops a typed comma); `NumberField` keeps its own text, passes on only numbers its limit
   allows, and has the spin button role and arrow-key steps of the field it replaces.
 * Failures are contained. Each view is wrapped in an error boundary, and a separate boot script
-  shows a readable message if the app cannot start, so the window is never blank. The boundaries of
-  the views that show the open molecule, and the app's own, also offer New molecule while one is
-  open: since the molecule is opened again at the next start, one that a view fails to show would
-  otherwise fail it at every start.
+  shows a readable message if the app cannot start, so the window is never blank. That message, and
+  the notice shown when the web edition is opened inside another site's page, come from a small
+  table bundled with the first script (`ui/src/lib/early-text.ts`), since the catalogues may be what
+  failed to load; they are in the saved language, else the browser's (`ui/src/lib/locales.ts`). The
+  error's own English text, on that screen and in an error boundary, is marked `lang="en"`. The
+  boundaries of the views that show the open molecule, and the app's own, also offer New molecule
+  while one is open: since the molecule is opened again at the next start, one that a view fails to
+  show would otherwise fail it at every start.
 
 ## Build pipeline
 

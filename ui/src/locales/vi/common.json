@@ -29,7 +29,8 @@
       "failed": "Không tải được mô hình này",
       "hint": "Có thể dùng bất kỳ mô hình GGUF nào trên máy tính này. Mô hình lớn hơn trả lời tốt hơn nhưng cần nhiều bộ nhớ hơn.",
       "menu": "Mô hình ngôn ngữ",
-      "useBundled": "Dùng mô hình đi kèm ({model})"
+      "useBundled": "Dùng mô hình đi kèm ({model})",
+      "fileType": "Mô hình ngôn ngữ GGUF"
     },
     "offline": "Chạy hoàn toàn trên máy tính này. Không có dữ liệu nào được gửi lên mạng.",
     "placeholder": "Hỏi về phân tử này…",
@@ -257,15 +258,28 @@
       "AI_START_TIMEOUT": "Mô hình cục bộ chưa sẵn sàng trong thời gian cho phép.",
       "DUPLICATE_BOND": "Cùng hai nguyên tử được liên kết hai lần.",
       "ELEMENT_COVERAGE": "Các phương pháp GFN chỉ hỗ trợ các nguyên tố từ H đến Rn.",
+      "ELEMENT_NOT_FOUND": "Không có nguyên tố nào có số hiệu nguyên tử hoặc ký hiệu này.",
       "EMBED_FAILED": "Không tạo được tọa độ 3D cho cấu trúc này.",
       "EMPTY_INPUT": "Chưa có phân tử hay dữ liệu nào được đưa vào.",
       "ENGINE_FAILED": "Phép tính bằng {program} thất bại.",
       "ENGINE_NOT_BUNDLED": "MoleculeForge trên nền tảng này không kèm theo {program}.",
+      "ENGINE_NOT_RUNNING": "Bộ tính toán không chạy. Hãy khởi động lại MoleculeForge để tiếp tục.",
       "ENGINE_RESTARTED": "Bộ tính toán gặp lỗi nội bộ và đã khởi động lại. Hãy thử lại.",
+      "ENGINE_START_TIMEOUT": "Bộ tính toán không khởi động được trong vòng {seconds, number} giây.",
+      "ENGINE_STOPPED": "Bộ tính toán đã dừng đột ngột. Hãy khởi động lại MoleculeForge để tiếp tục.",
+      "EXPORT_TOO_LARGE": "Dữ liệu xuất lớn hơn {limit, number} MB nên không được lưu.",
+      "FILE_NOT_TEXT": "Tệp này không phải là tệp văn bản UTF-8.",
+      "FILE_TOO_LARGE": "Tệp có dung lượng {size, number} MB; chỉ mở được tệp có dung lượng tối đa {limit, number} MB.",
+      "FILE_UNREADABLE": "Không đọc được tệp: {detail}",
+      "FILE_UNWRITABLE": "Không lưu được tệp: {detail}",
       "IMPORT_INVALID_MOLECULE": "Phân tử thứ {position, number} trong tệp không hợp lệ: {detail}",
       "IMPORT_NOT_JSON": "Tệp không phải là JSON hợp lệ.",
       "IMPORT_NO_MOLECULES": "Tệp không chứa danh sách phân tử.",
+      "LIBRARY_NOT_FOUND": "Phân tử này không còn trong thư viện.",
+      "LIBRARY_READ_ONLY": "Không thể xóa các phân tử có sẵn.",
       "MD_UFF_LIMIT": "Động lực học với UFF chỉ áp dụng cho tối đa {limit, number} nguyên tử. Các phân tử có tham số MMFF94 sẽ được chạy bằng OpenMM.",
+      "MODEL_NOT_GGUF": "Tệp này không phải là mô hình ngôn ngữ định dạng GGUF.",
+      "MODEL_UNREADABLE": "Không đọc được tệp mô hình: {detail}",
       "NO_FF_PARAMS": "Trường lực không có tham số cho một số nguyên tử trong cấu trúc này.",
       "PARSE_FAILED": "Không đọc được phân tử nào từ dữ liệu {format}.",
       "PDBQT_FAILED": "Không chuẩn bị được phân tử này để docking: {reason}",
@@ -312,6 +326,7 @@
       "QC_UNSUPPORTED": "Không hỗ trợ tổ hợp này ({reason}).",
       "QC_WAVEFUNCTION_GONE": "Hàm sóng của phép tính này không còn được lưu. Hãy chạy lại.",
       "RECEPTOR_TOO_LARGE": "Thụ thể có hơn {limit, number} nguyên tử.",
+      "REQUEST_TIMEOUT": "Bộ tính toán không phản hồi trong vòng {seconds, number} giây.",
       "SANITIZE_FAILED": "Cấu trúc không hợp lệ về mặt hóa học: {detail}",
       "SELF_BOND": "Một nguyên tử không thể liên kết với chính nó.",
       "TOO_MANY_RECORDS": "Tệp có hơn {limit, number} phân tử. Hãy chia thành các tệp nhỏ hơn.",
@@ -319,7 +334,10 @@
       "UNSUPPORTED_FORMAT": "Không hỗ trợ định dạng {format}."
     },
     "retry": "Thử lại",
-    "title": "Đã xảy ra lỗi ở phần này của ứng dụng"
+    "title": "Đã xảy ra lỗi ở phần này của ứng dụng",
+    "engine": "Bộ tính toán đã báo lỗi",
+    "unexpected": "Đã xảy ra lỗi không mong muốn",
+    "detail": "{message} ({detail})"
   },
   "history": {
     "addAtom": "Thêm nguyên tử",
@@ -386,7 +404,8 @@
     "openFailed": "Không mở được tệp",
     "opened": "Đã mở {name}",
     "openedFirstOf": "Tệp chứa {count, plural, other {# phân tử}}; phân tử đầu tiên đã được mở.",
-    "unsupported": "Loại tệp không được hỗ trợ"
+    "unsupported": "Loại tệp không được hỗ trợ",
+    "moleculeFiles": "Tệp phân tử"
   },
   "library": {
     "category": {

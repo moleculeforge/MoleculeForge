@@ -7,6 +7,7 @@ mid-write) made every library request fail, and damage it did not report could l
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -36,6 +37,12 @@ def data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
     paths.user_dir.cache_clear()
     yield tmp_path
     paths.user_dir.cache_clear()
+
+
+def _connect(target: Path | str, **kwargs: Any) -> contextlib.closing[sqlite3.Connection]:
+    """A connection closed when its block ends: a sqlite3 connection's own block only ends a transaction, and
+    Windows cannot rename a file that is still open (the damaged library is set aside by renaming it)."""
+    return contextlib.closing(sqlite3.connect(target, **kwargs))
 
 
 def _sqlite_error(cls: type[sqlite3.Error], message: str, code: int) -> sqlite3.Error:
@@ -76,7 +83,7 @@ def test_a_cache_held_by_another_copy_is_waited_for_then_passed_by_never_removed
 
 def test_a_damaged_cache_entry_is_a_miss(data_dir: Path) -> None:
     properties._keep("k", {"a": 1})
-    with sqlite3.connect(data_dir / "results-cache.sqlite") as conn:
+    with _connect(data_dir / "results-cache.sqlite") as conn, conn:
         conn.execute("UPDATE results SET payload = '{\"trunc' WHERE key = 'k'")
         conn.execute("INSERT INTO results VALUES ('list', 0, '[1, 2]')")
     assert properties._cached("k") is None
@@ -133,7 +140,7 @@ def test_a_library_file_that_is_not_a_database_is_set_aside_and_a_new_one_starte
 def test_saved_molecules_and_favourites_are_read_back_from_a_damaged_index(data_dir: Path) -> None:
     db = data_dir / "library.sqlite"
     favourite = _library_with_saved(db, SAVED)
-    with sqlite3.connect(db) as conn:
+    with _connect(db) as conn, conn:
         # edited since: the first saved is now the most recent, unlike the order the rows were written in
         conn.execute("UPDATE molecules SET updated = 2000000000 - rowid WHERE source = 'user'")
         root = conn.execute("SELECT rootpage FROM sqlite_master WHERE name = 'idx_molecules_category'").fetchone()[0]
@@ -142,7 +149,7 @@ def test_saved_molecules_and_favourites_are_read_back_from_a_damaged_index(data_
     db.write_bytes(bytes(data))
     with pytest.raises(library.LibraryDamaged):  # SQLite's own check finds it, before anything is written to it
         LibraryStore(db, BUNDLE, check=True)
-    with sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True) as conn:
+    with _connect(f"{db.as_uri()}?mode=ro", uri=True) as conn:
         drawings = dict(conn.execute("SELECT name, layout2d FROM molecules WHERE source = 'user'").fetchall())
         recent = [r[0] for r in conn.execute("SELECT name FROM molecules WHERE source = 'user' ORDER BY updated DESC")]
     store = open_store(db, BUNDLE)
@@ -160,7 +167,7 @@ def test_saved_molecules_and_favourites_are_read_back_from_a_damaged_index(data_
 def test_saved_molecules_on_undamaged_pages_survive_damage_to_the_table(data_dir: Path) -> None:
     db = data_dir / "library.sqlite"
     _library_with_saved(db, SAVED)
-    with sqlite3.connect(db) as conn:
+    with _connect(db) as conn:
         try:
             pages = conn.execute("SELECT pageno FROM dbstat WHERE name = 'molecules' AND pagetype = 'leaf' ORDER BY pageno").fetchall()
         except sqlite3.OperationalError:
@@ -218,8 +225,8 @@ def test_a_damaged_library_another_copy_holds_open_is_reported_and_left_alone(da
 
 
 def test_damage_found_during_a_request_is_named_and_the_next_request_recovers(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(library, "_STORE", None)  # this test's own store, and none left behind for others
     store = library.STORE()
-    monkeypatch.setattr(library, "_STORE", store)
     malformed = _sqlite_error(sqlite3.DatabaseError, "database disk image is malformed", 11)
 
     class Failing:
@@ -236,6 +243,7 @@ def test_damage_found_during_a_request_is_named_and_the_next_request_recovers(da
     fresh = library.STORE()
     assert fresh is not store and not fresh.damaged
     assert fresh.list(LibraryListParams(limit=1))["total"] > 100
+    fresh.close()
 
 
 def test_only_unreadable_files_count_as_damage() -> None:
@@ -287,3 +295,4 @@ def test_two_copies_of_the_app_save_to_one_library_at_once(data_dir: Path) -> No
     for store in (first, second):
         names = {i["name"] for i in store.list(LibraryListParams(source="user"))["items"]}
         assert names == {f"chain {n}" for n in range(1, 31)}
+        store.close()

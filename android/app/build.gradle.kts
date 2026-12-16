@@ -56,6 +56,11 @@ android {
         // Android 16 (API 36) is the target Google Play requires; Android 17's behaviour changes are
         // adopted once the app has been tested against them.
         disable += "OldTargetApi"
+        // A new Gradle, plugin or library release is taken up after a week, as pnpm and Dependabot wait
+        // (security review F-22), not on the day lint first sees it: as errors, these two checks failed
+        // unchanged code two hours after Gradle 9.9.4 came out, and would have stopped a release the
+        // same way. Lint still lists newer versions, as information.
+        informational += setOf("AndroidGradlePluginVersion", "GradleDependency")
         warningsAsErrors = true
         abortOnError = true
     }

@@ -19,7 +19,7 @@ import { ATOMIC_WEIGHTS, ISOTOPE_MASSES } from "./tables.generated";
 type PV = { value: unknown; unit: string; method: string; uncertainty?: number };
 const pv = (value: unknown, unit: string, method: string): PV => ({ value, unit, method });
 
-export const LITE_VERSION = "1.0.0-lite";
+export const LITE_VERSION = "1.0.1-lite";
 
 /** Warnings with codes, as compute/mfcompute/sim/notes.py writes them (the UI localises the codes). */
 const TEXT: Record<string, string> = {

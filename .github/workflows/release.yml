@@ -21,8 +21,9 @@ concurrency:
 jobs:
   guard:
     # Security review F-27: a tag is released only if it is vX.Y.Z, points to a commit on main, is
-    # newer than every published release, and has not been published (published files are never
-    # replaced). Every job that uploads checks again that the release is still a draft.
+    # newer than every published release, has not been published (published files are never
+    # replaced) and is the version the code states. Every job that uploads checks again that the
+    # release is still a draft.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -92,6 +93,11 @@ jobs:
       VULKAN_SHA256_LINUX: 616a25a9d8b33336e83957f97ca273b8e95461649723354300d02c26ae52a1f6
       VULKAN_VERSION_WINDOWS: 1.4.357.0
       VULKAN_SHA256_WINDOWS: 81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d
+      # The sidecar is frozen with uv's managed CPython (a python-build-standalone build), never with a
+      # Python the runner image carries: the macOS and Windows images have python.org's 3.12.10, the last
+      # 3.12 with installers, which lacks the security fixes of 3.12.11 and later. setup-uv pins the
+      # version and uv, which maps it to one build.
+      UV_PYTHON_PREFERENCE: only-managed
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -115,7 +121,8 @@ jobs:
         with: { node-version: 22 }
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          python-version: "3.12"
+          version: "0.13.13"
+          python-version: "3.12.16"
           enable-cache: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         with: { toolchain: stable }
@@ -184,6 +191,12 @@ jobs:
         with:
           path: engines/${{ matrix.platform }}/llama
           key: llama-${{ matrix.platform }}-${{ hashFiles('scripts/engines.lock.json', 'scripts/fetch_engines.py') }}
+
+      # On Windows, leave out the engine files that are never loaded (runtime copies, dependencies'
+      # tools) before the tests run, so that the tests exercise what ships (BUILD_LOG.md, *Installer
+      # timing*).
+      - name: Leave out engine files that are never loaded (Windows)
+        run: uv run --no-project python scripts/slim_engines.py --platform "$MF_PLATFORM"
 
       - name: Frozen compute sidecar
         run: cd compute && uv sync --locked --all-groups && uv run pyinstaller packaging/moleculeforge-compute.spec --noconfirm

@@ -781,6 +781,7 @@
     "freqNotConverged": "La optimización no convergió, así que no se calcularon las frecuencias.",
     "imaginaryFrequencies": "{count, plural, one {# frecuencia imaginaria: esta estructura no es un mínimo.} many {# de frecuencias imaginarias: esta estructura no es un mínimo.} other {# frecuencias imaginarias: esta estructura no es un mínimo.}}",
     "importNotConverged": "La optimización de este archivo no convergió.",
+    "scfUnstable": "La solución SCF en la estructura inicial era inestable. El cálculo continuó desde una solución estable del mismo tipo, {lowered, number, ::.000000} hartree más baja (equivale a Stable=(Opt,Int) de Gaussian).",
     "nmrReferenceFailed": "El SCF de la referencia de RMN {compound} no convergió, así que se omiten los desplazamientos relativos a ella; los apantallamientos sí se muestran.",
     "notStationary": "Esta geometría no es un punto estacionario (fuerza máxima: {force, number, ::.00000} hartree/bohr; el umbral de Gaussian es {limit, number, ::.00000}), así que las frecuencias y la termoquímica son aproximadas. Optimízala primero.",
     "optNotConverged": "La optimización no convergió en {steps, plural, one {# paso} many {# de pasos} other {# pasos}}; se muestra la última geometría.",

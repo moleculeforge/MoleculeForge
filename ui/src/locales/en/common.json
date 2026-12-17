@@ -781,6 +781,7 @@
     "freqNotConverged": "The optimisation did not converge, so frequencies were not computed.",
     "imaginaryFrequencies": "{count, plural, one {# imaginary frequency: this structure is not a minimum.} other {# imaginary frequencies: this structure is not a minimum.}}",
     "importNotConverged": "The optimisation in this file did not converge.",
+    "scfUnstable": "The SCF solution at the starting structure was unstable. The calculation continued from a lower, stable solution of the same kind, {lowered, number, ::.000000} hartree lower (Gaussian's Stable=(Opt,Int)).",
     "nmrReferenceFailed": "The SCF of the NMR reference {compound} did not converge, so shifts relative to it are left out; shieldings are still given.",
     "notStationary": "This geometry is not a stationary point (largest force {force, number, ::.00000} hartree/bohr; Gaussian's limit is {limit, number, ::.00000}), so the frequencies and thermochemistry are approximate. Optimise it first.",
     "optNotConverged": "The optimisation did not converge in {steps, plural, one {# step} other {# steps}}; the last geometry is reported.",

@@ -209,6 +209,13 @@ entry for its version (`scripts/release_assets.py`).
   Gaussian's (`stoichiometry=Generic`) and SMD descriptors each taken from the next column of the
   solvent table, so the hydrogen-bond acidity was a refractive index and the aromaticity the dielectric
   constant. The workspace's own calculations were right.
+* The wavefunction stability check, on by default, was skipped in optimisations, transition-state
+  searches, scans and reaction paths: they ran on whatever solution the SCF found first, even an
+  unstable one (an optimisation of stretched H₂ with an unrestricted reference stayed on a solution
+  0.14 hartree too high). The starting structure is now tested before every job, the job continues
+  from the stable solution, and the results say when an instability was followed and by how much. A
+  Gaussian input written with the check on tests stability first too (`Stable=(Opt,Int)`, then the job
+  with `Guess=Read`).
 
 ### Known limits
 

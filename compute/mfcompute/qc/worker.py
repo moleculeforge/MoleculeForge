@@ -151,7 +151,8 @@ class Job:
             _apply_field(mf, field)
             if self.raman:  # second differences of gradients divide by F² = 1e-6: converge tighter
                 mf.conv_tol, mf.conv_tol_grad = 1e-12, 1e-8
-        mf = run_scf(mf, self.dm, stable=stable, log=self.rep.log)
+        mf = run_scf(mf, self.dm, stable=stable, log=self.rep.log,
+                     on_unstable=lambda fell: self.notes.add("scfUnstable", lowered=round(fell, 6)))
         if grids is not None:
             self._grids = (np.array(coords_bohr, dtype=float), mf.grids)
         if not mf.converged:
@@ -196,6 +197,13 @@ class Job:
         self.rep.log(f"{self.s.label()}: {mol.natm} atoms, {mol.nao} basis functions, {mol.nelectron} electrons")
         coords = self.coords
         weights = self._weights()
+        if self.s.stable:
+            # As Gaussian's Stable=(Opt,Int) run before the job: the SCF at the starting structure is tested for
+            # a lower solution of the same kind and follows it, and every later SCF starts from that density, so
+            # an optimisation, scan or reaction path runs on the stable solution too. Before audit loop 54 only a
+            # single point was tested, after the fact, and an optimisation never.
+            self.rep.progress(0, "scf")
+            self.evaluate(coords, gradient=False, stable=True)
         if self.kind in ("opt", "ts"):
             self.rep.stage(0, weights[0])
             coords = self._optimise(out)
@@ -213,7 +221,7 @@ class Job:
         if self.last is not None and np.allclose(self.last[0], coords, atol=1e-10, rtol=0):
             _, mf, energies, _ = self.last
         else:
-            mf, energies, _ = self.evaluate(coords, gradient=False, stable=self.s.stable)
+            mf, energies, _ = self.evaluate(coords, gradient=False)
         self.timings["energy"] = time.perf_counter() - tick
         out.update(self._summary(mf, energies, coords))
         self.rep.progress(1, "scfDone")

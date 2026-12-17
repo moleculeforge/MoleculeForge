@@ -781,6 +781,7 @@
     "freqNotConverged": "优化未收敛，因此未计算振动频率。",
     "imaginaryFrequencies": "{count, plural, other {有 # 个虚频：此结构不是能量极小点。}}",
     "importNotConverged": "此文件中的优化未收敛。",
+    "scfUnstable": "起始结构处的 SCF 解不稳定。计算从能量更低的同类稳定解继续，低 {lowered, number, ::.000000} hartree（相当于 Gaussian 的 Stable=(Opt,Int)）。",
     "nmrReferenceFailed": "NMR 参比化合物 {compound} 的 SCF 未收敛，因此不给出相对于它的化学位移；屏蔽常数仍会给出。",
     "notStationary": "此几何结构不是驻点（最大力为 {force, number, ::.00000} hartree/bohr，Gaussian 的阈值为 {limit, number, ::.00000}），因此振动频率和热化学数据只是近似值。请先进行优化。",
     "optNotConverged": "优化在 {steps, plural, other {# 步}}内未收敛；报告的是最后一步的几何结构。",

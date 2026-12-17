@@ -781,6 +781,7 @@
     "freqNotConverged": "구조 최적화가 수렴하지 않아 진동수를 계산하지 않았습니다.",
     "imaginaryFrequencies": "{count, plural, other {허수 진동수가 #개 있습니다. 이 구조는 에너지 극소점이 아닙니다.}}",
     "importNotConverged": "이 파일의 구조 최적화는 수렴하지 않았습니다.",
+    "scfUnstable": "시작 구조에서 SCF 해가 불안정했습니다. 계산은 같은 종류의 더 낮은 안정한 해({lowered, number, ::.000000} hartree 낮음)에서 이어졌습니다(Gaussian의 Stable=(Opt,Int)에 해당).",
     "nmrReferenceFailed": "NMR 기준 화합물 {compound}의 SCF가 수렴하지 않아 이를 기준으로 한 화학적 이동은 제외했습니다. 차폐 상수는 그대로 표시합니다.",
     "notStationary": "이 기하 구조는 정류점이 아닙니다(최대 힘 {force, number, ::.00000} hartree/bohr, Gaussian 기준값 {limit, number, ::.00000}). 따라서 진동수와 열화학 값은 근삿값입니다. 먼저 구조를 최적화하세요.",
     "optNotConverged": "구조 최적화가 {steps, plural, other {#단계}} 안에 수렴하지 않았습니다. 마지막 기하 구조를 표시합니다.",

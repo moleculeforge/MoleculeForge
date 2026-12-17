@@ -781,6 +781,7 @@
     "freqNotConverged": "Quá trình tối ưu hóa chưa hội tụ nên không tính tần số dao động.",
     "imaginaryFrequencies": "{count, plural, other {# tần số ảo: cấu trúc này không phải là cực tiểu.}}",
     "importNotConverged": "Quá trình tối ưu hóa trong tệp này chưa hội tụ.",
+    "scfUnstable": "Nghiệm SCF tại cấu trúc ban đầu không ổn định. Phép tính được tiếp tục từ một nghiệm ổn định cùng loại, thấp hơn {lowered, number, ::.000000} hartree (tương đương Stable=(Opt,Int) của Gaussian).",
     "nmrReferenceFailed": "SCF của hợp chất chuẩn NMR {compound} chưa hội tụ nên không đưa ra độ dịch chuyển so với chất này; độ chắn vẫn được đưa ra.",
     "notStationary": "Cấu hình hình học này không phải là điểm dừng (lực lớn nhất {force, number, ::.00000} hartree/bohr, ngưỡng của Gaussian là {limit, number, ::.00000}), nên tần số dao động và các đại lượng nhiệt hóa học chỉ là gần đúng. Hãy tối ưu hóa trước.",
     "optNotConverged": "Quá trình tối ưu hóa chưa hội tụ sau {steps, plural, other {# bước}}; kết quả là cấu hình hình học ở bước cuối cùng.",

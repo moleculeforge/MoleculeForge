@@ -180,9 +180,11 @@ def make_scf(mol: Any, s: Settings) -> Any:
     return mf
 
 
-def run_scf(mf: Any, dm0: Any = None, *, stable: bool = False, log: Any = None) -> Any:
+def run_scf(mf: Any, dm0: Any = None, *, stable: bool = False, log: Any = None, on_unstable: Any = None) -> Any:
     """Converge the SCF, trying harder when DIIS stalls, then (optionally) make sure the solution is a
-    minimum rather than a saddle point of the energy (Gaussian's Stable=Opt)."""
+    minimum rather than a saddle point of the energy among solutions of the same kind: RHF among RHF, UHF
+    among UHF (Gaussian's Stable=(Opt,Int)). ``on_unstable`` is told how far the energy fell (hartree) when an
+    instability was followed."""
     mf.kernel(dm0=dm0)
     if not mf.converged:
         if log:
@@ -199,6 +201,7 @@ def run_scf(mf: Any, dm0: Any = None, *, stable: bool = False, log: Any = None) 
             mf.mo_coeff, mf.mo_energy, mf.mo_occ = newton.mo_coeff, newton.mo_energy, newton.mo_occ
             mf.e_tot, mf.converged = newton.e_tot, newton.converged
     if stable and mf.converged:
+        start, followed = float(mf.e_tot), False
         for _ in range(3):
             try:
                 mo, _, is_stable, _ = mf.stability(return_status=True)
@@ -209,6 +212,9 @@ def run_scf(mf: Any, dm0: Any = None, *, stable: bool = False, log: Any = None) 
             if log:
                 log("SCF solution was unstable; following the instability to a lower solution")
             mf.kernel(dm0=mf.make_rdm1(mo, mf.mo_occ))
+            followed = True
+        if followed and on_unstable is not None:
+            on_unstable(start - float(mf.e_tot))
     return mf
 
 

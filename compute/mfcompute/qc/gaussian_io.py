@@ -78,9 +78,49 @@ def _population(task: dict[str, Any]) -> list[str]:
     return [name for key, name in _POPULATION.items() if key in asked]
 
 
-def route(s: Settings, task: dict[str, Any]) -> str:
+def scf_keyword(s: Settings) -> str:
+    """The SCF the method stands on, as a stability step names it (Gaussian's Stable is for HF and DFT): Hartree–Fock
+    for a correlated method, else the method itself, without the options of a correlation part."""
+    keyword = "HF" if s.method.family == "wavefunction" else s.method.keyword
+    if s.reference == "restricted-open":
+        return "RO" + keyword
+    if s.unrestricted and not s.open_shell:
+        return "U" + keyword  # Gaussian uses U automatically for open shells
+    return keyword
+
+
+def _scrf(s: Settings) -> str | None:
+    if s.solvent_model == "none":
+        return None
+    solvent = catalog.solvent(s.solvent)
+    model = {"pcm": "PCM", "cpcm": "CPCM", "smd": "SMD"}[s.solvent_model]
+    return f"SCRF=({model},Solvent={solvent.gaussian or 'Generic,Read'})"
+
+
+def _tail(s: Settings) -> list[str]:
+    """What every step's route states about the SCF itself: solvent, grid, convergence and basis functions."""
+    scrf = _scrf(s)
+    return [*([scrf] if scrf else []), _GRID[s.grid], _SCF[s.scf], "6D 10F" if s.basis.cartesian else "5D 7F"]
+
+
+def stability_step(s: Settings) -> bool:
+    """Whether the input starts with a stability step: the workspace tests the SCF at the starting structure
+    (worker.Job.run) unless asked not to; Gaussian has no stability analysis for restricted open-shell
+    wavefunctions (its options are for restricted and unrestricted ones), so none is written for them."""
+    return s.stable and s.reference != "restricted-open"
+
+
+def stability_route(s: Settings) -> str:
+    """The stability step, as the workspace's test: a lower solution of the same kind (Int: RHF among RHF, UHF among
+    UHF) is sought and followed (Opt)."""
+    return " ".join([f"#P {scf_keyword(s)}/{gaussian_basis_keyword(s.basis)}", "Stable=(Opt,Int)", *_tail(s)])
+
+
+def route(s: Settings, task: dict[str, Any], *, guess_read: bool = False) -> str:
     keyword = method_keyword(s)
     parts = [f"#P {keyword}/{gaussian_basis_keyword(s.basis)}"]
+    if guess_read:
+        parts.append("Guess=Read")  # the stable orbitals of the step before
     kind = task.get("type", "energy")
     # A scan or reaction path computes the energy along it and nothing else (the worker skips properties), so its
     # input asks Gaussian for nothing else either: IRC with Freq is no job Gaussian runs.
@@ -130,12 +170,7 @@ def route(s: Settings, task: dict[str, Any]) -> str:
         parts.append("EmpiricalDispersion=GD3")
     elif s.dispersion == "gd3bj":
         parts.append("EmpiricalDispersion=GD3BJ")
-    if s.solvent_model != "none":
-        solvent = catalog.solvent(s.solvent)
-        model = {"pcm": "PCM", "cpcm": "CPCM", "smd": "SMD"}[s.solvent_model]
-        name = solvent.gaussian or "Generic,Read"
-        parts.append(f"SCRF=({model},Solvent={name})")
-    parts += [_GRID[s.grid], _SCF[s.scf], "6D 10F" if s.basis.cartesian else "5D 7F"]
+    parts += _tail(s)
     return " ".join(parts)
 
 
@@ -179,11 +214,18 @@ def write_input(symbols: list[str], coords_angstrom: list[list[float]], s: Setti
                 title: str = "", processors: int | None = None, memory_mb: int | None = None,
                 checkpoint: str | None = None, isotopes: list[int | None] | None = None) -> str:
     """A Gaussian 16 input for this calculation. An atom labelled with an isotope is written as ``H(Iso=2)``,
-    so Gaussian weights it with that isotope's mass, as the Quantum workspace does. Each population analysis after
-    the first is a further job step (--Link1--) on the first step's density, as Gaussian advises."""
+    so Gaussian weights it with that isotope's mass, as the Quantum workspace does. When the workspace tests the
+    SCF's stability (the default), the input does too: a first step finds the stable solution at the starting
+    structure (Stable=(Opt,Int)) and the job starts from its orbitals (Guess=Read). Each population analysis after
+    the first is a further job step (--Link1--) on the job's density, as Gaussian advises."""
     pops = _population(task)
-    if len(pops) > 1 and not checkpoint:
-        checkpoint = _checkpoint_name(title)  # the steps share the first step's density through it
+    stable = stability_step(s)
+    if (stable or len(pops) > 1) and not checkpoint:
+        checkpoint = _checkpoint_name(title)  # the steps hand orbitals and densities on through it
+    if gaussian_basis_keyword(s.basis) == "Gen":
+        heavy = sorted({sym for sym in symbols if _z(sym) >= 37})
+        if heavy:
+            raise QcError("QC_EXPORT_ECP", basis=s.basis.keyword, elements=", ".join(heavy))
 
     def link0(out: io.StringIO) -> None:
         if checkpoint:
@@ -193,26 +235,30 @@ def write_input(symbols: list[str], coords_angstrom: list[list[float]], s: Setti
         if memory_mb:
             out.write(f"%mem={int(memory_mb)}MB\n")
 
+    def step(out: io.StringIO, route_line: str, modredundant: str) -> None:
+        """One job step with its molecule and the sections after it, in Gaussian's order (ModRedundant, Gen,
+        SCRF=Read)."""
+        link0(out)
+        out.write(route_line + "\n\n")
+        out.write(f"{title_line(title)}\n\n")
+        out.write(f"{s.charge} {s.multiplicity}\n")
+        for i, (sym, (x, y, z)) in enumerate(zip(symbols, coords_angstrom, strict=True)):
+            iso = isotopes[i] if isotopes else None
+            label = f"{sym}(Iso={int(iso)})" if iso else sym
+            out.write(f" {label:<2} {x:16.8f} {y:16.8f} {z:16.8f}\n")
+        out.write("\n")
+        if modredundant:
+            out.write(modredundant + "\n")
+        if gaussian_basis_keyword(s.basis) == "Gen":
+            out.write(_gen_basis(symbols, s.basis) + "\n")
+        if s.solvent_model != "none" and not catalog.solvent(s.solvent).gaussian:
+            out.write(_generic_solvent(catalog.solvent(s.solvent), s.solvent_model) + "\n")
+
     out = io.StringIO()
-    link0(out)
-    out.write(route(s, task) + "\n\n")
-    out.write(f"{title_line(title)}\n\n")
-    out.write(f"{s.charge} {s.multiplicity}\n")
-    for i, (sym, (x, y, z)) in enumerate(zip(symbols, coords_angstrom, strict=True)):
-        iso = isotopes[i] if isotopes else None
-        label = f"{sym}(Iso={int(iso)})" if iso else sym
-        out.write(f" {label:<2} {x:16.8f} {y:16.8f} {z:16.8f}\n")
-    out.write("\n")
-    modredundant = _modredundant(task)
-    if modredundant:
-        out.write(modredundant + "\n")
-    if gaussian_basis_keyword(s.basis) == "Gen":
-        heavy = sorted({sym for sym in symbols if _z(sym) >= 37})
-        if heavy:
-            raise QcError("QC_EXPORT_ECP", basis=s.basis.keyword, elements=", ".join(heavy))
-        out.write(_gen_basis(symbols, s.basis) + "\n")
-    if s.solvent_model != "none" and not catalog.solvent(s.solvent).gaussian:
-        out.write(_generic_solvent(catalog.solvent(s.solvent), s.solvent_model) + "\n")
+    if stable:
+        step(out, stability_route(s), "")
+        out.write("--Link1--\n")
+    step(out, route(s, task, guess_read=stable), _modredundant(task))
     for scheme in pops[1:]:
         out.write("--Link1--\n")
         link0(out)

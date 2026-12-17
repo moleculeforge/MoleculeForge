@@ -111,7 +111,7 @@ def test_gaussian_input_title_is_plain_text() -> None:
     from mfcompute.qc import gaussian_io
     from mfcompute.qc.scf import Settings
 
-    settings = Settings.from_payload({"method": "HF", "basis": "STO-3G"})
+    settings = Settings.from_payload({"method": "HF", "basis": "STO-3G", "stable": False})  # one job step
     water = [[0.0, 0.0, 0.1173], [0.0, 0.7572, -0.4692], [0.0, -0.7572, -0.4692]]
     text = gaussian_io.write_input(["O", "H", "H"], water, settings, {"type": "energy"},
                                    title="@/etc/passwd\n#P MP2 ! --Link1--")

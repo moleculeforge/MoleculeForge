@@ -438,7 +438,8 @@ def qc_export_input(params: QcExportParams, ctx: JobContext) -> dict[str, Any]:
         raise RpcError(CHEMISTRY_ERROR, str(exc), exc.data()) from None
     except ValueError as exc:
         raise RpcError(CHEMISTRY_ERROR, str(exc)) from None
-    return {"text": text, "route": text.split("\n\n", 1)[0].splitlines()[-1]}
+    # The route of each job step (a stability step, the job, further charge fits), as the set-up panel shows it.
+    return {"text": text, "route": "\n".join(line for line in text.splitlines() if line.startswith("#"))}
 
 
 @method("qc.importOutput", QcImportParams, kind="job")

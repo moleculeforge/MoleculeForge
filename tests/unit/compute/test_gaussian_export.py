@@ -30,7 +30,8 @@ def _route(settings: dict[str, Any], task: dict[str, Any]) -> list[str]:
 
 def _text(settings: dict[str, Any], task: dict[str, Any], symbols: list[str] | None = None,
           coords: list[list[float]] | None = None, **kwargs: Any) -> str:
-    return gaussian_io.write_input(symbols or ["O", "H", "H"], coords or WATER, Settings.from_payload(settings),
+    """The input, without the stability step unless the settings ask for it (tested on its own below)."""
+    return gaussian_io.write_input(symbols or ["O", "H", "H"], coords or WATER, Settings.from_payload({"stable": False, **settings}),
                                    {"population": [], **task}, **kwargs)
 
 
@@ -218,3 +219,57 @@ def test_the_written_structure_and_scan_line_agree() -> None:
     atoms = np.array([[float(v) for v in line.split()[1:]] for line in text.split("\n\n")[2].splitlines()[1:]])
     assert math.dist(atoms[0], atoms[1]) == pytest.approx(1.2, abs=1e-7)
     assert "B 1 2 S 4 0.250000" in text
+
+
+# ------------------------------------------------------------------------------------------------ stability (loop 54)
+
+
+def _steps(settings: dict[str, Any], task: dict[str, Any], **kwargs: Any) -> list[str]:
+    text = gaussian_io.write_input(["O", "H", "H"], WATER, Settings.from_payload(settings), {"population": [], **task}, **kwargs)
+    return text.split("--Link1--\n")
+
+
+def _route_line(step: str) -> str:
+    return next(line for line in step.splitlines() if line.startswith("#"))
+
+
+@pytest.mark.parametrize(("settings", "scf"), [
+    ({"method": "B3LYP", "basis": "6-31G(d)"}, "B3LYP/6-31G(d)"),
+    ({"method": "B3LYP", "basis": "6-31G(d)", "reference": "unrestricted"}, "UB3LYP/6-31G(d)"),
+    ({"method": "HF", "basis": "STO-3G"}, "HF/STO-3G"),
+    ({"method": "MP2", "basis": "6-31G(d)", "frozenCore": False}, "HF/6-31G(d)"),
+    ({"method": "CCSD(T)", "basis": "cc-pVTZ", "reference": "unrestricted"}, "UHF/cc-pVTZ"),
+    ({"method": "B2PLYP", "basis": "6-31G(d)", "frozenCore": False}, "B2PLYP/6-31G(d)"),
+])
+def test_the_input_tests_stability_first_as_the_workspace_does(settings: dict[str, Any], scf: str) -> None:
+    """The workspace tests the SCF at the starting structure for a lower solution of the same kind and starts the job
+    from it (the default); the input does the same: Stable=(Opt,Int) on the SCF the method stands on, then the job
+    with Guess=Read, the two sharing a checkpoint."""
+    first, job = _steps(settings, {"type": "opt", "frequencies": True}, title="water")
+    stability = _route_line(first).split()
+    assert stability[:5] == ["#P", scf, "Stable=(Opt,Int)", "Int=UltraFine", "SCF=Tight"] and len(stability) == 7  # and 5D 7F or 6D 10F
+    assert first.startswith("%chk=water.chk\n") and job.startswith("%chk=water.chk\n")
+    words = _route_line(job).split()
+    assert words[2] == "Guess=Read" and "Opt" in words and "Freq" in words and "Stable" not in " ".join(words)
+    assert first.split("\n\n")[2] == job.split("\n\n")[2]  # the same structure in both
+
+
+def test_no_stability_step_where_there_is_none_to_write() -> None:
+    assert len(_steps({"method": "B3LYP", "basis": "6-31G(d)", "stable": False}, {"type": "energy"})) == 1
+    # Gaussian's stability options are for restricted and unrestricted wavefunctions, not restricted open-shell ones.
+    rohf = _steps({"method": "HF", "basis": "STO-3G", "reference": "restricted-open", "charge": 1, "multiplicity": 2}, {"type": "energy"})
+    assert len(rohf) == 1 and "Stable" not in rohf[0] and "Guess=Read" not in rohf[0]
+
+
+def test_every_step_carries_what_its_scf_needs() -> None:
+    """Gen basis and a generic solvent in both steps (each reads its own input); ModRedundant and isotopes where they
+    belong; further charge fits after the job."""
+    task = {"type": "scan", "scan": {"coordinate": {"type": "distance", "atoms": [1, 2]}, "start": 0.9578, "stop": 1.9578, "steps": 4}}
+    first, job = _steps({"method": "B3LYP", "basis": "def2-SVPD", "solventModel": "smd", "solvent": "bromobenzene"}, task)
+    for step in (first, job):
+        assert step.count("****") == 2 and "Eps=" in step and "SCRF=(SMD,Solvent=Generic,Read)" in step
+    assert "S 4" not in first and "B 1 2 S 4" in job
+    steps = _steps({"method": "B3LYP", "basis": "6-31G(d)"}, {"type": "energy", "population": ["npa", "mk"]}, isotopes=[None, 2, None])
+    assert ["Stable=(Opt,Int)" in step for step in steps] == [True, False, False]
+    assert "Pop=NPA" in _route_line(steps[1]) and "Pop=MK" in _route_line(steps[2])
+    assert "H(Iso=2)" in steps[0] and "H(Iso=2)" in steps[1]

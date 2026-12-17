@@ -781,6 +781,7 @@
     "freqNotConverged": "Optimasi tidak konvergen sehingga frekuensi tidak dihitung.",
     "imaginaryFrequencies": "{count, plural, other {# frekuensi imajiner: struktur ini bukan minimum.}}",
     "importNotConverged": "Optimasi dalam berkas ini tidak konvergen.",
+    "scfUnstable": "Solusi SCF pada struktur awal tidak stabil. Perhitungan dilanjutkan dari solusi stabil sejenis yang lebih rendah {lowered, number, ::.000000} hartree (setara Stable=(Opt,Int) di Gaussian).",
     "nmrReferenceFailed": "SCF senyawa acuan NMR {compound} tidak konvergen sehingga geseran relatif terhadapnya tidak ditampilkan; perisaian tetap ditampilkan.",
     "notStationary": "Geometri ini bukan titik stasioner (gaya terbesar {force, number, ::.00000} hartree/bohr, ambang Gaussian {limit, number, ::.00000}) sehingga frekuensi dan termokimia hanya perkiraan. Optimasikan terlebih dahulu.",
     "optNotConverged": "Optimasi tidak konvergen dalam {steps, plural, other {# langkah}}; yang ditampilkan adalah geometri terakhir.",

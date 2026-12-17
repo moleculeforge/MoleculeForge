@@ -781,6 +781,7 @@
     "freqNotConverged": "Die Optimierung ist nicht konvergiert, daher wurden keine Frequenzen berechnet.",
     "imaginaryFrequencies": "{count, plural, one {# imaginäre Frequenz: Diese Struktur ist kein Minimum.} other {# imaginäre Frequenzen: Diese Struktur ist kein Minimum.}}",
     "importNotConverged": "Die Optimierung in dieser Datei ist nicht konvergiert.",
+    "scfUnstable": "Die SCF-Lösung an der Startstruktur war instabil. Die Rechnung wurde mit einer stabilen Lösung derselben Art fortgesetzt, die {lowered, number, ::.000000} Hartree tiefer liegt (entspricht Stable=(Opt,Int) in Gaussian).",
     "nmrReferenceFailed": "Das SCF der NMR-Referenz {compound} ist nicht konvergiert; Verschiebungen relativ zu ihr werden daher weggelassen, Abschirmungen aber angegeben.",
     "notStationary": "Diese Geometrie ist kein stationärer Punkt (größte Kraft {force, number, ::.00000} Hartree/Bohr, Grenzwert von Gaussian {limit, number, ::.00000}); Frequenzen und Thermochemie sind daher nur Näherungen. Optimieren Sie sie zuerst.",
     "optNotConverged": "Die Optimierung ist in {steps, plural, one {# Schritt} other {# Schritten}} nicht konvergiert; angegeben ist die letzte Geometrie.",

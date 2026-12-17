@@ -781,6 +781,7 @@
     "freqNotConverged": "構造最適化が収束しなかったため、振動数は計算していません。",
     "imaginaryFrequencies": "{count, plural, other {虚振動が#個あります。この構造はエネルギー極小点ではありません。}}",
     "importNotConverged": "このファイルの構造最適化は収束していません。",
+    "scfUnstable": "開始構造でのSCF解は不安定でした。計算は、同じ種類のより低い安定な解（{lowered, number, ::.000000} hartree低い）から続けました（GaussianのStable=(Opt,Int)に相当）。",
     "nmrReferenceFailed": "NMR基準化合物{compound}のSCFが収束しなかったため、これを基準とする化学シフトは示していません。遮蔽定数は示しています。",
     "notStationary": "この構造は停留点ではありません（最大の力 {force, number, ::.00000} hartree/bohr、Gaussianの閾値 {limit, number, ::.00000}）。そのため振動数と熱化学は近似値です。先に構造最適化を行ってください。",
     "optNotConverged": "構造最適化が{steps, plural, other {#ステップ}}で収束しませんでした。最後の構造を示しています。",

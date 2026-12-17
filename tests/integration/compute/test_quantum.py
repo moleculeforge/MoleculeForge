@@ -202,8 +202,10 @@ def test_gaussian_inputs_gaussian_can_run(sidecar: Any) -> None:
     out = sidecar.call("qc.exportInput", {"molecule": water, "settings": {"method": "B3LYP", "basis": "6-31G(d)"},
                                           "task": {"type": "energy", "population": ["chelpg", "mk"]}, "title": "water"})
     steps = out["text"].split("--Link1--\n")
-    assert len(steps) == 2 and "Pop=CHelpG" in out["route"] and "Pop=MK" in steps[1] and "Pop=(" not in out["text"]
-    assert all(step.startswith("%chk=water.chk\n") for step in steps)
+    # The stability test the workspace runs first (loop 54), the job on its orbitals, then the second charge fit.
+    assert len(steps) == 3 and "Stable=(Opt,Int)" in steps[0] and "Guess=Read" in steps[1] and "Pop=MK" in steps[2]
+    assert "Pop=(" not in out["text"] and all(step.startswith("%chk=water.chk\n") for step in steps)
+    assert out["route"].splitlines() == [next(line for line in step.splitlines() if line.startswith("#P")) for step in steps]
 
     name = "1,1,1-trichloroethane"
     n, _n25, alpha, beta, gamma, eps, phi, psi = (float(v) for v in _solvent_data.solvent_db[name])

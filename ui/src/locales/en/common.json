@@ -979,6 +979,7 @@
     "profileHint": "Move the slider to see the structure at each point in the viewer.",
     "progress": "Progress",
     "properties": "Properties",
+    "pathProperties": "A scan or reaction path gives the energy along it and no other properties. For those, use the geometry of one of its points and run Energy.",
     "raman": "Raman activities",
     "ramanActivity": "Activity",
     "ramanActivityUnit": "Activity (Å⁴/amu)",

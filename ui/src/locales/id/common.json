@@ -979,6 +979,7 @@
     "profileHint": "Geser penggeser untuk melihat struktur di setiap titik pada penampil.",
     "progress": "Kemajuan",
     "properties": "Sifat",
+    "pathProperties": "Pindai atau jalur reaksi hanya memberikan energi di sepanjang jalurnya, tanpa sifat lain. Untuk sifat, gunakan geometri salah satu titiknya lalu jalankan Energi.",
     "raman": "Aktivitas Raman",
     "ramanActivity": "Aktivitas",
     "ramanActivityUnit": "Aktivitas (Å⁴/amu)",

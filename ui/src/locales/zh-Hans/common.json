@@ -979,6 +979,7 @@
     "profileHint": "移动滑块，即可在查看器中看到每个点的结构。",
     "progress": "进度",
     "properties": "性质",
+    "pathProperties": "扫描或反应路径只给出沿途的能量，不计算其他性质。如需性质，请使用其中某个点的几何结构，再运行“能量”。",
     "raman": "拉曼活性",
     "ramanActivity": "活性",
     "ramanActivityUnit": "活性（Å⁴/amu）",

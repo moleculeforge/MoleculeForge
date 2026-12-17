@@ -979,6 +979,7 @@
     "profileHint": "Kéo thanh trượt để xem cấu trúc tại từng điểm trong khung nhìn.",
     "progress": "Tiến độ",
     "properties": "Tính chất",
+    "pathProperties": "Quét hoặc đường phản ứng chỉ cho năng lượng dọc theo đường đi, không tính các tính chất khác. Để có tính chất, hãy dùng cấu hình hình học của một điểm rồi chạy Năng lượng.",
     "raman": "Hoạt độ Raman",
     "ramanActivity": "Hoạt độ",
     "ramanActivityUnit": "Hoạt độ (Å⁴/amu)",

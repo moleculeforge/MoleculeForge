@@ -181,6 +181,12 @@ export function taskPayload(task: QcTask): Record<string, unknown> {
   if (!task.excitedStates) delete out.excitedStates;
   if (task.type !== "scan" || !task.scan) delete out.scan;
   if (!task.frequencies) out.raman = false;
+  // A scan or reaction path computes the energy along it and nothing else, so it asks for no property: a Gaussian
+  // input written from it would ask Gaussian for them too (IRC with Freq is no job Gaussian runs).
+  if (task.type === "irc" || task.type === "scan") {
+    Object.assign(out, { frequencies: false, raman: false, nmr: false, polarizability: false, population: [] });
+    delete out.excitedStates;
+  }
   return out;
 }
 

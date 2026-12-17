@@ -429,7 +429,8 @@ def qc_export_input(params: QcExportParams, ctx: JobContext) -> dict[str, Any]:
 
     request = _qc_request(params)
     try:
-        text = gaussian_io.write_input(request["symbols"], request["coordinates"], Settings.from_payload(request["settings"]),
+        coordinates = gaussian_io.scan_start(request["coordinates"], [(b.a, b.b) for b in params.molecule.bonds], request["task"])
+        text = gaussian_io.write_input(request["symbols"], coordinates, Settings.from_payload(request["settings"]),
                                        request["task"], title=params.title or params.molecule.name,
                                        processors=params.processors, memory_mb=params.memoryMb,
                                        isotopes=request.get("isotopes"))

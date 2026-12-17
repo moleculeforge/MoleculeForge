@@ -199,6 +199,16 @@ entry for its version (`scripts/release_assets.py`).
 * Reaction paths and transition-state normal modes were weighted with standard atomic weights (H
   1.007975, Cl 35.4515) where Gaussian uses the most abundant isotope's mass (Cl 34.968853); they now
   use the workspace's masses.
+* Gaussian inputs the Quantum workspace wrote that Gaussian would not run as asked: CCSD(T) with every
+  electron correlated as `CCSD(T)(Full)` (now `CCSD(T,Full)`); Tamm–Dancoff excited states of
+  Hartree–Fock as `TDA` (now `CIS`); several charge fits in one job step, where Gaussian fits one (each
+  is now a step of its own); a scan or reaction path with frequencies, NMR, excited states or charges,
+  which the workspace never computed along a path (the set-up now says so, and offers them only for
+  jobs that compute them); a scan that would have started from the structure's value rather than the
+  scan's first value; and, for the 149 solvents Gaussian has no keyword for, a line no keyword of
+  Gaussian's (`stoichiometry=Generic`) and SMD descriptors each taken from the next column of the
+  solvent table, so the hydrogen-bond acidity was a refractive index and the aromaticity the dielectric
+  constant. The workspace's own calculations were right.
 
 ### Known limits
 

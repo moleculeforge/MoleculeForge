@@ -237,7 +237,14 @@ Beyond the fixed tests, the engine was compared with every CCCBDB Gaussian energ
 * **Export (.gjf).** The route states every setting that decides the numbers (method, basis, basis-function
   type, grid, SCF convergence, dispersion, frozen core, cavity and solvent), so Gaussian 16 reproduces the
   energy. The route is shown live in the set-up panel. An atom labelled with an isotope is written with its
-  mass number (`H(Iso=2)`), so Gaussian weights it as the workspace does.
+  mass number (`H(Iso=2)`), so Gaussian weights it as the workspace does. Gaussian fits one set of charges
+  per job step, so each charge scheme after the first is a further step (`--Link1--`) that reads the first
+  step's density (`Geom=AllCheck Guess=Only Density=Check`). Gaussian's relaxed scan steps from the value the
+  structure has, so a scan's structure is written with its coordinate at the scan's first value, moved as
+  GaussView moves it (the atoms on the far side of the coordinate's last bond, a whole molecule when the
+  coordinate joins two, the last atom alone in a ring). A scan or reaction path asks for no properties, as none are computed along it. The Tamm–Dancoff
+  form of TD-HF is written as `CIS`, and a solvent Gaussian has no keyword for is written out
+  (`Solvent=Generic,Read`, with `Eps` and `EpsInf`, and for SMD the other five descriptors).
 * **Import.** Output files of Gaussian and other programs (ORCA, Q-Chem, NWChem, Psi4, GAMESS and others)
   are read with cclib: energies, geometry, orbitals, frequencies with IR and Raman intensities, excited
   states, charges and thermochemistry, as far as the file has them. An output file carries no

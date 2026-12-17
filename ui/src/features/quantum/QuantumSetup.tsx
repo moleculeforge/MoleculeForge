@@ -66,6 +66,8 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
   const methodGroups = useMemo(() => grouped(catalog.methods), [catalog]);
   const basisGroups = useMemo(() => grouped(catalog.bases), [catalog]);
   const isOpt = task.type === "opt" || task.type === "ts";
+  // A scan or reaction path gives the energy along it and nothing else (the engine skips properties there).
+  const path = task.type === "irc" || task.type === "scan";
 
   // Keep the set-up consistent with what the chosen method can do.
   useEffect(() => {
@@ -157,6 +159,12 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
       </p>
 
       <Section title={t("quantum.properties")} testId="qc-properties">
+        {path ? (
+          <p className="text-2xs leading-4 text-ink-3" data-testid="qc-path-properties">
+            {t("quantum.pathProperties")}
+          </p>
+        ) : (
+          <>
         <Switch id="qc-freq" label={t("quantum.frequencies")} checked={task.frequencies} onChange={(frequencies) => setTask({ frequencies, raman: frequencies && task.raman })} />
         {task.frequencies && <Switch id="qc-raman" label={t("quantum.raman")} checked={task.raman} onChange={(raman) => setTask({ raman })} />}
         <Switch id="qc-nmr" label={method?.nmr ? t("quantum.nmr") : t("quantum.nmrUnavailable")} checked={task.nmr} onChange={(nmr) => method?.nmr && setTask({ nmr })} />
@@ -197,6 +205,8 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
             })}
           </div>
         </fieldset>
+          </>
+        )}
       </Section>
 
       {isOpt && (
@@ -335,7 +345,7 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
         ) : null}
       </Section>
 
-      {task.frequencies && (
+      {task.frequencies && !path && (
         <Section title={t("quantum.thermo")} defaultOpen={false}>
           <div className="grid grid-cols-3 gap-2">
             <Field label={t("quantum.temperature")} htmlFor="qc-temp">

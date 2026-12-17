@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TASK, decodeVolume, QcResultSchema, type QcVolume, taskPayload } from "@/ipc/qc";
+import { DEFAULT_TASK, decodeVolume, QcResultSchema, type QcTask, type QcVolume, taskPayload } from "@/ipc/qc";
 import { type Grid, isosurface, measure, potentialColors, sample } from "@/lib/isosurface";
 import { scanRange } from "@/features/quantum/scan";
 import { moleculeFromXyz } from "@/features/quantum/QuantumView";
@@ -89,14 +89,29 @@ describe("quantum requests and results", () => {
     expect(energy).not.toHaveProperty("excitedStates");
     expect(energy).not.toHaveProperty("scan");
     expect(energy.raman).toBe(false); // Raman needs frequencies
+    const asked = {
+      frequencies: true,
+      raman: true,
+      nmr: true,
+      polarizability: true,
+      population: ["npa", "mk"] as QcTask["population"],
+      excitedStates: { states: 5, triplets: false, tda: true },
+    };
     const scan = taskPayload({
       ...DEFAULT_TASK,
+      ...asked,
       type: "scan",
       scan: { coordinate: { type: "distance", atoms: [1, 2] }, start: 0.9, stop: 1.5, steps: 6 },
-      excitedStates: { states: 5, triplets: false, tda: true },
     });
     expect(scan.scan).toBeTruthy();
-    expect(scan.excitedStates).toEqual({ states: 5, triplets: false, tda: true });
+    // A scan or reaction path gives the energy along it and nothing else (audit loop 53): no property is asked
+    // for, so a Gaussian input written from it asks for none either.
+    expect(scan).not.toHaveProperty("excitedStates");
+    expect(scan).toMatchObject({ frequencies: false, raman: false, nmr: false, polarizability: false, population: [] });
+    expect(taskPayload({ ...DEFAULT_TASK, ...asked, type: "irc" })).toMatchObject({ frequencies: false, nmr: false, population: [] });
+    const opt = taskPayload({ ...DEFAULT_TASK, ...asked, type: "opt" });
+    expect(opt).toMatchObject({ frequencies: true, raman: true, nmr: true, polarizability: true, population: ["npa", "mk"] });
+    expect(opt.excitedStates).toEqual({ states: 5, triplets: false, tda: true });
   });
 
   it("decodes a volume and rejects one of the wrong size", () => {

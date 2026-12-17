@@ -979,6 +979,7 @@
     "profileHint": "슬라이더를 움직이면 각 점의 구조를 뷰어에서 볼 수 있습니다.",
     "progress": "진행률",
     "properties": "성질",
+    "pathProperties": "스캔과 반응 경로는 경로를 따른 에너지만 계산하며 다른 성질은 구하지 않습니다. 성질이 필요하면 한 점의 기하 구조를 사용한 뒤 ‘에너지’를 실행하세요.",
     "raman": "라만 활성",
     "ramanActivity": "활성",
     "ramanActivityUnit": "활성(Å⁴/amu)",

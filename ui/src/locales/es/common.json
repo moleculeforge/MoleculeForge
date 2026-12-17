@@ -337,7 +337,7 @@
       "SELF_BOND": "Un átomo no puede enlazarse consigo mismo.",
       "TOO_MANY_RECORDS": "El archivo tiene más de {limit, number} moléculas. Divídelo en archivos más pequeños.",
       "UNKNOWN_ELEMENT": "“{element}” no es un símbolo de elemento.",
-      "UNKNOWN_ISOTOPE": "El átomo {atom} está marcado como {element}-{isotope}, un isótopo de masa desconocida. Quite la marca o elija un isótopo que exista.",
+      "UNKNOWN_ISOTOPE": "El átomo {atom} está marcado como {element}-{isotope}, un isótopo de masa desconocida. Quita la marca o elige un isótopo que exista.",
       "UNSUPPORTED_FORMAT": "El formato {format} no es compatible."
     },
     "retry": "Reintentar",
@@ -979,6 +979,7 @@
     "profileHint": "Mueve el control deslizante para ver en el visor la estructura en cada punto.",
     "progress": "Progreso",
     "properties": "Propiedades",
+    "pathProperties": "Un barrido o un camino de reacción da solo la energía a lo largo del recorrido, sin otras propiedades. Para obtenerlas, usa la geometría de uno de sus puntos y ejecuta Energía.",
     "raman": "Actividades Raman",
     "ramanActivity": "Actividad",
     "ramanActivityUnit": "Actividad (Å⁴/amu)",

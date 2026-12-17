@@ -979,6 +979,7 @@
     "profileHint": "Bewegen Sie den Schieberegler, um die Struktur an jedem Punkt in der Ansicht zu sehen.",
     "progress": "Fortschritt",
     "properties": "Eigenschaften",
+    "pathProperties": "Ein Scan oder ein Reaktionspfad liefert nur die Energie entlang des Weges, keine weiteren Eigenschaften. Für diese verwenden Sie die Geometrie eines seiner Punkte und starten dort „Energie“.",
     "raman": "Raman-Aktivitäten",
     "ramanActivity": "Aktivität",
     "ramanActivityUnit": "Aktivität (Å⁴/amu)",

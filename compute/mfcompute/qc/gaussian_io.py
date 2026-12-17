@@ -36,12 +36,22 @@ def title_line(title: str) -> str:
     return clean or DEFAULT_TITLE
 
 
-def route(s: Settings, task: dict[str, Any]) -> str:
+def _with_option(keyword: str, option: str) -> str:
+    """``keyword`` with one more option: Gaussian takes a method's options as one list, CCSD(T,Full), never as a
+    second pair of brackets (CCSD(T)(Full) is not an input Gaussian reads)."""
+    if keyword.endswith(")") and "(" in keyword:
+        return f"{keyword[:-1]},{option})"
+    return f"{keyword}({option})"
+
+
+def method_keyword(s: Settings) -> str:
+    """The method as the route names it: the reference's prefix (U, RO) and, for correlated methods with every
+    electron correlated, Full."""
     m = s.method
     keyword = m.keyword
     if m.family == "wavefunction" and keyword != "HF":
         if not s.frozen_core:
-            keyword += "(Full)"
+            keyword = _with_option(keyword, "Full")
         if s.unrestricted:
             keyword = "U" + keyword
         elif s.reference == "restricted-open":
@@ -51,9 +61,30 @@ def route(s: Settings, task: dict[str, Any]) -> str:
     elif s.unrestricted and not s.open_shell:
         keyword = "U" + keyword  # Gaussian uses U automatically for open shells
     if m.mp2_fraction and not s.frozen_core:
-        keyword += "(Full)"
+        keyword = _with_option(keyword, "Full")
+    return keyword
+
+
+# Population analyses the route can ask Gaussian for, in the order they are written. Gaussian fits one set of
+# charges per job step ("only one density and method of charge fitting can be used in a job step"), so each
+# further scheme gets a job step of its own that reads the first step's density (write_input).
+_POPULATION = {"npa": "NPA", "chelpg": "CHelpG", "mk": "MK"}
+
+
+def _population(task: dict[str, Any]) -> list[str]:
+    if task.get("type", "energy") in ("irc", "scan"):
+        return []  # a path's points have no population analysis here (nor any other property)
+    asked = set(task.get("population") or [])
+    return [name for key, name in _POPULATION.items() if key in asked]
+
+
+def route(s: Settings, task: dict[str, Any]) -> str:
+    keyword = method_keyword(s)
     parts = [f"#P {keyword}/{gaussian_basis_keyword(s.basis)}"]
     kind = task.get("type", "energy")
+    # A scan or reaction path computes the energy along it and nothing else (the worker skips properties), so its
+    # input asks Gaussian for nothing else either: IRC with Freq is no job Gaussian runs.
+    path = kind in ("irc", "scan")
     opt = task.get("optimization") or {}
     if kind in ("opt", "ts", "scan"):
         options = []
@@ -78,21 +109,22 @@ def route(s: Settings, task: dict[str, Any]) -> str:
         if direction:
             options.append(direction)
         parts.append(f"IRC=({','.join(options)})")
-    if task.get("frequencies"):
+    if task.get("frequencies") and not path:
         parts.append("Freq=Raman" if task.get("raman") else "Freq")
-    if task.get("nmr"):
+    if task.get("nmr") and not path:
         parts.append("NMR=GIAO")
     td = task.get("excitedStates")
-    if td:
+    if td and not path:
         options = [f"NStates={int(td.get('states', 10))}"]
         if td.get("triplets"):
             options.append("Triplets")
-        parts.append(("TDA" if td.get("tda") else "TD") + f"=({','.join(options)})")
-    pops = [p for p in task.get("population", []) if p in ("npa", "chelpg", "mk")]
+        # Gaussian's TDA is TD-DFT's Tamm–Dancoff form; for Hartree–Fock that form is CIS.
+        tda = "CIS" if s.method.keyword == "HF" else "TDA"
+        parts.append((tda if td.get("tda") else "TD") + f"=({','.join(options)})")
+    pops = _population(task)
     if pops:
-        names = {"npa": "NPA", "chelpg": "CHelpG", "mk": "MK"}
-        parts.append(f"Pop=({','.join(names[p] for p in pops)})" if len(pops) > 1 else f"Pop={names[pops[0]]}")
-    if task.get("polarizability"):
+        parts.append(f"Pop={pops[0]}")
+    if task.get("polarizability") and not path:
         parts.append("Polar")
     if s.dispersion == "gd3":
         parts.append("EmpiricalDispersion=GD3")
@@ -137,18 +169,32 @@ def _gen_basis(symbols: list[str], basis: catalog.Basis) -> str:
     return out.getvalue()
 
 
+def _checkpoint_name(title: str) -> str:
+    """A checkpoint file name from the job's title (letters, digits, dot, hyphen and underscore)."""
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", title_line(title)).strip("._-")[:60]
+    return f"{stem or 'moleculeforge'}.chk"
+
+
 def write_input(symbols: list[str], coords_angstrom: list[list[float]], s: Settings, task: dict[str, Any], *,
                 title: str = "", processors: int | None = None, memory_mb: int | None = None,
                 checkpoint: str | None = None, isotopes: list[int | None] | None = None) -> str:
     """A Gaussian 16 input for this calculation. An atom labelled with an isotope is written as ``H(Iso=2)``,
-    so Gaussian weights it with that isotope's mass, as the Quantum workspace does."""
+    so Gaussian weights it with that isotope's mass, as the Quantum workspace does. Each population analysis after
+    the first is a further job step (--Link1--) on the first step's density, as Gaussian advises."""
+    pops = _population(task)
+    if len(pops) > 1 and not checkpoint:
+        checkpoint = _checkpoint_name(title)  # the steps share the first step's density through it
+
+    def link0(out: io.StringIO) -> None:
+        if checkpoint:
+            out.write(f"%chk={checkpoint}\n")
+        if processors:
+            out.write(f"%nprocshared={int(processors)}\n")
+        if memory_mb:
+            out.write(f"%mem={int(memory_mb)}MB\n")
+
     out = io.StringIO()
-    if checkpoint:
-        out.write(f"%chk={checkpoint}\n")
-    if processors:
-        out.write(f"%nprocshared={int(processors)}\n")
-    if memory_mb:
-        out.write(f"%mem={int(memory_mb)}MB\n")
+    link0(out)
     out.write(route(s, task) + "\n\n")
     out.write(f"{title_line(title)}\n\n")
     out.write(f"{s.charge} {s.multiplicity}\n")
@@ -166,15 +212,125 @@ def write_input(symbols: list[str], coords_angstrom: list[list[float]], s: Setti
             raise QcError("QC_EXPORT_ECP", basis=s.basis.keyword, elements=", ".join(heavy))
         out.write(_gen_basis(symbols, s.basis) + "\n")
     if s.solvent_model != "none" and not catalog.solvent(s.solvent).gaussian:
-        solvent = catalog.solvent(s.solvent)
-        out.write(f"stoichiometry=Generic\neps={solvent.epsilon:.4f}\n")
-        if s.solvent_model == "smd" and len(solvent.descriptors) >= 7:
-            n, alpha, beta, gamma, _eps, phi, psi = solvent.descriptors[:7]
-            out.write(f"epsinf={n * n:.4f}\nHbondAcidity={alpha:.4f}\nHbondBasicity={beta:.4f}\n"
-                      f"SurfaceTensionAtInterface={gamma:.4f}\nCarbonAromaticity={phi:.4f}\n"
-                      f"ElectronegativeHalogenicity={psi:.4f}\n")
-        out.write("\n")
+        out.write(_generic_solvent(catalog.solvent(s.solvent), s.solvent_model) + "\n")
+    for scheme in pops[1:]:
+        out.write("--Link1--\n")
+        link0(out)
+        out.write(f"#P {method_keyword(s)}/ChkBasis Geom=AllCheck Guess=Only Density=Check Pop={scheme}\n\n")
     return out.getvalue()
+
+
+def _generic_solvent(solvent: catalog.Solvent, model: str) -> str:
+    """The SCRF=Read input for a solvent Gaussian has no keyword for (Solvent=Generic,Read).
+
+    PySCF's table, which the workspace's own calculations read, holds each solvent as (n at 293 K, n at 298 K,
+    α, β, γ, ε, φ, ψ). EpsInf is n² (n at 293 K, as Gaussian's SMD defines it); SMD needs all seven of Gaussian's
+    items. Before audit loop 53 the input also had a line "stoichiometry=Generic", which is no keyword
+    of Gaussian's, and read the table as if it had seven columns, so every SMD descriptor was its neighbour's."""
+    n, _n25, alpha, beta, gamma, eps, phi, psi = solvent.descriptors[:8]
+    lines = [f"Eps={eps:.4f}", f"EpsInf={n * n:.4f}"]
+    if model == "smd":
+        lines += [f"HbondAcidity={alpha:.4f}", f"HbondBasicity={beta:.4f}", f"SurfaceTensionAtInterface={gamma:.4f}",
+                  f"CarbonAromaticity={phi:.4f}", f"ElectronegativeHalogenicity={psi:.4f}"]
+    return "\n".join(lines) + "\n"
+
+
+def _far_side(n: int, bonds: list[tuple[int, int]], a: int, b: int, alone: int) -> set[int]:
+    """The atoms that move with b when a coordinate from a to b is set: those on b's side of the bond a–b (b with
+    them), or the whole molecule b is in when a is in another one (a hydrogen bond between two molecules); {alone}
+    when b's side reaches a some other way (a ring, or two atoms of one molecule that are not bonded)."""
+    neighbours: dict[int, set[int]] = {i: set() for i in range(n)}
+    for x, y in bonds:
+        neighbours[x].add(y)
+        neighbours[y].add(x)
+    seen, stack = {b}, [b]
+    while stack:
+        u = stack.pop()
+        for v in neighbours[u]:
+            if u == b and v == a:
+                continue
+            if v == a:
+                return {alone}  # a is reached again without the bond: a ring
+            if v not in seen:
+                seen.add(v)
+                stack.append(v)
+    return seen
+
+
+def _rotated(x: Any, moving: set[int], origin: Any, axis: Any, angle: float) -> Any:
+    """``x`` with the atoms ``moving`` turned by ``angle`` (radians) about ``axis`` through ``origin`` (Rodrigues)."""
+    import numpy as np
+
+    k = np.asarray(axis, dtype=float)
+    k = k / np.linalg.norm(k)
+    out = np.array(x, dtype=float)
+    for i in moving:
+        v = out[i] - origin
+        out[i] = origin + v * math.cos(angle) + np.cross(k, v) * math.sin(angle) + k * np.dot(k, v) * (1 - math.cos(angle))
+    return out
+
+
+def _angle(x: Any, i: int, j: int, k: int) -> float:
+    import numpy as np
+
+    u, v = x[i] - x[j], x[k] - x[j]
+    return math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(u, v) / (np.linalg.norm(u) * np.linalg.norm(v)))))))
+
+
+def _dihedral(x: Any, i: int, j: int, k: int, m: int) -> float:
+    """Signed dihedral (IUPAC), as the interface and geomeTRIC measure it."""
+    import numpy as np
+
+    b0, b1, b2 = x[i] - x[j], x[k] - x[j], x[m] - x[k]
+    b1 = b1 / np.linalg.norm(b1)
+    v, w = b0 - np.dot(b0, b1) * b1, b2 - np.dot(b2, b1) * b1
+    return math.degrees(math.atan2(float(np.dot(np.cross(b1, v), w)), float(np.dot(v, w))))
+
+
+def scan_start(coords_angstrom: list[list[float]], bonds: list[tuple[int, int]], task: dict[str, Any]) -> list[list[float]]:
+    """The structure with a scan's coordinate at the scan's first value.
+
+    Gaussian's relaxed scan (Opt=ModRedundant, "B 1 2 S steps size") steps from the value the structure has: the
+    line has no starting value. The workspace's scan starts where it was asked to, so the input's structure is set
+    there first, as GaussView does when a bond length, angle or dihedral is typed: the atoms on the far side of the
+    coordinate's last bond move, a whole molecule when the coordinate joins two, and the last atom alone when that
+    bond is in a ring or the atoms are not bonded within one molecule. Gaussian's first point then relaxes
+    everything else, as the workspace's does."""
+    import numpy as np
+
+    scan = task.get("scan") if task.get("type") == "scan" else None
+    coordinate = (scan or {}).get("coordinate") or {}
+    kind, atoms = coordinate.get("type"), [int(a) - 1 for a in coordinate.get("atoms") or []]
+    x = np.array(coords_angstrom, dtype=float)
+    n = len(x)
+    if not scan or kind not in ("distance", "angle", "dihedral") or any(not 0 <= a < n for a in atoms):
+        return coords_angstrom
+    target = float(scan["start"])
+    if kind == "distance":
+        i, j = atoms
+        d = x[j] - x[i]
+        r = float(np.linalg.norm(d))
+        if r < 1e-8 or abs(r - target) < 1e-7:
+            return coords_angstrom
+        shifted = sorted(_far_side(n, bonds, i, j, j))
+        x[shifted] += d / r * (target - r)
+    elif kind == "angle":
+        i, j, k = atoms
+        current = _angle(x, i, j, k)
+        if abs(current - target) < 1e-6:
+            return coords_angstrom
+        axis = np.cross(x[i] - x[j], x[k] - x[j])
+        if np.linalg.norm(axis) < 1e-8:  # linear: any direction across the bond
+            axis = np.cross(x[k] - x[j], [1.0, 0.0, 0.0] if abs(x[k][0] - x[j][0]) < 0.9 * np.linalg.norm(x[k] - x[j]) else [0.0, 1.0, 0.0])
+        x = _rotated(x, _far_side(n, bonds, j, k, k), x[j], axis, math.radians(target - current))
+    else:
+        i, j, k, m = atoms
+        delta = (target - _dihedral(x, i, j, k, m) + 180.0) % 360.0 - 180.0
+        if abs(delta) < 1e-6:
+            return coords_angstrom
+        # A right-handed turn about j→k by δ adds δ to the (IUPAC) dihedral.
+        x = _rotated(x, _far_side(n, bonds, j, k, m), x[k], x[k] - x[j], math.radians(delta))
+    return [[float(v) for v in row] for row in x]
 
 
 def _modredundant(task: dict[str, Any]) -> str:

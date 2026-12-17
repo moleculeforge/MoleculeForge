@@ -979,6 +979,7 @@
     "profileHint": "Déplacez le curseur pour voir dans la vue la structure à chaque point.",
     "progress": "Progression",
     "properties": "Propriétés",
+    "pathProperties": "Un balayage ou un chemin réactionnel ne donne que l'énergie le long du parcours, sans autres propriétés. Pour les obtenir, utilisez la géométrie de l'un de ses points et lancez Énergie.",
     "raman": "Activités Raman",
     "ramanActivity": "Activité",
     "ramanActivityUnit": "Activité (Å⁴/amu)",

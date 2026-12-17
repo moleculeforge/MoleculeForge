@@ -185,6 +185,37 @@ def test_gaussian_input_names_isotopes(sidecar: Any) -> None:
 
 
 @needs_pyscf
+def test_gaussian_inputs_gaussian_can_run(sidecar: Any) -> None:
+    """Audit loop 53, through the engine: a scan's structure starts at the scan's first value (Gaussian's scan has
+    none of its own), each charge fit is a job step of its own, and a solvent Gaussian has no keyword for is given
+    as Gaussian's seven SMD items, from the same table the workspace's own SMD reads."""
+    from pyscf.solvent import _solvent_data
+
+    water = _molecule(WATER_B3LYP_631GD, "water")
+    scan = {"type": "scan", "population": [], "scan": {"coordinate": {"type": "distance", "atoms": [1, 2]}, "start": 1.25, "stop": 2.25, "steps": 5}}
+    text = sidecar.call("qc.exportInput", {"molecule": water, "settings": {"method": "HF", "basis": "STO-3G"}, "task": scan})["text"]
+    atoms = [[float(v) for v in line.split()[1:]] for line in text.split("\n\n")[2].splitlines()[1:]]
+    assert math.dist(atoms[0], atoms[1]) == pytest.approx(1.25, abs=1e-7)
+    assert math.dist(atoms[0], atoms[2]) == pytest.approx(math.dist(WATER_B3LYP_631GD[0][1:], WATER_B3LYP_631GD[2][1:]), abs=1e-7)
+    assert "B 1 2 S 5 0.200000" in text
+
+    out = sidecar.call("qc.exportInput", {"molecule": water, "settings": {"method": "B3LYP", "basis": "6-31G(d)"},
+                                          "task": {"type": "energy", "population": ["chelpg", "mk"]}, "title": "water"})
+    steps = out["text"].split("--Link1--\n")
+    assert len(steps) == 2 and "Pop=CHelpG" in out["route"] and "Pop=MK" in steps[1] and "Pop=(" not in out["text"]
+    assert all(step.startswith("%chk=water.chk\n") for step in steps)
+
+    name = "1,1,1-trichloroethane"
+    n, _n25, alpha, beta, gamma, eps, phi, psi = (float(v) for v in _solvent_data.solvent_db[name])
+    text = sidecar.call("qc.exportInput", {"molecule": water, "settings": {"method": "HF", "basis": "STO-3G", "solventModel": "smd", "solvent": name},
+                                           "task": {"type": "energy", "population": []}})["text"]
+    section = dict(line.split("=") for line in text.rstrip("\n").split("\n\n")[-1].splitlines())
+    assert {k: float(v) for k, v in section.items()} == pytest.approx({
+        "Eps": eps, "EpsInf": n * n, "HbondAcidity": alpha, "HbondBasicity": beta, "SurfaceTensionAtInterface": gamma,
+        "CarbonAromaticity": phi, "ElectronegativeHalogenicity": psi}, abs=6e-5)
+
+
+@needs_pyscf
 def test_unknown_isotope_is_refused(sidecar: Any) -> None:
     for method, params in (("qc.run", {"settings": {"method": "HF", "basis": "STO-3G"}, "task": {"type": "energy"}}),
                            ("qc.exportInput", {"settings": {"method": "HF", "basis": "STO-3G"}, "task": {"type": "energy"}})):

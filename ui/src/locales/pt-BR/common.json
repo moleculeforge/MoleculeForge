@@ -979,6 +979,7 @@
     "profileHint": "Mova o controle deslizante para ver no visualizador a estrutura em cada ponto.",
     "progress": "Progresso",
     "properties": "Propriedades",
+    "pathProperties": "Uma varredura ou um caminho de reação fornece apenas a energia ao longo do percurso, sem outras propriedades. Para obtê-las, use a geometria de um dos pontos e execute Energia.",
     "raman": "Atividades Raman",
     "ramanActivity": "Atividade",
     "ramanActivityUnit": "Atividade (Å⁴/amu)",

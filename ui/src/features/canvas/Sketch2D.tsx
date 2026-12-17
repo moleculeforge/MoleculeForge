@@ -23,6 +23,7 @@ import {
 } from "@/lib/molecule";
 import { fragmentOf } from "@/lib/build3d";
 import { useEditor } from "@/state/editor";
+import { keepCtrlWheel } from "@/lib/wheel";
 import { issueAtoms, issueBonds, useValidation } from "@/state/validation";
 import { commit, commitSketchEdit } from "./actions";
 import { besideStructure, clickAtom, clickBond, clickSpace } from "./build";
@@ -75,6 +76,8 @@ export function Sketch2D({ className, formula = "", atoms = 0 }: { className?: s
   const hideCarbonH = useValidation((s) => s.hideCarbonH);
   const wedgeList = useValidation((s) => s.wedges);
   const svgRef = useRef<SVGSVGElement>(null);
+  // A touchpad pinch (Ctrl + wheel) zooms the drawing, not the whole window.
+  useEffect(() => (svgRef.current ? keepCtrlWheel(svgRef.current) : undefined), []);
   const [size, setSize] = useState({ w: 600, h: 500 });
   const [view, setView] = useState<View>({ cx: 0, cy: 0, scale: 46 });
   const [drag, setDrag] = useState<Drag | null>(null);

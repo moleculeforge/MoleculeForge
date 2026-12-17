@@ -63,7 +63,9 @@ function Card({ item, onChanged }: { item: LibraryItem; onChanged: () => void })
       </button>
       <div className="flex flex-1 flex-col gap-1 border-t border-line p-3">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="line-clamp-2 text-sm font-semibold leading-5 text-ink">{item.name}</h3>
+          <h3 className="line-clamp-3 break-words text-sm font-semibold leading-5 text-ink" title={item.name}>
+            {item.name}
+          </h3>
           <IconButton
             size="sm"
             label={item.favorite ? t("library.unfavorite") : t("library.favorite")}

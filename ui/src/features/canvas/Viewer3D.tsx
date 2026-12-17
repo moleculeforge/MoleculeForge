@@ -14,6 +14,7 @@ import { cx } from "@/design-system/primitives";
 import type { Molecule } from "@/ipc/schema";
 import { CPK_FALLBACK } from "@/lib/chemistry";
 import { covalentRadius, formulaOf } from "@/lib/molecule";
+import { keepCtrlWheel } from "@/lib/wheel";
 import { useApp } from "@/state/app";
 import { viewKey } from "./viewKeys";
 
@@ -147,6 +148,8 @@ export function Viewer3D({
   const theme = useApp((s) => s.theme);
   const elements = useApp((s) => s.elements);
   const host = useRef<HTMLDivElement>(null);
+  // A touchpad pinch (Ctrl + wheel) zooms the structure, not the whole window.
+  useEffect(() => (host.current ? keepCtrlWheel(host.current) : undefined), []);
   const keysHelp = useId();
   /** Fits this view to the structure (Shift F fits every view through the "mf:fit3d" event; 0 or Home only this one). */
   const fitRef = useRef<(() => void) | null>(null);

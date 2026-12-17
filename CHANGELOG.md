@@ -161,6 +161,21 @@ entry for its version (`scripts/release_assets.py`).
   and minus zoom, and 0 fits it to the view. A screen reader is told the 2D drawing's formula and
   number of atoms instead of "2D structure editor", and Shift+B puts the focus in the build
   palette's search box, and back on the palette button when it closes from inside.
+* In Windows high contrast and the other forced-colour modes, the selected tool, element, screen and
+  option looked like the others, switches lost their thumb and progress bars their fill, inputs and
+  cards their edges, and structures drawn in the theme's ink vanished on a background of the same
+  shade. Selections now use the system's selection colours, switches, progress bars and edges are
+  outlined, and structures, fragments and labels are drawn in the system's text colour.
+* On a phone, or in a window narrower than 768 px (a laptop at 200% zoom), the Elements, Library and
+  Quantum screens grew past the window instead of scrolling inside it: the tab bar, Quantum's Run
+  button and the lower rows of the periodic table could not be reached, and on the Library the
+  header was moved out of sight. Each screen now scrolls within the window. (This dates from 1.0.0.)
+* With larger text spacing (WCAG 1.4.12), library cards cut off long names and long words; names now
+  wrap, up to three lines, and show in full when pointed at.
+* The desktop app could not be zoomed: Ctrl + and Ctrl − did nothing. They now zoom the whole
+  interface (Ctrl 0 goes back to 100%), and so does Ctrl with the mouse wheel, except over the 2D
+  drawing and the 3D view, where the wheel and a touchpad pinch zoom the structure. (This dates from
+  1.0.0.)
 
 ### Known limits
 

@@ -370,6 +370,12 @@ English for now; its menus and search follow your language.
 
 The moon and sun button switches between the light and dark themes.
 
+MoleculeForge follows Windows high contrast and the other forced-colour modes: the tool, element,
+screen and option you have chosen are shown in your system's selection colours, switches and
+progress bars keep their outlines, and structures are drawn in your system's text colour. It also
+fits narrow windows and zoom up to 400% (a phone, or **Ctrl +** in the desktop app): each screen
+scrolls on its own, so nothing is pushed out of reach.
+
 ## Files
 
 **Open** (Ctrl O, or from the command palette) reads MOL, SDF, SMILES, InChI, XYZ and PDB files of
@@ -424,6 +430,7 @@ or opens a search result.
 | F1 | Help for the screen you are on |
 | Ctrl J | Open or close the assistant |
 | Ctrl O | Open a molecule file |
+| Ctrl + ; Ctrl − ; Ctrl 0 | Zoom the whole interface in, out, and back to 100% (in the desktop app; in a browser, use the browser's zoom). Ctrl and the mouse wheel zoom too, except over the 2D drawing and the 3D view, where the wheel and a touchpad pinch zoom the structure |
 
 | Build | |
 |---|---|

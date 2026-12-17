@@ -180,7 +180,13 @@ data folder.
 ## User interface
 
 * `src/design-system/`: tokens (CSS variables for light and dark, contrast-tested), primitives
-  (Radix), overlays and the `Quantity`/`Formula` renderers.
+  (Radix), overlays and the `Quantity`/`Formula` renderers. `global.css` ends with the rules for
+  forced colours (Windows high contrast): states shown by a background take the system's selection
+  colours, outlines stand in for the shadows forced colours drop, and SVG drawings, which forced colours
+  leave alone, take the system's text and background colours. The shell's column scrolls inside the
+  window at every width, and the desktop window allows page zoom (`zoomHotkeysEnabled`, with the
+  `core:webview:allow-set-webview-zoom` permission that macOS and Linux need); the canvases keep
+  Ctrl + wheel, how a touchpad pinch arrives, for their own zoom (`src/lib/wheel.ts`).
 * `src/features/`: `canvas` (sketcher, 3D viewer, actions, repair dialog), `periodic`, `library`,
   `simulate` and `assistant`. The 3D viewer draws atoms and bonds as two instanced meshes with three
   levels of detail (≤ 300, ≤ 1,500 and more atoms) and turns off multisampling when WebGL runs on a

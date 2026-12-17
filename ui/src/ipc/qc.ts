@@ -2,7 +2,7 @@
  * Typed wrappers for the Quantum workspace (qc.* sidecar methods). The engine follows Gaussian 16's
  * conventions and keywords; see compute/mfcompute/qc/catalog.py and docs/QUANTUM.md.
  */
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { type CallOptions, rpc } from "./client";
 import { type Molecule, WarningCodeSchema } from "./schema";
 

@@ -2,7 +2,7 @@
  * Zod schemas mirroring compute/mfcompute/models.py (spec section 6).
  * Every message crossing the IPC boundary is validated here.
  */
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 export const BondOrder = z.enum(["single", "double", "triple", "aromatic"]);
 export const BondStereo = z.enum(["none", "wedge", "hash", "cis", "trans"]);

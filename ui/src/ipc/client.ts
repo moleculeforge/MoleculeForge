@@ -1,7 +1,7 @@
 /**
  * Typed JSON-RPC 2.0 client with progress streaming and cancellation (spec 4.2 / 6.3).
  */
-import type { z } from "zod";
+import type { z } from "@/lib/zod";
 import { type Progress, ProgressSchema, RpcMessageSchema } from "./schema";
 import { createTransport, type Transport } from "./transport";
 

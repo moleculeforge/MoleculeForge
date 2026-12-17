@@ -8,7 +8,7 @@
  * opens its own molecule (an update of the web trial reloads all its windows at once), and a new one opens the
  * molecule of the window left last.
  */
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { MoleculeSchema } from "@/ipc/schema";
 import type { Doc } from "@/lib/molecule";
 import { useEditor } from "./editor";

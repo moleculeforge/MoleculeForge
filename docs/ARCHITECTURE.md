@@ -33,10 +33,13 @@ runs the chemistry and simulation work.
 ## Process model and protocol
 
 * **UI ↔ shell.** The web view can call exactly four commands (`rpc_send`, `open_text_file`,
-  `save_file`, `choose_model`) and listen to events. Nothing else is granted (see
+  `save_file`, `choose_model`), listen to events and set its own zoom (Tauri's `set_webview_zoom`,
+  which Ctrl + and Ctrl − use on macOS and Linux). Nothing else is granted (see
   `app-shell/src-tauri/capabilities/main.json`). `choose_model` opens a native dialog for a GGUF
   file; `ai.configure` is then accepted only with that exact path. The page is served from the bundle with a strict
-  Content-Security-Policy whose `connect-src` allows only the Tauri IPC origin. A command that fails for a
+  Content-Security-Policy whose `connect-src` allows only the Tauri IPC origin and whose `script-src` forbids eval;
+  zod, which checks every engine reply, is therefore set never to generate code (`src/lib/zod.ts`, through which
+  every module imports it), so it does not probe for eval and the unit tests check data as the app does. A command that fails for a
   reason a person can act on rejects with a code and its parameters (`files::ShellError`, such as
   `{"code": "FILE_TOO_LARGE", "size": 65, "limit": 64}`: a file too large, unreadable or not text, an
   export too large or unwritable, a model file unreadable or not GGUF, an engine not running), which

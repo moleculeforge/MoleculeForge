@@ -1,7 +1,7 @@
 /**
  * Typed wrappers for every sidecar method (spec 4.3). Responses are schema-validated.
  */
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { type CallOptions, rpc } from "./client";
 import {
   type Molecule,

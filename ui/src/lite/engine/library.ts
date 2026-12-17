@@ -3,7 +3,7 @@
  * (IndexedDB). A port of compute/mfcompute/data/library.py, with the same search, sorting,
  * duplicate detection by InChIKey and auto-categorisation.
  */
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { BondSchema, type Molecule } from "@/ipc/schema";
 import { CATEGORIES, CATEGORY_IDS, categorize } from "./categorize";
 import { annotate, MAX_RECORDS, moleculeName, nowIso, parse, singleLine, toRDKitStrict, write } from "./convert";

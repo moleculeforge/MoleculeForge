@@ -211,7 +211,8 @@ README, choose *Settings > Pages > Build and deployment > Source: Deploy from a 
 MoleculeForge has no accounts and makes no network requests at run time. Every edition treats
 opened files and the language model's output as untrusted. A summary of the protections:
 
-- **Desktop:** the web view can call four commands and only reaches files through native dialogs.
+- **Desktop:** the web view can call four commands (and set its own zoom) and only reaches files
+  through native dialogs.
   The compute engine accepts an allowlist of methods with schema-checked, size-limited
   parameters. The window can only show the app itself. The local model server listens on
   `127.0.0.1`, needs a per-session key that never appears on a command line, and has no web UI or

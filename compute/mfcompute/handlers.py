@@ -361,10 +361,11 @@ def _qc_structure(params: QcRunParams | QcExportParams) -> None:
     without its hydrogen is a legitimate input."""
     import numpy as np
 
-    from .chem import convert
+    from .chem import convert, isotopes
     from .qc.engine import failure
 
     molecule = params.molecule
+    isotopes.check(molecule)
     if len(molecule.atoms) > QC_MAX_ATOMS:
         raise failure(INVALID_PARAMS, "QC_TOO_MANY_ATOMS", limit=QC_MAX_ATOMS, atomCount=len(molecule.atoms))
     if not convert.is_3d(molecule) or convert._wedge_sketch(molecule):
@@ -380,10 +381,15 @@ def _qc_structure(params: QcRunParams | QcExportParams) -> None:
 
 
 def _qc_request(params: QcRunParams | QcExportParams) -> dict[str, Any]:
+    from .chem import isotopes
+
     _qc_structure(params)
-    return {"symbols": [a.el for a in params.molecule.atoms],
-            "coordinates": [[a.x, a.y, a.z] for a in params.molecule.atoms],
-            "settings": params.settings.model_dump(), "task": params.task.model_dump(exclude_none=True)}
+    request: dict[str, Any] = {"symbols": [a.el for a in params.molecule.atoms],
+                               "coordinates": [[a.x, a.y, a.z] for a in params.molecule.atoms],
+                               "settings": params.settings.model_dump(), "task": params.task.model_dump(exclude_none=True)}
+    if isotopes.labelled(params.molecule):
+        request["isotopes"] = [a.isotope or None for a in params.molecule.atoms]
+    return request
 
 
 @method("qc.catalog", kind="interactive")
@@ -425,7 +431,8 @@ def qc_export_input(params: QcExportParams, ctx: JobContext) -> dict[str, Any]:
     try:
         text = gaussian_io.write_input(request["symbols"], request["coordinates"], Settings.from_payload(request["settings"]),
                                        request["task"], title=params.title or params.molecule.name,
-                                       processors=params.processors, memory_mb=params.memoryMb)
+                                       processors=params.processors, memory_mb=params.memoryMb,
+                                       isotopes=request.get("isotopes"))
     except QcError as exc:
         raise RpcError(CHEMISTRY_ERROR, str(exc), exc.data()) from None
     except ValueError as exc:

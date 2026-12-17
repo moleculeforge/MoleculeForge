@@ -73,9 +73,10 @@ def route(s: Settings, task: dict[str, Any]) -> str:
         irc = task.get("irc") or {}
         options = ["CalcFC", f"MaxPoints={int(irc.get('maxPoints', 30))}",
                    f"StepSize={max(1, round(float(irc.get('stepSize', 0.1)) * 100))}"]
-        direction = irc.get("direction", "both")
-        if direction in ("forward", "backward"):
-            options.append(direction.capitalize())
+        # Gaussian's options for one direction are Forward and Reverse (it has no Backward).
+        direction = {"forward": "Forward", "backward": "Reverse"}.get(str(irc.get("direction", "both")))
+        if direction:
+            options.append(direction)
         parts.append(f"IRC=({','.join(options)})")
     if task.get("frequencies"):
         parts.append("Freq=Raman" if task.get("raman") else "Freq")
@@ -138,7 +139,9 @@ def _gen_basis(symbols: list[str], basis: catalog.Basis) -> str:
 
 def write_input(symbols: list[str], coords_angstrom: list[list[float]], s: Settings, task: dict[str, Any], *,
                 title: str = "", processors: int | None = None, memory_mb: int | None = None,
-                checkpoint: str | None = None) -> str:
+                checkpoint: str | None = None, isotopes: list[int | None] | None = None) -> str:
+    """A Gaussian 16 input for this calculation. An atom labelled with an isotope is written as ``H(Iso=2)``,
+    so Gaussian weights it with that isotope's mass, as the Quantum workspace does."""
     out = io.StringIO()
     if checkpoint:
         out.write(f"%chk={checkpoint}\n")
@@ -149,8 +152,10 @@ def write_input(symbols: list[str], coords_angstrom: list[list[float]], s: Setti
     out.write(route(s, task) + "\n\n")
     out.write(f"{title_line(title)}\n\n")
     out.write(f"{s.charge} {s.multiplicity}\n")
-    for sym, (x, y, z) in zip(symbols, coords_angstrom, strict=True):
-        out.write(f" {sym:<2} {x:16.8f} {y:16.8f} {z:16.8f}\n")
+    for i, (sym, (x, y, z)) in enumerate(zip(symbols, coords_angstrom, strict=True)):
+        iso = isotopes[i] if isotopes else None
+        label = f"{sym}(Iso={int(iso)})" if iso else sym
+        out.write(f" {label:<2} {x:16.8f} {y:16.8f} {z:16.8f}\n")
     out.write("\n")
     modredundant = _modredundant(task)
     if modredundant:
@@ -218,6 +223,33 @@ def _readable(parser: Any) -> bool:
     return any(type(parser) is getattr(parsers, name) for name in READABLE_PROGRAMS)
 
 
+def _imported_isotopes(data: Any, symbols: list[str]) -> list[int | None] | None:
+    """The isotope each atom of an imported output was computed with where it is not the most abundant one, or
+    None when every atom has its most abundant isotope's mass or the output gives no masses.
+
+    Gaussian lists every atom's mass (AtmWgt) before the calculation: 2.0141018 for an atom given as H(Iso=2). The
+    molecule made from the output keeps those labels, so a calculation run on it again weights the atoms as the
+    output did. A mass that is no nuclide's (Gaussian accepts any, as Iso=2.5) labels nothing: a label is a mass
+    number."""
+    from pyscf.data import elements
+
+    from ..chem.isotopes import isotope_mass
+
+    raw = getattr(data, "atommasses", None)
+    masses = [] if raw is None else [float(m) for m in raw]
+    n = len(symbols)
+    if not n or len(masses) < n or len(masses) % n:
+        return None
+    labels: list[int | None] = []
+    # An output of several jobs (--Link1--) lists the atoms' masses once for each job: the last job's are the structure's.
+    for sym, mass in zip(symbols, masses[-n:], strict=True):
+        number = round(mass) if math.isfinite(mass) else 0
+        common = float(elements.COMMON_ISOTOPE_MASSES[elements.charge(sym)])
+        known = number > 0 and abs(isotope_mass(sym, number) - mass) < 1e-3
+        labels.append(number if known and abs(mass - common) > 1e-3 else None)
+    return labels if any(labels) else None
+
+
 def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
     """Results from the output of Gaussian, ORCA, Q-Chem, NWChem, Psi4, Turbomole, GAMESS, Molpro, ...
     in the shape of a MoleculeForge result (energies in hartree, lengths in Å)."""
@@ -252,6 +284,7 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
 
     if not np.isfinite(np.asarray(data.atomcoords, dtype=float)).all():
         raise QcError("QC_IMPORT_BAD_COORDINATES")
+    isotopes = _imported_isotopes(data, symbols)
     meta = getattr(data, "metadata", {}) or {}
     out: dict[str, Any] = {
         "program": f"{meta.get('package', 'unknown')} {meta.get('package_version', '')}".strip(),
@@ -259,6 +292,7 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
                  + (f"/{meta['basis_set']}" if meta.get("basis_set") else ""),
         "symbols": symbols, "coordinates": coords, "imported": True,
         "charge": int(getattr(data, "charge", 0)), "multiplicity": int(getattr(data, "mult", 1)),
+        **({"isotopes": isotopes} if isotopes else {}),
     }
     notes = Notes()
     if hasattr(data, "scfenergies") and len(data.scfenergies):

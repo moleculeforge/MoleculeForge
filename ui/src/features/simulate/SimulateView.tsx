@@ -387,18 +387,29 @@ export function SimulateView() {
                       )}
                     </Tabs.Content>
                     <Tabs.Content value="spectra" className="space-y-5">
-                      {freq && ir ? (
+                      {freq ? (
                         <section>
-                          <h3 className="mb-2 text-xs font-semibold text-ink">{t("results.irSpectrum")}</h3>
-                          <IrSpectrum frequencies={freq} intensities={ir} selected={mode} onPick={setMode} />
-                          <p className="mt-1 text-2xs text-ink-3">{props.vibrationalFrequencies?.method} · {t("results.broadening")}</p>
+                          {/* With isotope labels the frequencies are recomputed without intensities (simWarning.isotopeIntensities):
+                              the modes are still listed and animated, without a spectrum. */}
+                          {ir ? (
+                            <>
+                              <h3 className="mb-2 text-xs font-semibold text-ink">{t("results.irSpectrum")}</h3>
+                              <IrSpectrum frequencies={freq} intensities={ir} selected={mode} onPick={setMode} />
+                              <p className="mt-1 text-2xs text-ink-3">{props.vibrationalFrequencies?.method} · {t("results.broadening")}</p>
+                            </>
+                          ) : (
+                            <>
+                              <h3 className="mb-2 text-xs font-semibold text-ink">{t("prop.vibrationalFrequencies")}</h3>
+                              <p className="text-2xs text-ink-3">{props.vibrationalFrequencies?.method}</p>
+                            </>
+                          )}
                           <div className="mt-3 max-h-56 overflow-auto rounded hairline">
                             <table className="w-full text-xs">
                               <thead className="sticky top-0 bg-surface-2 text-ink-3">
                                 <tr>
                                   <th className="px-3 py-1.5 text-start font-medium">#</th>
                                   <th className="px-3 py-1.5 text-end font-medium">cm⁻¹</th>
-                                  <th className="px-3 py-1.5 text-end font-medium">km/mol</th>
+                                  {ir && <th className="px-3 py-1.5 text-end font-medium">km/mol</th>}
                                   <th className="px-3 py-1.5" />
                                 </tr>
                               </thead>
@@ -407,7 +418,7 @@ export function SimulateView() {
                                   <tr key={i} className={cx("border-t border-line", mode === i && "bg-accent-soft")}>
                                     <td className="px-3 py-1 font-mono text-ink-3">{i + 1}</td>
                                     <td className="px-3 py-1 text-end font-mono text-ink">{f.toFixed(1)}</td>
-                                    <td className="px-3 py-1 text-end font-mono text-ink-2">{(ir[i] ?? 0).toFixed(2)}</td>
+                                    {ir && <td className="px-3 py-1 text-end font-mono text-ink-2">{(ir[i] ?? 0).toFixed(2)}</td>}
                                     <td className="px-3 py-1 text-end">
                                       <Button size="sm" variant={mode === i ? "primary" : "ghost"} onClick={() => setMode(mode === i ? null : i)}>
                                         {mode === i ? t("results.stop") : t("results.animate")}

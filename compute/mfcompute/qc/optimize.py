@@ -9,10 +9,12 @@ the analytic Hessian when the method has one (Gaussian's Opt=(TS,CalcFC)).
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import math
 import os
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -106,18 +108,115 @@ def _criteria(convergence: str) -> dict[str, float]:
             "convergence_drms": rms_d * BOHR, "convergence_energy": 1e-6 if convergence in ("loose", "normal") else 1e-8}
 
 
+# geomeTRIC writes a path in both directions as job_irc.xyz, from the backward end through the transition state to the
+# forward end, and a path in one direction as job_forward_irc.xyz or job_backward_irc.xyz, from the transition state on.
+# Before audit loop 52 only the first was read, so every IRC in one direction failed ("could not be followed").
+_IRC_TRAJECTORY = {"both": "job_irc.xyz", "forward": "job_forward_irc.xyz", "backward": "job_backward_irc.xyz"}
+
+
+def _irc_mode_scale(hessian: np.ndarray[Any, Any] | None, coords_bohr: np.ndarray[Any, Any],
+                    masses: np.ndarray[Any, Any] | None, symbols: list[str]) -> float:
+    """√μ (amu^½) of the lowest mode of ``hessian`` (3N × 3N), the imaginary mode an IRC starts along: the factor
+    geomeTRIC scales its trust radius by to make its step. 1.0 without a Hessian."""
+    if hessian is None:
+        return 1.0
+    from . import vib
+
+    n = len(symbols)
+    m = np.asarray(masses, dtype=float) if masses is not None else vib.masses(symbols)
+    modes = vib.harmonic(np.asarray(hessian, dtype=float).reshape(n, 3, n, 3).transpose(0, 2, 1, 3), coords_bohr, m)
+    mu = float(modes["reducedMasses"][0]) if len(modes["reducedMasses"]) else 1.0
+    return math.sqrt(mu) if math.isfinite(mu) and mu > 0 else 1.0
+
+
+def align_path(frames: list[np.ndarray[Any, Any]], masses: np.ndarray[Any, Any], anchor: int) -> list[np.ndarray[Any, Any]]:
+    """The frames of a path with its overall translation and rotation taken out, from ``anchor`` outwards.
+
+    geomeTRIC steps in internal coordinates, and the Cartesian frames it writes drift and turn as a whole (the
+    centre of mass of ammonia's inversion path moves 0.04 bohr a step). The reaction coordinate is the
+    mass-weighted length of the path itself, as Gaussian's (which keeps the molecule's centre of mass and
+    orientation), so each frame is put on its neighbour nearer the anchor: centre of mass on centre of mass, and
+    turned to the least mass-weighted distance (Kabsch). The anchor frame stays as it is."""
+    m = np.asarray(masses, dtype=float)
+    w = np.sqrt(m)[:, None]
+
+    def centre(x: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+        return np.asarray((m @ x) / m.sum())
+
+    out: list[np.ndarray[Any, Any]] = [np.asarray(f, dtype=float).copy() for f in frames]
+    if not out:
+        return out
+    origin = centre(out[anchor])
+
+    def onto(mobile: np.ndarray[Any, Any], reference: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+        q, p = mobile - centre(mobile), reference - origin
+        u, _s, vt = np.linalg.svd((w * q).T @ (w * p))
+        d = 1.0 if np.linalg.det(u @ vt) >= 0 else -1.0
+        return np.asarray(q @ (u @ np.diag([1.0, 1.0, d]) @ vt) + origin)
+
+    for i in range(anchor + 1, len(out)):
+        out[i] = onto(out[i], out[i - 1])
+    for i in range(anchor - 1, -1, -1):
+        out[i] = onto(out[i], out[i + 1])
+    return out
+
+
+@contextlib.contextmanager
+def _masses(masses: np.ndarray[Any, Any] | None) -> Iterator[None]:
+    """For one run, geomeTRIC weights with ``masses`` (amu per atom) instead of its own table.
+
+    geomeTRIC mass-weights the reaction path, and finds a transition state's normal modes (the direction the
+    path leaves it), with standard atomic weights by element (H 1.007975, Cl 35.4515). Gaussian uses the most
+    abundant isotope's mass (H 1.007825, Cl 34.968853), or the isotope an atom is labelled with, so without this
+    every IRC differed from Gaussian's in its weighting (1.4% for chlorine) and a labelled atom (deuterium)
+    moved as if it were the common isotope. Its coordinate systems take the masses as they are built, and its
+    frequency analysis is given them; both are put back afterwards."""
+    if masses is None:
+        yield
+        return
+    import geometric.internal as internal
+    import geometric.optimize as gopt
+
+    per_atom = np.asarray(masses, dtype=float)
+    per_coordinate = np.repeat(per_atom, 3)
+    classes: list[Any] = [internal.PrimitiveInternalCoordinates, internal.DelocalizedInternalCoordinates]
+    inits: list[tuple[Any, Any]] = []
+    for cls in classes:
+        inits.append((cls, cls.__init__))
+
+        def __init__(self: Any, *args: Any, _init: Any = cls.__init__, **kwargs: Any) -> None:
+            _init(self, *args, **kwargs)
+            if getattr(self, "mass", None) is not None and len(self.mass) == len(per_coordinate):
+                self.mass = per_coordinate.copy()
+
+        cls.__init__ = __init__
+    analysis = gopt.frequency_analysis
+
+    def frequency_analysis(coords: Any, hessian: Any, elem: Any = None, mass: Any = None, **kwargs: Any) -> Any:
+        return analysis(coords, hessian, elem, per_atom, **kwargs)
+
+    gopt.frequency_analysis = frequency_analysis
+    try:
+        yield
+    finally:
+        for cls, init in inits:
+            cls.__init__ = init
+        gopt.frequency_analysis = analysis
+
+
 def run(symbols: list[str], coords_bohr: np.ndarray[Any, Any], evaluate: Evaluate, *, kind: str = "minimum",
         convergence: str = "normal", max_steps: int = 100, hessian: np.ndarray[Any, Any] | None = None,
         constraints: str | None = None, irc_direction: str = "both", irc_step: float = 0.1,
-        on_step: OnStep | None = None) -> Path:
+        on_step: OnStep | None = None, masses: np.ndarray[Any, Any] | None = None) -> Path:
     """Optimise (kind "minimum" or "ts") or follow the reaction path ("irc") from ``coords_bohr``.
 
     ``hessian`` is the Cartesian Hessian (Eh/bohr², 3N × 3N) at the start; without it a transition
     state search or IRC computes one by finite differences of gradients. ``constraints`` is geomeTRIC's
-    constraint text ($freeze / $set blocks).
+    constraint text ($freeze / $set blocks). ``masses`` (amu per atom) weight the reaction path and a transition
+    state's normal modes as Gaussian does (see _masses).
     """
     import geometric.optimize
-    from geometric.errors import GeomOptNotConvergedError
+    from geometric.errors import GeomOptNotConvergedError, IRCError
 
     _patch_units()
     out = Path()
@@ -141,20 +240,29 @@ def run(symbols: list[str], coords_bohr: np.ndarray[Any, Any], evaluate: Evaluat
         elif kind == "irc":
             params["irc"] = True
             params["irc_direction"] = irc_direction
-            # Like Gaussian's MaxPoints: a path that has not reached a minimum is still a result.
+            # Like Gaussian's MaxPoints: a path that has not reached a minimum is still a result. geomeTRIC takes
+            # one step more than its maxiter (and none for 0); MaxPoints is the number of points on each side.
             params["converge"] = ["maxiter"]
-            # geomeTRIC's IRC step is its trust radius in Å; Gaussian's default step is 0.1 amu^½·bohr.
-            params["trust"] = params["tmax"] = irc_step * BOHR
+            params["maxiter"] = max(int(max_steps) - 1, 1)
+            # Gaussian's step (StepSize, 0.1 amu^½·bohr by default) is a length in mass-weighted coordinates.
+            # geomeTRIC's is its trust radius (Å, taken in bohr) times √μ, μ the reduced mass of the transition
+            # state's imaginary mode, so the trust radius is the step over √μ.
+            params["trust"] = params["tmax"] = irc_step / _irc_mode_scale(hessian, coords_bohr, masses, symbols) * BOHR
         if constraints:
             cpath = os.path.join(tmp, "constraints.txt")
             with open(cpath, "w", encoding="utf-8") as fh:
                 fh.write(constraints)
             params["constraints"] = cpath
         try:
-            progress = geometric.optimize.run_optimizer(**params)
+            with _masses(masses):
+                progress = geometric.optimize.run_optimizer(**params)
             out.converged = True
         except GeomOptNotConvergedError:
             progress = None
+        except IRCError:
+            # The start has no imaginary mode, or more than one: it is not a transition state. Before audit loop 52
+            # this reached the interface as an internal error, with geomeTRIC's English and a traceback.
+            raise QcError("QC_IRC_FAILED") from None
         except RuntimeError as exc:
             raise QcError("QC_OPTIMISER_STOPPED", reason=str(exc)) from None
         finally:
@@ -168,13 +276,34 @@ def run(symbols: list[str], coords_bohr: np.ndarray[Any, Any], evaluate: Evaluat
             # geomeTRIC reports an IRC that reached MaxPoints as a failure, but the path it wrote is the
             # result (as Gaussian's IRC with MaxPoints); read it from the trajectory file.
             out.converged = progress is not None and "reached maximum iteration" not in out.log
-            out.coordinates, out.energies = _read_trajectory(os.path.join(tmp, "job_irc.xyz"))
+            out.coordinates, out.energies = _read_trajectory(os.path.join(tmp, _IRC_TRAJECTORY.get(irc_direction, "job_irc.xyz")))
+            if irc_direction == "backward":
+                # Turned round, so that, as a path in both directions and Gaussian's, it runs towards the transition
+                # state and its reaction coordinate is negative.
+                out.coordinates.reverse()
+                out.energies.reverse()
+            out.coordinates, out.energies, trimmed = _limit_irc(out.coordinates, out.energies, irc_direction, int(max_steps))
+            if trimmed:
+                out.converged = False
             return out
         if progress is None:
             return out
         out.coordinates = [np.asarray(x, dtype=float) for x in progress.xyzs]
         out.energies = [float(e) for e in progress.qm_energies]
     return out
+
+
+def _limit_irc(coords: list[np.ndarray[Any, Any]], energies: list[float], direction: str,
+               points: int) -> tuple[list[np.ndarray[Any, Any]], list[float], bool]:
+    """At most ``points`` points on each side of the transition state (Gaussian's MaxPoints), and whether any were
+    left out. The transition state is the first point of a forward path, the last of a backward one (turned
+    round), and the highest of a path in both directions."""
+    if not energies:
+        return coords, energies, False
+    last = len(energies) - 1
+    ts = 0 if direction == "forward" else last if direction == "backward" else int(np.argmax(energies))
+    lo, hi = max(ts - points, 0), min(ts + points, last)
+    return coords[lo:hi + 1], energies[lo:hi + 1], lo > 0 or hi < last
 
 
 def _read_trajectory(path: str) -> tuple[list[np.ndarray[Any, Any]], list[float]]:

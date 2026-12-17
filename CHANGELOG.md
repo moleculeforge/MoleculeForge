@@ -176,6 +176,29 @@ entry for its version (`scripts/release_assets.py`).
   interface (Ctrl 0 goes back to 100%), and so does Ctrl with the mouse wheel, except over the 2D
   drawing and the 3D view, where the wheel and a touchpad pinch zoom the structure. (This dates from
   1.0.0.)
+* Atoms labelled with an isotope (deuterium, carbon-13: `[2H]` in SMILES, an isotope line in a MOL file)
+  were weighed as the common isotope, so heavy water had exactly water's frequencies and zero-point
+  energy, in the Quantum workspace and in Simulate. They now have their isotope's mass in the
+  frequencies, reduced masses, IR and Raman intensities, reaction paths and thermochemistry, whose point
+  group counts different isotopes as different atoms (HDO is Cs, with rotational symmetry number 1).
+  Simulate redoes GFN2-xTB's vibrational analysis with those masses and leaves out the IR intensities,
+  which xtb gives nothing to recompute, with a note saying so. The Gaussian input writes such an atom as
+  `H(Iso=2)`, an output read back keeps the labels, and a label that is no real isotope (oxygen-99) is
+  refused, naming the atom. (The Simulate part dates from 1.0.0.)
+* A reaction path (IRC) in one direction, forward or backward, always failed with "the reaction path could
+  not be followed from this structure": the path went to a file that was never read. Every path also had
+  one point more each way than asked for, and steps of 0.1·√μ amu^½·bohr (μ the reduced mass of the
+  imaginary mode) where Gaussian's are 0.1. Its reaction coordinate counted the drift and turn of
+  geomeTRIC's frames as progress along the path (80% too long for ammonia's inversion), and the molecule
+  wandered as the path played. A backward path now runs to the transition state with a negative reaction
+  coordinate, as Gaussian's does. A path started from a structure that is not a transition state (no
+  imaginary frequency, or more than one) was reported as an internal error with a traceback; it now says
+  that the structure should be a transition state, in the interface's language.
+* The Gaussian input of a backward reaction path said `IRC=(…,Backward)`, which Gaussian does not
+  accept; it now says `Reverse`.
+* Reaction paths and transition-state normal modes were weighted with standard atomic weights (H
+  1.007975, Cl 35.4515) where Gaussian uses the most abundant isotope's mass (Cl 34.968853); they now
+  use the workspace's masses.
 
 ### Known limits
 

@@ -30,6 +30,12 @@ def all_elements() -> list[dict[str, Any]]:
     return list(dataset()["elements"])
 
 
+def known_symbol(symbol: str) -> str | None:
+    """The symbol of the element ``symbol`` names, in its usual capitalisation ("cl" -> "Cl"), or None."""
+    sym = symbol.strip().capitalize()
+    return sym if sym in _by_symbol() else None
+
+
 def get(z: int | None = None, symbol: str | None = None) -> dict[str, Any]:
     if z is not None:
         if 1 <= z <= 118:

@@ -337,6 +337,7 @@
       "SELF_BOND": "An atom cannot be bonded to itself.",
       "TOO_MANY_RECORDS": "The file has more than {limit, number} molecules. Split it into smaller files.",
       "UNKNOWN_ELEMENT": "“{element}” is not an element symbol.",
+      "UNKNOWN_ISOTOPE": "Atom {atom} is labelled as {element}-{isotope}, an isotope with no known mass. Remove the label or choose an isotope that exists.",
       "UNSUPPORTED_FORMAT": "The {format} format is not supported."
     },
     "retry": "Try again",
@@ -1332,6 +1333,7 @@
     "dockingEstimate": "Educational/research estimate: rigid receptor, empirical scoring (typical error ≈ 2–3 kcal/mol), no explicit solvent.",
     "hessianSizeLimit": "Vibrational analysis skipped: {atoms, plural, one {# atom exceeds} other {# atoms exceed}} the {level, select, fast {Fast} standard {Standard} thorough {Thorough} other {{level}}} limit of {limit, number}.",
     "imaginaryFrequencies": "Imaginary frequencies found: the structure is not a true minimum at the GFN2-xTB level.",
+    "isotopeIntensities": "Frequencies and thermochemistry use the masses of the labelled isotopes. IR intensities are left out: GFN2-xTB gives no dipole derivatives to recompute them with. The Quantum screen computes both.",
     "liteEngines": "MoleculeForge Lite computes descriptors, an MMFF94 geometry and shape on this device; GFN2-xTB, PM7, DFT, vibrations and molecular dynamics run in the desktop app.",
     "mdGasPhase": "Gas-phase single-molecule dynamics; averages are canonical-ensemble estimates with block-averaged uncertainties.",
     "minimizeStalled": "The minimiser stalled before reaching the gradient tolerance (its line search failed).",

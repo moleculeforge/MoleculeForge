@@ -4,7 +4,8 @@
 Every number in the report is computed here, through the same JSON-RPC calls the desktop app
 makes: SMILES → chem.convertFormat → chem.repairGeometry → sim.properties (standard level).
 Each molecule is computed twice in fresh processes to demonstrate reproducibility. The quantum
-workspace (qc.run) is checked against the Gaussian 16 energies in tests/fixtures/gaussian-parity.json.
+workspace (qc.run) is checked against the Gaussian 16 energies in tests/fixtures/gaussian-parity.json, and
+heavy water against water (both engines) against the Teller–Redlich product rule.
 
     compute/.venv/bin/python scripts/validation_report.py
 """
@@ -116,6 +117,66 @@ def qc_parity() -> list[dict[str, Any]] | None:
             client.close()
 
 
+def _product_rule(xyz: np.ndarray, light: np.ndarray, heavy: np.ndarray) -> float:
+    """Teller–Redlich: Π ν'/ν = [Π (m/m')³ · (M'/M)³ · I'a I'b I'c / Ia Ib Ic]^½ for a non-linear molecule."""
+    def inertia(m: np.ndarray) -> float:
+        r = xyz - (m @ xyz) / m.sum()
+        return float(np.linalg.det(sum(mi * (np.dot(v, v) * np.eye(3) - np.outer(v, v)) for mi, v in zip(m, r, strict=True))))
+    return math.sqrt(float(np.prod((light / heavy) ** 3)) * (heavy.sum() / light.sum()) ** 3 * inertia(heavy) / inertia(light))
+
+
+def isotope_checks() -> list[dict[str, Any]]:
+    """Heavy water against water. An isotopic pair's harmonic frequencies obey the Teller–Redlich product rule exactly,
+    whatever the method, at a stationary point: the Quantum workspace at HF/STO-3G's minimum (optimised very tightly)
+    and, where xtb is present, Simulate's GFN2-xTB, whose two optimisations stop at slightly different points."""
+    water = [("O", 0.0, 0.0, 0.119662), ("H", 0.0, 0.761641, -0.478648), ("H", 0.0, -0.761641, -0.478648)]
+
+    def molecule(atoms: list[tuple[str, float, float, float]], labels: list[int | None]) -> dict[str, Any]:
+        return {"id": "w", "name": "water", "bonds": [{"a": 0, "b": 1, "order": "single"}, {"a": 0, "b": 2, "order": "single"}],
+                "atoms": [{"i": i, "el": el, "x": x, "y": y, "z": z, "isotope": labels[i]} for i, (el, x, y, z) in enumerate(atoms)]}
+
+    out: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        client = Sidecar(Path(tmp))
+        try:
+            caps = client.call("system.capabilities", {})
+            settings = {"method": "HF", "basis": "STO-3G"}
+            if caps["engines"]["libraries"].get("pyscf"):
+                opt = client.call("qc.run", {"molecule": molecule(water, [None] * 3), "settings": settings,
+                                             "task": {"type": "opt", "frequencies": True, "optimization": {"convergence": "verytight"}}},
+                                  timeout=3600)
+                xyz = np.array(opt["coordinates"])
+                atoms = [(el, *c) for el, c in zip(opt["symbols"], opt["coordinates"], strict=True)]
+                h2o = np.sort(opt["vibrations"]["frequencies"])
+                light = np.array([15.9949146, 1.0078250, 1.0078250])
+                for name, labels in (("D₂O", [None, 2, 2]), ("HDO", [None, 2, None])):
+                    run = client.call("qc.run", {"molecule": molecule(atoms, labels), "settings": settings,
+                                                 "task": {"type": "energy", "frequencies": True}}, timeout=3600)
+                    heavy = np.array([2.0141018 if label else m for m, label in zip(light, labels, strict=True)])
+                    thermo = run["thermochemistry"]
+                    out.append({"pair": f"{name} / H₂O", "engine": "Quantum, HF/STO-3G at its minimum",
+                                "frequencies": np.sort(run["vibrations"]["frequencies"]), "reference": h2o,
+                                "ratio": float(np.prod(np.sort(run["vibrations"]["frequencies"]) / h2o)),
+                                "rule": _product_rule(xyz, light, heavy), "tolerance": 1e-6,
+                                "group": f"{thermo['pointGroup']}, σ = {thermo['symmetryNumber']}"})
+            if caps["engines"].get("xtb", {}).get("available"):
+                results = []
+                for smiles in ("O", "[2H]O[2H]"):
+                    mol = client.call("chem.convertFormat", {"source": "smiles", "target": "molecule", "data": smiles})["molecules"][0]
+                    results.append(client.call("sim.properties", {"molecule": mol, "level": "standard", "include": ["nocache"]},
+                                               timeout=3600)["properties"])
+                light, heavy = np.array([15.999, 1.008, 1.008]), np.array([15.999, 2.014101778, 2.014101778])
+                freqs = [np.sort(r["vibrationalFrequencies"]["value"]) for r in results]
+                moments = [float(np.prod(r["principalMoments"]["value"])) for r in results]
+                rule = math.sqrt(float(np.prod((light / heavy) ** 3)) * (heavy.sum() / light.sum()) ** 3 * moments[1] / moments[0])
+                out.append({"pair": "D₂O / H₂O", "engine": "Simulate, GFN2-xTB", "frequencies": freqs[1], "reference": freqs[0],
+                            "ratio": float(np.prod(freqs[1] / freqs[0])), "rule": rule, "tolerance": 2e-3,
+                            "group": "σ = " + str(results[1]["rotationalSymmetryNumber"]["value"])})
+        finally:
+            client.close()
+    return out
+
+
 def geometry_method(repair: dict[str, Any]) -> str:
     """Name the geometry that was actually reported. A structure already at the refined minimum
     (within the idempotency thresholds) keeps its input coordinates, which come from SMILES
@@ -134,6 +195,7 @@ def fmt(v: float | None, d: int = 3) -> str:
 def main() -> int:
     first, second = run_once(), run_once()
     parity = qc_parity()
+    isotopes = isotope_checks()
     rows, failures = [], 0
 
     def check(ok: bool) -> str:
@@ -193,6 +255,24 @@ def main() -> int:
         qc_rows.append(f"| {case['formula'].translate(SUBSCRIPT)} | {case['method']}/{case['basis']} | {case['checks']} | "
                        f"{case['reference']:.6f} | {energy:.7f} | {diff:+.1e} | {case['tolerance']:.0e} | "
                        f"{check(abs(diff) < case['tolerance'])} |")
+    isotope_rows = []
+    for item in isotopes:
+        diff = (item["ratio"] - item["rule"]) / item["rule"]
+        cm = " / ".join(f"{f:.1f}" for f in item["frequencies"] if f > 10)
+        ref = " / ".join(f"{f:.1f}" for f in item["reference"] if f > 10)
+        isotope_rows.append(f"| {item['pair']} | {item['engine']} | {cm} (H₂O: {ref}) | {item['group']} | {item['ratio']:.9f} | "
+                            f"{item['rule']:.9f} | {diff:+.1e} | {item['tolerance']:.0e} | {check(abs(diff) < item['tolerance'])} |")
+    isotope_section = [
+        "An atom labelled with an isotope has that isotope's mass in the frequencies, thermochemistry and reaction paths.",
+        "Two molecules that differ only in isotopes share one energy surface, so the product of their harmonic frequency",
+        "ratios is fixed by masses and geometry alone (Teller–Redlich): Π ν'/ν = [Π (m/m')³ · (M'/M)³ · I'a I'b I'c / Ia Ib Ic]^½.",
+        "The relative difference is shown; Simulate optimises the two molecules separately, so its tolerance is wider.",
+        "",
+        "| Pair | Engine | Frequencies (cm⁻¹) | Symmetry | Π ν'/ν | Teller–Redlich | Difference | Tolerance | |",
+        "|---|---|---|---|---|---|---|---|---|",
+        *isotope_rows,
+        "",
+    ] if isotope_rows else ["Neither PySCF nor xtb is available in this build, so isotopes were not checked.", ""]
     if parity is None:
         qc_section = ["PySCF is not available in this build, so the quantum workspace was not checked.", ""]
     else:
@@ -231,6 +311,9 @@ def main() -> int:
         "## Quantum chemistry against Gaussian 16",
         "",
         *qc_section,
+        "## Isotopes against the Teller–Redlich product rule",
+        "",
+        *isotope_section,
         "## Methods",
         "",
         "* **Geometry.** Repair embeds with RDKit ETKDGv3 (seed 0x5EED) when needed, minimises with MMFF94, then refines:",

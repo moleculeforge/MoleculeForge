@@ -42,6 +42,8 @@ class XtbResult:
     ir_intensities: list[float] = field(default_factory=list)
     reduced_masses: list[float] = field(default_factory=list)
     normal_modes: list[list[list[float]]] = field(default_factory=list)
+    # The Cartesian Hessian (Eh/bohr², 3N × 3N, row-major) of a --hess or --ohess run, at ``coordinates``.
+    hessian: list[float] | None = None
     converged: bool = True
     cycles: int = 0
     version: str = ""
@@ -186,8 +188,26 @@ def _parse(work: Path, output: str, gfn: str) -> XtbResult:
         result.coordinates = [[float(v) for v in row.split()[1:4]] for row in rows if row.strip()]
     if (work / "g98.out").exists():
         _parse_g98(work / "g98.out", result)
+    if (work / "hessian").exists():
+        result.hessian = _parse_hessian(work / "hessian")
     result.raw_tail = "".join(output.splitlines(True)[-12:])
     return result
+
+
+def _parse_hessian(path: Path) -> list[float] | None:
+    """xtb's ``hessian`` file (Turbomole's $hessian block: the 3N × 3N matrix, five numbers to a line), or None
+    when it is not a whole square matrix."""
+    values: list[float] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        text = line.strip()
+        if not text or text.startswith("$"):
+            continue
+        try:
+            values.extend(float(v) for v in text.split())
+        except ValueError:
+            return None
+    side = round(len(values) ** 0.5)
+    return values if values and side * side == len(values) and side % 3 == 0 else None
 
 
 def _parse_g98(path: Path, result: XtbResult) -> None:

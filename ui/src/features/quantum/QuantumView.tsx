@@ -30,11 +30,26 @@ import { QuantumSetup } from "./QuantumSetup";
 import { forgetGrids } from "./surfaces";
 import { HelpButton } from "../manual/HelpButton";
 
-/** A molecule from bare symbols and coordinates (an imported output): bonds from covalent radii. */
-export function moleculeFromXyz(symbols: readonly string[], coordinates: readonly number[][], name: string): Molecule {
+/** A molecule from bare symbols and coordinates (an imported output): bonds from covalent radii, and the isotope
+ *  labels of atoms the output weighted with another isotope's mass, so a calculation run on it again does too. */
+export function moleculeFromXyz(
+  symbols: readonly string[],
+  coordinates: readonly number[][],
+  name: string,
+  isotopes?: readonly (number | null)[],
+): Molecule {
   const m = emptyMolecule();
   m.name = name;
-  m.atoms = symbols.map((el, i) => ({ i, el, x: coordinates[i]![0]!, y: coordinates[i]![1]!, z: coordinates[i]![2]!, charge: 0, isotope: null, hCount: 0 }));
+  m.atoms = symbols.map((el, i) => ({
+    i,
+    el,
+    x: coordinates[i]![0]!,
+    y: coordinates[i]![1]!,
+    z: coordinates[i]![2]!,
+    charge: 0,
+    isotope: isotopes?.[i] ?? null,
+    hCount: 0,
+  }));
   for (let a = 0; a < m.atoms.length; a++) {
     for (let b = a + 1; b < m.atoms.length; b++) {
       const A = m.atoms[a]!;
@@ -165,7 +180,7 @@ export function QuantumView() {
       if (!file) return;
       const res = await qcApi.importOutput(file.text, file.name);
       forgetGrids();
-      useQuantum.getState().finish(res, moleculeFromXyz(res.symbols, res.coordinates, fileStem(file.name)));
+      useQuantum.getState().finish(res, moleculeFromXyz(res.symbols, res.coordinates, fileStem(file.name), res.isotopes));
       pushToast({ tone: "success", title: t("quantum.imported", { name: file.name }) });
     } catch (err) {
       pushToast({ tone: "danger", title: t("quantum.importFailed"), body: errorText(err) });

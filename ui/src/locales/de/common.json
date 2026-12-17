@@ -337,6 +337,7 @@
       "SELF_BOND": "Ein Atom kann nicht an sich selbst gebunden sein.",
       "TOO_MANY_RECORDS": "Die Datei enthält mehr als {limit, number} Moleküle. Teilen Sie sie in kleinere Dateien auf.",
       "UNKNOWN_ELEMENT": "„{element}“ ist kein Elementsymbol.",
+      "UNKNOWN_ISOTOPE": "Atom {atom} ist als {element}-{isotope} gekennzeichnet, ein Isotop mit unbekannter Masse. Entfernen Sie die Kennzeichnung oder wählen Sie ein existierendes Isotop.",
       "UNSUPPORTED_FORMAT": "Das Format {format} wird nicht unterstützt."
     },
     "retry": "Erneut versuchen",
@@ -1332,6 +1333,7 @@
     "dockingEstimate": "Schätzung für Lehre und Forschung: starrer Rezeptor, empirische Bewertung (typischer Fehler ≈ 2–3 kcal/mol), kein explizites Lösungsmittel.",
     "hessianSizeLimit": "Schwingungsanalyse übersprungen: {atoms, plural, one {# Atom überschreitet} other {# Atome überschreiten}} die Grenze von {limit, number} der Stufe {level, select, fast {„Schnell“} standard {„Standard“} thorough {„Gründlich“} other {{level}}}.",
     "imaginaryFrequencies": "Imaginäre Frequenzen gefunden: Die Struktur ist auf GFN2-xTB-Niveau kein echtes Minimum.",
+    "isotopeIntensities": "Schwingungsfrequenzen und Thermochemie verwenden die Massen der gekennzeichneten Isotope. IR-Intensitäten werden weggelassen: GFN2-xTB liefert keine Dipolableitungen, mit denen sie sich neu berechnen ließen. Die Ansicht „Quantenchemie“ berechnet beides.",
     "liteEngines": "MoleculeForge Lite berechnet auf diesem Gerät Deskriptoren, eine MMFF94-Geometrie und die Molekülform; GFN2-xTB, PM7, DFT, Schwingungen und Molekulardynamik laufen in der Desktop-App.",
     "mdGasPhase": "Dynamik eines einzelnen Moleküls in der Gasphase; die Mittelwerte sind Schätzungen im kanonischen Ensemble mit Unsicherheiten aus Blockmittelung.",
     "minimizeStalled": "Die Minimierung stagnierte vor Erreichen der Gradiententoleranz (Liniensuche fehlgeschlagen).",

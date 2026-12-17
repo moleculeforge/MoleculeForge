@@ -337,6 +337,7 @@
       "SELF_BOND": "원자는 자기 자신과 결합할 수 없습니다.",
       "TOO_MANY_RECORDS": "파일에 분자가 {limit, number}개보다 많습니다. 더 작은 파일로 나누세요.",
       "UNKNOWN_ELEMENT": "“{element}”에 해당하는 원소 기호가 없습니다.",
+      "UNKNOWN_ISOTOPE": "{atom}번 원자는 {element}-{isotope}(으)로 표시되어 있지만 이 동위 원소의 질량은 알려져 있지 않습니다. 표시를 지우거나 실제로 있는 동위 원소를 선택하세요.",
       "UNSUPPORTED_FORMAT": "{format} 형식은 지원하지 않습니다."
     },
     "retry": "다시 시도",
@@ -1332,6 +1333,7 @@
     "dockingEstimate": "교육 및 연구용 추정치입니다. 강체 수용체, 경험적 점수 함수(일반적인 오차 ≈ 2–3 kcal/mol), 명시적 용매 없음.",
     "hessianSizeLimit": "진동 분석을 건너뜀: 원자 수({atoms, plural, other {#}})가 {level, select, fast {‘빠름’} standard {‘표준’} thorough {‘정밀’} other {{level}}} 수준의 한도({limit, number})를 넘습니다.",
     "imaginaryFrequencies": "허수 진동수가 발견되었습니다. 이 구조는 GFN2-xTB 수준에서 진정한 극소점이 아닙니다.",
+    "isotopeIntensities": "진동수와 열화학에는 표시한 동위 원소의 질량을 사용합니다. GFN2-xTB는 다시 계산하는 데 필요한 쌍극자 미분을 제공하지 않으므로 IR 세기는 표시하지 않습니다. ‘양자 화학’ 화면에서는 둘 다 계산할 수 있습니다.",
     "liteEngines": "MoleculeForge Lite는 이 기기에서 기술자, MMFF94 구조, 분자 모양을 계산합니다. GFN2-xTB, PM7, DFT, 진동 분석, 분자 동역학은 데스크톱 앱에서 실행됩니다.",
     "mdGasPhase": "기체상 단일 분자 동역학입니다. 평균값은 정준 앙상블 추정치이며, 불확도는 블록 평균으로 구했습니다.",
     "minimizeStalled": "에너지 최소화가 기울기 허용 오차에 도달하기 전에 정체되었습니다(선 탐색 실패).",

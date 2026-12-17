@@ -14,6 +14,7 @@ Where PySCF is not installed the workspace reports itself unavailable; these tes
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import json
 import math
 from pathlib import Path
@@ -100,6 +101,96 @@ def test_gaussian_input_export(sidecar: Any) -> None:
     for keyword in ("opt", "freq", "b3lyp/6-31g(d)", "empiricaldispersion=gd3bj", "int=ultrafine", "6d 10f"):
         assert keyword in route, (keyword, route)
     assert "%nprocshared=4" in out["text"].lower() and "%mem=2000mb" in out["text"].lower()
+
+
+def _labelled(atoms: list[tuple[str, float, float, float]], labels: list[int | None], name: str) -> dict[str, Any]:
+    molecule = _molecule(atoms, name)
+    for atom, label in zip(molecule["atoms"], labels, strict=True):
+        atom["isotope"] = label
+    return molecule
+
+
+def _inertia_product(xyz: Any, masses: Any) -> float:
+    import numpy as np
+
+    r = xyz - (masses @ xyz) / masses.sum()
+    return float(np.linalg.det(sum(m * (np.dot(v, v) * np.eye(3) - np.outer(v, v)) for m, v in zip(masses, r, strict=True))))
+
+
+@needs_pyscf
+def test_heavy_water_frequencies_obey_the_product_rule(sidecar: Any) -> None:
+    """D₂O and HDO against H₂O at HF/STO-3G's minimum. The Teller–Redlich rule, Π ν'/ν =
+    [Π (m/m')³ · (M'/M)³ · I'a I'b I'c / Ia Ib Ic]^½, holds for exact harmonic frequencies at a stationary point
+    whatever the method. Before audit loop 52 the ratio was 1: a labelled atom was weighted as the common isotope."""
+    import numpy as np
+
+    settings = {"method": "HF", "basis": "STO-3G"}
+    opt = sidecar.call("qc.run", {
+        "molecule": _molecule(WATER_B3LYP_631GD, "water"), "settings": settings,
+        "task": {"type": "opt", "frequencies": True, "optimization": {"convergence": "verytight"}},
+    }, timeout=900)
+    xyz = np.array(opt["coordinates"])
+    atoms = [(el, *c) for el, c in zip(opt["symbols"], opt["coordinates"], strict=True)]
+    h2o = np.sort(opt["vibrations"]["frequencies"])
+    light = np.array([15.9949146, 1.0078250, 1.0078250])
+    for labels in ([None, 2, 2], [None, 2, None]):
+        heavy = np.array([2.0141018 if label else m for m, label in zip(light, labels, strict=True)])
+        run = sidecar.call("qc.run", {"molecule": _labelled(atoms, labels, "heavy water"), "settings": settings,
+                                      "task": {"type": "energy", "frequencies": True}}, timeout=900)
+        assert run["isotopes"] == labels
+        ratio = float(np.prod(np.sort(run["vibrations"]["frequencies"]) / h2o))
+        rule = math.sqrt(float(np.prod((light / heavy) ** 3)) * (heavy.sum() / light.sum()) ** 3
+                         * _inertia_product(xyz, heavy) / _inertia_product(xyz, light))
+        assert ratio == pytest.approx(rule, rel=1e-6), labels
+        thermo = run["thermochemistry"]
+        assert thermo["zeroPointCorrection"] < opt["thermochemistry"]["zeroPointCorrection"]
+        assert (thermo["pointGroup"], thermo["symmetryNumber"]) == (("C2v", 2) if labels[2] else ("Cs", 1))
+    assert "isotopes" not in opt
+
+
+@needs_pyscf
+def test_reaction_path_in_one_direction(sidecar: Any) -> None:
+    """Ammonia's inversion at HF/STO-3G: the planar transition state, then its path forward only, which always failed
+    before audit loop 52 (the trajectory file of a one-way path was never read). MaxPoints points follow the transition
+    state, Gaussian's 0.1 amu^½·bohr apart."""
+    import numpy as np
+
+    r = 1.0
+    planar = [("N", 0.0, 0.0, 0.0)] + [("H", r * math.cos(2 * math.pi * k / 3), r * math.sin(2 * math.pi * k / 3), 0.0) for k in range(3)]
+    molecule = {"id": "nh3", "name": "ammonia", "atoms": [{"i": i, "el": el, "x": x, "y": y, "z": z} for i, (el, x, y, z) in enumerate(planar)],
+                "bonds": [{"a": 0, "b": j, "order": "single"} for j in (1, 2, 3)]}
+    settings = {"method": "HF", "basis": "STO-3G"}
+    ts = sidecar.call("qc.run", {"molecule": molecule, "settings": settings,
+                                 "task": {"type": "ts", "population": [], "optimization": {"calcfc": True}}}, timeout=900)
+    assert ts["optimization"]["converged"]
+    for atom, xyz in zip(molecule["atoms"], ts["coordinates"], strict=True):
+        atom["x"], atom["y"], atom["z"] = xyz
+    irc = sidecar.call("qc.run", {"molecule": molecule, "settings": settings,
+                                  "task": {"type": "irc", "population": [], "irc": {"direction": "forward", "maxPoints": 3}}},
+                       timeout=900)["irc"]
+    assert len(irc["energies"]) == 4 and irc["transitionStateIndex"] == 0
+    steps = np.diff(irc["reactionCoordinate"])
+    assert ((steps > 0.08) & (steps < 0.105)).all(), steps
+    assert all(b < a for a, b in itertools.pairwise(irc["energies"]))
+
+
+@needs_pyscf
+def test_gaussian_input_names_isotopes(sidecar: Any) -> None:
+    out = sidecar.call("qc.exportInput", {
+        "molecule": _labelled(WATER_B3LYP_631GD, [None, 2, 2], "heavy water"),
+        "settings": {"method": "B3LYP", "basis": "6-31G(d)"}, "task": {"type": "opt", "frequencies": True},
+    })
+    atoms = [line.split()[0] for line in out["text"].split("\n\n")[2].splitlines()[1:]]
+    assert atoms == ["O", "H(Iso=2)", "H(Iso=2)"]
+
+
+@needs_pyscf
+def test_unknown_isotope_is_refused(sidecar: Any) -> None:
+    for method, params in (("qc.run", {"settings": {"method": "HF", "basis": "STO-3G"}, "task": {"type": "energy"}}),
+                           ("qc.exportInput", {"settings": {"method": "HF", "basis": "STO-3G"}, "task": {"type": "energy"}})):
+        with pytest.raises(RpcFailure) as err:
+            sidecar.call(method, {"molecule": _labelled(WATER_B3LYP_631GD, [99, None, None], "odd"), **params})
+        assert err.value.error["data"] == {"code": "UNKNOWN_ISOTOPE", "atom": 1, "element": "O", "isotope": 99}, method
 
 
 @needs_pyscf

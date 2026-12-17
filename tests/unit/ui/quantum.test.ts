@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_TASK, decodeVolume, QcResultSchema, type QcVolume, taskPayload } from "@/ipc/qc";
 import { type Grid, isosurface, measure, potentialColors, sample } from "@/lib/isosurface";
 import { scanRange } from "@/features/quantum/scan";
+import { moleculeFromXyz } from "@/features/quantum/QuantumView";
 import {
   EV_CM,
   irSpectrum,
@@ -127,6 +128,23 @@ describe("quantum requests and results", () => {
     const base = { level: "HF/STO-3G", symbols: ["H", "H"], charge: 0, multiplicity: 1, jobType: "energy", coordinates: [[0, 0, 0], [0, 0, 0.74]], energy: { total: -1.1 } };
     expect(QcResultSchema.safeParse({ ...base, checkpoint: "0123456789abcdef0123456789abcdef" }).success).toBe(true);
     expect(QcResultSchema.safeParse({ ...base, checkpoint: "../../etc/passwd" }).success).toBe(false);
+  });
+
+  it("keeps the isotopes an imported output was computed with in the molecule made from it", () => {
+    // Audit loop 52: a Gaussian output of HDO opened as water, and a calculation run on it again weighed it as water.
+    const base = {
+      level: "HF/STO-3G", symbols: ["O", "H", "H"], charge: 0, multiplicity: 1, imported: true,
+      coordinates: [[0, 0, 0.12], [0, 0.76, -0.47], [0, -0.76, -0.47]], energy: { total: -74.96 },
+    };
+    const parsed = QcResultSchema.parse({ ...base, isotopes: [null, 2, null] });
+    expect(parsed.isotopes).toEqual([null, 2, null]);
+    const hdo = moleculeFromXyz(parsed.symbols, parsed.coordinates, "hdo", parsed.isotopes);
+    expect(hdo.atoms.map((a) => a.isotope)).toEqual([null, 2, null]);
+    expect(hdo.bonds).toHaveLength(2);
+    expect(moleculeFromXyz(base.symbols, base.coordinates, "water").atoms.map((a) => a.isotope)).toEqual([null, null, null]);
+    for (const bad of [[null, 0, null], [null, 351, null], [null, 2.5, null]]) {
+      expect(QcResultSchema.safeParse({ ...base, isotopes: bad }).success).toBe(false);
+    }
   });
 });
 

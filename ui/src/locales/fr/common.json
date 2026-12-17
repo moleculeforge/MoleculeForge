@@ -337,6 +337,7 @@
       "SELF_BOND": "Un atome ne peut pas être lié à lui-même.",
       "TOO_MANY_RECORDS": "Le fichier contient plus de {limit, number} molécules. Divisez-le en fichiers plus petits.",
       "UNKNOWN_ELEMENT": "« {element} » n'est pas un symbole d'élément.",
+      "UNKNOWN_ISOTOPE": "L'atome {atom} est marqué comme {element}-{isotope}, un isotope dont la masse est inconnue. Retirez la marque ou choisissez un isotope qui existe.",
       "UNSUPPORTED_FORMAT": "Le format {format} n'est pas pris en charge."
     },
     "retry": "Réessayer",
@@ -1332,6 +1333,7 @@
     "dockingEstimate": "Estimation à visée pédagogique ou de recherche : récepteur rigide, score empirique (erreur typique ≈ 2–3 kcal/mol), sans solvant explicite.",
     "hessianSizeLimit": "Analyse vibrationnelle ignorée : {atoms, plural, one {# atome dépasse} many {# d'atomes dépassent} other {# atomes dépassent}} la limite de {limit, number} du niveau {level, select, fast {Rapide} standard {Standard} thorough {Approfondi} other {{level}}}.",
     "imaginaryFrequencies": "Fréquences imaginaires détectées : la structure n'est pas un vrai minimum au niveau GFN2-xTB.",
+    "isotopeIntensities": "Les fréquences de vibration et la thermochimie utilisent les masses des isotopes marqués. Les intensités IR sont omises : GFN2-xTB ne fournit pas les dérivées du dipôle qui permettraient de les recalculer. L'écran Quantique calcule les deux.",
     "liteEngines": "MoleculeForge Lite calcule sur cet appareil les descripteurs, une géométrie MMFF94 et la forme ; GFN2-xTB, PM7, la DFT, les vibrations et la dynamique moléculaire s'exécutent dans l'application de bureau.",
     "mdGasPhase": "Dynamique d'une molécule isolée en phase gazeuse ; les moyennes sont des estimations dans l'ensemble canonique, avec des incertitudes obtenues par moyennes par blocs.",
     "minimizeStalled": "La minimisation a stagné avant d'atteindre la tolérance sur le gradient (échec de la recherche linéaire).",

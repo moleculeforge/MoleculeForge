@@ -19,7 +19,7 @@ its results agree with Gaussian's (measured, not assumed) and where they do not.
 | Energy | Wavefunction, energy and the chosen properties at the current geometry | (single point) |
 | Optimise | Minimum nearest to the current geometry | `Opt` |
 | TS | First-order saddle point; starts from the analytic Hessian when the method has one | `Opt=(TS,CalcFC,NoEigenTest)` |
-| IRC | Steepest-descent path in mass-weighted coordinates from a transition state, both directions | `IRC=(CalcFC)` |
+| IRC | Steepest-descent path in mass-weighted coordinates from a transition state, forward, backward or both | `IRC=(CalcFC)`, with `Forward` or `Reverse` for one direction |
 | Scan | Relaxed scan of one distance, angle or dihedral; every other coordinate is optimised at each point | `Opt=ModRedundant` with `S` |
 
 Optimisations use geomeTRIC (translation-rotation internal coordinates). Convergence is tested with
@@ -42,6 +42,14 @@ stops, appear in the interface's language; exports and the assistant keep them i
 coordinate's present value in the structure being built (1 Å longer for a distance, 30° for an angle, a
 full turn in 30° steps for a dihedral) and its result holds the last point's structure, as Gaussian's
 checkpoint does. Each point's structure can be shown and applied to the molecule.
+
+An IRC starts from the Hessian at the transition state (analytic when the method has one, otherwise by
+finite differences of gradients) and follows its imaginary mode downhill. Its step is Gaussian's: a length in
+mass-weighted Cartesian coordinates, 0.1 amu^½·bohr unless changed (`StepSize=10`), and each direction has at
+most the chosen number of points after the transition state (`MaxPoints`). The reaction coordinate is the
+path's own mass-weighted length from the transition state, negative in the backward direction. geomeTRIC
+steps in internal coordinates and its frames drift and turn as a whole, so that overall motion is taken out
+before the length is measured, and the frames are shown aligned the same way.
 
 ## Methods
 
@@ -84,14 +92,19 @@ Gaussian's names and its aliases (6-31G*, 6-31G**, ...) are accepted.
   isosurfaces of any orbital, the electron density and the electrostatic potential mapped onto the density
   surface (default isovalues 0.02 a.u. for orbitals and 0.0004 e/bohr³ for the density, as GaussView).
 * **Vibrations.** Harmonic frequencies from the mass-weighted Hessian with translations and rotations
-  projected out, most-abundant-isotope masses, reduced masses and force constants; IR intensities from
-  dipole derivatives and Raman activities from polarisability derivatives, both from analytic gradients in
-  finite electric fields (±0.001 a.u.), so they include every term of the energy. Spectra are broadened as
-  GaussView does: Lorentzian bands for IR and Raman, Gaussian bands in energy for UV-Vis. Raman intensities
-  for a chosen laser line and temperature follow the usual (ν₀ − ν)⁴/ν Boltzmann-corrected conversion.
+  projected out, reduced masses and force constants. Atoms have the most abundant isotope's mass, as in
+  Gaussian, or the mass of the isotope they are labelled with (`[2H]` in SMILES, an isotope in a MOL or SDF
+  file), as Gaussian's `Iso=`; the same masses weight the reaction path and the thermochemistry. IR
+  intensities come from dipole derivatives and Raman activities from polarisability derivatives, both from
+  analytic gradients in finite electric fields (±0.001 a.u.), so they include every term of the energy.
+  Spectra are broadened as GaussView does: Lorentzian bands for IR and Raman, Gaussian bands in energy for
+  UV-Vis. Raman intensities for a chosen laser line and temperature follow the usual (ν₀ − ν)⁴/ν
+  Boltzmann-corrected conversion.
 * **Thermochemistry.** Ideal gas, rigid rotor, harmonic oscillator, as in J. W. Ochterski,
   "Thermochemistry in Gaussian" (2000), at any temperature, pressure and frequency scale factor, with
   Gaussian's own row names; optionally Grimme's quasi-RRHO free energy (Chem. Eur. J. 18, 9955 (2012)).
+  The point group, and with it the rotational symmetry number, counts atoms of different isotopes as
+  different: HDO is Cs with σ = 1, where water is C2v with σ = 2.
 * **NMR.** GIAO shielding tensors (Gaussian's `NMR=GIAO`) for closed-shell HF and LDA, GGA and hybrid
   references in the gas phase. Chemical shifts are δ = σ(reference) − σ(nucleus) with the reference
   compound computed at the same level of theory: TMS for ¹H, ¹³C and ²⁹Si, CFCl₃ for ¹⁹F, NH₃ for ¹⁵N,
@@ -223,11 +236,14 @@ Beyond the fixed tests, the engine was compared with every CCCBDB Gaussian energ
 
 * **Export (.gjf).** The route states every setting that decides the numbers (method, basis, basis-function
   type, grid, SCF convergence, dispersion, frozen core, cavity and solvent), so Gaussian 16 reproduces the
-  energy. The route is shown live in the set-up panel.
+  energy. The route is shown live in the set-up panel. An atom labelled with an isotope is written with its
+  mass number (`H(Iso=2)`), so Gaussian weights it as the workspace does.
 * **Import.** Output files of Gaussian and other programs (ORCA, Q-Chem, NWChem, Psi4, GAMESS and others)
   are read with cclib: energies, geometry, orbitals, frequencies with IR and Raman intensities, excited
   states, charges and thermochemistry, as far as the file has them. An output file carries no
-  wavefunction, so surfaces cannot be drawn for imported results. The structure can be opened in Build.
+  wavefunction, so surfaces cannot be drawn for imported results. The structure can be opened in Build,
+  and atoms the output weighted with another isotope's mass (Gaussian lists each atom's mass) keep that
+  label, so a calculation run on it again weights them the same way.
 
 ## Limits
 

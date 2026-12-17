@@ -59,7 +59,7 @@ the Gaussian 16 values that NIST CCCBDB lists for the same molecule, geometry, m
 (Release 22). Each case pins down one of the Gaussian conventions the engine follows; the tolerance is
 2 × 10⁻⁶ Eh where Gaussian defines the method and basis identically, a little more where its integration
 grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level (`docs/QUANTUM.md`,
-*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 63 s for all 28 cases.
+*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 66 s for all 28 cases.
 
 | Molecule | Level | What it checks | Gaussian 16 (Eh) | MoleculeForge (Eh) | Difference | Tolerance | |
 |---|---|---|---|---|---|---|---|
@@ -92,6 +92,19 @@ grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level
 | H₂O | B97D3/6-31G(d) | B97-D with D3(BJ) dispersion | -76.369350 | -76.3693549 | -4.9e-06 | 2e-05 | ✅ |
 | H₂O | MP2/cc-pVTZ | frozen-core MP2, spherical basis | -76.318658 | -76.3186577 | +2.7e-07 | 2e-06 | ✅ |
 
+## Isotopes against the Teller–Redlich product rule
+
+An atom labelled with an isotope has that isotope's mass in the frequencies, thermochemistry and reaction paths.
+Two molecules that differ only in isotopes share one energy surface, so the product of their harmonic frequency
+ratios is fixed by masses and geometry alone (Teller–Redlich): Π ν'/ν = [Π (m/m')³ · (M'/M)³ · I'a I'b I'c / Ia Ib Ic]^½.
+The relative difference is shown; Simulate optimises the two molecules separately, so its tolerance is wider.
+
+| Pair | Engine | Frequencies (cm⁻¹) | Symmetry | Π ν'/ν | Teller–Redlich | Difference | Tolerance | |
+|---|---|---|---|---|---|---|---|---|
+| D₂O / H₂O | Quantum, HF/STO-3G at its minimum | 1584.8 / 2990.8 / 3211.2 (H₂O: 2170.0 / 4140.0 / 4391.1) | C2v, σ = 2 | 0.385834865 | 0.385834861 | +1.1e-08 | 1e-06 | ✅ |
+| HDO / H₂O | Quantum, HF/STO-3G at its minimum | 1900.9 / 3090.2 / 4276.3 (H₂O: 2170.0 / 4140.0 / 4391.1) | Cs, σ = 1 | 0.636748946 | 0.636748944 | +3.7e-09 | 1e-06 | ✅ |
+| D₂O / H₂O | Simulate, GFN2-xTB | 1127.4 / 2623.7 / 2678.9 (H₂O: 1538.8 / 3643.0 / 3651.6) | σ = 2 | 0.387091228 | 0.387105619 | -3.7e-05 | 2e-03 | ✅ |
+
 ## Methods
 
 * **Geometry.** Repair embeds with RDKit ETKDGv3 (seed 0x5EED) when needed, minimises with MMFF94, then refines:
@@ -110,4 +123,4 @@ grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level
 ## Environment
 
 * MoleculeForge compute 2.0.0 on Linux x86_64, 4 physical cores; engines: xtb 6.8.0, MOPAC 23.2.5, AutoDock Vina 1.2.7; PySCF 2.15.0; OpenMM 8.6.1; RDKit 2026.09.2
-* Wall time per molecule (repair + standard properties): Water 11.0 s, Methane 12.8 s, Ammonia 12.4 s, Benzene 12.9 s, Carbon dioxide 9.3 s, Ethene 11.9 s, Ethyne 8.6 s, Ethane 20.2 s, Methanol 13.2 s, Ethanol 31.7 s
+* Wall time per molecule (repair + standard properties): Water 12.1 s, Methane 14.9 s, Ammonia 14.0 s, Benzene 13.8 s, Carbon dioxide 10.6 s, Ethene 13.3 s, Ethyne 9.6 s, Ethane 22.3 s, Methanol 14.4 s, Ethanol 35.5 s

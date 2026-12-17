@@ -29,7 +29,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdFreeSASA, rdMolDescriptors
 
 from .. import __version__, capabilities, paths
-from ..chem import convert, descriptors
+from ..chem import convert, descriptors, isotopes
 from ..data import elements
 from ..jobs import JobContext
 from ..models import MdParams, PropertiesParams
@@ -140,7 +140,32 @@ def _surface_and_shape(mol: Chem.Mol) -> dict[str, dict[str, Any]]:
     return props
 
 
+def _isotope_modes(mol: Chem.Mol, res: xtb.XtbResult) -> tuple[list[float], list[float], list[list[list[float]]]] | None:
+    """Frequencies, reduced masses and normal modes of a molecule whose atoms carry isotope labels, or None.
+
+    GFN2-xTB weighs each atom with its element's standard atomic weight and knows no isotopes, so for D₂O it
+    gave water's frequencies. The harmonic analysis of its Hessian is redone with the atoms' masses as RDKit
+    gives them (the labelled isotope's, else the standard atomic weight, as xtb and the thermochemistry use), at
+    the geometry the Hessian was computed at (the molecule's, set from xtb's optimisation)."""
+    if res.hessian is None or not any(a.GetIsotope() for a in mol.GetAtoms()):
+        return None
+    from ..qc import vib
+
+    n = mol.GetNumAtoms()
+    if len(res.hessian) != (3 * n) ** 2:
+        return None
+    hessian = np.asarray(res.hessian, dtype=float).reshape(n, 3, n, 3).transpose(0, 2, 1, 3)
+    coords_bohr = np.asarray(mol.GetConformer().GetPositions(), dtype=float) / (vib.BOHR_M * 1e10)
+    masses = np.array([a.GetMass() for a in mol.GetAtoms()], dtype=float)
+    modes = vib.harmonic(hessian, coords_bohr, masses)
+    return ([float(f) for f in modes["frequencies"]], [float(m) for m in modes["reducedMasses"]],
+            modes["displacements"].round(5).tolist())
+
+
 def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
+    # Frequencies and thermochemistry use the labelled isotopes' masses; a label no nuclide has is refused, whoever
+    # asks (the interface or the assistant).
+    isotopes.check(params.molecule)
     started = time.perf_counter()
     limits = LIMITS[params.level]
     notes = Notes()
@@ -193,11 +218,20 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
             data["orbitals"] = {"energiesEv": xtb_res.orbital_energies_ev, "occupations": xtb_res.occupations, "method": "GFN2-xTB"}
             if xtb_res.frequencies:
                 real = [f for f in xtb_res.frequencies]
-                props["vibrationalFrequencies"] = _pv([round(f, 2) for f in real], "cm⁻¹", "GFN2-xTB harmonic")
-                props["irIntensities"] = _pv([round(i, 3) for i in xtb_res.ir_intensities], "km/mol", "GFN2-xTB dipole derivatives")
-                props["reducedMasses"] = _pv([round(m, 4) for m in xtb_res.reduced_masses], "amu", "GFN2-xTB")
+                intensities, reduced, displacements = xtb_res.ir_intensities, xtb_res.reduced_masses, xtb_res.normal_modes
+                harmonic_method = "GFN2-xTB harmonic"
+                isotopic = _isotope_modes(mol, xtb_res)
+                if isotopic is not None:
+                    real, reduced, displacements = isotopic
+                    intensities = []
+                    harmonic_method = "GFN2-xTB Hessian, isotope masses"
+                    notes.add("isotopeIntensities")
+                props["vibrationalFrequencies"] = _pv([round(f, 2) for f in real], "cm⁻¹", harmonic_method)
+                if intensities:
+                    props["irIntensities"] = _pv([round(i, 3) for i in intensities], "km/mol", "GFN2-xTB dipole derivatives")
+                props["reducedMasses"] = _pv([round(m, 4) for m in reduced], "amu", harmonic_method)
                 props["imaginaryFrequencyCount"] = _pv(sum(1 for f in real if f < -10), "", "GFN2-xTB Hessian")
-                data["normalModes"] = {"frequencies": real, "intensities": xtb_res.ir_intensities, "displacements": xtb_res.normal_modes}
+                data["normalModes"] = {"frequencies": real, "intensities": intensities, "displacements": displacements}
                 thermochem = thermo.thermochemistry(mol, real, xtb_res.energy_hartree, multiplicity=multiplicity)
                 data["thermochemistry"] = thermochem
                 method = "RRHO on GFN2-xTB frequencies, 298.15 K, 1 atm"

@@ -249,7 +249,7 @@ Choose a job, then press **Run**:
 
 | Job | What it computes |
 |---|---|
-| **Properties** | Formula, masses, charge, logP, polar surface area, drug-likeness (QED, Lipinski, Veber), estimated pKa; GFN2-xTB energies, orbitals and charges; dipole moment; surface area and volume. **Standard** and **Thorough** add vibrational frequencies and the IR spectrum, thermochemistry (ZPE, H, S, G at 298 K), the PM7 heat of formation and B3LYP dipole and polarisability for small molecules. |
+| **Properties** | Formula, masses, charge, logP, polar surface area, drug-likeness (QED, Lipinski, Veber), estimated pKa; GFN2-xTB energies, orbitals and charges; dipole moment; surface area and volume. **Standard** and **Thorough** add vibrational frequencies and the IR spectrum, thermochemistry (ZPE, H, S, G at 298 K), the PM7 heat of formation and B3LYP dipole and polarisability for small molecules. Atoms labelled with an isotope (deuterium, carbon-13) have that isotope's mass in the frequencies and thermochemistry; the IR intensities are then left out, since GFN2-xTB gives nothing to recompute them with (the Quantum screen computes both). |
 | **Minimise** | Force-field or quantum geometry optimisation, with live frames. |
 | **Dynamics** | Molecular dynamics at a chosen temperature: energies, temperature and radius-of-gyration traces. |
 | **Dock** | AutoDock Vina docking of the current molecule into a receptor, with binding modes, affinities and contacts. |
@@ -275,7 +275,7 @@ Set up the calculation on the left, from top to bottom:
 
 | Setting | Choices |
 |---|---|
-| **Job** | **Energy** (a single point at this geometry), **Optimise** (the nearest minimum), **TS** (a transition state; start close to it), **Scan** (step one distance, angle or dihedral and optimise everything else at each step: click two, three or four atoms in the viewer, then **Use picked atoms**), **IRC** (the reaction path down from an optimised transition state, in both directions) |
+| **Job** | **Energy** (a single point at this geometry), **Optimise** (the nearest minimum), **TS** (a transition state; start close to it), **Scan** (step one distance, angle or dihedral and optimise everything else at each step: click two, three or four atoms in the viewer, then **Use picked atoms**), **IRC** (the reaction path down from an optimised transition state: forward, backward or both, a set number of points each way) |
 | **Method** | Hartree–Fock; 35 density functionals by family, from LSDA and PBE through B3LYP, PBE0, M06-2X, TPSSh, CAM-B3LYP and ωB97X-D to the double hybrid B2PLYP; MP2, CISD, CCSD and CCSD(T). ✓ marks methods whose energies were checked against Gaussian 16 |
 | **Basis set** | STO-3G; 20 Pople sets from 3-21G to 6-311++G(3df,3pd); Dunning's cc-pVDZ to cc-pV5Z, aug-cc-pVDZ to aug-cc-pVQZ and the core-valence cc-pCVXZ; Karlsruhe def2-SVP to def2-QZVPP (with effective core potentials beyond krypton); LANL2DZ. Pople sets use Cartesian or spherical d and f functions exactly as Gaussian does |
 | **Charge** and **Spin multiplicity** | An even number of electrons needs an odd multiplicity (1, 3, …) and an odd number an even one; the workspace explains any mismatch before you run |

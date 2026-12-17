@@ -222,7 +222,9 @@ root-mean-square step).
 A **transition state** is a saddle point: a maximum along one direction (the reaction coordinate) and
 a minimum in all others. A TS search follows the one direction uphill while minimising along the
 rest. The **intrinsic reaction coordinate** (IRC) then follows the steepest-descent path down from the
-transition state in both directions, to show which minima it connects.
+transition state in both directions, to show which minima it connects. The descent is in mass-weighted
+coordinates (each atom's displacement multiplied by the square root of its mass), so the path's course
+depends on the masses, though the minima it joins do not, and its length is measured in amu^½·bohr.
 
 ## Semi-empirical quantum chemistry
 
@@ -431,6 +433,10 @@ H^\text{mw}_{ij} = \frac{1}{\sqrt{m_i m_j}}\, \frac{\partial^2 E}{\partial x_i\,
 Here $\lambda_k$ are the eigenvalues of the mass-weighted Hessian and $\tilde{\nu}_k$ the wavenumbers;
 a negative $\lambda_k$ gives an imaginary frequency.
 
+* **Isotopes** change the masses but not the energy surface (the Born–Oppenheimer approximation), so a
+  labelled atom changes the frequencies and nothing in the Hessian: deuterium lowers an O–H stretch by
+  nearly √2 (heavy water's stretches lie near 2700 cm⁻¹, water's near 3700). The Teller–Redlich product
+  rule ties the two sets of frequencies together exactly, and the engine is tested against it.
 * **IR intensities** come from how the dipole moment changes along each mode, **Raman activities**
   from how the polarisability changes; both are computed from analytic gradients in small electric
   fields.

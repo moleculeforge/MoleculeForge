@@ -75,6 +75,13 @@ class Job:
         if not self.symbols:
             raise QcError("QC_NO_ATOMS")
         coords = np.asarray(payload["coordinates"], dtype=float).reshape(len(self.symbols), 3)
+        # A mass number per atom, or None: frequencies, intensities, the reaction path and thermochemistry use
+        # the labelled isotope's mass (the request was checked: each label is a known nuclide).
+        labels = payload.get("isotopes") or [None] * len(self.symbols)
+        if len(labels) != len(self.symbols):
+            raise QcError("QC_BUILD_FAILED", reason="one isotope label per atom is needed")
+        self.isotopes: list[int | None] = [int(a) if a else None for a in labels]
+        self.masses = vib.masses(self.symbols, self.isotopes)
         self.s = Settings.from_payload(payload["settings"])
         task = payload.get("task") or {}
         self.kind = str(task.get("type", "energy"))  # energy | opt | ts | irc | scan
@@ -178,6 +185,7 @@ class Job:
         mol = self.mol0
         out: dict[str, Any] = {
             "level": self.s.label(), "symbols": self.symbols, "charge": self.s.charge,
+            **({"isotopes": self.isotopes} if any(self.isotopes) else {}),
             "multiplicity": self.s.multiplicity, "basisFunctions": int(mol.nao), "electrons": int(mol.nelectron),
             "frozenCoreOrbitals": frozen_orbitals(mol, self.s) if self._correlated() else 0,
             "dispersion": dispersion.describe(self.disp) if self.disp is not None else None,
@@ -308,11 +316,12 @@ class Job:
 
         return step
 
-    def _start_hessian(self, coords: np.ndarray[Any, Any]) -> np.ndarray[Any, Any] | None:
-        """Cartesian Hessian (3N × 3N) at the start of a TS search or IRC, when it is analytic."""
-        if not self._analytic_hessian():
+    def _start_hessian(self, coords: np.ndarray[Any, Any], *, numerical: bool = False) -> np.ndarray[Any, Any] | None:
+        """Cartesian Hessian (3N × 3N) at the start of a TS search or IRC: analytic when the method has one (CalcFC),
+        else by finite differences of gradients when ``numerical`` (an IRC's step is set from it), else None."""
+        if not self._analytic_hessian() and not numerical:
             return None
-        self.rep.log("computing the analytic Hessian at the starting geometry (CalcFC)")
+        self.rep.log("computing the Hessian at the starting geometry (CalcFC)")
         mf, energies, _ = self.evaluate(coords, gradient=False)
         h = self._hessian(mf, energies, coords)
         n = len(self.symbols)
@@ -327,7 +336,7 @@ class Job:
         if self.kind == "ts" or opt.get("calcfc"):
             hessian = self._start_hessian(self.coords)
         tick = time.perf_counter()
-        path = optimize.run(self.symbols, self.coords, self.energy_gradient, kind="ts" if self.kind == "ts" else "minimum",
+        path = optimize.run(self.symbols, self.coords, self.energy_gradient, masses=self.masses, kind="ts" if self.kind == "ts" else "minimum",
                             convergence=convergence, max_steps=max_steps, hessian=hessian, constraints=constraints,
                             on_step=self._on_step("Optimization", max_steps, "optimisationStep"))
         self.timings["optimization"] = time.perf_counter() - tick
@@ -345,21 +354,23 @@ class Job:
 
     def _irc(self, out: dict[str, Any]) -> None:
         irc = self.irc
-        hessian = self._start_hessian(self.coords)
+        hessian = self._start_hessian(self.coords, numerical=True)
         max_points = int(irc.get("maxPoints", 30))
-        path = optimize.run(self.symbols, self.coords, self.energy_gradient, kind="irc", max_steps=max_points,
+        path = optimize.run(self.symbols, self.coords, self.energy_gradient, masses=self.masses, kind="irc", max_steps=max_points,
                             hessian=hessian, irc_direction=str(irc.get("direction", "both")),
                             irc_step=float(irc.get("stepSize", 0.1)), on_step=self._on_step("IRC", 2 * max_points, "ircStep"))
         if not path.coordinates:
             raise QcError("QC_IRC_FAILED")
-        m = vib.masses(self.symbols)
-        xs = [c / BOHR for c in path.coordinates]
+        m = self.masses
         ts_index = int(np.argmax(path.energies))
+        # The path's own length (amu^½·bohr), without the drift and turn of geomeTRIC's frames, which are shown
+        # aligned too, so the molecule does not wander as the path plays.
+        xs = optimize.align_path([c / BOHR for c in path.coordinates], m, ts_index)
         arc = [0.0]
         for a, b in itertools.pairwise(xs):
             arc.append(arc[-1] + float(np.sqrt((m[:, None] * (b - a) ** 2).sum())))
         s = [v - arc[ts_index] for v in arc]
-        out["irc"] = {"energies": path.energies, "coordinates": [c.round(6).tolist() for c in path.coordinates],
+        out["irc"] = {"energies": path.energies, "coordinates": [(x * BOHR).round(6).tolist() for x in xs],
                       "reactionCoordinate": s, "converged": path.converged, "transitionStateIndex": ts_index}
         out["coordinates"] = (self.coords * BOHR).round(8).tolist()
         out["energy"] = {"total": float(path.energies[ts_index])}
@@ -376,7 +387,7 @@ class Job:
         for i, value in enumerate(values):
             self.rep.stage(100 * i / len(values), 100 * (i + 1) / len(values))
             constraints = optimize.constraint_text(self.opt.get("frozen"), coordinate, value)
-            path = optimize.run(self.symbols, coords, self.energy_gradient, convergence=str(self.opt.get("convergence", "normal")),
+            path = optimize.run(self.symbols, coords, self.energy_gradient, masses=self.masses, convergence=str(self.opt.get("convergence", "normal")),
                                 max_steps=int(self.opt.get("maxSteps", 100)), constraints=constraints,
                                 on_step=self._on_step(f"Scan point {i + 1}", 30, "scanStep", point=i + 1))
             if path.coordinates:
@@ -427,8 +438,7 @@ class Job:
         self.rep.progress(0.0, "hessian")
         hess = self._hessian(mf, energies, coords)
         self.dm = mf.make_rdm1()
-        m = vib.masses(self.symbols)
-        modes = vib.harmonic(hess, coords, m)
+        modes = vib.harmonic(hess, coords, self.masses)
         self.rep.progress(0.6, "derivatives")
         apt, dalpha = vib.field_gradients(lambda f: self.gradient_in_field(coords, f), self.raman,
                                           progress=lambda i, n: self.rep.progress(0.6 + 0.4 * i / n, "fieldGradient", done=i, total=n))
@@ -452,7 +462,7 @@ class Job:
         thermo = vib.thermochemistry(self.symbols, coords, freqs, energies.total, self.s.multiplicity,
                                      temperature=float(self.thermo.get("temperature", 298.15)),
                                      pressure_atm=float(self.thermo.get("pressure", 1.0)),
-                                     scale=float(self.thermo.get("scale", 1.0)))
+                                     scale=float(self.thermo.get("scale", 1.0)), isotopes=self.isotopes)
         return out, thermo
 
     # -- NMR ----------------------------------------------------------------------------------------

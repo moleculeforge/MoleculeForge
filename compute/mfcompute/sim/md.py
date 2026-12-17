@@ -13,7 +13,7 @@ from openmm import unit
 from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolDescriptors
 
-from ..chem import convert
+from ..chem import convert, isotopes
 from ..jobs import JobContext
 from ..models import MdParams
 from ..progress import say
@@ -74,6 +74,8 @@ def _rg(pos: np.ndarray, masses: np.ndarray) -> float:
 
 
 def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
+    # The particles' masses are the atoms' (RDKit's, the labelled isotope's): one with no mass would be held still.
+    isotopes.check(params.molecule)
     started = time.perf_counter()
     mol = _prepare(params)
     n = mol.GetNumAtoms()

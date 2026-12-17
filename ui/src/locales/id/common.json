@@ -337,6 +337,7 @@
       "SELF_BOND": "Atom tidak dapat berikatan dengan dirinya sendiri.",
       "TOO_MANY_RECORDS": "Berkas ini berisi lebih dari {limit, number} molekul. Bagi menjadi beberapa berkas yang lebih kecil.",
       "UNKNOWN_ELEMENT": "“{element}” bukan lambang unsur.",
+      "UNKNOWN_ISOTOPE": "Atom {atom} diberi label {element}-{isotope}, isotop yang massanya tidak diketahui. Hapus label itu atau pilih isotop yang ada.",
       "UNSUPPORTED_FORMAT": "Format {format} tidak didukung."
     },
     "retry": "Coba lagi",
@@ -1332,6 +1333,7 @@
     "dockingEstimate": "Perkiraan untuk pendidikan dan penelitian: reseptor kaku, penilaian empiris (galat umum ≈ 2–3 kcal/mol), tanpa pelarut eksplisit.",
     "hessianSizeLimit": "Analisis vibrasi dilewati: molekul memiliki {atoms, plural, other {# atom}}, melebihi batas {limit, number} untuk tingkat {level, select, fast {Cepat} standard {Standar} thorough {Menyeluruh} other {{level}}}.",
     "imaginaryFrequencies": "Ditemukan frekuensi imajiner: struktur ini bukan minimum sejati pada tingkat GFN2-xTB.",
+    "isotopeIntensities": "Frekuensi vibrasi dan termokimia memakai massa isotop yang diberi label. Intensitas IR tidak ditampilkan karena GFN2-xTB tidak memberikan turunan dipol untuk menghitungnya ulang. Layar Kuantum menghitung keduanya.",
     "liteEngines": "MoleculeForge Lite menghitung deskriptor, geometri MMFF94, dan bentuk molekul di perangkat ini; GFN2-xTB, PM7, DFT, vibrasi, dan dinamika molekul berjalan di aplikasi desktop.",
     "mdGasPhase": "Dinamika satu molekul dalam fase gas; nilai rata-rata adalah perkiraan ansambel kanonik dengan ketidakpastian dari rata-rata blok.",
     "minimizeStalled": "Minimisasi terhenti sebelum mencapai toleransi gradien (pencarian garis gagal).",

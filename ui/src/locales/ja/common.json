@@ -337,6 +337,7 @@
       "SELF_BOND": "原子をそれ自身と結合させることはできません。",
       "TOO_MANY_RECORDS": "このファイルには{limit, number}個を超える分子が含まれています。小さなファイルに分割してください。",
       "UNKNOWN_ELEMENT": "「{element}」は元素記号ではありません。",
+      "UNKNOWN_ISOTOPE": "原子{atom}は{element}-{isotope}と指定されていますが、この同位体の質量は不明です。指定を外すか、実在する同位体を選んでください。",
       "UNSUPPORTED_FORMAT": "{format}形式には対応していません。"
     },
     "retry": "再試行",
@@ -1332,6 +1333,7 @@
     "dockingEstimate": "教育・研究用の推定値です：受容体は剛体、スコアは経験的（典型的な誤差は約2～3 kcal/mol）、溶媒は陽に扱いません。",
     "hessianSizeLimit": "振動解析をスキップしました：原子数が{atoms, plural, other {#}}で、{level, select, fast {「高速」} standard {「標準」} thorough {「精密」} other {{level}}}レベルの上限{limit, number}を超えています。",
     "imaginaryFrequencies": "虚振動が見つかりました：この構造はGFN2-xTBレベルでは真の極小点ではありません。",
+    "isotopeIntensities": "振動数と熱化学には、指定した同位体の質量を使っています。IR強度は表示しません。GFN2-xTBは再計算に必要な双極子微分を出力しないためです。「量子化学」画面では両方を計算できます。",
     "liteEngines": "MoleculeForge Liteでは、記述子、MMFF94による構造、分子の形状をこのデバイス上で計算します。GFN2-xTB、PM7、DFT、振動解析、分子動力学はデスクトップ版で実行します。",
     "mdGasPhase": "気相中の単一分子のダイナミクスです。平均値はカノニカルアンサンブルでの推定値で、不確かさはブロック平均法で求めています。",
     "minimizeStalled": "勾配の許容値に達する前にエネルギー最小化が停滞しました（直線探索に失敗）。",

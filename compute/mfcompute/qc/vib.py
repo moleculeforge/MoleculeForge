@@ -34,11 +34,26 @@ IR_KM_MOL = 974.8801  # (e / sqrt(amu))^2 -> km/mol, i.e. 42.2561 (D/Å)^2/amu
 FIELD = 0.001  # au
 
 
-def masses(symbols: list[str]) -> np.ndarray[Any, Any]:
-    """Mass of the most abundant isotope (amu), as Gaussian uses by default."""
+def masses(symbols: list[str], isotopes: list[int | None] | None = None) -> np.ndarray[Any, Any]:
+    """Mass (amu) of each atom: the isotope it is labelled with, or else the most abundant one, as Gaussian uses
+    by default. ``isotopes`` holds a mass number or None per atom (the request was checked: every label is a
+    known nuclide)."""
     from pyscf.data import elements
 
-    return np.array([elements.COMMON_ISOTOPE_MASSES[elements.charge(s)] for s in symbols], dtype=float)
+    from ..chem.isotopes import isotope_mass
+
+    out = []
+    for i, s in enumerate(symbols):
+        label = isotopes[i] if isotopes else None
+        mass = isotope_mass(s, label) if label else 0.0
+        out.append(mass if mass > 0.0 else elements.COMMON_ISOTOPE_MASSES[elements.charge(s)])
+    return np.array(out, dtype=float)
+
+
+def symmetry_labels(symbols: list[str], isotopes: list[int | None] | None = None) -> list[str]:
+    """Atom labels for finding the point group: atoms of different isotopes are not equivalent (HDO is Cs, not
+    C2v, and its rotational symmetry number 1, not 2)."""
+    return [f"{s}@{isotopes[i]}" if isotopes and isotopes[i] else s for i, s in enumerate(symbols)]
 
 
 def _trans_rot_basis(coords: np.ndarray[Any, Any], m: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
@@ -206,12 +221,13 @@ def symmetry_number(group: str) -> int:
 
 def thermochemistry(symbols: list[str], coords_bohr: np.ndarray[Any, Any], frequencies_cm: np.ndarray[Any, Any],
                     energy: float, multiplicity: int, temperature: float = 298.15, pressure_atm: float = 1.0,
-                    scale: float = 1.0, qrrho_cutoff: float = 100.0) -> dict[str, Any]:
-    """Gaussian's thermochemistry (all in hartree per particle unless the key says otherwise)."""
-    m = masses(symbols)
+                    scale: float = 1.0, qrrho_cutoff: float = 100.0, isotopes: list[int | None] | None = None) -> dict[str, Any]:
+    """Gaussian's thermochemistry (all in hartree per particle unless the key says otherwise), with the masses
+    of the isotopes the atoms are labelled with."""
+    m = masses(symbols, isotopes)
     t = temperature
     p = pressure_atm * ATM
-    group = point_group(symbols, coords_bohr)
+    group = point_group(symmetry_labels(symbols, isotopes), coords_bohr)
     sigma = symmetry_number(group)
     total_mass = m.sum() * AMU
     kt = K_B * t

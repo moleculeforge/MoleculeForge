@@ -360,6 +360,8 @@ export const QcResultSchema = z.object({
   log: z.array(z.string()).optional(),
   program: z.string().optional(),
   imported: z.boolean().optional(),
+  /** Mass number of each atom computed with an isotope other than its most abundant one (null for the others). */
+  isotopes: z.array(z.number().int().min(1).max(350).nullable()).optional(),
 });
 export type QcResult = z.infer<typeof QcResultSchema>;
 

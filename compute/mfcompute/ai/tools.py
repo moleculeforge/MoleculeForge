@@ -112,9 +112,15 @@ def tool_simulate(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
     freqs = props.get("vibrationalFrequencies")
     if freqs is not None:
         values = freqs["value"] if isinstance(freqs, dict) else freqs.value
-        intens = props["irIntensities"]["value"] if isinstance(props["irIntensities"], dict) else props["irIntensities"].value
-        strongest = sorted([(f, i) for f, i in zip(values, intens, strict=False) if f > 10], key=lambda x: -x[1])[:6]
-        out["strongestIrBands"] = [{"frequency": round(f, 1), "unit": "cm-1", "intensity": round(i, 2), "intensityUnit": "km/mol"} for f, i in strongest]
+        ir = props.get("irIntensities")
+        if ir is not None:
+            intens = ir["value"] if isinstance(ir, dict) else ir.value
+            strongest = sorted([(f, i) for f, i in zip(values, intens, strict=False) if f > 10], key=lambda x: -x[1])[:6]
+            out["strongestIrBands"] = [{"frequency": round(f, 1), "unit": "cm-1", "intensity": round(i, 2), "intensityUnit": "km/mol"}
+                                       for f, i in strongest]
+        else:
+            # Isotope labels: the frequencies are redone with the isotopes' masses, and come without intensities.
+            out["vibrationalFrequencies"] = {"value": [round(f, 1) for f in values if f > 10], "unit": "cm-1"}
     return out
 
 

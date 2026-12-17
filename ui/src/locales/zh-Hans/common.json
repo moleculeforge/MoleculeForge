@@ -337,6 +337,7 @@
       "SELF_BOND": "原子不能与自身成键。",
       "TOO_MANY_RECORDS": "该文件包含超过 {limit, number} 个分子。请将其拆分为较小的文件。",
       "UNKNOWN_ELEMENT": "“{element}”不是元素符号。",
+      "UNKNOWN_ISOTOPE": "原子 {atom} 被标记为 {element}-{isotope}，该同位素的质量未知。请删除该标记，或选择一个存在的同位素。",
       "UNSUPPORTED_FORMAT": "不支持 {format} 格式。"
     },
     "retry": "重试",
@@ -1332,6 +1333,7 @@
     "dockingEstimate": "仅供教学和研究参考的估算值：刚性受体，经验打分（典型误差 ≈ 2–3 kcal/mol），未考虑显式溶剂。",
     "hessianSizeLimit": "已跳过振动分析：分子含 {atoms, plural, other {# 个原子}}，超过{level, select, fast {“快速”} standard {“标准”} thorough {“精细”} other { {level} }}级别的上限 {limit, number}。",
     "imaginaryFrequencies": "发现虚频：在 GFN2-xTB 水平下，该结构不是真正的极小点。",
+    "isotopeIntensities": "振动频率和热化学使用所标记同位素的质量。未给出红外强度：GFN2-xTB 不提供重新计算所需的偶极导数。“量子化学”界面可同时计算两者。",
     "liteEngines": "MoleculeForge Lite 在此设备上计算描述符、MMFF94 几何结构和分子形状；GFN2-xTB、PM7、DFT、振动分析和分子动力学在桌面应用中运行。",
     "mdGasPhase": "气相单分子动力学；平均值为正则系综估计值，不确定度由分块平均得出。",
     "minimizeStalled": "能量最小化在达到梯度收敛阈值前停滞（线搜索失败）。",

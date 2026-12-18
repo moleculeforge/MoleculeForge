@@ -1,0 +1,244 @@
+ Entering Gaussian System, Link 0=g16
+ Input=water.gjf
+ This file is written in Gaussian 16's layout for MoleculeForge's tests; no Gaussian run produced it.
+ ******************************************
+ Gaussian 16:  ES64L-G16RevC.01  3-Jul-2019
+                18-Dec-2026 
+ ******************************************
+ Copyright (c) 1988-2019, Gaussian, Inc.  All Rights Reserved.
+ ---------------------------------------------
+ #P B3LYP/6-31G(d) Stable=(Opt,Int) SCF=Tight
+ ---------------------------------------------
+ water
+ -----
+ Symbolic Z-matrix:
+ Charge =  0 Multiplicity = 1
+ O                 0.0000    0.0000    0.1196 
+ H                 0.0000    0.7610   -0.4785 
+ H                 0.0000   -0.7610   -0.4785 
+ 
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.119600
+      2          1           0        0.000000    0.761000   -0.478500
+      3          1           0        0.000000   -0.761000   -0.478500
+ ---------------------------------------------------------------------
+ Standard basis: 6-31G(d) (5D, 7F)
+    19 basis functions,    36 primitive gaussians,    19 cartesian basis functions
+     5 alpha electrons        5 beta electrons
+ SCF Done:  E(RB3LYP) =  -76.4089457780     A.U. after   10 cycles
+ The wavefunction is stable under the perturbations considered.
+ 1\1\GINC-TESTHOST\Stability\RB3LYP\6-31G(d)\H2O1\TESTER\18-Dec-2026\0\
+ \#P B3LYP/6-31G(d) Stable=(Opt,Int) SCF=Tight\\water\\0,1\O,0,0,0.1196
+ \H,0,0.761,-0.4785\H,0,-0.761,-0.4785\\Version=ES64L-G16RevC.01\State=
+ 1-A1\HF=-76.4089458\RMSD=3.1e-09\PG=C02V [C2(O1),SGV(H2)]\\@
+
+ Job cpu time:       0 days  0 hours  0 minutes  1.2 seconds.
+ Normal termination of Gaussian 16 at Fri Dec 18 10:00:00 2026.
+ Link1:  Proceeding to internal job step number  2.
+ ------------------------------------------------------
+ #P B3LYP/6-31G(d) Opt Guess=Read Geom=Check SCF=Tight
+ ------------------------------------------------------
+ water
+ -----
+                         Input orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.119600
+      2          1           0        0.000000    0.761000   -0.478500
+      3          1           0        0.000000   -0.761000   -0.478500
+ ---------------------------------------------------------------------
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.119600
+      2          1           0        0.000000    0.761000   -0.478500
+      3          1           0        0.000000   -0.761000   -0.478500
+ ---------------------------------------------------------------------
+ SCF Done:  E(RB3LYP) =  -76.4089456780     A.U. after    8 cycles
+ Berny optimization.
+ Search for a local minimum.
+ Step number   1 out of a maximum of  100
+         Item               Value     Threshold  Converged?
+ Maximum Force            0.001230     0.000450     NO 
+ RMS     Force            0.000750     0.000300     NO 
+ Maximum Displacement     0.002340     0.001800     NO 
+ RMS     Displacement     0.001570     0.001200     NO 
+ Predicted change in Energy=-1.134567D-08
+                         Input orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.120100
+      2          1           0        0.000000    0.762900   -0.480300
+      3          1           0        0.000000   -0.762900   -0.480300
+ ---------------------------------------------------------------------
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.120100
+      2          1           0        0.000000    0.762900   -0.480300
+      3          1           0        0.000000   -0.762900   -0.480300
+ ---------------------------------------------------------------------
+ SCF Done:  E(RB3LYP) =  -76.4089523010     A.U. after    7 cycles
+ Berny optimization.
+ Search for a local minimum.
+ Step number   2 out of a maximum of  100
+         Item               Value     Threshold  Converged?
+ Maximum Force            0.000615     0.000450     NO 
+ RMS     Force            0.000375     0.000300     NO 
+ Maximum Displacement     0.001170     0.001800     NO 
+ RMS     Displacement     0.000785     0.001200     NO 
+ Predicted change in Energy=-1.234567D-09
+                         Input orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.120300
+      2          1           0        0.000000    0.763400   -0.481000
+      3          1           0        0.000000   -0.763400   -0.481000
+ ---------------------------------------------------------------------
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.120300
+      2          1           0        0.000000    0.763400   -0.481000
+      3          1           0        0.000000   -0.763400   -0.481000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RB3LYP) =  -76.4089533000     A.U. after    6 cycles
+ Berny optimization.
+ Search for a local minimum.
+ Step number   3 out of a maximum of  100
+         Item               Value     Threshold  Converged?
+ Maximum Force            0.000012     0.000450     YES
+ RMS     Force            0.000007     0.000300     YES
+ Maximum Displacement     0.000023     0.001800     YES
+ RMS     Displacement     0.000016     0.001200     YES
+ Predicted change in Energy=-1.334567D-010
+ Optimization completed.
+    -- Stationary point found.
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.120300
+      2          1           0        0.000000    0.763400   -0.481000
+      3          1           0        0.000000   -0.763400   -0.481000
+ ---------------------------------------------------------------------
+ Mulliken charges:
+               1
+     1  O   -0.890120
+     2  H    0.445060
+     3  H    0.445060
+ Sum of Mulliken charges =   0.00000
+ 1\1\GINC-TESTHOST\FOpt\RB3LYP\6-31G(d)\H2O1\TESTER\18-Dec-2026\0\\#P B
+ 3LYP/6-31G(d) Opt Guess=Read Geom=Check SCF=Tight\\water\\0,1\O,0,0,0.
+ 1203\H,0,0.7634,-0.481\H,0,-0.7634,-0.481\\Version=ES64L-G16RevC.01\St
+ ate=1-A1\HF=-76.4089533\RMSD=3.1e-09\PG=C02V [C2(O1),SGV(H2)]\\@
+
+ Job cpu time:       0 days  0 hours  0 minutes  1.2 seconds.
+ Normal termination of Gaussian 16 at Fri Dec 18 10:00:00 2026.
+ Link1:  Proceeding to internal job step number  3.
+ ----------------------------------------------------------
+ #P B3LYP/6-31G(d) Freq Guess=Read Geom=AllCheck SCF=Tight
+ ----------------------------------------------------------
+ water
+ -----
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.120300
+      2          1           0        0.000000    0.763400   -0.481000
+      3          1           0        0.000000   -0.763400   -0.481000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RB3LYP) =  -76.4089533000     A.U. after    1 cycles
+ Berny optimization.
+ Search for a local minimum.
+ Step number   1 out of a maximum of    2
+         Item               Value     Threshold  Converged?
+ Maximum Force            0.000012     0.000450     YES
+ RMS     Force            0.000007     0.000300     YES
+ Maximum Displacement     0.000023     0.001800     YES
+ RMS     Displacement     0.000016     0.001200     YES
+ Predicted change in Energy=-1.134567D-08
+ Optimization completed.
+    -- Stationary point found.
+ -------------------
+ - Thermochemistry -
+ -------------------
+ Temperature   298.150 Kelvin.  Pressure   1.00000 Atm.
+ Rotational symmetry number  2.
+ Zero-point correction=                           0.021159 (Hartree/Particle)
+ Thermal correction to Energy=                    0.023994
+ Thermal correction to Enthalpy=                  0.024938
+ Thermal correction to Gibbs Free Energy=         0.003496
+ Sum of electronic and zero-point Energies=            -76.387794
+ Sum of electronic and thermal Energies=               -76.384959
+ Sum of electronic and thermal Enthalpies=             -76.384015
+ Sum of electronic and thermal Free Energies=          -76.405457
+ 
+                     E (Thermal)             CV                S
+                      KCal/Mol        Cal/Mol-Kelvin    Cal/Mol-Kelvin
+ Total                   15.056              6.009             45.127
+ Electronic               0.000              0.000              0.000
+ Translational            0.889              2.981             34.608
+ Rotational               0.889              2.981             10.513
+ Vibrational             13.279              0.047              0.006
+ 1\1\GINC-TESTHOST\Freq\RB3LYP\6-31G(d)\H2O1\TESTER\18-Dec-2026\0\\#P B
+ 3LYP/6-31G(d) Freq Guess=Read Geom=AllCheck SCF=Tight\\water\\0,1\O,0,
+ 0,0.1203\H,0,0.7634,-0.481\H,0,-0.7634,-0.481\\Version=ES64L-G16RevC.0
+ 1\State=1-A1\HF=-76.4089533\ZeroPoint=0.0211589\Thermal=0.0239943\RMSD
+ =3.1e-09\PG=C02V [C2(O1),SGV(H2)]\\@
+
+ Job cpu time:       0 days  0 hours  0 minutes  1.2 seconds.
+ Normal termination of Gaussian 16 at Fri Dec 18 10:00:00 2026.
+ Link1:  Proceeding to internal job step number  4.
+ ----------------------------------------------------------------
+ #P B3LYP/ChkBasis Geom=AllCheck Guess=Only Density=Check Pop=MK
+ ----------------------------------------------------------------
+ water
+ -----
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.120300
+      2          1           0        0.000000    0.763400   -0.481000
+      3          1           0        0.000000   -0.763400   -0.481000
+ ---------------------------------------------------------------------
+ Merz-Kollman atomic radii used.
+ Generate Potential Derived Charges using the Merz-Kollman model, NDens= 1.
+      337 points will be used for fitting atomic charges
+ Fitting point charges to eletrostatic potential
+ Charges from ESP fit, RMS=   0.00169 RRMS=   0.10247:
+ Charge=   0.00000 Dipole=     0.0000     0.0000    -2.0921 Tot=     2.0921
+ ESP charges:
+               1
+     1  O   -0.794101
+     2  H    0.397050
+     3  H    0.397051
+ Sum of ESP charges =   0.00000
+ 1\1\GINC-TESTHOST\SP\RB3LYP\ChkBas\H2O1\TESTER\18-Dec-2026\0\\#P B3LYP
+ /ChkBasis Geom=AllCheck Guess=Only Density=Check Pop=MK\\water\\0,1\O,
+ 0,0,0.1203\H,0,0.7634,-0.481\H,0,-0.7634,-0.481\\Version=ES64L-G16RevC
+ .01\State=1-A1\HF=-76.4089533\RMSD=3.1e-09\PG=C02V [C2(O1),SGV(H2)]\\@
+
+ Job cpu time:       0 days  0 hours  0 minutes  1.2 seconds.
+ Normal termination of Gaussian 16 at Fri Dec 18 10:00:00 2026.

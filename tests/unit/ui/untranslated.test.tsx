@@ -17,6 +17,7 @@ vi.mock("@/ipc/api", () => ({ api: { convert: vi.fn() } }));
 vi.mock("@/lib/files", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/files")>()), openTextFile: vi.fn() }));
 
 import { ErrorBoundary } from "@/app/ErrorBoundary";
+import { correlationLabel } from "@/features/quantum/QuantumResults";
 import { showFatal } from "@/boot-guard";
 import { openMoleculeFile } from "@/features/canvas/io";
 import { api } from "@/ipc/api";
@@ -310,5 +311,26 @@ describe("file dialogs", () => {
         expect([file, call[1], lastTry > fn && lastTry > lastClose]).toEqual([file, call[1], true]);
       }
     }
+  });
+});
+
+describe("quantum results", () => {
+  // Audit loop 55: the correlation energy's row was labelled with the engine's English sentence in every language.
+  const mp2 = { total: -1.15, scf: -1.12, correlation: -0.03, correlationLabel: "MP2 correlation", correlationMethod: "MP2" };
+  const doubleHybrid = { ...mp2, correlationLabel: "0.27 × MP2 correlation (Kohn–Sham orbitals)", correlationScale: 0.27 };
+  it.each(CODES)("name the correlation energy's method in %s", async (lng) => {
+    await i18next.changeLanguage(lng);
+    const label = correlationLabel(mp2, i18next.t, lng);
+    expect(label).toContain("MP2");
+    expect(label).toBe(i18next.t("quantum.result.correlationOf", { method: "MP2" }));
+    if (lng !== "en") expect(label).not.toBe(english("quantum.result.correlationOf", { method: "MP2" }));
+    expect(label).not.toBe(mp2.correlationLabel);
+    if (lng !== "en") expect(label).not.toMatch(/\bcorrelation\b/i);
+    // A double hybrid's share of MP2 with the language's own decimal mark.
+    const scaled = correlationLabel(doubleHybrid, i18next.t, lng);
+    expect(scaled).toContain(`${new Intl.NumberFormat(lng, { minimumFractionDigits: 2 }).format(0.27)} × MP2`);
+    expect(scaled).not.toContain("Kohn–Sham orbitals");
+    // A result without the method (an imported one) says "correlation energy" in the reader's language.
+    expect(correlationLabel({ total: -1.15, correlation: -0.03 }, i18next.t, lng)).toBe(i18next.t("quantum.result.correlation"));
   });
 });

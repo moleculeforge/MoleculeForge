@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Formula } from "@/design-system/formula";
 import { Badge, Button, EmptyState, Panel, PanelHeader, Segmented } from "@/design-system/primitives";
 import { RpcError } from "@/ipc/client";
-import { QcFrameSchema, qcApi, type QcResult } from "@/ipc/qc";
+import { OUTPUT_FILE_EXTENSIONS, QcFrameSchema, qcApi, type QcResult } from "@/ipc/qc";
 import type { Molecule } from "@/ipc/schema";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
@@ -176,7 +176,7 @@ export function QuantumView() {
 
   const importOutput = async () => {
     try {
-      const file = await openTextFile([{ name: t("quantum.gaussianOutput"), extensions: ["log", "out", "txt"] }]);
+      const file = await openTextFile([{ name: t("quantum.gaussianOutput"), extensions: [...OUTPUT_FILE_EXTENSIONS] }]);
       if (!file) return;
       const res = await qcApi.importOutput(file.text, file.name);
       forgetGrids();

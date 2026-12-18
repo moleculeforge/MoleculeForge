@@ -285,9 +285,13 @@ Set up the calculation on the left, from top to bottom:
 | **Advanced** | Integration grid (Fine; UltraFine, Gaussian 16's default; SuperFine), SCF convergence (tight or very tight), optimisation convergence (loose, normal as Gaussian, tight, very tight) and maximum steps, force constants at the start (CalcFC), frozen core, Cartesian or spherical functions, a wavefunction stability check (on by default: the SCF at the starting structure is tested, an unstable solution is followed to a stable one of the same kind before the job starts, and the results say so), and the memory limit |
 
 The **Gaussian route** box shows the same calculation as a Gaussian 16 route line. **Export .gjf**
-saves it as a Gaussian input file, to run it in Gaussian and compare; **Read output…** opens a Gaussian
-output file (`.log` or `.out`) and shows its results here, structure, energies, frequencies,
-thermochemistry and spectra included, so results from both programs can be compared side by side.
+saves it as a Gaussian input file, to run it in Gaussian and compare; **Read output…** opens an output
+file of Gaussian (`.log`, `.out`) or of another program (ORCA, Q-Chem, Psi4's `output.dat`, NWChem, GAMESS
+and others), or a Gaussian formatted checkpoint (`.fchk`), and shows its results here: the level of theory
+and energy as the file states them, the structure, an optimisation's or scan's profile, frequencies,
+thermochemistry, charges (ESP charges with their fit), NMR shieldings, the polarisability and spectra, so
+results from both programs can be compared side by side. A file that ends before the program finished (a
+failed or unfinished job) says so.
 
 Press **Run**. The calculation log streams in as it runs (each SCF cycle and optimisation step), the
 structure in the viewer follows an optimisation step by step, and **Cancel** stops the job at once,

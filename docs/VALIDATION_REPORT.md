@@ -59,7 +59,7 @@ the Gaussian 16 values that NIST CCCBDB lists for the same molecule, geometry, m
 (Release 22). Each case pins down one of the Gaussian conventions the engine follows; the tolerance is
 2 × 10⁻⁶ Eh where Gaussian defines the method and basis identically, a little more where its integration
 grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level (`docs/QUANTUM.md`,
-*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 66 s for all 28 cases.
+*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 65 s for all 28 cases.
 
 | Molecule | Level | What it checks | Gaussian 16 (Eh) | MoleculeForge (Eh) | Difference | Tolerance | |
 |---|---|---|---|---|---|---|---|
@@ -105,6 +105,38 @@ The relative difference is shown; Simulate optimises the two molecules separatel
 | HDO / H₂O | Quantum, HF/STO-3G at its minimum | 1900.9 / 3090.2 / 4276.3 (H₂O: 2170.0 / 4140.0 / 4391.1) | Cs, σ = 1 | 0.636748946 | 0.636748944 | +3.7e-09 | 1e-06 | ✅ |
 | D₂O / H₂O | Simulate, GFN2-xTB | 1127.4 / 2623.7 / 2678.9 (H₂O: 1538.8 / 3643.0 / 3651.6) | σ = 2 | 0.387091228 | 0.387105619 | -3.7e-05 | 2e-03 | ✅ |
 
+## Thermochemistry against Gaussian 16
+
+The structure, the 54 harmonic frequencies and the energy of a real Gaussian 16 frequency job
+(B3LYP/STO-3G trans-divinylbenzene, from cclib's regression data; `tests/fixtures/gaussian-thermo-dvb.json`
+holds the numbers only), through the workspace's own thermochemistry (`qc/vib.py`), against every value
+Gaussian printed for it: hartree values to the 6 decimals it printed, its E, Cv and S table to its 3 (the
+workspace keeps the table in kJ/mol and J/(mol K) and shows it, as here, in Gaussian's kcal and cal). Point group
+and rotational symmetry number: C2h, σ = 2 (Gaussian: C2h, σ = 2) ✅.
+
+| Quantity | Gaussian 16 | MoleculeForge | Difference | Tolerance | |
+|---|---|---|---|---|---|
+| Zero-point correction (Eh) | 0.177132 | 0.1771319 | -8.8e-08 | 1e-06 | ✅ |
+| Thermal correction to energy (Eh) | 0.186016 | 0.1860155 | -4.7e-07 | 1e-06 | ✅ |
+| Thermal correction to enthalpy (Eh) | 0.186960 | 0.1869597 | -2.9e-07 | 1e-06 | ✅ |
+| Thermal correction to Gibbs energy (Eh) | 0.143352 | 0.1433515 | -4.6e-07 | 1e-06 | ✅ |
+| Electronic + zero-point energy (Eh) | -382.131135 | -382.1311347 | +3.1e-07 | 1e-06 | ✅ |
+| Electronic + thermal energy (Eh) | -382.122251 | -382.1222511 | -7.6e-08 | 1e-06 | ✅ |
+| Enthalpy (Eh) | -382.121307 | -382.1213069 | +1.1e-07 | 1e-06 | ✅ |
+| Gibbs energy (Eh) | -382.164915 | -382.1649151 | -5.7e-08 | 1e-06 | ✅ |
+| E (thermal), total (kcal/mol) | 116.727 | 116.7265 | -5.0e-04 | 1e-03 | ✅ |
+| E (thermal), translational (kcal/mol) | 0.889 | 0.8887 | -2.7e-04 | 1e-03 | ✅ |
+| E (thermal), rotational (kcal/mol) | 0.889 | 0.8887 | -2.7e-04 | 1e-03 | ✅ |
+| E (thermal), vibrational (kcal/mol) | 114.949 | 114.9491 | +5.0e-05 | 1e-03 | ✅ |
+| Cv, total (cal/(mol K)) | 33.556 | 33.5557 | -3.3e-04 | 1e-03 | ✅ |
+| Cv, translational (cal/(mol K)) | 2.981 | 2.9808 | -1.9e-04 | 1e-03 | ✅ |
+| Cv, rotational (cal/(mol K)) | 2.981 | 2.9808 | -1.9e-04 | 1e-03 | ✅ |
+| Cv, vibrational (cal/(mol K)) | 27.594 | 27.5941 | +5.4e-05 | 1e-03 | ✅ |
+| S, total (cal/(mol K)) | 91.781 | 91.7811 | +1.1e-04 | 1e-03 | ✅ |
+| S, translational (cal/(mol K)) | 40.502 | 40.5019 | -1.5e-04 | 1e-03 | ✅ |
+| S, rotational (cal/(mol K)) | 28.143 | 28.1433 | +3.1e-04 | 1e-03 | ✅ |
+| S, vibrational (cal/(mol K)) | 23.136 | 23.1359 | -5.8e-05 | 1e-03 | ✅ |
+
 ## Methods
 
 * **Geometry.** Repair embeds with RDKit ETKDGv3 (seed 0x5EED) when needed, minimises with MMFF94, then refines:
@@ -123,4 +155,4 @@ The relative difference is shown; Simulate optimises the two molecules separatel
 ## Environment
 
 * MoleculeForge compute 2.0.0 on Linux x86_64, 4 physical cores; engines: xtb 6.8.0, MOPAC 23.2.5, AutoDock Vina 1.2.7; PySCF 2.15.0; OpenMM 8.6.1; RDKit 2026.09.2
-* Wall time per molecule (repair + standard properties): Water 12.1 s, Methane 14.9 s, Ammonia 14.0 s, Benzene 13.8 s, Carbon dioxide 10.6 s, Ethene 13.3 s, Ethyne 9.6 s, Ethane 22.3 s, Methanol 14.4 s, Ethanol 35.5 s
+* Wall time per molecule (repair + standard properties): Water 10.9 s, Methane 13.1 s, Ammonia 13.2 s, Benzene 12.9 s, Carbon dioxide 9.9 s, Ethene 12.2 s, Ethyne 8.6 s, Ethane 19.5 s, Methanol 13.2 s, Ethanol 30.9 s

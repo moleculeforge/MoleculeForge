@@ -13,7 +13,7 @@ from typing import Any, Literal
 QcWarning = Literal[
     "basisUnchecked", "basisCartesianF", "spinContamination", "optNotConverged", "freqNotConverged",
     "notStationary", "scanPointFailed", "tsImaginary", "imaginaryFrequencies", "nmrReferenceFailed",
-    "chargesFailed", "importNotConverged", "scfUnstable",
+    "chargesFailed", "importNotConverged", "importIncomplete", "importStepEnergiesScf", "scfUnstable",
 ]
 
 TEXT: dict[QcWarning, str] = {
@@ -29,6 +29,8 @@ TEXT: dict[QcWarning, str] = {
     "nmrReferenceFailed": "the SCF of the NMR reference {compound} did not converge; its shifts are omitted",
     "chargesFailed": "{scheme} charges could not be computed: {reason}",
     "importNotConverged": "the optimisation in this file did not converge",
+    "importIncomplete": "the calculation in this file did not end normally; the results are the last values it printed",
+    "importStepEnergiesScf": "the file gives the {method} energy only for the final structure, so the profile shows each step's SCF energy",
     "scfUnstable": "the SCF solution at the starting structure was unstable; the calculation continued from a lower, stable solution of the same kind, {lowered} hartree lower (Gaussian's Stable=(Opt,Int))",
 }
 

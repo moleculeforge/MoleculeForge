@@ -15,6 +15,11 @@
 export const HARTREE_EV = 27.21138505; // CODATA 2010, as Gaussian 16
 export const HARTREE_KCAL = 627.509474;
 export const HARTREE_KJ = 2625.499639;
+/** J per thermochemical calorie: Gaussian prints thermochemistry in kcal/mol and cal/(mol K), the engine gives SI. */
+export const CAL_J = 4.184;
+
+/** A part of the thermochemistry table as Gaussian prints it: kJ/mol in kcal/mol, J/(mol K) in cal/(mol K). */
+export const toCalories = (v: number | undefined): number | undefined => (v === undefined ? undefined : v / CAL_J);
 export const EV_CM = 8065.54429; // cm⁻¹ per eV (CODATA 2010)
 const HC_OVER_K = 1.4387770; // cm·K (second radiation constant, CODATA 2010)
 

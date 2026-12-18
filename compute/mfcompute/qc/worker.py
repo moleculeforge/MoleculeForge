@@ -38,9 +38,6 @@ from .scf import (
     total_gradient,
 )
 
-AU_POL_A3 = BOHR**3
-
-
 # Gaussian's default Max Force for optimisations (hartree/bohr): below it a geometry counts as stationary.
 MAX_FORCE = 0.00045
 
@@ -292,7 +289,10 @@ class Job:
             "coordinates": (coords * BOHR).round(8).tolist(),
             "energy": {"total": energies.total, "scf": energies.scf, "dispersion": energies.dispersion,
                        "correlation": energies.correlation, "triples": energies.triples,
-                       "correlationLabel": energies.correlation_label},
+                       "correlationLabel": energies.correlation_label,
+                       **({"correlationMethod": energies.correlation_method} if energies.correlation_method else {}),
+                       **({"correlationScale": energies.correlation_scale}
+                          if energies.correlation_scale is not None else {})},
             "scf": {"converged": bool(mf.converged), "cycles": int(getattr(mf, "cycles", 0) or 0)},
             "pointGroup": vib.point_group(self.symbols, coords),
         }
@@ -543,12 +543,7 @@ class Job:
         else:
             alpha = analysis.polarizability(mf)
             how = "coupled-perturbed SCF (analytic)"
-        iso = float(np.trace(alpha) / 3)
-        aniso = float(np.sqrt(0.5 * ((alpha[0, 0] - alpha[1, 1]) ** 2 + (alpha[1, 1] - alpha[2, 2]) ** 2
-                                     + (alpha[2, 2] - alpha[0, 0]) ** 2
-                                     + 6 * (alpha[0, 1] ** 2 + alpha[1, 2] ** 2 + alpha[0, 2] ** 2))))
-        return {"tensor": alpha.tolist(), "isotropic": iso, "anisotropy": aniso, "isotropicA3": iso * AU_POL_A3,
-                "anisotropyA3": aniso * AU_POL_A3, "method": how}
+        return analysis.polarizability_summary(alpha, how)
 
     def _polarizability_finite_field(self, coords: np.ndarray[Any, Any], f: float = 0.002) -> np.ndarray[Any, Any]:
         e = np.eye(3)

@@ -237,7 +237,10 @@ export const QcResultSchema = z.object({
     dispersion: num.optional(),
     correlation: num.optional(),
     triples: num.optional(),
+    /** English, for exports; the interface names the method's correlation energy itself. */
     correlationLabel: z.string().nullable().optional(),
+    correlationMethod: z.string().max(32).optional(),
+    correlationScale: num.optional(),
   }),
   scf: z.object({ converged: z.boolean(), cycles: num, s2: num.optional(), s2Exact: num.optional() }).optional(),
   pointGroup: z.string().optional(),
@@ -307,6 +310,7 @@ export const QcResultSchema = z.object({
       sumEnthalpy: num,
       sumGibbs: num,
       gibbsQuasiRRHO: num,
+      /** Parts (total, translational, rotational, vibrational, electronic) in J/(mol K) and kJ/mol, as SI keeps them. */
       entropy: z.record(z.string(), num),
       heatCapacityCv: z.record(z.string(), num),
       thermalEnergy: z.record(z.string(), num),
@@ -396,6 +400,12 @@ export function decodeVolume(volume: QcVolume): Float32Array {
   for (let i = 0; i < out.length; i++) out[i] = view.getFloat32(i * 4, true);
   return out;
 }
+
+/**
+ * The files qc.importOutput is offered: outputs of Gaussian and the other programs cclib reads (Psi4 writes
+ * output.dat), and Gaussian's formatted checkpoints, whose level and energies the engine reads too.
+ */
+export const OUTPUT_FILE_EXTENSIONS = ["log", "out", "txt", "dat", "fchk", "fch"] as const;
 
 export const qcApi = {
   catalog: () => rpc().call("qc.catalog", {}, QcCatalogSchema),

@@ -1,0 +1,26 @@
+water CCSD(T), synthetic: written for tests, no Gaussian run produced it
+SP        RCCSD(T)-FC                                                 STO-3G              
+Number of atoms                            I                3
+Charge                                     I                0
+Multiplicity                               I                1
+Number of electrons                        I               10
+Number of alpha electrons                  I                5
+Number of beta electrons                   I                5
+Number of basis functions                  I                7
+Number of independent functions            I                7
+Atomic numbers                             I   N=           3
+           8           1           1
+Current cartesian coordinates              R   N=           9
+  0.00000000E+00  0.00000000E+00  2.21664874E-01  0.00000000E+00  1.43090062E+00
+ -8.86659498E-01  0.00000000E+00 -1.43090062E+00 -8.86659498E-01
+SCF Energy                                 R     -7.496294665649999E+01
+MP2 Energy                                 R     -7.500090000000000E+01
+MP3 Energy                                 R     -7.501141880300000E+01
+MP4DQ Energy                               R     -7.501451901900001E+01
+MP4SDQ Energy                              R     -7.501463152800000E+01
+Cluster Energy                             R     -7.501630150500000E+01
+Cluster Energy with triples                R     -7.501637828800000E+01
+Total Energy                               R     -7.501637828800000E+01
+Alpha Orbital Energies                     R   N=           7
+ -2.02515300E+01 -1.25748000E+00 -5.93930000E-01 -4.59740000E-01 -3.92620000E-01
+  5.81790000E-01  6.92670000E-01

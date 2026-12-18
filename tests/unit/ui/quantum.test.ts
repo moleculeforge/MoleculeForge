@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TASK, decodeVolume, QcResultSchema, type QcTask, type QcVolume, taskPayload } from "@/ipc/qc";
+import { DEFAULT_TASK, decodeVolume, OUTPUT_FILE_EXTENSIONS, QcResultSchema, type QcTask, type QcVolume, taskPayload } from "@/ipc/qc";
 import { type Grid, isosurface, measure, potentialColors, sample } from "@/lib/isosurface";
 import { scanRange } from "@/features/quantum/scan";
 import { moleculeFromXyz } from "@/features/quantum/QuantumView";
@@ -12,6 +12,7 @@ import {
   ramanIntensities,
   relativeEnergies,
   stateLines,
+  toCalories,
   uvVisSpectrum,
 } from "@/features/quantum/spectra";
 
@@ -137,6 +138,24 @@ describe("quantum requests and results", () => {
     const parsed = QcResultSchema.parse(imported);
     expect(parsed.jobType).toBe("imported");
     expect(parsed.excitedStates?.[0]?.transitions).toEqual([]);
+  });
+
+  it("shows the thermochemistry table in Gaussian's units, and names the correlation energy's method", () => {
+    // Audit loop 55: the engine gives the table in J mol⁻¹ K⁻¹ and kJ/mol, and the table printed them under Gaussian's
+    // cal and kcal labels. Gaussian 16's own table for the same divinylbenzene frequencies: S 91.781, E 116.727.
+    expect(toCalories(384.0117)).toBeCloseTo(91.781, 3);
+    expect(toCalories(488.3842)).toBeCloseTo(116.727, 3);
+    expect(toCalories(undefined)).toBeUndefined();
+    const base = { level: "RMP2-FC/STO-3G", symbols: ["H", "H"], charge: 0, multiplicity: 1, coordinates: [[0, 0, 0], [0, 0, 0.74]] };
+    const parsed = QcResultSchema.parse({ ...base, energy: { total: -1.15, scf: -1.12, correlation: -0.03, correlationLabel: "MP2 correlation", correlationMethod: "MP2" } });
+    expect(parsed.energy.correlationMethod).toBe("MP2");
+    expect(QcResultSchema.parse({ ...base, energy: { total: -1.15, correlationMethod: "MP2", correlationScale: 0.27 } }).energy.correlationScale).toBe(0.27);
+    expect(QcResultSchema.safeParse({ ...base, energy: { total: -1.15, correlationMethod: "x".repeat(33) } }).success).toBe(false);
+  });
+
+  it("offers the files the engine reads: Gaussian's formatted checkpoints and Psi4's output.dat too", () => {
+    // Audit loop 55: the engine read .fchk files, but the dialog offered .log, .out and .txt only.
+    expect([...OUTPUT_FILE_EXTENSIONS]).toEqual(expect.arrayContaining(["log", "out", "fchk", "fch", "dat"]));
   });
 
   it("refuses a result whose checkpoint id could reach outside the cache", () => {

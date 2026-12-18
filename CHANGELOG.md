@@ -216,6 +216,22 @@ entry for its version (`scripts/release_assets.py`).
   from the stable solution, and the results say when an instability was followed and by how much. A
   Gaussian input written with the check on tests stability first too (`Stable=(Opt,Int)`, then the job
   with `Guess=Read`).
+* Output files read back (**Read output…**) now show what the file states. Checked against real Gaussian 16
+  outputs, a CCSD(T) job showed the MP4(SDQ) energy it printed on the way, a formatted checkpoint its
+  Hartree–Fock energy (33 kcal/mol from its CCSD(T) one), a double hybrid its SCF part, and the level of
+  every DFT job read "B/3/L/Y/P"; an output of several job steps, as every input the workspace exports
+  writes, was read as one optimisation of all the steps' structures at the level of the charge step after
+  them. The level and energy now come from the step that computed them, as Gaussian names and prints them
+  (composite methods' 0 K energies too), optimisation profiles are at the method's own level, a relaxed scan
+  is a scan, and ESP charges with their fit, NMR shieldings, the polarisability and Gaussian's
+  thermochemistry are read too. A file that ended before the program finished says so. Psi4's and Q-Chem's
+  CCSD(T) energies were read as their MP2 too. Formatted checkpoints (`.fchk`) and Psi4's `output.dat` can be
+  chosen in the dialog.
+* The thermochemistry table (E, Cv, S) showed kJ/mol and J/(mol K) under Gaussian's kcal/mol and
+  cal/(mol K) labels, 4.184 times too large; it now shows Gaussian's units, and against a real Gaussian 16
+  frequency job the workspace's thermochemistry gives every value Gaussian printed to the last digit.
+* The correlation energy's label stayed English in every language; it now names the method in the
+  reader's language.
 
 ### Known limits
 

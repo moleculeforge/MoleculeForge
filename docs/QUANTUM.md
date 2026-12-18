@@ -104,7 +104,10 @@ Gaussian's names and its aliases (6-31G*, 6-31G**, ...) are accepted.
   "Thermochemistry in Gaussian" (2000), at any temperature, pressure and frequency scale factor, with
   Gaussian's own row names; optionally Grimme's quasi-RRHO free energy (Chem. Eur. J. 18, 9955 (2012)).
   The point group, and with it the rotational symmetry number, counts atoms of different isotopes as
-  different: HDO is Cs with σ = 1, where water is C2v with σ = 2.
+  different: HDO is Cs with σ = 1, where water is C2v with σ = 2. From a real Gaussian 16 frequency job's
+  structure and frequencies it gives every value Gaussian printed to the last digit printed
+  (`docs/VALIDATION_REPORT.md`); its E, Cv and S table is shown, as Gaussian prints it, in kcal/mol and
+  cal/(mol K).
 * **NMR.** GIAO shielding tensors (Gaussian's `NMR=GIAO`) for closed-shell HF and LDA, GGA and hybrid
   references in the gas phase. Chemical shifts are δ = σ(reference) − σ(nucleus) with the reference
   compound computed at the same level of theory: TMS for ¹H, ¹³C and ²⁹Si, CFCl₃ for ¹⁹F, NH₃ for ¹⁵N,
@@ -253,11 +256,26 @@ Beyond the fixed tests, the engine was compared with every CCCBDB Gaussian energ
   `Guess=Read`. Gaussian has no stability analysis for restricted open-shell wavefunctions, so no such step
   is written for them.
 * **Import.** Output files of Gaussian and other programs (ORCA, Q-Chem, NWChem, Psi4, GAMESS and others)
-  are read with cclib: energies, geometry, orbitals, frequencies with IR and Raman intensities, excited
-  states, charges and thermochemistry, as far as the file has them. An output file carries no
-  wavefunction, so surfaces cannot be drawn for imported results. The structure can be opened in Build,
-  and atoms the output weighted with another isotope's mass (Gaussian lists each atom's mass) keep that
-  label, so a calculation run on it again weights them the same way.
+  and Gaussian's formatted checkpoints (`.fchk`) are read with cclib: energies, geometry, orbitals,
+  frequencies with IR and Raman intensities, excited states, charges, the polarisability and
+  thermochemistry, as far as the file has them. What a Gaussian output states that cclib does not read is
+  taken from the file itself (`qc/gaussian_log.py`): the level of theory as Gaussian names it in its archive
+  entry or checkpoint header (`RCCSD(T)-FC/STO-3G`, `RB3LYP TD-FC/6-31G(d)`), and the job's energy at that
+  level, to the digits the output printed it with: CCSD(T) rather than the MP4(SDQ) a coupled-cluster run
+  prints on its way, a double hybrid's total from its E2 line, a composite method's 0 K energy (zero-point
+  energy included, as Gaussian reports it), a checkpoint's Total Energy (the ground state's, for an
+  excited-state job). For another program a coupled-cluster energy likewise wins over the MP2 printed before
+  it. An output of several job steps, as an input this workspace exports, is read step by step: the energy
+  and level from the step that computed them, an optimisation's structures each with its own energy at the
+  method's level, a relaxed scan of one coordinate as a scan, and ESP charges (CHelpG or Merz–Kollman, as the
+  radii Gaussian used say) with their fit's RMS, RRMS and number of points from the step that fitted them.
+  NMR shielding tensors (isotropic values, Gaussian's anisotropies and eigenvalues; no shifts, as no
+  reference compound was computed with them) and Gaussian's thermochemistry section are read as printed. A
+  file that ends before the program's normal end (a failed or unfinished job) says so, as does a profile
+  whose method's energy the file gives only for the final structure (it then shows each step's SCF energy).
+  An output file carries no wavefunction, so surfaces cannot be drawn for imported results. The structure
+  can be opened in Build, and atoms the output weighted with another isotope's mass (Gaussian lists each
+  atom's mass) keep that label, so a calculation run on it again weights them the same way.
 
 ## Limits
 
@@ -270,11 +288,16 @@ Beyond the fixed tests, the engine was compared with every CCCBDB Gaussian energ
   is usually faster for large molecules; the numbers are the same, the wait is longer.
 * A calculation runs in its own process and can be cancelled at any time. Memory is limited per
   calculation (set-up panel, Advanced); a calculation that runs out of memory stops with a message.
+* An imported IRC is read as its last structure and energy (its path is not drawn), and a scan of a
+  Z-matrix variable, which names no atoms, is not drawn either. ADF reports bonding energies relative to
+  its fragments rather than total energies, and an imported ADF output shows them as ADF does; some outputs
+  (GAMESS-UK, ADF) name no level of theory cclib can read.
 
 ## Reproducing the checks
 
 ```bash
-cd compute && uv run pytest ../tests/chem-validation/test_gaussian_parity.py ../tests/integration/compute/test_quantum.py
+cd compute && uv run pytest ../tests/chem-validation/test_gaussian_parity.py \
+  ../tests/chem-validation/test_gaussian_thermo.py ../tests/integration/compute/test_quantum.py
 ```
 
 The contract between the engine and the interface (the exact shape of every answer) is recorded in

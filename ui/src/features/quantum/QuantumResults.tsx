@@ -2,6 +2,7 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import { Copy, Eye, EyeOff, Loader2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { NumberField } from "@/design-system/number-field";
 import { Badge, Button, Field, Segmented, Switch, cx } from "@/design-system/primitives";
@@ -16,6 +17,7 @@ import {
   ENERGY_UNITS,
   EV_CM,
   HARTREE_EV,
+  HARTREE_KCAL,
   irSpectrum,
   linspace,
   lorentzian,
@@ -26,6 +28,7 @@ import {
   ramanIntensities,
   relativeEnergies,
   stateLines,
+  toCalories,
   uvVisSpectrum,
   type Line,
 } from "./spectra";
@@ -172,6 +175,16 @@ function useEnergyUnit() {
   return { unit: ENERGY_UNITS.find((u) => u.id === unit)!, setUnit };
 }
 
+/**
+ * The correlation energy's row label in the reader's language: the method it is of ("0,27 × MP2" for a double hybrid,
+ * with the language's decimal mark). The engine's English sentence (correlationLabel) is kept for exports only.
+ */
+export function correlationLabel(e: QcResult["energy"], t: TFunction, language: string): string {
+  if (!e.correlationMethod) return t("quantum.result.correlation");
+  const method = e.correlationScale !== undefined ? `${formatNumber(e.correlationScale, language, 2, true)} × ${e.correlationMethod}` : e.correlationMethod;
+  return t("quantum.result.correlationOf", { method });
+}
+
 function Summary({ result }: { result: QcResult }) {
   const { t, i18n } = useTranslation();
   const n = (v: number, digits: number) => formatNumber(v, i18n.language, digits, true);
@@ -214,7 +227,7 @@ function Summary({ result }: { result: QcResult }) {
             </Row>
             {e.scf !== undefined && e.scf !== e.total && <Row label={t("quantum.result.scfEnergy")}>{`${n(e.scf, 8)} Eh`}</Row>}
             {!!e.dispersion && <Row label={t("quantum.result.dispersionEnergy")}>{`${n(e.dispersion, 8)} Eh`}</Row>}
-            {!!e.correlation && <Row label={e.correlationLabel ?? t("quantum.result.correlation")}>{`${n(e.correlation, 8)} Eh`}</Row>}
+            {!!e.correlation && <Row label={correlationLabel(e, t, i18n.language)}>{`${n(e.correlation, 8)} Eh`}</Row>}
             {!!e.triples && <Row label={t("quantum.result.triples")}>{`${n(e.triples, 8)} Eh`}</Row>}
             {frontier?.homo !== null && frontier?.homo !== undefined && (
               <Row label={t("quantum.result.homo")}>{`${n(frontier.energies[frontier.homo]! * HARTREE_EV, 3)} eV`}</Row>
@@ -688,7 +701,7 @@ function Thermo({ result }: { result: QcResult }) {
   const { t, i18n } = useTranslation();
   const th = result.thermochemistry!;
   const n = (v: number | undefined, d: number) => (v === undefined ? "—" : formatNumber(v, i18n.language, d, true));
-  const kcal = (v: number | undefined) => (v === undefined ? "" : ` (${formatNumber(v * 627.509474, i18n.language, 2, true)} kcal/mol)`);
+  const kcal = (v: number | undefined) => (v === undefined ? "" : ` (${formatNumber(v * HARTREE_KCAL, i18n.language, 2, true)} kcal/mol)`);
   const entries: [string, number | undefined, boolean][] = [
     ["zeroPoint", th.zeroPointCorrection, true],
     ["thermalEnergyCorr", th.thermalEnergyCorrection, true],
@@ -723,11 +736,12 @@ function Thermo({ result }: { result: QcResult }) {
         <section>
           <Table head={["", t("quantum.thermoE"), t("quantum.thermoCv"), t("quantum.thermoS")]}>
             {(["total", "translational", "rotational", "vibrational", "electronic"] as const).map((k) => (
-              <tr key={k} className="border-t border-line">
+              // The engine gives the parts in kJ/mol and J/(mol K); the table shows them as Gaussian prints them.
+              <tr key={k} className="border-t border-line" data-testid={`qc-thermo-${k}`}>
                 <td className="px-3 py-1 text-ink-2">{t(`quantum.thermoPart.${k}`)}</td>
-                <td className="px-3 py-1 text-end font-mono text-ink">{n(th.thermalEnergy?.[k], 3)}</td>
-                <td className="px-3 py-1 text-end font-mono text-ink">{n(th.heatCapacityCv?.[k], 3)}</td>
-                <td className="px-3 py-1 text-end font-mono text-ink">{n(th.entropy?.[k], 3)}</td>
+                <td className="px-3 py-1 text-end font-mono text-ink">{n(toCalories(th.thermalEnergy?.[k]), 3)}</td>
+                <td className="px-3 py-1 text-end font-mono text-ink">{n(toCalories(th.heatCapacityCv?.[k]), 3)}</td>
+                <td className="px-3 py-1 text-end font-mono text-ink">{n(toCalories(th.entropy?.[k]), 3)}</td>
               </tr>
             ))}
           </Table>

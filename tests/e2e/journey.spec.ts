@@ -182,6 +182,11 @@ test("quantum: optimise water with frequencies, then read energies, vibrations a
   await expect(page.getByTestId("qc-imaginary")).toHaveCount(0);
   await page.getByTestId("qc-tab-thermo").click();
   await expect(page.getByText("Zero-point correction")).toBeVisible();
+  // The entropy as Gaussian prints it, in cal mol⁻¹ K⁻¹ (45.1 for this water): the table once showed the engine's
+  // J mol⁻¹ K⁻¹ (188.8) under that label (audit loop 55).
+  const entropy = Number((await page.getByTestId("qc-thermo-total").locator("td").nth(3).innerText()).replace(/,/g, ""));
+  expect(entropy).toBeGreaterThan(44.5);
+  expect(entropy).toBeLessThan(46);
 
   // The HOMO's two lobes are drawn as surfaces in the viewer.
   await page.getByTestId("qc-tab-orbitals").click();

@@ -13,7 +13,7 @@ import math
 import re
 from typing import Any
 
-from . import catalog
+from . import analysis, catalog, gaussian_log
 from .errors import QcError
 from .notes import Notes
 from .scf import HARTREE_EV, Settings
@@ -452,6 +452,269 @@ def _imported_isotopes(data: Any, symbols: list[str]) -> list[int | None] | None
     return labels if any(labels) else None
 
 
+# Programs whose cclib reader records whether the calculation ended normally (FChk and Molcas never do, so a file of
+# theirs is never called unfinished).
+_REPORTS_SUCCESS = ("ADF", "DALTON", "GAMESS", "GAMESSUK", "Jaguar", "Molpro", "MOPAC", "NWChem", "ORCA", "Psi4",
+                    "QChem", "Turbomole", "XTB")
+# Charge schemes as cclib names them, and as results carry them. Other keys (cclib's "mulliken_sum", with the
+# hydrogens' charges summed into their heavy atoms) are no per-atom charges and are left out.
+_CHARGE_SCHEMES = {"mulliken": "mulliken", "lowdin": "lowdin", "natural": "npa", "chelpg": "chelpg",
+                   "merz-kollman": "mk", "hirshfeld": "hirshfeld", "cm5": "cm5"}
+# A Gaussian energy's name as people write it (archive keys, and the step reader's own).
+_ENERGY_NAMES = {"MP4D": "MP4(D)", "MP4DQ": "MP4(DQ)", "MP4SDQ": "MP4(SDQ)", "MP4SDTQ": "MP4(SDTQ)", "CORR": "CCSD"}
+# Without an archive entry (a job that failed or still runs), the highest level a geometry step printed.
+_LEVELS = ("DH", "CCSD(T)", "CORR", "MP5", "MP4SDTQ", "MP4SDQ", "MP4DQ", "MP3", "MP2", "SCF")
+_SCAN_COORDINATE = re.compile(r"^([RBAD])\((\d+(?:,\d+){1,3})\)$")
+_SCAN_TYPES = {"R": ("distance", 2), "B": ("distance", 2), "A": ("angle", 3), "D": ("dihedral", 4)}
+_HARTREE_J_MOL = 4.35974434e-18 * 6.02214129e23  # J/mol per hartree (CODATA 2010, Gaussian 16's)
+_EXCITED_FCHK = ("CIS", "TD", "EOM")  # a formatted checkpoint's excited-state energies
+
+
+def _cclib_level(meta: dict[str, Any]) -> str:
+    """The level of theory cclib reads: the last method it met, or a DFT calculation's functional, with the basis.
+    (cclib gives the functional as a string: joined character by character it read "B/3/L/Y/P".)"""
+    methods = [str(m) for m in (meta.get("methods") or []) if m]
+    method = methods[-1] if methods else ""
+    functional = meta.get("functional")
+    name = functional if isinstance(functional, str) and functional and method in ("", "DFT", "HF") else method
+    name = {"CCSD-T": "CCSD(T)"}.get(name, name)
+    basis = meta.get("basis_set")
+    basis = basis if isinstance(basis, str) else ""
+    return f"{name}/{basis}" if name and basis else name or basis
+
+
+def _level(meta: dict[str, Any], log: gaussian_log.Log | None, fchk: gaussian_log.Fchk | None) -> str:
+    """The level of theory as the file names it: a Gaussian job's archive entry ("RCCSD(T)-FC/STO-3G", "RB3LYP
+    TD-FC/6-31G(d)"), a composite method's name, a formatted checkpoint's header, else what cclib read."""
+    if log is not None:
+        step = log.result
+        if step.composite is not None:
+            return step.composite[0]
+        if step.archive is not None:
+            a = step.archive
+            return f"{a.method}/{a.basis}" if a.basis else a.method
+    if fchk is not None:
+        return fchk.level
+    return _cclib_level(meta)
+
+
+def _final(step: gaussian_log.Step) -> tuple[gaussian_log.Point, str, float, str] | None:
+    """The energy a Gaussian job step computed for its result: the point it was computed at, the key the point
+    carries it under ("" when it carries none, as for QCISD(T), whose energy only the archive entry lists), its value
+    and its name.
+
+    The archive entry names the job's energy, rounded to 7 decimals; the body printed the same energy with more, and
+    that value is the one taken. The point is the one whose energy that is: the optimisation's last structure or the
+    step's last SCF (the stable solution, after Stable=Opt), else an earlier SCF (a numerical frequency or gradient
+    computes the energy again at displaced structures after the structure's own). A double hybrid's total is the one
+    its E2 line prints."""
+    if not step.points:
+        return None
+    last = step.points[step.trajectory[-1]] if step.trajectory else step.points[-1]
+    if step.double_hybrid:
+        point = last if "DH" in last.energies else next((p for p in reversed(step.points) if "DH" in p.energies), None)
+        if point is not None:
+            return point, "DH", point.energies["DH"], step.double_hybrid
+    if step.archive is not None and step.archive.energies:
+        key, value = step.archive.energies[-1]
+        name = _ENERGY_NAMES.get(key, key)
+        for point in (last, *reversed(step.points)):
+            near = min(point.energies, key=lambda k: abs(point.energies[k] - value))
+            if abs(point.energies[near] - value) <= 1e-6:
+                return point, near, point.energies[near], name
+        return last, "", value, name
+    key = next(k for k in _LEVELS if k in last.energies)
+    return last, key, last.energies[key], _ENERGY_NAMES.get(key, key)
+
+
+def _gaussian_energy(log: gaussian_log.Log) -> dict[str, float] | None:
+    step = log.result
+    final = _final(step)
+    if final is None:
+        return None
+    point, _, value, _ = final
+    # A composite method's energy is its 0 K energy (zero-point energy included), as Gaussian reports it.
+    total = step.composite[1] if step.composite is not None else value
+    return {"total": total, "scf": point.energies["SCF"]}
+
+
+def _fchk_energy(fchk: gaussian_log.Fchk, excited: bool) -> dict[str, float] | None:
+    """A formatted checkpoint's total ("Total Energy") and SCF energy. An excited-state job's Total Energy is the
+    excited state it followed (listed before it as "CIS Energy", TD-DFT's too, or CIS(D)'s "CIS-MP2 Energy"); its
+    ground state's energy is the last other one listed before it (SCF, or MP2 for CIS(D))."""
+    values = dict(fchk.energies)
+    scf = values.get("SCF Energy")
+    total = values.get("Total Energy", scf)
+    if excited and "Total Energy" in values:
+        names = [n for n, _ in fchk.energies]
+        before = [v for n, v in fchk.energies[: names.index("Total Energy")] if not n.startswith(_EXCITED_FCHK)]
+        total = before[-1] if before else scf
+    if total is None:
+        return None
+    return {"total": total, **({"scf": scf} if scf is not None else {})}
+
+
+def _cclib_energy(data: Any) -> tuple[dict[str, float] | None, str]:
+    """The total cclib reads, and where from ("cc", "mp" or "scf"). A coupled-cluster run prints MP2 (MP3, MP4) on
+    its way, so its coupled-cluster energy is the result, never the last MP energy."""
+    scf_raw = getattr(data, "scfenergies", None)
+    if scf_raw is None or not len(scf_raw):
+        return None, "scf"
+    scf = _hartree(scf_raw[-1])
+    cc, mp = getattr(data, "ccenergies", None), getattr(data, "mpenergies", None)
+    if cc is not None and len(cc):
+        return {"total": _hartree(cc[-1]), "scf": scf}, "cc"
+    if mp is not None and len(mp):
+        last = mp[-1]
+        return {"total": _hartree(last[-1] if hasattr(last, "__len__") else last), "scf": scf}, "mp"
+    return {"total": scf, "scf": scf}, "scf"
+
+
+def _scan(data: Any, points: list[gaussian_log.Point], converged: list[bool], series: list[float],
+          natom: int) -> dict[str, Any] | None:
+    """A Gaussian scan of one internal coordinate as a scan result: the coordinate from cclib (its definition, as
+    D(3,4,9,10), and the value at each point), each point's structure and energy from the step reader."""
+    names = list(getattr(data, "scannames", None) or [])
+    parm = getattr(data, "scanparm", None)
+    if len(names) != 1 or parm is None or len(parm) != 1:
+        return None
+    m = _SCAN_COORDINATE.match(str(names[0]))
+    if not m:
+        return None
+    kind, count = _SCAN_TYPES[m.group(1)]
+    atoms = [int(a) for a in m.group(2).split(",")]
+    values = [float(v) for v in parm[0]]
+    if (len(atoms) != count or not all(1 <= a <= natom for a in atoms) or len(values) != len(points)
+            or not all(math.isfinite(v) for v in values) or any(p.geometry is None for p in points)):
+        return None
+    return {"coordinate": {"type": kind, "atoms": atoms},
+            "points": [{"value": v, "energy": e, "converged": ok, "coordinates": p.geometry}
+                       for v, e, ok, p in zip(values, series, converged, points, strict=True)]}
+
+
+def _gaussian_path(log: gaussian_log.Log, data: Any, natom: int, out: dict[str, Any], notes: Notes) -> None:
+    """The optimisation or scan in a Gaussian file, at the level its steps were computed at: a profile pairs each
+    structure with its own energy, so both come from the same step of the same job."""
+    step = log.path
+    if step is not None:
+        chosen = [step.points[k] for k in step.trajectory]
+    else:
+        # A rigid scan takes no optimisation steps: each SCF is a point.
+        step = next((s for s in reversed(log.steps) if s.scan and len(s.points) > 1), None)
+        if step is None:
+            return
+        chosen = list(step.points)
+    final = _final(step)
+    kind, name = (final[1], final[3]) if final else ("SCF", "")
+    if any(p.geometry is None for p in chosen):
+        return
+    stepwise = bool(kind) and all(kind in p.energies for p in chosen)
+    series = [p.energies[kind if stepwise else "SCF"] for p in chosen]
+    if not stepwise and kind != "SCF":
+        notes.add("importStepEnergiesScf", method=name)
+    if step.scan:
+        if step.trajectory:
+            ends = step.ends
+            picked = [chosen[t] for t, _ in ends]
+            scan = _scan(data, picked, [ok for _, ok in ends], [series[t] for t, _ in ends], natom)
+        else:
+            scan = _scan(data, chosen, [True] * len(chosen), series, natom)
+        if scan is not None:
+            out["scan"] = scan
+            if not all(p["converged"] for p in scan["points"]):
+                notes.add("importNotConverged")
+        return
+    ended = bool(step.ends) and step.ends[-1][0] == len(step.trajectory) - 1
+    converged = ended and step.ends[-1][1]
+    ts = step.archive is not None and step.archive.job.endswith("TS")
+    out["optimization"] = {"kind": "ts" if ts else "minimum", "converged": converged, "steps": len(chosen),
+                           "coordinates": [p.geometry for p in chosen], "energies": series}
+    if not converged:
+        notes.add("importNotConverged")
+
+
+def _cclib_path(data: Any, kind: str, level: str, out: dict[str, Any], notes: Notes) -> None:
+    """The optimisation in another program's file: each structure cclib read, with the energy of the method the
+    result is at when cclib read one per structure."""
+    frames = getattr(data, "atomcoords", None)
+    if frames is None or len(frames) < 2:
+        return
+    n = len(frames)
+    scf = [_hartree(e) for e in getattr(data, "scfenergies", [])]
+    series: list[float] | None = None
+    if kind == "cc" and len(getattr(data, "ccenergies", [])) == n:
+        series = [_hartree(e) for e in data.ccenergies]
+    elif kind == "mp" and len(getattr(data, "mpenergies", [])) == n:
+        series = [_hartree(row[-1] if hasattr(row, "__len__") else row) for row in data.mpenergies]
+    elif kind == "scf" and len(scf) == n:
+        series = scf
+    if series is None and len(scf) == n:
+        series = scf
+        notes.add("importStepEnergiesScf", method=level.split("/")[0] or level)
+    opt: dict[str, Any] = {"kind": "minimum", "converged": bool(getattr(data, "optdone", False)), "steps": n,
+                           "coordinates": [[[float(v) for v in xyz] for xyz in frame] for frame in frames]}
+    if series is not None:
+        opt["energies"] = series
+    out["optimization"] = opt
+    if hasattr(data, "optdone") and not data.optdone:
+        notes.add("importNotConverged")
+
+
+def _thermochemistry(data: Any, log: gaussian_log.Log | None) -> dict[str, Any] | None:
+    """Gaussian's thermochemistry section as it prints it (the E, Cv and S table in kJ/mol and J/(mol K), as the
+    workspace's own), else what cclib reads (hartree; its entropy in hartree/K per molecule)."""
+    th: dict[str, Any] = dict(log.thermo) if log is not None and log.thermo else {}
+    for attr, key in (("zpve", "zeroPointCorrection"), ("enthalpy", "sumEnthalpy"), ("freeenergy", "sumGibbs"),
+                      ("temperature", "temperature"), ("pressure", "pressure")):
+        if key not in th and hasattr(data, attr):
+            value = float(getattr(data, attr))
+            if math.isfinite(value):
+                th[key] = value
+    if "entropy" not in th and hasattr(data, "entropy"):
+        value = float(data.entropy) * _HARTREE_J_MOL
+        if math.isfinite(value):
+            th["entropy"] = {"total": value}
+    return th or None
+
+
+def _charges(data: Any, log: gaussian_log.Log | None, natom: int) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, raw in (getattr(data, "atomcharges", None) or {}).items():
+        scheme = _CHARGE_SCHEMES.get(str(key).lower())
+        if scheme is None:
+            continue
+        values = [float(v) for v in raw]
+        if len(values) != natom or not all(math.isfinite(v) for v in values):
+            continue
+        out[scheme] = {"charges": values} if scheme in ("chelpg", "mk") else values
+    if log is not None:
+        out.update(log.esp)  # Gaussian's own fit, with its RMS, RRMS and number of points
+    return out
+
+
+def _nmr(data: Any, log: gaussian_log.Log | None, symbols: list[str]) -> dict[str, Any] | None:
+    """Shielding tensors' isotropic values (and Gaussian's anisotropies and eigenvalues) as the file prints them.
+    No reference compound was computed with them, so no shifts are given."""
+    atoms: list[dict[str, Any]] = []
+    if log is not None and log.shieldings:
+        seen: set[int] = set()
+        for a in log.shieldings:
+            index = int(a["atom"])  # type: ignore[call-overload]
+            if index not in seen:
+                seen.add(index)
+                atoms.append({**a, "symbol": symbols[index]})
+    else:
+        tensors_by_atom = getattr(data, "nmrtensors", None) or {}
+        for i, tensors in sorted(tensors_by_atom.items()):
+            tensor: Any = tensors.get("total") if isinstance(tensors, dict) else None
+            if tensor is None or not 0 <= int(i) < len(symbols):
+                continue
+            iso = float(sum(float(tensor[k][k]) for k in range(3)) / 3)
+            if math.isfinite(iso):
+                atoms.append({"atom": int(i), "symbol": symbols[int(i)], "isotropic": iso, "shift": None})
+    return {"atoms": atoms, "reference": None, "method": "imported"} if atoms else None
+
+
 def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
     """Results from the output of Gaussian, ORCA, Q-Chem, NWChem, Psi4, Turbomole, GAMESS, Molpro, ...
     in the shape of a MoleculeForge result (energies in hartree, lengths in Å)."""
@@ -488,29 +751,28 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
         raise QcError("QC_IMPORT_BAD_COORDINATES")
     isotopes = _imported_isotopes(data, symbols)
     meta = getattr(data, "metadata", {}) or {}
+    program = type(parser).__name__
+    log = gaussian_log.read(text, len(symbols)) if program == "Gaussian" else None
+    fchk = gaussian_log.read_fchk(text) if program == "FChk" else None
     out: dict[str, Any] = {
         "program": f"{meta.get('package', 'unknown')} {meta.get('package_version', '')}".strip(),
-        "level": "/".join(str(v) for v in (meta.get("functional") or meta.get("methods", [""])[-1:] or [""]) if v)
-                 + (f"/{meta['basis_set']}" if meta.get("basis_set") else ""),
+        "level": _level(meta, log, fchk),
         "symbols": symbols, "coordinates": coords, "imported": True,
         "charge": int(getattr(data, "charge", 0)), "multiplicity": int(getattr(data, "mult", 1)),
         **({"isotopes": isotopes} if isotopes else {}),
     }
     notes = Notes()
-    if hasattr(data, "scfenergies") and len(data.scfenergies):
-        total = _hartree(data.scfenergies[-1])
-        for attr in ("ccenergies", "mpenergies"):
-            values = getattr(data, attr, None)
-            if values is not None and len(values):
-                last = values[-1]
-                total = _hartree(last[-1] if hasattr(last, "__len__") else last)
-        out["energy"] = {"total": total, "scf": _hartree(data.scfenergies[-1])}
-    if hasattr(data, "atomcoords") and len(data.atomcoords) > 1:
-        energies = [_hartree(e) for e in getattr(data, "scfenergies", [])]
-        out["optimization"] = {"kind": "minimum", "converged": bool(getattr(data, "optdone", False)),
-                               "steps": len(data.atomcoords),
-                               "coordinates": [[[float(v) for v in xyz] for xyz in frame] for frame in data.atomcoords],
-                               "energies": energies}
+    excited = getattr(data, "etenergies", None) is not None and len(data.etenergies) > 0
+    if log is not None:
+        energy = _gaussian_energy(log) or _cclib_energy(data)[0]
+        _gaussian_path(log, data, len(symbols), out, notes)
+    elif fchk is not None:
+        energy = _fchk_energy(fchk, excited)
+    else:
+        energy, kind = _cclib_energy(data)
+        _cclib_path(data, kind, out["level"], out, notes)
+    if energy:
+        out["energy"] = energy
     if hasattr(data, "moenergies"):
         homos = list(getattr(data, "homos", []))
         sets = []
@@ -544,11 +806,7 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
             vib["forceConstants"] = [float(v) for v in data.vibfconsts]
         if n:
             out["vibrations"] = vib
-    thermo = {}
-    for attr, key in (("zpve", "zeroPointCorrection"), ("enthalpy", "sumEnthalpy"), ("freeenergy", "sumGibbs"),
-                      ("temperature", "temperature"), ("pressure", "pressure")):
-        if hasattr(data, attr):
-            thermo[key] = float(getattr(data, attr))
+    thermo = _thermochemistry(data, log)
     if thermo:
         out["thermochemistry"] = thermo
     if hasattr(data, "etenergies"):
@@ -569,33 +827,27 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
                                       "coefficient": float(c) * scale, "deexcitation": False} for a, b, c in secs[i]]
             states.append(st)
         out["excitedStates"] = states
-    charges = getattr(data, "atomcharges", None) or {}
-    names = {"mulliken": "mulliken", "lowdin": "lowdin", "natural": "npa", "chelpg": "chelpg", "merz-kollman": "mk",
-             "hirshfeld": "hirshfeld", "cm5": "cm5"}
-    out_charges: dict[str, Any] = {}
-    for key, raw in charges.items():
-        k = names.get(str(key).lower(), str(key).lower())
-        values = [float(v) for v in raw]
-        out_charges[k] = {"charges": values} if k in ("chelpg", "mk") else values
+        method = meta.get("excited_states_method")
+        if isinstance(method, str) and method:
+            out["excitedStatesMethod"] = method
+    out_charges = _charges(data, log, len(symbols))
     if out_charges:
         out["charges"] = out_charges
     moments = getattr(data, "moments", None)
     if moments is not None and len(moments) > 1:
         dip = [float(v) for v in moments[1]]
         out["multipoles"] = {"dipole": dip, "dipoleTotal": math.sqrt(sum(v * v for v in dip))}
-    nmr = getattr(data, "nmrtensors", None)
+    polar = getattr(data, "polarizabilities", None)
+    if polar is not None and len(polar):
+        alpha = np.asarray(polar[-1], dtype=float)
+        if alpha.shape == (3, 3) and np.isfinite(alpha).all():
+            out["polarizability"] = analysis.polarizability_summary(alpha, "read from the output file")
+    nmr = _nmr(data, log, symbols)
     if nmr:
-        atoms = []
-        for i, tensors in sorted(nmr.items()):
-            tensor: Any = tensors.get("total") if isinstance(tensors, dict) else None
-            if tensor is None:
-                continue
-            iso = float(sum(float(tensor[k][k]) for k in range(3)) / 3)
-            atoms.append({"atom": int(i), "symbol": symbols[int(i)], "isotropic": iso, "shift": None})
-        if atoms:
-            out["nmr"] = {"atoms": atoms, "reference": None, "method": "imported"}
-    if hasattr(data, "optdone") and hasattr(data, "atomcoords") and len(data.atomcoords) > 1 and not data.optdone:
-        notes.add("importNotConverged")
+        out["nmr"] = nmr
+    # A file that stops before the program's normal end (a failed or unfinished job) holds the last values it printed.
+    if (not log.normal) if log is not None else (program in _REPORTS_SUCCESS and not meta.get("success", False)):
+        notes.add("importIncomplete")
     out.update(notes.as_result())
     return out
 

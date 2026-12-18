@@ -189,6 +189,18 @@ def esp_charges(mf: Any, scheme: str) -> dict[str, Any]:
             "rrms": float(np.sqrt((resid**2).sum() / (v**2).sum()))}
 
 
+def polarizability_summary(alpha: np.ndarray[Any, Any], how: str) -> dict[str, Any]:
+    """A polarisability tensor (bohr³) as results carry it: the tensor, its isotropic part and Gaussian's anisotropy
+    ((Δα² terms + 6 × off-diagonal²) / 2)^½, in bohr³ and Å³, and how it was obtained."""
+    iso = float(np.trace(alpha) / 3)
+    aniso = float(np.sqrt(0.5 * ((alpha[0, 0] - alpha[1, 1]) ** 2 + (alpha[1, 1] - alpha[2, 2]) ** 2
+                                 + (alpha[2, 2] - alpha[0, 0]) ** 2
+                                 + 6 * (alpha[0, 1] ** 2 + alpha[1, 2] ** 2 + alpha[0, 2] ** 2))))
+    a3 = BOHR**3
+    return {"tensor": np.asarray(alpha, dtype=float).tolist(), "isotropic": iso, "anisotropy": aniso,
+            "isotropicA3": iso * a3, "anisotropyA3": aniso * a3, "method": how}
+
+
 def polarizability(mf: Any) -> np.ndarray[Any, Any]:
     """Static dipole polarisability (bohr³) from the coupled-perturbed SCF equations."""
     from pyscf import lib

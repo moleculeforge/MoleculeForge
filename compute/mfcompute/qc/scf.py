@@ -237,7 +237,9 @@ class Energies:
     scf: float
     dispersion: float = 0.0
     correlation: float = 0.0
-    correlation_label: str = ""
+    correlation_label: str = ""  # English, for exports and the assistant
+    correlation_method: str = ""  # the method the correlation energy is of (the interface names it in its language)
+    correlation_scale: float | None = None  # a double hybrid's share of MP2 correlation
     triples: float = 0.0
     corr_object: Any = None
 
@@ -263,11 +265,13 @@ def correlated(mf: Any, s: Settings, log: Any = None) -> Energies:
         e_corr = pt.kernel()[0]
         out.correlation = m.mp2_fraction * float(e_corr)
         out.correlation_label = f"{m.mp2_fraction:g} × MP2 correlation (Kohn–Sham orbitals)"
+        out.correlation_method, out.correlation_scale = "MP2", float(m.mp2_fraction)
         out.corr_object = pt
     elif m.keyword == "MP2":
         pt = mp.MP2(mf, frozen=frozen)
         out.correlation = float(pt.kernel()[0])
         out.correlation_label = "MP2 correlation"
+        out.correlation_method = "MP2"
         out.corr_object = pt
     elif m.keyword == "CISD":
         cisd = ci.CISD(mf, frozen=frozen)
@@ -277,6 +281,7 @@ def correlated(mf: Any, s: Settings, log: Any = None) -> Energies:
             raise QcError("QC_NOT_CONVERGED", method="CISD")
         out.correlation = float(cisd.e_corr)
         out.correlation_label = "CISD correlation"
+        out.correlation_method = "CISD"
         out.corr_object = cisd
     elif m.keyword in ("CCSD", "CCSD(T)"):
         ccsd = cc.CCSD(mf, frozen=frozen)
@@ -290,6 +295,7 @@ def correlated(mf: Any, s: Settings, log: Any = None) -> Energies:
             raise QcError("QC_NOT_CONVERGED", method="CCSD")
         out.correlation = float(ccsd.e_corr)
         out.correlation_label = "CCSD correlation"
+        out.correlation_method = "CCSD"
         out.corr_object = ccsd
         if m.keyword == "CCSD(T)":
             if log:

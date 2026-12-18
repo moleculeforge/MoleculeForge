@@ -177,6 +177,39 @@ def isotope_checks() -> list[dict[str, Any]]:
     return out
 
 
+THERMO_HARTREE = (("zeroPointCorrection", "Zero-point correction"), ("thermalEnergyCorrection", "Thermal correction to energy"),
+                  ("thermalEnthalpyCorrection", "Thermal correction to enthalpy"),
+                  ("thermalGibbsCorrection", "Thermal correction to Gibbs energy"),
+                  ("sumZeroPoint", "Electronic + zero-point energy"), ("sumThermalEnergy", "Electronic + thermal energy"),
+                  ("sumEnthalpy", "Enthalpy"), ("sumGibbs", "Gibbs energy"))
+THERMO_TABLE = (("thermalEnergy", "kcalPerMol", "E (thermal)", "kcal/mol"), ("heatCapacityCv", "cvCalPerMolK", "Cv", "cal/(mol K)"),
+                ("entropy", "sCalPerMolK", "S", "cal/(mol K)"))
+
+
+def thermo_checks() -> dict[str, Any] | None:
+    """The workspace's thermochemistry (mfcompute.qc.vib) from the structure, frequencies and energy of a real Gaussian 16
+    frequency job (tests/fixtures/gaussian-thermo-dvb.json), against every value Gaussian printed for it; None where
+    PySCF, which gives the atomic masses, is missing."""
+    try:
+        import pyscf  # noqa: F401
+
+        from mfcompute.qc import vib
+        from mfcompute.qc.scf import BOHR
+    except ImportError:
+        return None
+    job = json.loads((ROOT / "tests" / "fixtures" / "gaussian-thermo-dvb.json").read_text(encoding="utf-8"))
+    ours = vib.thermochemistry(job["symbols"], np.asarray(job["coordinates"]) / BOHR, np.asarray(job["frequencies"]),
+                               job["energy"], job["multiplicity"], temperature=job["temperature"], pressure_atm=job["pressure"])
+    g = job["gaussian"]
+    rows = [{"quantity": label, "unit": "Eh", "gaussian": g[key], "ours": ours[key], "digits": 6, "tolerance": 1e-6}
+            for key, label in THERMO_HARTREE]
+    for ours_key, g_key, label, unit in THERMO_TABLE:
+        rows += [{"quantity": f"{label}, {part}", "unit": unit, "gaussian": value, "ours": ours[ours_key][part] / 4.184,
+                  "digits": 3, "tolerance": 1e-3} for part, value in g[g_key].items()]
+    return {"rows": rows, "frequencies": len(job["frequencies"]),
+            "group": (ours["pointGroup"], ours["symmetryNumber"]), "gaussianGroup": (g["pointGroup"], g["symmetryNumber"])}
+
+
 def geometry_method(repair: dict[str, Any]) -> str:
     """Name the geometry that was actually reported. A structure already at the refined minimum
     (within the idempotency thresholds) keeps its input coordinates, which come from SMILES
@@ -196,6 +229,7 @@ def main() -> int:
     first, second = run_once(), run_once()
     parity = qc_parity()
     isotopes = isotope_checks()
+    thermo = thermo_checks()
     rows, failures = [], 0
 
     def check(ok: bool) -> str:
@@ -273,6 +307,27 @@ def main() -> int:
         *isotope_rows,
         "",
     ] if isotope_rows else ["Neither PySCF nor xtb is available in this build, so isotopes were not checked.", ""]
+    if thermo is None:
+        thermo_section = ["PySCF is not available in this build, so the thermochemistry was not checked.", ""]
+    else:
+        thermo_rows = [f"| {r['quantity']} ({r['unit']}) | {r['gaussian']:.{r['digits']}f} | {r['ours']:.{r['digits'] + 1}f} | "
+                       f"{r['ours'] - r['gaussian']:+.1e} | {r['tolerance']:.0e} | {check(abs(r['ours'] - r['gaussian']) <= r['tolerance'])} |"
+                       for r in thermo["rows"]]
+        group, gaussian_group = thermo["group"], thermo["gaussianGroup"]
+        thermo_section = [
+            f"The structure, the {thermo['frequencies']} harmonic frequencies and the energy of a real Gaussian 16 frequency job",
+            "(B3LYP/STO-3G trans-divinylbenzene, from cclib's regression data; `tests/fixtures/gaussian-thermo-dvb.json`",
+            "holds the numbers only), through the workspace's own thermochemistry (`qc/vib.py`), against every value",
+            "Gaussian printed for it: hartree values to the 6 decimals it printed, its E, Cv and S table to its 3 (the",
+            "workspace keeps the table in kJ/mol and J/(mol K) and shows it, as here, in Gaussian's kcal and cal). Point group",
+            f"and rotational symmetry number: {group[0]}, σ = {group[1]} (Gaussian: {gaussian_group[0]}, σ = {gaussian_group[1]})"
+            f" {check(group == gaussian_group)}.",
+            "",
+            "| Quantity | Gaussian 16 | MoleculeForge | Difference | Tolerance | |",
+            "|---|---|---|---|---|---|",
+            *thermo_rows,
+            "",
+        ]
     if parity is None:
         qc_section = ["PySCF is not available in this build, so the quantum workspace was not checked.", ""]
     else:
@@ -314,6 +369,9 @@ def main() -> int:
         "## Isotopes against the Teller–Redlich product rule",
         "",
         *isotope_section,
+        "## Thermochemistry against Gaussian 16",
+        "",
+        *thermo_section,
         "## Methods",
         "",
         "* **Geometry.** Repair embeds with RDKit ETKDGv3 (seed 0x5EED) when needed, minimises with MMFF94, then refines:",

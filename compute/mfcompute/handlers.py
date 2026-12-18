@@ -7,6 +7,7 @@ from typing import Any
 from . import capabilities
 from .jobs import JobContext
 from .models import (
+    QC_MAX_ATOMS,
     AiConfigParams,
     AiQueryParams,
     ConvertParams,
@@ -23,14 +24,19 @@ from .models import (
     MinimizeParams,
     MoleculeParams,
     PropertiesParams,
+    QcExportParams,
+    QcImportParams,
+    QcRunParams,
+    QcVolumeParams,
     RelaxParams,
     RepairParams,
     ReportExportParams,
+    SymmetrizeParams,
     ValidateParams,
     WedgesParams,
 )
 from .registry import method
-from .rpc import CHEMISTRY_ERROR, RpcError
+from .rpc import CHEMISTRY_ERROR, INVALID_PARAMS, RpcError
 
 # ---------------------------------------------------------------------------
 # system / jobs
@@ -57,8 +63,8 @@ def system_shutdown(params: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
     from . import runtime
 
     if runtime.SERVER is not None:
+        runtime.SERVER.shutting_down.set()  # first: a job starting from now on is cancelled as it starts
         runtime.SERVER.cancel_all()
-        runtime.SERVER.shutting_down.set()
     return {"ok": True}
 
 
@@ -158,6 +164,26 @@ def chem_wedges(params: WedgesParams, ctx: JobContext) -> dict[str, Any]:
 
     rd = convert.to_rdkit(params.molecule)
     return {"wedges": depict.wedges(rd, [[x, y] for x, y in params.layout2d], explicit_h=params.explicitH)}
+
+
+@method("chem.symmetrize", SymmetrizeParams)
+def chem_symmetrize(params: SymmetrizeParams, ctx: JobContext) -> dict[str, Any]:
+    """The point group within a tolerance, and the geometry with that symmetry made exact."""
+    import numpy as np
+
+    from .chem import symmetry
+
+    m = params.molecule
+    coords = np.array([(a.x, a.y, a.z) for a in m.atoms], dtype=np.float64).reshape(-1, 3)
+    result = symmetry.symmetrize([a.el for a in m.atoms], coords, params.tolerance)
+    atoms = [a.model_copy(update={"x": float(x), "y": float(y), "z": float(z)}) for a, (x, y, z) in zip(m.atoms, result.coords, strict=True)]
+    return {
+        "pointGroup": result.point_group,
+        "order": result.order,
+        "maxShift": result.max_shift,
+        "equivalent": [list(e) for e in result.equivalent],
+        "molecule": m.model_copy(update={"atoms": atoms}),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -318,3 +344,113 @@ def ai_configure(params: AiConfigParams, ctx: JobContext) -> dict[str, Any]:
     from .ai import llm
 
     return llm.configure(params)
+
+
+# ---------------------------------------------------------------------------
+# Quantum workspace
+# ---------------------------------------------------------------------------
+
+
+QC_MIN_DISTANCE = 0.4  # Å; closer atoms are a drawing error, not a structure
+
+
+def _qc_structure(params: QcRunParams | QcExportParams) -> None:
+    """Refuse structures a quantum calculation cannot start from: more atoms than QC_MAX_ATOMS (checked
+    first: the overlap test below compares every pair), no 3D coordinates (a fresh 2D sketch) or two
+    atoms on top of each other. Missing hydrogens are the interface's to point out: a radical drawn
+    without its hydrogen is a legitimate input."""
+    import numpy as np
+
+    from .chem import convert, isotopes
+    from .qc.engine import failure
+
+    molecule = params.molecule
+    isotopes.check(molecule)
+    if len(molecule.atoms) > QC_MAX_ATOMS:
+        raise failure(INVALID_PARAMS, "QC_TOO_MANY_ATOMS", limit=QC_MAX_ATOMS, atomCount=len(molecule.atoms))
+    if not convert.is_3d(molecule) or convert._wedge_sketch(molecule):
+        raise failure(CHEMISTRY_ERROR, "QC_NO_3D")
+    xyz = np.array([[a.x, a.y, a.z] for a in molecule.atoms], dtype=float)
+    if len(xyz) > 1:
+        d = np.sqrt(((xyz[:, None, :] - xyz[None, :, :]) ** 2).sum(-1))
+        np.fill_diagonal(d, np.inf)
+        i, j = np.unravel_index(int(np.argmin(d)), d.shape)
+        if d[i, j] < QC_MIN_DISTANCE:
+            raise failure(CHEMISTRY_ERROR, "QC_ATOMS_OVERLAP", {"atoms": [int(i), int(j)]},
+                          first=int(i) + 1, second=int(j) + 1, distance=round(float(d[i, j]), 2))
+
+
+def _qc_request(params: QcRunParams | QcExportParams) -> dict[str, Any]:
+    from .chem import isotopes
+
+    _qc_structure(params)
+    request: dict[str, Any] = {"symbols": [a.el for a in params.molecule.atoms],
+                               "coordinates": [[a.x, a.y, a.z] for a in params.molecule.atoms],
+                               "settings": params.settings.model_dump(), "task": params.task.model_dump(exclude_none=True)}
+    if isotopes.labelled(params.molecule):
+        request["isotopes"] = [a.isotope or None for a in params.molecule.atoms]
+    return request
+
+
+@method("qc.catalog", kind="interactive")
+def qc_catalog(params: dict[str, Any], ctx: JobContext) -> dict[str, Any]:
+    """Methods, basis sets, solvents and grids of the Quantum workspace (Gaussian keywords), and the
+    largest structure it takes."""
+    from .qc import catalog, engine
+
+    return {**catalog.as_json(), "available": engine.available(), "maxAtoms": QC_MAX_ATOMS}
+
+
+@method("qc.run", QcRunParams, kind="job")
+def qc_run(params: QcRunParams, ctx: JobContext) -> dict[str, Any]:
+    """Run a quantum-chemistry calculation (energy, optimisation, TS, IRC, scan; frequencies, NMR, ...)."""
+    from .qc import engine
+
+    request = _qc_request(params)
+    request["threads"] = params.threads
+    request["keepWavefunction"] = params.keepWavefunction
+    return engine.run(request, ctx)
+
+
+@method("qc.volume", QcVolumeParams, kind="job")
+def qc_volume(params: QcVolumeParams, ctx: JobContext) -> dict[str, Any]:
+    """An orbital, the electron density or the electrostatic potential of a finished calculation on a grid."""
+    from .qc import engine
+
+    return engine.volume(params.model_dump(exclude={"jobId"}), ctx)
+
+
+@method("qc.exportInput", QcExportParams)
+def qc_export_input(params: QcExportParams, ctx: JobContext) -> dict[str, Any]:
+    """A Gaussian 16 input file (.gjf) that reproduces this calculation."""
+    from .qc import gaussian_io
+    from .qc.errors import QcError
+    from .qc.scf import Settings
+
+    request = _qc_request(params)
+    try:
+        coordinates = gaussian_io.scan_start(request["coordinates"], [(b.a, b.b) for b in params.molecule.bonds], request["task"])
+        text = gaussian_io.write_input(request["symbols"], coordinates, Settings.from_payload(request["settings"]),
+                                       request["task"], title=params.title or params.molecule.name,
+                                       processors=params.processors, memory_mb=params.memoryMb,
+                                       isotopes=request.get("isotopes"))
+    except QcError as exc:
+        raise RpcError(CHEMISTRY_ERROR, str(exc), exc.data()) from None
+    except ValueError as exc:
+        raise RpcError(CHEMISTRY_ERROR, str(exc)) from None
+    # The route of each job step (a stability step, the job, further charge fits), as the set-up panel shows it.
+    return {"text": text, "route": "\n".join(line for line in text.splitlines() if line.startswith("#"))}
+
+
+@method("qc.importOutput", QcImportParams, kind="job")
+def qc_import_output(params: QcImportParams, ctx: JobContext) -> dict[str, Any]:
+    """Read the results in a Gaussian (or ORCA, Q-Chem, NWChem, Psi4, ...) output file."""
+    from .qc import gaussian_io
+    from .qc.errors import QcError
+
+    try:
+        return gaussian_io.read_output(params.text, params.name)
+    except QcError as exc:
+        raise RpcError(CHEMISTRY_ERROR, str(exc), exc.data()) from None
+    except ValueError as exc:
+        raise RpcError(CHEMISTRY_ERROR, str(exc)) from None

@@ -8,8 +8,8 @@
   molecules keep GFN2-xTB, which meets the reference tolerances there at a fraction of the cost.
 
 Running PySCF in a spawned process gives hard cancellation (the process is terminated) and
-keeps a numerical failure from taking down the sidecar. PySCF is not published for Windows; there
-``available()`` is false and every DFT step reports itself as unavailable on this platform.
+keeps a numerical failure from taking down the sidecar. Where PySCF cannot be imported,
+``available()`` is false and every DFT step reports itself as unavailable.
 """
 
 from __future__ import annotations
@@ -23,7 +23,9 @@ from typing import Any
 
 from rdkit import Chem
 
-from ..jobs import JobContext
+from ..jobs import JobContext, exit_with_parent, terminate_process
+from ..progress import Param, ProgressCode, relayed, say
+from ..qc.engine import failure
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 FUNCTIONAL = "b3lyp"
@@ -69,6 +71,7 @@ def can_optimize(mol: Chem.Mol) -> bool:
 
 
 def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - runs in a child process
+    exit_with_parent()
     try:
         import numpy as np
         from pyscf import dft, gto, lib
@@ -84,7 +87,7 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
         mf.xc = FUNCTIONAL
         mf.conv_tol = 1e-9
         mf.max_cycle = 150
-        out.put(("progress", 10, "SCF"))
+        _report(out, 10, "methodScf")
         energy = mf.kernel()
         if not mf.converged:
             mf = mf.newton()
@@ -115,7 +118,8 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
             for axis in range(3):
                 dips = []
                 for sign in (+1, -1):
-                    out.put(("progress", 40 + 25 * axis + (0 if sign > 0 else 12), f"finite field {'xyz'[axis]}{'+' if sign > 0 else '-'}"))
+                    _report(out, 40 + 25 * axis + (0 if sign > 0 else 12), "methodFiniteField",
+                            axis="xyz"[axis], sign="+" if sign > 0 else "\u2212")
                     mf_f = dft.RKS(mol) if payload["spin"] == 0 else dft.UKS(mol)
                     mf_f.xc = FUNCTIONAL
                     mf_f.conv_tol = 1e-10
@@ -131,7 +135,13 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
         out.put(("error", f"{type(exc).__name__}: {exc}"))
 
 
+def _report(out: Any, percent: float, code: ProgressCode, **params: Param) -> None:
+    """Progress from a DFT worker (percent of its own span); the relay adds the method's name."""
+    out.put(("progress", percent, code, params))
+
+
 def _opt_worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - runs in a child process
+    exit_with_parent()
     try:
         import os
 
@@ -185,30 +195,30 @@ def _run(target: Any, payload: dict[str, Any], ctx: JobContext, percent_from: fl
                 ctx.check()
             if time.monotonic() > deadline:
                 proc.terminate()
-                raise RpcError(ENGINE_UNAVAILABLE, "DFT calculation timed out", {"engine": "pyscf"})
+                raise failure(ENGINE_UNAVAILABLE, "QC_TIMEOUT", {"engine": "pyscf"})
             try:
                 kind, *rest = channel.get(timeout=0.25)
             except queue.Empty:
+                ctx.check()  # a cancelled job's worker may have been ended for it (stop_workers): cancelled
                 if not proc.is_alive():
-                    raise RpcError(ENGINE_UNAVAILABLE, "DFT worker exited unexpectedly", {"engine": "pyscf", "exitCode": proc.exitcode}) from None
+                    raise failure(ENGINE_UNAVAILABLE, "QC_PROCESS_STOPPED", {"engine": "pyscf", "exitCode": proc.exitcode}) from None
                 continue
             if kind == "progress":
-                pct, what = rest
-                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage, f"{label}: {what}")
+                pct, code, params = rest
+                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage,
+                             relayed(code, {"method": label, **params}), force=True)
             elif kind == "frame":
                 coords, energy, step = rest
                 pct = min(95.0, 100.0 * step / max(1, payload.get("maxSteps", 60)) * 3)
-                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage, f"{label}: step {step}",
+                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage, say("methodStep", method=label, step=step),
                              {"frame": [[round(v, 5) for v in xyz] for xyz in coords], "energy": round(energy, 8), "unit": "Eh",
                               "method": label, "step": step})
             elif kind == "error":
-                raise RpcError(ENGINE_UNAVAILABLE, f"DFT failed: {rest[0]}", {"engine": "pyscf"})
+                raise failure(ENGINE_UNAVAILABLE, "QC_INTERNAL", {"engine": "pyscf"}, reason=str(rest[0]))
             else:
                 return dict(rest[0])
     finally:
-        if proc.is_alive():
-            proc.terminate()
-        proc.join(timeout=5)
+        terminate_process(proc)
 
 
 def optimize(mol: Chem.Mol, ctx: JobContext, *, threads: int, percent_from: float, percent_to: float,
@@ -219,7 +229,7 @@ def optimize(mol: Chem.Mol, ctx: JobContext, *, threads: int, percent_from: floa
     conf = mol.GetConformer()
     payload = {"atoms": [(a.GetSymbol(), *map(float, conf.GetAtomPosition(a.GetIdx()))) for a in mol.GetAtoms()],
                "charge": Chem.GetFormalCharge(mol), "threads": threads, "maxSteps": max_steps}
-    return _run(_opt_worker, payload, ctx, percent_from, percent_to, stage, timeout, "B3LYP/def2-SVP optimisation")
+    return _run(_opt_worker, payload, ctx, percent_from, percent_to, stage, timeout, "B3LYP/def2-SVP")
 
 
 def single_point(mol: Chem.Mol, ctx: JobContext, *, polarizability: bool, threads: int,

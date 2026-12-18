@@ -30,6 +30,12 @@ def all_elements() -> list[dict[str, Any]]:
     return list(dataset()["elements"])
 
 
+def known_symbol(symbol: str) -> str | None:
+    """The symbol of the element ``symbol`` names, in its usual capitalisation ("cl" -> "Cl"), or None."""
+    sym = symbol.strip().capitalize()
+    return sym if sym in _by_symbol() else None
+
+
 def get(z: int | None = None, symbol: str | None = None) -> dict[str, Any]:
     if z is not None:
         if 1 <= z <= 118:
@@ -38,7 +44,7 @@ def get(z: int | None = None, symbol: str | None = None) -> dict[str, Any]:
         sym = symbol.strip().capitalize()
         if sym in _by_symbol():
             return dict(_by_symbol()[sym])
-    raise RpcError(NOT_FOUND, "Element not found", {"z": z, "symbol": symbol})
+    raise RpcError(NOT_FOUND, "Element not found", {"code": "ELEMENT_NOT_FOUND", "z": z, "symbol": symbol})
 
 
 @lru_cache(maxsize=512)

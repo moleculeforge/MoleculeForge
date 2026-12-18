@@ -2,7 +2,7 @@
  * Zod schemas mirroring compute/mfcompute/models.py (spec section 6).
  * Every message crossing the IPC boundary is validated here.
  */
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 export const BondOrder = z.enum(["single", "double", "triple", "aromatic"]);
 export const BondStereo = z.enum(["none", "wedge", "hash", "cis", "trans"]);
@@ -44,6 +44,12 @@ export const WedgeSchema = z.object({
 });
 export type Wedge = z.infer<typeof WedgeSchema>;
 
+/**
+ * The longest molecule name the engines keep (MAX_NAME in compute/mfcompute/models.py): a longer one,
+ * such as an extended-XYZ comment line, is cut short with "…" rather than refused.
+ */
+export const MAX_NAME_LENGTH = 256;
+
 export const MoleculeSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -70,6 +76,10 @@ export const IssueSchema = z.object({
   params: z.record(z.string(), z.unknown()),
 });
 
+/** A warning as a code with its parameters, which the interface shows in the reader's language (src/lib/warnings.ts). */
+export const WarningCodeSchema = z.object({ code: z.string().max(64), params: z.record(z.string(), z.union([z.string(), z.number()])) });
+export type WarningCode = z.infer<typeof WarningCodeSchema>;
+
 export const SimulationResultSchema = z.object({
   jobId: z.string(),
   method: z.string(),
@@ -82,9 +92,7 @@ export const SimulationResultSchema = z.object({
   properties: z.record(z.string(), PropertyValueSchema),
   /** English sentences (exports, the assistant); the UI shows warningCodes in the user's language. */
   warnings: z.array(z.string()),
-  warningCodes: z
-    .array(z.object({ code: z.string().max(64), params: z.record(z.string(), z.union([z.string(), z.number()])) }))
-    .default([]),
+  warningCodes: z.array(WarningCodeSchema).default([]),
   data: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -142,6 +150,8 @@ const ChangeSchema = z.object({
 export const RepairReportSchema = z.object({
   status: z.enum(["repaired", "already-optimal", "failed"]),
   reason: z.string().optional(),
+  /** Translation key for `reason` (common.json repair.reason.<key>); `reason` stays the English text. */
+  reasonKey: z.string().optional(),
   molecule: MoleculeSchema,
   issuesFound: z.array(IssueSchema),
   fixesApplied: z.array(FixLogSchema),
@@ -174,9 +184,24 @@ export const RepairReportSchema = z.object({
       removedAtoms: z.array(z.object({ atom: z.number(), reason: z.string() })),
     })
     .optional(),
-  methods: z.array(z.object({ stage: z.string(), method: z.string(), details: z.string() })).optional(),
+  // `method` and `details` are English; the keys name their translations (repair.methodName.*, repair.details.*).
+  methods: z
+    .array(
+      z.object({
+        stage: z.string(),
+        method: z.string(),
+        details: z.string(),
+        methodKey: z.string().optional(),
+        detailsKey: z.string().optional(),
+        detailsParams: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+      }),
+    )
+    .optional(),
   convergence: z.record(z.string(), z.unknown()).optional(),
-  residualEnergy: z.object({ value: z.number().nullable(), unit: z.string(), method: z.string() }).optional(),
+  // `kind` (total | potential) and `model` let the interface word `method` in the reader's language.
+  residualEnergy: z
+    .object({ value: z.number().nullable(), unit: z.string(), method: z.string(), kind: z.string().optional(), model: z.string().optional() })
+    .optional(),
   rmsd: z.object({ value: z.number().nullable(), unit: z.string(), note: z.string() }).optional(),
   geometryCheck: z
     .object({
@@ -218,7 +243,10 @@ export const ProgressSchema = z.object({
   jobId: z.string(),
   percent: z.number(),
   stage: z.string(),
+  /** English text of `detail` ("" without one). */
   message: z.string(),
+  /** What the job is doing, as a `progress.<code>` translation and its parameters (src/lib/progress.ts). */
+  detail: z.object({ code: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])) }).optional(),
   data: z.record(z.string(), z.unknown()).optional(),
 });
 

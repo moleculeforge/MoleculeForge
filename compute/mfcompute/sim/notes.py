@@ -15,6 +15,7 @@ TEXT: dict[str, str] = {
     "mdGasPhase": "Gas-phase single-molecule dynamics; averages are canonical-ensemble estimates with block-averaged uncertainties.",
     "minimizeStepLimit": "Stopped after {steps} steps before reaching the gradient tolerance.",
     "imaginaryFrequencies": "Imaginary frequencies found: the structure is not a true minimum at the GFN2-xTB level.",
+    "isotopeIntensities": "Frequencies and thermochemistry use the labelled isotopes' masses; IR intensities are left out, since GFN2-xTB gives no dipole derivatives to recompute them with. The Quantum workspace computes both.",
     "hessianSizeLimit": "Vibrational analysis skipped: {atoms} atoms exceed the {level} limit of {limit}.",
     "xtbFailed": "GFN2-xTB step skipped: {reason}",
     "xtbElements": "GFN2-xTB covers H–Rn only; tight-binding properties were not computed.",

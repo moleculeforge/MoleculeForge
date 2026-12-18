@@ -14,6 +14,7 @@ from rdkit import Chem
 
 from .. import capabilities, paths
 from ..jobs import JobContext, run_process
+from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 HARTREE_TO_EV = 27.211386245988
@@ -41,6 +42,8 @@ class XtbResult:
     ir_intensities: list[float] = field(default_factory=list)
     reduced_masses: list[float] = field(default_factory=list)
     normal_modes: list[list[list[float]]] = field(default_factory=list)
+    # The Cartesian Hessian (Eh/bohr², 3N × 3N, row-major) of a --hess or --ohess run, at ``coordinates``.
+    hessian: list[float] | None = None
     converged: bool = True
     cycles: int = 0
     version: str = ""
@@ -84,9 +87,9 @@ def run(
 ) -> XtbResult:
     exe = paths.executable("xtb", "xtb")
     if exe is None:
-        raise RpcError(ENGINE_UNAVAILABLE, "xtb is not bundled on this platform", {"engine": "xtb"})
+        raise RpcError(ENGINE_UNAVAILABLE, "xtb is not bundled on this platform", {"code": "ENGINE_NOT_BUNDLED", "engine": "xtb", "program": "GFN2-xTB"})
     if not supports(mol):
-        raise RpcError(ENGINE_UNAVAILABLE, "GFN methods cover elements up to Rn (Z=86)", {"engine": "xtb", "code": "ELEMENT_COVERAGE"})
+        raise RpcError(ENGINE_UNAVAILABLE, "GFN methods cover elements up to Rn (Z=86)", {"code": "ELEMENT_COVERAGE", "engine": "xtb"})
     work = paths.scratch_dir() / f"xtb-{uuid.uuid4().hex[:10]}"
     work.mkdir(parents=True)
     try:
@@ -119,15 +122,16 @@ def run(
             if match:
                 cycles = int(match.group(1))
                 frac = min(0.95, cycles / expected_cycles)
-                ctx.progress(percent_from + (percent_to - percent_from) * frac, stage, f"GFN{gfn}-xTB optimisation cycle {cycles}")
+                ctx.progress(percent_from + (percent_to - percent_from) * frac, stage, say("methodCycle", method=f"GFN{gfn}-xTB", cycle=cycles))
             elif "Hessian" in line and "calculation" in line.lower():
-                ctx.progress(percent_from + (percent_to - percent_from) * 0.6, stage, "Computing Hessian (vibrational analysis)")
+                ctx.progress(percent_from + (percent_to - percent_from) * 0.6, stage, say("vibrationalHessian"))
             conf_lines.append(line)
 
         code, output = run_process(ctx, args, cwd=str(work), env=env, timeout=timeout, on_line=on_line)
         if code != 0 or not (work / "xtbout.json").exists():
             tail = "".join(output.splitlines(True)[-25:])
-            raise RpcError(ENGINE_UNAVAILABLE, "xtb calculation failed", {"engine": "xtb", "exitCode": code, "log": tail})
+            raise RpcError(ENGINE_UNAVAILABLE, "xtb calculation failed",
+                           {"code": "ENGINE_FAILED", "engine": "xtb", "exitCode": code, "log": tail, "program": "GFN2-xTB"})
         result = _parse(work, output, gfn)
         result.cycles = cycles
         result.converged = "FAILED TO CONVERGE" not in output.upper() and "NOT CONVERGED" not in output.upper()
@@ -184,8 +188,26 @@ def _parse(work: Path, output: str, gfn: str) -> XtbResult:
         result.coordinates = [[float(v) for v in row.split()[1:4]] for row in rows if row.strip()]
     if (work / "g98.out").exists():
         _parse_g98(work / "g98.out", result)
+    if (work / "hessian").exists():
+        result.hessian = _parse_hessian(work / "hessian")
     result.raw_tail = "".join(output.splitlines(True)[-12:])
     return result
+
+
+def _parse_hessian(path: Path) -> list[float] | None:
+    """xtb's ``hessian`` file (Turbomole's $hessian block: the 3N × 3N matrix, five numbers to a line), or None
+    when it is not a whole square matrix."""
+    values: list[float] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        text = line.strip()
+        if not text or text.startswith("$"):
+            continue
+        try:
+            values.extend(float(v) for v in text.split())
+        except ValueError:
+            return None
+    side = round(len(values) ** 0.5)
+    return values if values and side * side == len(values) and side % 3 == 0 else None
 
 
 def _parse_g98(path: Path, result: XtbResult) -> None:

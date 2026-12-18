@@ -17,7 +17,7 @@ CODES: dict[str, tuple[str, str]] = {
     "SELF_BOND": ("error", "Atom {atom} is bonded to itself."),
     "DUPLICATE_BOND": ("error", "Atoms {a} and {b} are bonded twice."),
     "ISOTOPE_UNKNOWN": ("error", "Mass number {isotope} is not a known isotope of {element}."),
-    "VALENCE_EXCEEDED": ("error", "{element} atom {atom} has {valence} bonds; at most {allowed} are allowed with charge {charge}."),
+    "VALENCE_EXCEEDED": ("error", "{element} atom {atom} has {valence} bond(s); the maximum with charge {charge} is {allowed}."),
     "AROMATIC_INVALID": ("error", "The ring containing atoms {atomList} cannot be aromatic as drawn (no valid Kekulé structure)."),
     "UNDERSATURATED": ("error", "{element} atom {atom} has an unpaired electron (radical); hydrogen count is too low."),
     "RADICAL": ("warning", "{element} atom {atom} carries {radicals} unpaired electron(s)."),
@@ -44,6 +44,11 @@ FIX_DESCRIPTIONS: dict[str, str] = {
 
 
 DISPLAY_INDEX_KEYS = ("atom", "a", "b")
+
+# The parameters of issues and fixes that are decimals (Å), every other one being a whole number or text. The
+# interface's catalogues write these with the reader's decimal mark ({length, number}), which ui/scripts/check-i18n.mjs
+# checks in every language, and tests/unit/compute/test_issue_codes.py checks that no other parameter is a decimal.
+DECIMAL_PARAMS = frozenset({"distance", "expected", "length", "limit"})
 
 
 def display_params(params: dict[str, Any]) -> dict[str, Any]:

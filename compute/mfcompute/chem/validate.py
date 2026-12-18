@@ -149,7 +149,7 @@ def chemistry_issues(molecule: Molecule) -> tuple[list[Issue], Chem.Mol | None]:
     try:
         Chem.SanitizeMol(mol)
     except Exception as exc:
-        raise RpcError(CHEMISTRY_ERROR, f"Structure could not be sanitized: {exc}", {"code": "SANITIZE_FAILED"}) from exc
+        raise RpcError(CHEMISTRY_ERROR, f"Structure could not be sanitized: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
     for rd_atom in mol.GetAtoms():
         idx = rd_atom.GetIdx()
         radicals = rd_atom.GetNumRadicalElectrons()

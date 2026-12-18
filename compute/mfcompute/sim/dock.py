@@ -21,6 +21,7 @@ from .. import capabilities, paths
 from ..chem import convert
 from ..jobs import JobContext, run_process
 from ..models import DockParams
+from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, ENGINE_UNAVAILABLE, RpcError
 from .notes import single
 
@@ -35,7 +36,8 @@ def _prepared(molecule: Any, role: str) -> Chem.Mol:
     else:
         mol = Chem.AddHs(mol, addCoords=True)
     if role == "receptor" and mol.GetNumAtoms() > MAX_RECEPTOR_ATOMS:
-        raise RpcError(CHEMISTRY_ERROR, f"Receptor exceeds {MAX_RECEPTOR_ATOMS} atoms", {"code": "TOO_LARGE"})
+        raise RpcError(CHEMISTRY_ERROR, f"Receptor exceeds {MAX_RECEPTOR_ATOMS} atoms",
+                       {"code": "RECEPTOR_TOO_LARGE", "limit": MAX_RECEPTOR_ATOMS})
     return mol
 
 
@@ -46,7 +48,7 @@ def _pdbqt(mol: Chem.Mol, rigid: bool) -> str:
     setups = prep.prepare(mol)
     text, ok, err = PDBQTWriterLegacy.write_string(setups[0])
     if not ok:
-        raise RpcError(CHEMISTRY_ERROR, f"Could not type molecule for docking: {err}", {"code": "PDBQT_FAILED"})
+        raise RpcError(CHEMISTRY_ERROR, f"Could not type molecule for docking: {err}", {"code": "PDBQT_FAILED", "reason": str(err)})
     if not rigid:
         return str(text)
     keep = [ln for ln in str(text).splitlines() if ln.startswith(("ATOM", "HETATM"))]
@@ -113,8 +115,9 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
     started = time.perf_counter()
     exe = paths.executable("vina", "vina")
     if exe is None:
-        raise RpcError(ENGINE_UNAVAILABLE, "AutoDock Vina is not bundled on this platform", {"engine": "vina"})
-    ctx.progress(3, "prepare", "Preparing receptor and ligand", force=True)
+        raise RpcError(ENGINE_UNAVAILABLE, "AutoDock Vina is not bundled on this platform",
+                       {"code": "ENGINE_NOT_BUNDLED", "engine": "vina", "program": "AutoDock Vina"})
+    ctx.progress(3, "prepare", say("dockPrepare"), force=True)
     rec = _prepared(params.receptor, "receptor")
     lig = _prepared(params.ligand, "ligand")
     rec_pos = rec.GetConformer().GetPositions()
@@ -136,16 +139,17 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
         def on_line(line: str) -> None:
             nonlocal stars
             stars += line.count("*")
-            ctx.progress(5 + min(85, stars * 85 / 51), "dock", "Searching poses (Monte Carlo + BFGS)")
+            ctx.progress(5 + min(85, stars * 85 / 51), "dock", say("dockSearch"))
 
         code, output = run_process(ctx, args, cwd=str(work), env=capabilities.engine_env("vina"), timeout=3600, on_line=on_line)
         modes = _parse_modes(output)
         if code != 0 or not modes or not (work / "out.pdbqt").exists():
-            raise RpcError(ENGINE_UNAVAILABLE, "Vina docking failed", {"engine": "vina", "log": output[-1200:]})
+            raise RpcError(ENGINE_UNAVAILABLE, "Vina docking failed",
+                           {"code": "ENGINE_FAILED", "engine": "vina", "log": output[-1200:], "program": "AutoDock Vina"})
         out_text = (work / "out.pdbqt").read_text(encoding="utf-8")
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    ctx.progress(92, "analyse", "Analysing interactions", force=True)
+    ctx.progress(92, "analyse", say("dockAnalyse"), force=True)
     from meeko import PDBQTMolecule, RDKitMolCreate
 
     docked = RDKitMolCreate.from_pdbqt_mol(PDBQTMolecule(out_text, skip_typing=True))[0]
@@ -166,7 +170,7 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
     }
     if inter is not None:
         properties["interactionEnergy"] = inter
-    ctx.progress(100, "done", "Docking complete", force=True)
+    ctx.progress(100, "done", say("dockDone"), force=True)
     pose_coords = [np.round(conf.GetPositions(), 4).tolist() for conf in docked.GetConformers()]
     return {
         "jobId": ctx.job_id,

@@ -243,7 +243,7 @@ def detect(refresh: bool = False) -> dict[str, Any]:
             import pyscf
 
             libs["pyscf"] = pyscf.__version__
-        except ImportError:  # not published for Windows: DFT steps report themselves unavailable
+        except ImportError:  # a build without PySCF: DFT steps and the quantum workspace report themselves unavailable
             libs["pyscf"] = "unavailable"
         gpus = gpu_adapters()
         mm_platforms = openmm_platforms()

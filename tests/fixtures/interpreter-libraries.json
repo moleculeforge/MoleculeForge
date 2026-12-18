@@ -1,0 +1,459 @@
+{
+ "about": "The binaries of python-build-standalone 20261201's CPython 3.12.16 (install_only_stripped, as uv 0.13.13 downloads it for each platform), with the strings in each that BUILTINS look for and the download list's versions each contains; and that download list's entries for the libraries BUILTINS name.",
+ "build": "20261201",
+ "cpython": "3.12.16",
+ "downloads": {
+  "bzip2": {
+   "version": "1.0.8",
+   "url": "https://astral-sh.github.io/mirror/files/bzip2-1.0.8.tar.gz",
+   "sha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269"
+  },
+  "expat": {
+   "version": "2.11.0",
+   "url": "https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz",
+   "sha256": "61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa"
+  },
+  "libedit": {
+   "version": "20260512-3.1",
+   "url": "https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz",
+   "sha256": "432d5e7ea8b0116dd39f2eca7bc11d0eed77faa6b77ea526ace89907c23ea4a0"
+  },
+  "libffi": {
+   "version": "3.8.2",
+   "url": "https://github.com/libffi/libffi/releases/download/v3.8.2/libffi-3.8.2.tar.gz",
+   "sha256": "a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92"
+  },
+  "mpdecimal": {
+   "version": "4.0.0",
+   "url": "https://astral-sh.github.io/mirror/files/mpdecimal-4.0.0.tar.gz",
+   "sha256": "942445c3245b22730fd41a67a7c5c231d11cb1b9936b9c0f76334fb7d0b4468c"
+  },
+  "ncurses": {
+   "version": "6.5",
+   "url": "https://astral-sh.github.io/mirror/files/ncurses-6.5.tar.gz",
+   "sha256": "136d91bc269a9a5785e5f9e980bc76ab57428f604ce3e5a5a90cebc767971cc6"
+  },
+  "openssl-3.5": {
+   "version": "3.5.10",
+   "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+   "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+  },
+  "sqlite": {
+   "version": "3540100",
+   "actual_version": "3.54.1.0",
+   "url": "https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz",
+   "sha256": "926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e"
+  },
+  "uuid": {
+   "version": "1.0.3",
+   "url": "https://sourceforge.net/projects/libuuid/files/libuuid-1.0.3.tar.gz",
+   "sha256": "46af3275291091009ad7f1b899de3d0cea0252737550e7919d17237997db5644"
+  },
+  "xz": {
+   "version": "5.8.4",
+   "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.gz",
+   "sha256": "0014c7886930454fe8bd4228665b51af55eeae560ea135c9c4cd33f55b2591d9"
+  },
+  "zlib": {
+   "version": "1.4",
+   "url": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
+   "sha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
+  }
+ },
+ "platforms": {
+  "linux-x64": {
+   "archive": "cpython-3.12.16-linux-x86_64-gnu",
+   "patchlevel": "include/python3.12/patchlevel.h",
+   "binaries": {
+    "lib/libpython3.12.so.1.0": {
+     "evidence": [
+      " deflate 1.4 Copyright",
+      "/var/lib/libuuid/clock.txt",
+      "1.0.8, 13-Jul-2019",
+      "EDITRC\u0000",
+      "GCC: (Debian 4.8.4-1) 4.8.4",
+      "GCC: (GNU) 15.2.0",
+      "OpenSSL 3.5.10 1 Dec 2026",
+      "SQLite format 3\u0000",
+      "Unrecognized error from liblzma",
+      "expat_2.11.0",
+      "ffi_prep_cif failed",
+      "incorrect header check\u0000",
+      "libmpdec: internal error in ",
+      "ncurses 6.5.20240427"
+     ],
+     "versions": [
+      "1.0.8",
+      "1.4",
+      "2.11.0",
+      "3.5.10",
+      "3.54.1",
+      "3.8.2",
+      "4.0.0",
+      "5.8.4",
+      "6.5"
+     ]
+    },
+    "lib/libpython3.so": {
+     "evidence": [
+      "GCC: (GNU) 15.2.0"
+     ],
+     "versions": []
+    },
+    "lib/libtcl9.0.so": {
+     "evidence": [
+      " deflate 1.4 Copyright",
+      "GCC: (GNU) 15.2.0",
+      "incorrect header check\u0000"
+     ],
+     "versions": [
+      "1.4"
+     ]
+    },
+    "lib/libtcl9tk9.0.so": {
+     "evidence": [
+      "GCC: (Debian 4.8.4-1) 4.8.4",
+      "GCC: (GNU) 15.2.0"
+     ],
+     "versions": [
+      "6.5"
+     ]
+    },
+    "lib/python3.12/lib-dynload/_crypt.cpython-312-x86_64-linux-gnu.so": {
+     "evidence": [
+      "GCC: (GNU) 15.2.0"
+     ],
+     "versions": []
+    },
+    "lib/python3.12/lib-dynload/_dbm.cpython-312-x86_64-linux-gnu.so": {
+     "evidence": [
+      "GCC: (GNU) 15.2.0"
+     ],
+     "versions": []
+    },
+    "lib/python3.12/lib-dynload/_tkinter.cpython-312-x86_64-linux-gnu.so": {
+     "evidence": [
+      "GCC: (GNU) 15.2.0"
+     ],
+     "versions": []
+    }
+   }
+  },
+  "macos-arm64": {
+   "archive": "cpython-3.12.16-darwin-aarch64-none",
+   "patchlevel": "include/python3.12/patchlevel.h",
+   "binaries": {
+    "lib/libpython3.12.dylib": {
+     "evidence": [
+      "/var/lib/libuuid/clock.txt",
+      "1.0.8, 13-Jul-2019",
+      "OpenSSL 3.5.10 1 Dec 2026",
+      "SQLite format 3\u0000",
+      "Unrecognized error from liblzma",
+      "expat_2.11.0",
+      "ffi_prep_cif failed",
+      "libmpdec: internal error in "
+     ],
+     "versions": [
+      "1.0.8",
+      "1.4",
+      "2.11.0",
+      "3.5.10",
+      "3.54.1",
+      "3.8.2",
+      "4.0.0",
+      "5.8.4"
+     ]
+    },
+    "lib/libtcl9.0.dylib": {
+     "evidence": [
+      " deflate 1.4 Copyright",
+      "incorrect header check\u0000"
+     ],
+     "versions": [
+      "1.4"
+     ]
+    },
+    "lib/libtcl9tk9.0.dylib": {
+     "evidence": [],
+     "versions": []
+    },
+    "lib/python3.12/lib-dynload/_crypt.cpython-312-darwin.so": {
+     "evidence": [],
+     "versions": []
+    },
+    "lib/python3.12/lib-dynload/_dbm.cpython-312-darwin.so": {
+     "evidence": [],
+     "versions": []
+    },
+    "lib/python3.12/lib-dynload/_tkinter.cpython-312-darwin.so": {
+     "evidence": [],
+     "versions": []
+    }
+   }
+  },
+  "macos-x64": {
+   "archive": "cpython-3.12.16-darwin-x86_64-none",
+   "patchlevel": "include/python3.12/patchlevel.h",
+   "binaries": {
+    "lib/libpython3.12.dylib": {
+     "evidence": [
+      "/var/lib/libuuid/clock.txt",
+      "1.0.8, 13-Jul-2019",
+      "OpenSSL 3.5.10 1 Dec 2026",
+      "SQLite format 3\u0000",
+      "Unrecognized error from liblzma",
+      "expat_2.11.0",
+      "ffi_prep_cif failed",
+      "libmpdec: internal error in "
+     ],
+     "versions": [
+      "1.0.8",
+      "1.4",
+      "2.11.0",
+      "3.5.10",
+      "3.54.1",
+      "3.8.2",
+      "4.0.0",
+      "5.8.4"
+     ]
+    },
+    "lib/libtcl9.0.dylib": {
+     "evidence": [
+      " deflate 1.4 Copyright",
+      "incorrect header check\u0000"
+     ],
+     "versions": [
+      "1.4"
+     ]
+    },
+    "lib/libtcl9tk9.0.dylib": {
+     "evidence": [],
+     "versions": []
+    },
+    "lib/python3.12/lib-dynload/_crypt.cpython-312-darwin.so": {
+     "evidence": [],
+     "versions": []
+    },
+    "lib/python3.12/lib-dynload/_dbm.cpython-312-darwin.so": {
+     "evidence": [],
+     "versions": []
+    },
+    "lib/python3.12/lib-dynload/_tkinter.cpython-312-darwin.so": {
+     "evidence": [],
+     "versions": []
+    }
+   }
+  },
+  "windows-x64": {
+   "archive": "cpython-3.12.16-windows-x86_64-none",
+   "patchlevel": "include/patchlevel.h",
+   "binaries": {
+    "DLLs/_asyncio.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_bz2.pyd": {
+     "evidence": [
+      "1.0.8, 13-Jul-2019"
+     ],
+     "versions": [
+      "1.0.8"
+     ]
+    },
+    "DLLs/_ctypes.pyd": {
+     "evidence": [
+      "ffi_prep_cif failed"
+     ],
+     "versions": []
+    },
+    "DLLs/_ctypes_test.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_decimal.pyd": {
+     "evidence": [
+      "libmpdec: internal error in "
+     ],
+     "versions": [
+      "1.4"
+     ]
+    },
+    "DLLs/_elementtree.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_hashlib.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_lzma.pyd": {
+     "evidence": [
+      "Unrecognized error from liblzma"
+     ],
+     "versions": []
+    },
+    "DLLs/_msi.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_multiprocessing.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_overlapped.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_queue.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_socket.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_sqlite3.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_ssl.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_testbuffer.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_testcapi.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_testclinic.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_testconsole.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_testimportmultiple.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_testinternalcapi.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_testmultiphase.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_testsinglephase.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_tkinter.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_uuid.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_wmi.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/_zoneinfo.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/libcrypto-3-x64.dll": {
+     "evidence": [
+      "OpenSSL 3.5.10 1 Dec 2026"
+     ],
+     "versions": [
+      "1.4",
+      "3.5.10"
+     ]
+    },
+    "DLLs/libffi-8.dll": {
+     "evidence": [],
+     "versions": [
+      "3.8.2"
+     ]
+    },
+    "DLLs/libssl-3-x64.dll": {
+     "evidence": [],
+     "versions": [
+      "3.5.10"
+     ]
+    },
+    "DLLs/pyexpat.pyd": {
+     "evidence": [
+      "expat_2.9.0"
+     ],
+     "versions": []
+    },
+    "DLLs/select.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/sqlite3.dll": {
+     "evidence": [
+      "SQLite format 3\u0000"
+     ],
+     "versions": [
+      "3.54.1"
+     ]
+    },
+    "DLLs/tcl86t.dll": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/tk86t.dll": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/unicodedata.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/winsound.pyd": {
+     "evidence": [],
+     "versions": []
+    },
+    "DLLs/zlib1.dll": {
+     "evidence": [
+      " deflate 1.3.1 Copyright",
+      "GCC: (GNU) 10.2.0",
+      "GCC: (GNU) 11.3.0",
+      "incorrect header check\u0000"
+     ],
+     "versions": []
+    },
+    "python3.dll": {
+     "evidence": [],
+     "versions": []
+    },
+    "python312.dll": {
+     "evidence": [
+      "incorrect header check\u0000"
+     ],
+     "versions": [
+      "1.4"
+     ]
+    },
+    "vcruntime140.dll": {
+     "evidence": [],
+     "versions": []
+    },
+    "vcruntime140_1.dll": {
+     "evidence": [],
+     "versions": []
+    }
+   }
+  }
+ }
+}

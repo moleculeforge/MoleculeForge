@@ -1,0 +1,257 @@
+# Changes
+
+What changed in each version of MoleculeForge, newest first. A release's notes on GitHub repeat the
+entry for its version (`scripts/release_assets.py`).
+
+## 2.0.0
+
+### New
+
+* **Quantum workspace** (**Quantum**, Ctrl+5): Gaussian-style calculations on the molecule you are
+  building. Hartree–Fock, 40 density functionals, MP2, CISD, CCSD and CCSD(T); energies,
+  optimisations, transition states, reaction paths (IRC) and relaxed scans; frequencies with IR and
+  Raman intensities, thermochemistry, NMR shielding and shifts, UV-Vis spectra (TD-DFT),
+  polarisabilities, atomic charges, orbitals and electrostatic-potential surfaces. Every setting
+  follows Gaussian 16's defaults: on 28 reference calculations with the same method and basis set,
+  the energies agree with Gaussian 16's to within 1 × 10⁻⁵ hartree (largest difference
+  8.4 × 10⁻⁶; see the validation report). A calculation can be saved as a Gaussian input file, and
+  Gaussian output files can be opened.
+* **A 3D-first builder.** The canvas opens in 3D: click to place and grow atoms with VSEPR
+  geometry, attach rings, groups and biomolecular fragments from the build palette, type exact
+  distances, angles and dihedrals, and move atoms with one undoable drag. **Symmetry** finds the
+  point group and makes a structure exactly symmetric. The 2D sketch is still there and follows
+  every 3D edit. The first-run guide now builds water in 3D, and is shown once to anyone updating
+  from 1.0.
+* **The manual** (F1 or Ctrl+6, and a help button on each screen): the user guide, how
+  MoleculeForge and its science work, the quantum-chemistry reference, the validation report and the
+  architecture, with equations and search.
+* **12 languages:** Bahasa Indonesia, Deutsch, English, Español, Français, Português (Brasil),
+  Tiếng Việt, Русский, ไทย, 日本語, 简体中文 and 한국어, with each language's number formats,
+  plural forms and line breaking. PDF reports print every one of them, with their fonts embedded,
+  and the assistant answers in the language you choose.
+
+### Improved
+
+* Every engine's results, warnings, progress details and error messages appear in your language.
+* Frequencies computed at a geometry that is not a stationary point are flagged.
+* DFT and the Quantum workspace are in the Windows installers too.
+* Animations follow the system's reduced-motion setting.
+
+### Fixed
+
+* The web edition's force-field minimisation often returned the input geometry; it now converges
+  on any drawing.
+* The assistant declined some ordinary questions ("What makes sarin so toxic?", bomb calorimeters,
+  castor oil) and misread numbers such as "3,657" when checking them against the tools' results.
+* The assistant could give another structure's values as the open molecule's, when the model ran a
+  tool on a SMILES of its own (once ethane's, for ethanol). It now checks which structure each tool
+  computed, and has the model correct such an answer.
+* PDF repair reports printed the angle sign (∠) of each bond-angle row as an empty box.
+* A molecule's name, which can come from any file, reached the assistant as if it were the app's
+  own instructions, and the check that declines requests to make hazardous substances did not read
+  it. The assistant now treats a name as data, and the check reads it.
+* A quantum calculation, or the DFT step of a geometry repair, kept running after the app was
+  closed, on every core, until it finished. Closing the app now ends it, and one whose compute
+  engine was killed or crashed ends by itself.
+* If the compute engine was killed or crashed, the assistant's model server kept its model in
+  memory until the computer restarted. The app now stops it the next time it starts.
+* After an undo or redo, the sketch and the inspector showed the hydrogens and problems of the
+  structure before it until the next edit: undoing a charge put on ammonia, for example, drew its
+  nitrogen without hydrogens.
+* A check that finished after an undo, a new document or an opened file was applied to that
+  structure: an undone correction could come back, and the previous molecule could reappear in a new
+  document.
+* Adding hydrogens, saving to the library and a repair could overwrite what changed while they ran:
+  edits made meanwhile, or a file opened during a repair.
+* Leaving the Simulate view during a job left the job running unseen, with no way to cancel it, and
+  threw its result away. The job now keeps running, the view shows its progress and its Cancel button
+  when you come back, and results are shown for the structure they were computed for.
+* Undoing a rename did not bring the old name back.
+* Starting a new molecule, or opening a file, a library molecule or a calculation's structure,
+  replaced the molecule on the canvas and erased its undo history, with no way to get it back. Each is
+  now one undoable step, and the notice that reports it has an Undo button that brings the molecule
+  back. (Opening a file without a 2D drawing also added a separate "Clean up layout" step; the drawing
+  is now part of the opening.)
+* Closing the app, reloading the web trial, or Android ending the app in the background lost the
+  molecule on the canvas. It is now kept on the device and opens again at the next start, its unsaved
+  changes still marked. Where a screen that shows the molecule hits an error, its panel also offers
+  New molecule, so that a molecule it cannot show is not opened again at every start.
+* Keyboard shortcuts did nothing on keyboards that type another script (Russian, Thai, Korean, Greek,
+  Arabic, Hebrew and others), because Ctrl+Z, Ctrl+K and the one-letter tools read the character
+  typed. On French and Czech keyboards the number keys, which type é, & or ě without Shift, chose no
+  bond order or screen. Shortcuts now follow the letter on the key where the keyboard types Latin
+  letters and the key's place where it types another script, as the operating systems do, and
+  characters typed with AltGr are never taken for shortcuts.
+* With Japanese, Chinese, Korean or Vietnamese input, the Enter that chooses a conversion sent the
+  question to the assistant before it was finished, renamed the molecule before the name was typed,
+  or opened a search result in the manual or the periodic table; the Escape that drops a conversion
+  closed the command palette, emptied the manual's search or cancelled a rename. These keys are now
+  left to the input method.
+* The undo history had no limit, so a long session of edits and relaxations on a large structure
+  could hold hundreds of megabytes of memory. It now keeps the most recent steps within about
+  100 MB, which is about thirty openings of a 20,000-atom structure, and the latest step can always
+  be undone.
+* Number fields were the browser's own, which reads numbers in the system's format: on an English
+  system the Windows app dropped a typed decimal comma, so "1,5" became 15, which a pressure or a
+  scan distance accepts. An emptied field showed 0, and an emptied dynamics setting ran with it and
+  failed with "Invalid params" in English; typing over a selected number could put the old number
+  back at the first key (selecting 1 and typing 0.98 gave 1.98). Number fields now write numbers with
+  the interface language's decimal mark and take a comma or a point in every language; text such as
+  1,000, which could be 1 or 1000, is not guessed at where the field takes both. A number outside the
+  field's range is marked, the last allowed one stays in use and is shown again when the field is
+  left, and the arrow keys step the number.
+* In Spanish, French, German, Brazilian Portuguese, Russian, Vietnamese and Indonesian, problem and
+  fix messages and the repair report (Markdown and PDF, desktop and web) wrote decimals with a point
+  next to text in those languages. They now use the language's decimal mark ("2,5 Å"), and the
+  assistant's list of numbers that did not come from a tool is separated with semicolons where the
+  decimal mark is a comma.
+* The builder's value field (set a distance, angle or dihedral) refused the minus sign (−) and the
+  full-width digits that Japanese and Chinese input methods type, and phones showed a number pad
+  without a minus sign for a dihedral.
+* Opening a molecule, or importing a library file or a quantum output file, showed nothing at all
+  when the file could not be read, and so did exporting the library or a simulation result when
+  the export failed; the web edition also ignored a file over 64 MB without a word. Each now says
+  what went wrong.
+* Some messages stayed in English in every language: an engine that did not answer in time, did
+  not start or stopped; a molecule no longer in the library, a built-in molecule that cannot be
+  deleted and an unknown element; and the desktop app's own errors for a file that is too large,
+  cannot be read or written or is not text, an export that is too large and a model file that
+  cannot be read or is not a GGUF model. They are now in the interface language. A message the app
+  has no translation for starts with a sentence in the interface language and gives the original
+  English in brackets.
+* The screen shown when MoleculeForge cannot start and the notice shown when the web edition is
+  opened inside another site's page were in English; they now use the saved language or, before
+  one is saved, the browser's. The file types named in open and save dialogs ("Molecule files",
+  "GGUF language model") are translated too, and the English technical detail on the start-up and
+  crash screens is marked as English, so screen readers pronounce it as English.
+* A library file damaged by a crash or a failing disk made every library request fail, and some
+  damage listed no saved molecules at all, without a word. The desktop app now checks the library
+  when it opens it: a damaged one is set aside, never deleted, and a new library is started with the
+  built-in molecules and the saved molecules and favourites that can still be read from it, and the
+  library says where the damaged file is kept.
+* A damaged results cache made every property calculation fail, and a cache that could not be
+  written (a full disk) threw away a calculation that had finished. The cache now only saves time: a
+  damaged one is replaced, and one that cannot be used is passed by.
+* The library showed an empty list, without a word, when it could not be read, and a favourite that
+  could not be changed did nothing; both now say so, the first with a way to try again. A molecule
+  without a drawing no longer shows a loading placeholder for ever, and an earlier search's results
+  no longer replace a later one's. The docking view's list of library molecules and copying a log
+  also say when they fail.
+* In the web edition, a browser that refuses to store data (site data blocked in its settings) kept
+  saved molecules only until the tab was closed, after saying they were saved. A notice now says so,
+  at the top of the page and in the library, with how to keep a copy; and one damaged entry in the
+  browser's storage no longer stops the whole library from being listed.
+* French messages new in this version had ordinary spaces before colons and semicolons, so a line
+  could begin with the punctuation; the i18n check now refuses them. A Russian message used another
+  word for the compute engine, and one a wrong preposition.
+* A file whose title is longer than 256 characters could not be opened; the name is now shortened.
+* A molecule's name could add links, images or HTML to an exported Markdown report.
+* The desktop library's JSON import did not check the molecules it read.
+* In the light theme, the shortcut label on the Repair button, warning notes and warning badges
+  (not converged, predicted element, low confidence) had less contrast than small text needs. They
+  now meet WCAG AA, and so does every status colour on every background it is used on.
+* The third-party notices left out the libraries built into the Python packages (libcint, libxc,
+  OpenBLAS, HDF5, Boost, HarfBuzz and others) and into the Python interpreter (OpenSSL, SQLite,
+  zlib, libffi, Expat and others). They are listed now, with their licence texts.
+* A structure could be built and changed only with a mouse, a pen or touch: the keyboard reached
+  every Build tool but neither the 2D sketch nor the 3D view, so a keyboard or screen-reader user
+  could open molecules but not build one, nor turn the 3D view. The inspector now has a **SMILES**
+  field that shows the open structure's SMILES and, on Enter, builds the one typed in its place, as
+  one step that Undo takes back. The 3D view takes the keyboard focus: the arrow keys turn it, plus
+  and minus zoom, and 0 fits it to the view. A screen reader is told the 2D drawing's formula and
+  number of atoms instead of "2D structure editor", and Shift+B puts the focus in the build
+  palette's search box, and back on the palette button when it closes from inside.
+* In Windows high contrast and the other forced-colour modes, the selected tool, element, screen and
+  option looked like the others, switches lost their thumb and progress bars their fill, inputs and
+  cards their edges, and structures drawn in the theme's ink vanished on a background of the same
+  shade. Selections now use the system's selection colours, switches, progress bars and edges are
+  outlined, and structures, fragments and labels are drawn in the system's text colour.
+* On a phone, or in a window narrower than 768 px (a laptop at 200% zoom), the Elements, Library and
+  Quantum screens grew past the window instead of scrolling inside it: the tab bar, Quantum's Run
+  button and the lower rows of the periodic table could not be reached, and on the Library the
+  header was moved out of sight. Each screen now scrolls within the window. (This dates from 1.0.0.)
+* With larger text spacing (WCAG 1.4.12), library cards cut off long names and long words; names now
+  wrap, up to three lines, and show in full when pointed at.
+* The desktop app could not be zoomed: Ctrl + and Ctrl − did nothing. They now zoom the whole
+  interface (Ctrl 0 goes back to 100%), and so does Ctrl with the mouse wheel, except over the 2D
+  drawing and the 3D view, where the wheel and a touchpad pinch zoom the structure. (This dates from
+  1.0.0.)
+* Atoms labelled with an isotope (deuterium, carbon-13: `[2H]` in SMILES, an isotope line in a MOL file)
+  were weighed as the common isotope, so heavy water had exactly water's frequencies and zero-point
+  energy, in the Quantum workspace and in Simulate. They now have their isotope's mass in the
+  frequencies, reduced masses, IR and Raman intensities, reaction paths and thermochemistry, whose point
+  group counts different isotopes as different atoms (HDO is Cs, with rotational symmetry number 1).
+  Simulate redoes GFN2-xTB's vibrational analysis with those masses and leaves out the IR intensities,
+  which xtb gives nothing to recompute, with a note saying so. The Gaussian input writes such an atom as
+  `H(Iso=2)`, an output read back keeps the labels, and a label that is no real isotope (oxygen-99) is
+  refused, naming the atom. (The Simulate part dates from 1.0.0.)
+* A reaction path (IRC) in one direction, forward or backward, always failed with "the reaction path could
+  not be followed from this structure": the path went to a file that was never read. Every path also had
+  one point more each way than asked for, and steps of 0.1·√μ amu^½·bohr (μ the reduced mass of the
+  imaginary mode) where Gaussian's are 0.1. Its reaction coordinate counted the drift and turn of
+  geomeTRIC's frames as progress along the path (80% too long for ammonia's inversion), and the molecule
+  wandered as the path played. A backward path now runs to the transition state with a negative reaction
+  coordinate, as Gaussian's does. A path started from a structure that is not a transition state (no
+  imaginary frequency, or more than one) was reported as an internal error with a traceback; it now says
+  that the structure should be a transition state, in the interface's language.
+* The Gaussian input of a backward reaction path said `IRC=(…,Backward)`, which Gaussian does not
+  accept; it now says `Reverse`.
+* Reaction paths and transition-state normal modes were weighted with standard atomic weights (H
+  1.007975, Cl 35.4515) where Gaussian uses the most abundant isotope's mass (Cl 34.968853); they now
+  use the workspace's masses.
+* Gaussian inputs the Quantum workspace wrote that Gaussian would not run as asked: CCSD(T) with every
+  electron correlated as `CCSD(T)(Full)` (now `CCSD(T,Full)`); Tamm–Dancoff excited states of
+  Hartree–Fock as `TDA` (now `CIS`); several charge fits in one job step, where Gaussian fits one (each
+  is now a step of its own); a scan or reaction path with frequencies, NMR, excited states or charges,
+  which the workspace never computed along a path (the set-up now says so, and offers them only for
+  jobs that compute them); a scan that would have started from the structure's value rather than the
+  scan's first value; and, for the 149 solvents Gaussian has no keyword for, a line no keyword of
+  Gaussian's (`stoichiometry=Generic`) and SMD descriptors each taken from the next column of the
+  solvent table, so the hydrogen-bond acidity was a refractive index and the aromaticity the dielectric
+  constant. The workspace's own calculations were right.
+* The wavefunction stability check, on by default, was skipped in optimisations, transition-state
+  searches, scans and reaction paths: they ran on whatever solution the SCF found first, even an
+  unstable one (an optimisation of stretched H₂ with an unrestricted reference stayed on a solution
+  0.14 hartree too high). The starting structure is now tested before every job, the job continues
+  from the stable solution, and the results say when an instability was followed and by how much. A
+  Gaussian input written with the check on tests stability first too (`Stable=(Opt,Int)`, then the job
+  with `Guess=Read`).
+* Output files read back (**Read output…**) now show what the file states. Checked against real Gaussian 16
+  outputs, a CCSD(T) job showed the MP4(SDQ) energy it printed on the way, a formatted checkpoint its
+  Hartree–Fock energy (33 kcal/mol from its CCSD(T) one), a double hybrid its SCF part, and the level of
+  every DFT job read "B/3/L/Y/P"; an output of several job steps, as every input the workspace exports
+  writes, was read as one optimisation of all the steps' structures at the level of the charge step after
+  them. The level and energy now come from the step that computed them, as Gaussian names and prints them
+  (composite methods' 0 K energies too), optimisation profiles are at the method's own level, a relaxed scan
+  is a scan, and ESP charges with their fit, NMR shieldings, the polarisability and Gaussian's
+  thermochemistry are read too. A file that ended before the program finished says so. Psi4's and Q-Chem's
+  CCSD(T) energies were read as their MP2 too. Formatted checkpoints (`.fchk`) and Psi4's `output.dat` can be
+  chosen in the dialog.
+* The thermochemistry table (E, Cv, S) showed kJ/mol and J/(mol K) under Gaussian's kcal/mol and
+  cal/(mol K) labels, 4.184 times too large; it now shows Gaussian's units, and against a real Gaussian 16
+  frequency job the workspace's thermochemistry gives every value Gaussian printed to the last digit.
+* The correlation energy's label stayed English in every language; it now names the method in the
+  reader's language.
+
+### Known limits
+
+* The Quantum workspace has no QM/MM (ONIOM), periodic systems or NBO analysis beyond natural
+  population charges, takes structures of up to 500 atoms, and is slower than Gaussian on large
+  molecules.
+* The translations into the ten new languages have not yet been reviewed by native speakers, and
+  the manual is in English in every language.
+
+## 1.0.1
+
+* The Windows installer writes half as many files and is packed with zlib instead of LZMA; on
+  GitHub's Windows machines it installs in 28–39 seconds instead of 112–169.
+* serde_json 1.0.157 in the desktop app, which fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+* A release is published only from a tag that names the version the code states.
+* Every installer runs the compute engine on the same pinned Python 3.12.16. 1.0.0's macOS and
+  Windows installers had Python 3.12.10, which lacks the security fixes of 3.12.11 and later.
+* The Android app's build no longer fails on the day a newer Gradle or library version is
+  published; such versions are taken up after a week, as the web app's packages are.
+
+## 1.0.0
+
+The first release (2026-12-07).

@@ -13,9 +13,10 @@ from openmm import unit
 from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolDescriptors
 
-from ..chem import convert
+from ..chem import convert, isotopes
 from ..jobs import JobContext
 from ..models import MdParams
+from ..progress import say
 from . import forcefield, openmm_mmff
 from .notes import single
 
@@ -73,6 +74,8 @@ def _rg(pos: np.ndarray, masses: np.ndarray) -> float:
 
 
 def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
+    # The particles' masses are the atoms' (RDKit's, the labelled isotope's): one with no mass would be held still.
+    isotopes.check(params.molecule)
     started = time.perf_counter()
     mol = _prepare(params)
     n = mol.GetNumAtoms()
@@ -89,7 +92,8 @@ def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
         if n > 400:
             from ..rpc import TOO_LARGE, RpcError
 
-            raise RpcError(TOO_LARGE, "UFF dynamics is limited to 400 atoms; MMFF-typable systems run on OpenMM", {"atoms": n})
+            raise RpcError(TOO_LARGE, "UFF dynamics is limited to 400 atoms; MMFF-typable systems run on OpenMM",
+                           {"code": "MD_UFF_LIMIT", "atoms": n, "limit": 400})
         result = _run_uff(mol, params, ctx, masses, frame_stride, dof)
     frames, times, epot, ekin, temps, rgs, final_pos, platform = result
     conf = mol.GetConformer()
@@ -101,7 +105,7 @@ def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
     properties = {key: {"value": val["value"], "unit": val["unit"], "method": f"{ff} Langevin MD ({engine})",
                         **({"uncertainty": val["uncertainty"]} if val.get("uncertainty") is not None else {})}
                   for key, val in summary.items() if key != "timeSeries"}
-    ctx.progress(100, "done", "Dynamics complete", force=True)
+    ctx.progress(100, "done", say("mdDone"), force=True)
     return {
         "jobId": ctx.job_id,
         "method": "Langevin molecular dynamics",
@@ -153,7 +157,7 @@ def _run_openmm(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.nda
         rgs.append(_rg(pos, masses))
         if report % stride == 0:
             frames.append(np.round(pos, 4).tolist())
-            ctx.progress(100 * done / params.steps, "md", f"{times[-1]:.2f} ps", {"frame": frames[-1], "timePs": times[-1],
+            ctx.progress(100 * done / params.steps, "md", say("mdTime", time=round(times[-1], 2)), {"frame": frames[-1], "timePs": times[-1],
                                                                               "temperature": round(temps[-1], 1), "energy": round(pe, 3)})
         report += 1
     final = np.asarray(context.getState(getPositions=True).getPositions(asNumpy=True).value_in_unit(unit.angstrom))
@@ -204,7 +208,7 @@ def _run_uff(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.ndarra
             rgs.append(_rg(x, masses))
             if report % stride == 0:
                 frames.append(np.round(x, 4).tolist())
-                ctx.progress(100 * step / params.steps, "md", f"{times[-1]:.2f} ps", {"frame": frames[-1], "timePs": times[-1],
+                ctx.progress(100 * step / params.steps, "md", say("mdTime", time=round(times[-1], 2)), {"frame": frames[-1], "timePs": times[-1],
                                                                                  "temperature": round(temps[-1], 1), "energy": round(pe, 3)})
             report += 1
     return frames, times, epot, ekin, temps, rgs, x, None

@@ -1,28 +1,40 @@
 /** Simulation engine dashboard (spec 7.8): run real local computations and read every property. */
 import * as Tabs from "@radix-ui/react-tabs";
+import i18next from "i18next";
 import { Activity, Atom, Cpu, Download, FlaskConical, Gauge, Play, Square, Thermometer, Waves } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Formula } from "@/design-system/formula";
+import { NumberField } from "@/design-system/number-field";
 import { Badge, Button, EmptyState, Field, Panel, PanelHeader, ProgressBar, Segmented, Switch, cx, inputClass } from "@/design-system/primitives";
 import { Quantity } from "@/design-system/quantity";
 import { api, type LibraryItem } from "@/ipc/api";
 import { RpcError } from "@/ipc/client";
-import type { Molecule, PropertyValue, SimulationResult } from "@/ipc/schema";
+import type { PropertyValue, SimulationResult } from "@/ipc/schema";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { saveFile } from "@/lib/files";
-import { withCoordinates, formulaOf } from "@/lib/molecule";
+import { formatNumber } from "@/lib/i18n";
+import { formulaOf, sameStructure } from "@/lib/molecule";
+import { progressText } from "@/lib/progress";
+import { warningLines } from "@/lib/warnings";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
+import { useSimulation } from "@/state/simulation";
 import { DesktopOnly } from "../../app/LiteNotice";
 import { Viewer3D } from "../canvas/Viewer3D";
 import { IrSpectrum, LineChart, OrbitalLevels } from "./charts";
 import { exportFileName, resultToCsv, resultToJson } from "./export";
+import { HelpButton } from "../manual/HelpButton";
 
 type Job = "properties" | "minimize" | "md" | "dock";
 
 const METHODS = ["auto", "MMFF94", "MMFF94s", "UFF", "GFN-FF", "GFN2-xTB"];
+/** What a dynamics run takes here: a temperature in kelvin, and whole steps of 1 fs (the engine allows more of both). */
+const MD_LIMITS = {
+  temperature: { min: 10, max: 2000 },
+  steps: { min: 1000, max: 1_000_000, integer: true },
+} as const;
 /** MoleculeForge Lite minimises with OpenChemLib's MMFF94/MMFF94s; the rest need the desktop engines. */
 const LITE_METHODS = new Set(["auto", "MMFF94", "MMFF94s"]);
 
@@ -83,7 +95,7 @@ function RuleCard({ title, pv }: { title: string; pv?: PropertyValue }) {
 }
 
 export function SimulateView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const doc = useEditor((s) => s.doc);
   const capabilities = useApp((s) => s.capabilities);
   const pushToast = useApp((s) => s.pushToast);
@@ -95,63 +107,61 @@ export function SimulateView() {
   const [steps, setSteps] = useState(10000);
   const [receptorId, setReceptorId] = useState<string>("");
   const [library, setLibrary] = useState<LibraryItem[]>([]);
-  const [running, setRunning] = useState<{ percent: number; stage: string; message: string } | null>(null);
-  const [controller, setController] = useState<AbortController | null>(null);
-  const [result, setResult] = useState<SimulationResult | null>(null);
-  const [preview, setPreview] = useState<Molecule | null>(null);
+  const running = useSimulation((s) => s.running);
+  const preview = useSimulation((s) => s.preview);
+  const stored = useSimulation((s) => s.result);
+  const storedFor = useSimulation((s) => s.resultMolecule);
   const [mode, setMode] = useState<number | null>(null);
 
   useEffect(() => {
-    api.libraryList({ limit: 400 }).then((r) => setLibrary(r.items));
+    api.libraryList({ limit: 400 }).then(
+      (r) => setLibrary(r.items),
+      // The receptors to dock into come from the library: if it cannot be listed, say so (read when it fails).
+      (err: unknown) => useApp.getState().pushToast({ tone: "danger", title: i18next.t("library.loadFailed"), body: errorText(err) }),
+    );
   }, []);
 
   const molecule = doc.molecule;
+  // A result describes the structure it was computed for, and is shown only while that structure is open (an
+  // edit, an undo or another molecule opened since has its own results to compute).
+  const result = stored && storedFor && sameStructure(storedFor, molecule) ? stored : null;
   const shown = preview ?? result?.geometry ?? molecule;
 
   const run = async () => {
-    if (molecule.atoms.length === 0) return;
+    if (molecule.atoms.length === 0 || useSimulation.getState().running) return;
     const ctl = new AbortController();
-    setController(ctl);
-    setRunning({ percent: 0, stage: "start", message: "" });
-    setResult(null);
+    const input = molecule;
+    const store = useSimulation.getState();
+    store.start(input, ctl);
     setMode(null);
-    let streamBase: Molecule | null = null;
-    const onProgress = (p: { percent: number; stage: string; message: string; data?: Record<string, unknown> }) => {
-      setRunning({ percent: p.percent, stage: p.stage, message: p.message });
-      const frame = p.data?.frame;
-      if (Array.isArray(frame)) {
-        streamBase ??= molecule;
-        if ((frame as unknown[]).length === streamBase.atoms.length) {
-          setPreview(withCoordinates({ molecule: streamBase, layout: [] }, frame as number[][]).molecule);
-        }
-      }
-    };
+    const onProgress = store.progress;
     try {
       let res: SimulationResult;
-      if (job === "properties") res = await api.properties(molecule, IS_LITE ? "fast" : level, IS_LITE ? false : withMd, { signal: ctl.signal, onProgress });
-      else if (job === "minimize") res = await api.minimize(molecule, method, { signal: ctl.signal, onProgress });
-      else if (job === "md") res = await api.md(molecule, { temperatureK: temperature, steps, reportEvery: Math.max(10, Math.round(steps / 200)) }, { signal: ctl.signal, onProgress });
+      if (job === "properties") res = await api.properties(input, IS_LITE ? "fast" : level, IS_LITE ? false : withMd, { signal: ctl.signal, onProgress });
+      else if (job === "minimize") res = await api.minimize(input, method, { signal: ctl.signal, onProgress });
+      else if (job === "md") res = await api.md(input, { temperatureK: temperature, steps, reportEvery: Math.max(10, Math.round(steps / 200)) }, { signal: ctl.signal, onProgress });
       else {
         const receptor = await api.libraryLoad(receptorId);
-        res = await api.dock(receptor.molecule, molecule, 8, { signal: ctl.signal, onProgress });
+        res = await api.dock(receptor.molecule, input, 8, { signal: ctl.signal, onProgress });
       }
-      setResult(res);
+      useSimulation.getState().finish(res);
     } catch (err) {
+      useSimulation.getState().finish(null);
       if (!(err instanceof RpcError && err.cancelled)) {
         pushToast({ tone: "danger", title: t("simulate.failed"), body: errorText(err) });
       }
-    } finally {
-      setPreview(null);
-      setRunning(null);
-      setController(null);
     }
   };
 
   const exportResult = async (format: "json" | "csv") => {
     if (!result) return;
-    const data = format === "json" ? resultToJson(result) : resultToCsv(result);
-    const name = exportFileName(molecule.name, result.method, format);
-    if (await saveFile(name, data, [{ name: format.toUpperCase(), extensions: [format] }])) pushToast({ tone: "success", title: t("simulate.exported", { name }) });
+    try {
+      const data = format === "json" ? resultToJson(result) : resultToCsv(result);
+      const name = exportFileName(molecule.name, result.method, format);
+      if (await saveFile(name, data, [{ name: format.toUpperCase(), extensions: [format] }])) pushToast({ tone: "success", title: t("simulate.exported", { name }) });
+    } catch (err) {
+      pushToast({ tone: "danger", title: t("io.exportFailed"), body: errorText(err) });
+    }
   };
 
   const vibration = useMemo(() => {
@@ -185,7 +195,10 @@ export function SimulateView() {
     <div className="flex h-full min-h-0 max-md:flex-col max-md:overflow-y-auto">
       <aside className="flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-e border-line bg-surface-1 p-4 max-md:w-full max-md:overflow-visible max-md:border-b max-md:border-e-0 max-md:p-3">
         <div>
-          <h1 className="text-lg font-semibold text-ink">{t("simulate.title")}</h1>
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-lg font-semibold text-ink">{t("simulate.title")}</h1>
+            <HelpButton anchor="simulate" />
+          </div>
           <p className="mt-0.5 text-xs text-ink-3">
             {molecule.name || t("inspector.untitled")} · <Formula value={molecule.formula || formulaOf(molecule)} />
           </p>
@@ -229,10 +242,10 @@ export function SimulateView() {
         {job === "md" && !IS_LITE && (
           <div className="space-y-3">
             <Field label={t("simulate.temperature")} htmlFor="md-t" hint="K">
-              <input id="md-t" type="number" min={10} max={2000} className={inputClass} value={temperature} onChange={(e) => setTemperature(Number(e.target.value))} />
+              <NumberField id="md-t" limit={MD_LIMITS.temperature} value={temperature} onChange={setTemperature} />
             </Field>
-            <Field label={t("simulate.steps")} htmlFor="md-steps" hint={t("simulate.stepsHint", { ps: steps / 1000 })}>
-              <input id="md-steps" type="number" min={1000} max={1000000} step={1000} className={inputClass} value={steps} onChange={(e) => setSteps(Number(e.target.value))} />
+            <Field label={t("simulate.steps")} htmlFor="md-steps" hint={t("simulate.stepsHint", { ps: formatNumber(steps / 1000, i18n.language, 3) })}>
+              <NumberField id="md-steps" limit={MD_LIMITS.steps} step={1000} value={steps} onChange={setSteps} />
             </Field>
           </div>
         )}
@@ -253,8 +266,8 @@ export function SimulateView() {
               <span className="font-mono text-ink-3">{Math.round(running.percent)}%</span>
             </div>
             <ProgressBar value={running.percent} label={t("simulate.progress")} />
-            <p className="truncate text-2xs text-ink-3">{running.message}</p>
-            <Button variant="secondary" icon={<Square className="size-3.5" />} onClick={() => controller?.abort()} className="w-full">
+            <p className="truncate text-2xs text-ink-3" data-testid="sim-progress-detail">{progressText(running)}</p>
+            <Button variant="secondary" icon={<Square className="size-3.5" />} onClick={() => useSimulation.getState().cancel()} className="w-full">
               {t("action.cancel")}
             </Button>
           </div>
@@ -266,10 +279,16 @@ export function SimulateView() {
         <div className="mt-auto space-y-1 rounded bg-surface-2/70 p-3 text-2xs text-ink-3 hairline">
           <p className="flex items-center gap-1.5 font-medium text-ink-2"><Cpu className="size-3.5" />{t("simulate.hardware")}</p>
           {IS_LITE ? (
-            <p>{t("lite.hardware", { cores: capabilities?.cpu.logicalCores ?? "?" })}</p>
+            <p>{capabilities?.cpu.logicalCores ? t("lite.hardware", { cores: capabilities.cpu.logicalCores }) : t("lite.hardwareUnknown")}</p>
           ) : (
             <>
-              <p>{capabilities ? t("simulate.cpu", { cores: capabilities.cpu.physicalCores ?? "?", threads: capabilities.selected.threads }) : "…"}</p>
+              <p>
+                {capabilities
+                  ? capabilities.cpu.physicalCores
+                    ? t("simulate.cpu", { cores: capabilities.cpu.physicalCores, threads: capabilities.selected.threads })
+                    : t("simulate.threads", { threads: capabilities.selected.threads })
+                  : "…"}
+              </p>
               <p>{capabilities ? t("simulate.gpu", { platform: capabilities.selected.openmmPlatform ?? "CPU", llm: capabilities.selected.llmOffload.toUpperCase() }) : ""}</p>
             </>
           )}
@@ -301,10 +320,7 @@ export function SimulateView() {
                   />
                   {result.warnings.length > 0 && (
                     <ul className="space-y-1 border-b border-line px-4 py-3" data-testid="simulation-warnings">
-                      {(result.warningCodes.length === result.warnings.length
-                        ? result.warningCodes.map((w) => t(`simWarning.${w.code}`, w.params))
-                        : result.warnings
-                      ).map((w, i) => (
+                      {warningLines("simWarning", result).map((w, i) => (
                         <li key={i} className="text-xs text-warning">{w}</li>
                       ))}
                     </ul>
@@ -371,18 +387,29 @@ export function SimulateView() {
                       )}
                     </Tabs.Content>
                     <Tabs.Content value="spectra" className="space-y-5">
-                      {freq && ir ? (
+                      {freq ? (
                         <section>
-                          <h3 className="mb-2 text-xs font-semibold text-ink">{t("results.irSpectrum")}</h3>
-                          <IrSpectrum frequencies={freq} intensities={ir} selected={mode} onPick={setMode} />
-                          <p className="mt-1 text-2xs text-ink-3">{props.vibrationalFrequencies?.method} · {t("results.broadening")}</p>
+                          {/* With isotope labels the frequencies are recomputed without intensities (simWarning.isotopeIntensities):
+                              the modes are still listed and animated, without a spectrum. */}
+                          {ir ? (
+                            <>
+                              <h3 className="mb-2 text-xs font-semibold text-ink">{t("results.irSpectrum")}</h3>
+                              <IrSpectrum frequencies={freq} intensities={ir} selected={mode} onPick={setMode} />
+                              <p className="mt-1 text-2xs text-ink-3">{props.vibrationalFrequencies?.method} · {t("results.broadening")}</p>
+                            </>
+                          ) : (
+                            <>
+                              <h3 className="mb-2 text-xs font-semibold text-ink">{t("prop.vibrationalFrequencies")}</h3>
+                              <p className="text-2xs text-ink-3">{props.vibrationalFrequencies?.method}</p>
+                            </>
+                          )}
                           <div className="mt-3 max-h-56 overflow-auto rounded hairline">
                             <table className="w-full text-xs">
                               <thead className="sticky top-0 bg-surface-2 text-ink-3">
                                 <tr>
                                   <th className="px-3 py-1.5 text-start font-medium">#</th>
                                   <th className="px-3 py-1.5 text-end font-medium">cm⁻¹</th>
-                                  <th className="px-3 py-1.5 text-end font-medium">km/mol</th>
+                                  {ir && <th className="px-3 py-1.5 text-end font-medium">km/mol</th>}
                                   <th className="px-3 py-1.5" />
                                 </tr>
                               </thead>
@@ -391,7 +418,7 @@ export function SimulateView() {
                                   <tr key={i} className={cx("border-t border-line", mode === i && "bg-accent-soft")}>
                                     <td className="px-3 py-1 font-mono text-ink-3">{i + 1}</td>
                                     <td className="px-3 py-1 text-end font-mono text-ink">{f.toFixed(1)}</td>
-                                    <td className="px-3 py-1 text-end font-mono text-ink-2">{(ir[i] ?? 0).toFixed(2)}</td>
+                                    {ir && <td className="px-3 py-1 text-end font-mono text-ink-2">{(ir[i] ?? 0).toFixed(2)}</td>}
                                     <td className="px-3 py-1 text-end">
                                       <Button size="sm" variant={mode === i ? "primary" : "ghost"} onClick={() => setMode(mode === i ? null : i)}>
                                         {mode === i ? t("results.stop") : t("results.animate")}
@@ -488,7 +515,7 @@ export function SimulateView() {
           </div>
           <div className="space-y-4 xl:sticky xl:top-5 xl:self-start">
             <Panel className="overflow-hidden">
-              <PanelHeader title={running ? t("simulate.live") : t("simulate.structure")} subtitle={mode !== null && freq ? t("results.animatingMode", { freq: freq[mode]?.toFixed(1) }) : undefined} />
+              <PanelHeader title={running ? t("simulate.live") : t("simulate.structure")} subtitle={mode !== null && freq?.[mode] !== undefined ? t("results.animatingMode", { freq: formatNumber(freq[mode], i18n.language, 1, true) }) : undefined} />
               <Viewer3D className="h-[380px] max-md:h-[300px]" molecule={shown} vibration={vibration} testId="sim-viewer" fitKey={`${shown.id}:${shown.atoms.length}`} />
             </Panel>
           </div>

@@ -17,9 +17,11 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import sqlite3
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -27,10 +29,11 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdFreeSASA, rdMolDescriptors
 
 from .. import __version__, capabilities, paths
-from ..chem import convert, descriptors
+from ..chem import convert, descriptors, isotopes
 from ..data import elements
 from ..jobs import JobContext
 from ..models import MdParams, PropertiesParams
+from ..progress import say
 from ..rpc import RpcError
 from . import dft, forcefield, md, mopac, thermo, xtb
 from .notes import Notes, single
@@ -42,12 +45,62 @@ LIMITS = {
     "thorough": {"xtb": 2500, "hess": 250, "pm7": 600, "dft": 30, "pol": 16},
 }
 _CACHE_LOCK = threading.Lock()
+log = logging.getLogger(__name__)
+# SQLite's primary result codes for a file it cannot read as a database (damaged pages, or no database at all).
+_SQLITE_CORRUPT, _SQLITE_NOTADB = 11, 26
 
 
-def _cache() -> sqlite3.Connection:
-    conn = sqlite3.connect(paths.user_dir() / "results-cache.sqlite", check_same_thread=False)
-    conn.execute("CREATE TABLE IF NOT EXISTS results (key TEXT PRIMARY KEY, created REAL, payload TEXT)")
+def _cache_path() -> Path:
+    return paths.user_dir() / "results-cache.sqlite"
+
+
+def _open_cache() -> sqlite3.Connection:
+    conn = sqlite3.connect(_cache_path(), check_same_thread=False)
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS results (key TEXT PRIMARY KEY, created REAL, payload TEXT)")
+    except sqlite3.Error:
+        conn.close()
+        raise
     return conn
+
+
+def _cache_failed(exc: sqlite3.Error, doing: str) -> None:
+    """A cache that cannot be used costs a run its time, never its result. One SQLite cannot read as a database
+    (damaged by a crash, or not a database at all) is only a cache: it is removed, and the next run starts a new
+    one. Any other failure (a full disk, a read-only folder, another copy of the app holding it past the wait)
+    leaves it as it is."""
+    if (getattr(exc, "sqlite_errorcode", 0) & 0xFF) in (_SQLITE_CORRUPT, _SQLITE_NOTADB):
+        log.warning("results cache unreadable (%s): removed, a new one is started", exc)
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            with contextlib.suppress(OSError):
+                Path(f"{_cache_path()}{suffix}").unlink(missing_ok=True)
+    else:
+        log.warning("results cache not %s: %s", doing, exc)
+
+
+def _cached(key: str) -> dict[str, Any] | None:
+    """The result kept for ``key``, if the cache has a readable one."""
+    try:
+        with _CACHE_LOCK, contextlib.closing(_open_cache()) as conn:
+            row = conn.execute("SELECT payload FROM results WHERE key = ?", (key,)).fetchone()
+    except sqlite3.Error as exc:
+        _cache_failed(exc, "read")
+        return None
+    try:
+        value = json.loads(row[0]) if row else None
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _keep(key: str, result: dict[str, Any]) -> None:
+    """Keep ``result`` for the next run with the same key, if the cache can be written."""
+    payload = json.dumps(result, default=lambda o: o.model_dump(mode="json") if hasattr(o, "model_dump") else str(o))
+    try:
+        with _CACHE_LOCK, contextlib.closing(_open_cache()) as conn, conn:
+            conn.execute("INSERT OR REPLACE INTO results VALUES (?, ?, ?)", (key, time.time(), payload))
+    except sqlite3.Error as exc:
+        _cache_failed(exc, "written")
 
 
 def _cache_key(params: PropertiesParams, inchikey: str) -> str:
@@ -87,30 +140,51 @@ def _surface_and_shape(mol: Chem.Mol) -> dict[str, dict[str, Any]]:
     return props
 
 
+def _isotope_modes(mol: Chem.Mol, res: xtb.XtbResult) -> tuple[list[float], list[float], list[list[list[float]]]] | None:
+    """Frequencies, reduced masses and normal modes of a molecule whose atoms carry isotope labels, or None.
+
+    GFN2-xTB weighs each atom with its element's standard atomic weight and knows no isotopes, so for D₂O it
+    gave water's frequencies. The harmonic analysis of its Hessian is redone with the atoms' masses as RDKit
+    gives them (the labelled isotope's, else the standard atomic weight, as xtb and the thermochemistry use), at
+    the geometry the Hessian was computed at (the molecule's, set from xtb's optimisation)."""
+    if res.hessian is None or not any(a.GetIsotope() for a in mol.GetAtoms()):
+        return None
+    from ..qc import vib
+
+    n = mol.GetNumAtoms()
+    if len(res.hessian) != (3 * n) ** 2:
+        return None
+    hessian = np.asarray(res.hessian, dtype=float).reshape(n, 3, n, 3).transpose(0, 2, 1, 3)
+    coords_bohr = np.asarray(mol.GetConformer().GetPositions(), dtype=float) / (vib.BOHR_M * 1e10)
+    masses = np.array([a.GetMass() for a in mol.GetAtoms()], dtype=float)
+    modes = vib.harmonic(hessian, coords_bohr, masses)
+    return ([float(f) for f in modes["frequencies"]], [float(m) for m in modes["reducedMasses"]],
+            modes["displacements"].round(5).tolist())
+
+
 def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
+    # Frequencies and thermochemistry use the labelled isotopes' masses; a label no nuclide has is refused, whoever
+    # asks (the interface or the assistant).
+    isotopes.check(params.molecule)
     started = time.perf_counter()
     limits = LIMITS[params.level]
     notes = Notes()
     failed_steps: list[str] = []
     methods_used: list[str] = []
-    ctx.progress(1, "prepare", "Preparing structure", force=True)
+    ctx.progress(1, "prepare", say("prepare"), force=True)
     mol = convert.to_rdkit(params.molecule)
     mol = convert.embed_3d(mol) if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D() else Chem.AddHs(mol, addCoords=True)
     inchikey = convert.annotate(params.molecule).meta.inchikey
     use_cache = "nocache" not in params.include and bool(inchikey)
     key = _cache_key(params, inchikey) if use_cache else ""
-    if use_cache:
-        with _CACHE_LOCK:
-            row = _cache().execute("SELECT payload FROM results WHERE key = ?", (key,)).fetchone()
-        if row:
-            cached = json.loads(row[0])
-            cached["jobId"] = ctx.job_id
-            served = single("cached")
-            cached["warnings"] = [*cached.get("warnings", []), *served["warnings"]]
-            cached["warningCodes"] = [*cached.get("warningCodes", []), *served["warningCodes"]]
-            ctx.progress(100, "done", "Loaded cached result", force=True)
-            result_cached: dict[str, Any] = cached
-            return result_cached
+    cached = _cached(key) if use_cache else None
+    if cached is not None:
+        cached["jobId"] = ctx.job_id
+        served = single("cached")
+        cached["warnings"] = [*cached.get("warnings", []), *served["warnings"]]
+        cached["warningCodes"] = [*cached.get("warningCodes", []), *served["warningCodes"]]
+        ctx.progress(100, "done", say("cached"), force=True)
+        return cached
 
     props: dict[str, dict[str, Any]] = {}
     data: dict[str, Any] = {}
@@ -118,11 +192,11 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     n_heavy = mol.GetNumHeavyAtoms()
     multiplicity = sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms()) + 1
 
-    ctx.progress(4, "descriptors", "Cheminformatics descriptors")
+    ctx.progress(4, "descriptors", say("descriptors"))
     props.update(descriptors.compute_rdkit(mol))
     methods_used.append("RDKit descriptors")
 
-    ctx.progress(8, "forcefield", "Force-field optimisation")
+    ctx.progress(8, "forcefield", say("forcefield"))
     ff_name = forcefield.choose_force_field(mol)
     ff_res = forcefield.minimize(mol, ff_name, ctx, max_steps=4000, stream=True, stage="forcefield", percent_from=8, percent_to=20)
     props["potentialEnergy"] = _pv(round(ff_res.energy_final, 4), "kcal/mol", f"{ff_name} (RDKit)")
@@ -144,11 +218,20 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
             data["orbitals"] = {"energiesEv": xtb_res.orbital_energies_ev, "occupations": xtb_res.occupations, "method": "GFN2-xTB"}
             if xtb_res.frequencies:
                 real = [f for f in xtb_res.frequencies]
-                props["vibrationalFrequencies"] = _pv([round(f, 2) for f in real], "cm⁻¹", "GFN2-xTB harmonic")
-                props["irIntensities"] = _pv([round(i, 3) for i in xtb_res.ir_intensities], "km/mol", "GFN2-xTB dipole derivatives")
-                props["reducedMasses"] = _pv([round(m, 4) for m in xtb_res.reduced_masses], "amu", "GFN2-xTB")
+                intensities, reduced, displacements = xtb_res.ir_intensities, xtb_res.reduced_masses, xtb_res.normal_modes
+                harmonic_method = "GFN2-xTB harmonic"
+                isotopic = _isotope_modes(mol, xtb_res)
+                if isotopic is not None:
+                    real, reduced, displacements = isotopic
+                    intensities = []
+                    harmonic_method = "GFN2-xTB Hessian, isotope masses"
+                    notes.add("isotopeIntensities")
+                props["vibrationalFrequencies"] = _pv([round(f, 2) for f in real], "cm⁻¹", harmonic_method)
+                if intensities:
+                    props["irIntensities"] = _pv([round(i, 3) for i in intensities], "km/mol", "GFN2-xTB dipole derivatives")
+                props["reducedMasses"] = _pv([round(m, 4) for m in reduced], "amu", harmonic_method)
                 props["imaginaryFrequencyCount"] = _pv(sum(1 for f in real if f < -10), "", "GFN2-xTB Hessian")
-                data["normalModes"] = {"frequencies": real, "intensities": xtb_res.ir_intensities, "displacements": xtb_res.normal_modes}
+                data["normalModes"] = {"frequencies": real, "intensities": intensities, "displacements": displacements}
                 thermochem = thermo.thermochemistry(mol, real, xtb_res.energy_hartree, multiplicity=multiplicity)
                 data["thermochemistry"] = thermochem
                 method = "RRHO on GFN2-xTB frequencies, 298.15 K, 1 atm"
@@ -216,11 +299,11 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     elif limits["dft"] and n_heavy > limits["dft"]:
         notes.add("dftSizeLimit", heavy=n_heavy, level=params.level, limit=limits["dft"])
 
-    ctx.progress(93, "surface", "Surface area, volume and shape")
+    ctx.progress(93, "surface", say("surface"))
     props.update(_surface_and_shape(mol))
 
     if params.md:
-        ctx.progress(94, "md", "Molecular dynamics (10 ps, 300 K)")
+        ctx.progress(94, "md", say("propertiesMd", ps=10, kelvin=300))
         geometry = convert.from_rdkit(mol, mol_id=params.molecule.id, name=params.molecule.name)
         md_res = md.run(MdParams(molecule=geometry, steps=10_000, reportEvery=100, jobId=None), ctx)
         for k, v in md_res["properties"].items():
@@ -246,10 +329,6 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     # A result in which an engine failed (rather than being skipped by a size limit) is not
     # reproducible, so it is never cached: the next run must try the engine again.
     if use_cache and not failed_steps:
-        with _CACHE_LOCK:
-            conn = _cache()
-            conn.execute("INSERT OR REPLACE INTO results VALUES (?, ?, ?)",
-                         (key, time.time(), json.dumps(result, default=lambda o: o.model_dump(mode="json") if hasattr(o, "model_dump") else str(o))))
-            conn.commit()
-    ctx.progress(100, "done", "Properties complete", force=True)
+        _keep(key, result)
+    ctx.progress(100, "done", say("propertiesDone"), force=True)
     return result

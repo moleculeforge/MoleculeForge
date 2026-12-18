@@ -25,7 +25,7 @@ const MAX_ATOMS = 20_000;
 const MAX_LINE_BYTES = 64 * 1024 * 1024;
 
 function desktopOnly(what: string, engine: string, feature: string): never {
-  throw new RpcFailure(ENGINE_UNAVAILABLE, `${what} runs in the MoleculeForge desktop app`, { engine, feature, code: "DESKTOP_ONLY" });
+  throw new RpcFailure(ENGINE_UNAVAILABLE, `${what} runs in the MoleculeForge desktop app`, { code: "DESKTOP_ONLY", engine, feature });
 }
 
 function molecule(value: unknown, key = "molecule"): Molecule {
@@ -109,6 +109,8 @@ export class LiteServer {
       if (layout.length !== m.atoms.length) throw new RpcFailure(INVALID_PARAMS, "Invalid params", { loc: "layout2d", msg: "layout2d must have one (x, y) pair per atom" });
       return { wedges: wedges(m, layout, p["explicitH"] === true) };
     });
+
+    this.on("chem.symmetrize", "interactive", () => desktopOnly("Point groups and symmetrising", "compute", "symmetry"));
 
     this.on("sim.minimize", "job", (p, ctx) => minimizeJob({ molecule: molecule(p["molecule"]), method: str(p["method"], "auto"), maxSteps: Number(p["maxSteps"] ?? 2000), streamFrames: p["streamFrames"] !== false }, ctx));
     this.on("sim.properties", "job", (p, ctx) => properties({ molecule: molecule(p["molecule"]), level: str(p["level"], "standard"), md: p["md"] === true }, ctx));
@@ -212,7 +214,7 @@ export class LiteServer {
     } catch (err) {
       if (err instanceof RpcFailure) this.error(id, err);
       else if (recoverFromTrap(err)) {
-        this.error(id, new RpcFailure(INTERNAL_ERROR, "The chemistry engine hit an internal error and restarted; please try again", { method: name }));
+        this.error(id, new RpcFailure(INTERNAL_ERROR, "The chemistry engine hit an internal error and restarted; please try again", { code: "ENGINE_RESTARTED", method: name }));
         await reload();
       } else this.error(id, new RpcFailure(INTERNAL_ERROR, `${(err as Error)?.name ?? "Error"}: ${(err as Error)?.message ?? String(err)}`, { method: name }));
     } finally {
@@ -224,6 +226,12 @@ export class LiteServer {
 let reload: () => Promise<void> = async () => undefined;
 export function setReload(fn: () => Promise<void>): void {
   reload = fn;
+}
+
+/** Whether the library is kept beyond this page (false when the browser refuses storage: storage.ts). */
+let storagePersistent = true;
+export function setStoragePersistent(persistent: boolean): void {
+  storagePersistent = persistent;
 }
 
 export function capabilities() {
@@ -241,6 +249,7 @@ export function capabilities() {
       xtb: unavailable, mopac: unavailable, vina: unavailable, llama: unavailable, model: { available: false, reason: "desktop-only" },
     },
     selected: { openmmPlatform: null, threads: 1, llmOffload: "none" },
+    storage: { persistent: storagePersistent },
     edition: "lite",
   };
 }

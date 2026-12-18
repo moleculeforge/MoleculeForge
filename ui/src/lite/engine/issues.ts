@@ -10,7 +10,7 @@ export const CODES: Record<string, [Issue["severity"], string]> = {
   SELF_BOND: ["error", "Atom {atom} is bonded to itself."],
   DUPLICATE_BOND: ["error", "Atoms {a} and {b} are bonded twice."],
   ISOTOPE_UNKNOWN: ["error", "Mass number {isotope} is not a known isotope of {element}."],
-  VALENCE_EXCEEDED: ["error", "{element} atom {atom} has {valence} bonds; at most {allowed} are allowed with charge {charge}."],
+  VALENCE_EXCEEDED: ["error", "{element} atom {atom} has {valence} bond(s); the maximum with charge {charge} is {allowed}."],
   AROMATIC_INVALID: ["error", "The ring containing atoms {atomList} cannot be aromatic as drawn (no valid Kekulé structure)."],
   UNDERSATURATED: ["error", "{element} atom {atom} has an unpaired electron (radical); hydrogen count is too low."],
   RADICAL: ["warning", "{element} atom {atom} carries {radicals} unpaired electron(s)."],

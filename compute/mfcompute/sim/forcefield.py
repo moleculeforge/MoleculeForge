@@ -12,6 +12,7 @@ from rdkit.Chem import AllChem
 from rdkit.ForceField import rdForceField
 
 from ..jobs import JobContext
+from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, RpcError
 
 LARGE_SYSTEM = 300  # atoms; above this the static non-bonded list is truncated at 9 Å
@@ -124,7 +125,7 @@ def minimize(
         if stream:
             data = {"frame": coordinates(mol), "energy": round(float(ff.CalcEnergy()), 5), "unit": "kcal/mol", "method": method, "step": done}
             frames += 1
-        ctx.progress(percent, stage, f"{method}: step {done}", data)
+        ctx.progress(percent, stage, say("methodStep", method=method, step=done), data)
         if converged:
             break
     e1 = float(ff.CalcEnergy())

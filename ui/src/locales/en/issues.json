@@ -1,11 +1,11 @@
 {
   "code": {
     "AROMATIC_INVALID": "The ring containing atoms {atomList} cannot be aromatic as drawn (no valid Kekulé structure).",
-    "ATOMS_OVERLAP": "Atoms {a} and {b} occupy the same position ({distance} Å apart).",
-    "BOND_TOO_LONG": "Bond {a}–{b} is {length} Å; expected about {expected} Å.",
-    "BOND_TOO_SHORT": "Bond {a}–{b} is {length} Å; expected about {expected} Å.",
+    "ATOMS_OVERLAP": "Atoms {a} and {b} occupy the same position ({distance, number} Å apart).",
+    "BOND_TOO_LONG": "Bond {a}–{b} is {length, number} Å; expected about {expected, number} Å.",
+    "BOND_TOO_SHORT": "Bond {a}–{b} is {length, number} Å; expected about {expected, number} Å.",
     "CHARGE_UNUSUAL": "{element} atom {atom} has an unusual formal charge of {charge}.",
-    "CLASH": "Non-bonded atoms {a} and {b} are only {distance} Å apart (minimum {limit} Å).",
+    "CLASH": "Non-bonded atoms {a} and {b} are only {distance, number} Å apart (minimum {limit, number} Å).",
     "DUPLICATE_BOND": "Atoms {a} and {b} are bonded twice.",
     "EMPTY": "The canvas is empty.",
     "FRAGMENTS": "The structure has {count} disconnected fragments.",
@@ -15,13 +15,13 @@
     "SELF_BOND": "Atom {atom} is bonded to itself.",
     "UNDERSATURATED": "{element} atom {atom} has an unpaired electron (radical); hydrogen count is too low.",
     "UNKNOWN_ELEMENT": "“{element}” is not an element symbol.",
-    "VALENCE_EXCEEDED": "{element} atom {atom} has {valence} bonds; at most {allowed} are allowed with charge {charge}.",
+    "VALENCE_EXCEEDED": "{element} atom {atom} has {valence, plural, one {# bond} other {# bonds}}; the maximum with charge {charge} is {allowed}.",
     "VALID": "Bond connected correctly."
   },
   "fix": {
     "clearIsotope": "Cleared the invalid isotope on atom {atom}.",
     "kekulize": "Assigned a valid Kekulé structure to atoms {atoms}.",
-    "moveAtom": "Moved atom {atom} to a bond length of {length} Å.",
+    "moveAtom": "Moved atom {atom} to a bond length of {length, number} Å.",
     "removeAtom": "Removed hydrogen atom {atom} to free a valence.",
     "removeBond": "Removed bond {a}–{b}.",
     "setBondOrder": "Changed bond {a}–{b} from {from, select, single {single} double {double} triple {triple} aromatic {aromatic} other {{from}}} to {to, select, single {single} double {double} triple {triple} aromatic {aromatic} other {{to}}}.",

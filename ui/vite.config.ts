@@ -210,7 +210,9 @@ export default defineConfig(({ mode, command }) => {
     },
     clearScreen: false,
     // Scan only the app's own entry for dependencies (not dist-lite/ or test reports in this folder).
-    optimizeDeps: { entries: ["index.html"] },
+    // OpenChemLib finds resources.json next to its own module (new URL(..., import.meta.url)); a
+    // pre-bundled copy would look in .vite/deps, where the file is not, so the dev server serves it as is.
+    optimizeDeps: { entries: ["index.html"], exclude: ["openchemlib"] },
     server: { host: "127.0.0.1", port: lite ? 5174 : 5173, strictPort: true },
     worker: { format: "es" },
     build: {

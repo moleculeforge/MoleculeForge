@@ -11,6 +11,7 @@ from rdkit import Chem
 
 from .. import capabilities, paths
 from ..jobs import JobContext, run_process
+from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 METHOD = "PM7 (MOPAC)"
@@ -31,7 +32,7 @@ def heat_of_formation(mol: Chem.Mol, ctx: JobContext, *, optimize: bool = True, 
                       percent_to: float = 100.0) -> dict[str, Any]:
     exe = paths.executable("mopac", "mopac")
     if exe is None:
-        raise RpcError(ENGINE_UNAVAILABLE, "MOPAC is not bundled on this platform", {"engine": "mopac"})
+        raise RpcError(ENGINE_UNAVAILABLE, "MOPAC is not bundled on this platform", {"code": "ENGINE_NOT_BUNDLED", "engine": "mopac", "program": "MOPAC"})
     radicals = sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms())
     mult = MULTIPLICITY.get(radicals + 1, "")
     keywords = ["PM7", "PRECISE", f"CHARGE={Chem.GetFormalCharge(mol)}", f"THREADS={capabilities.recommended_threads()}"]
@@ -49,14 +50,15 @@ def heat_of_formation(mol: Chem.Mol, ctx: JobContext, *, optimize: bool = True, 
     work.mkdir(parents=True)
     try:
         (work / "job.mop").write_text("\n".join(lines) + "\n\n", encoding="utf-8")
-        ctx.progress(percent_from, "pm7", "PM7 geometry optimisation" if optimize else "PM7 single point", force=True)
+        ctx.progress(percent_from, "pm7", say("methodOptimisation" if optimize else "methodSinglePoint", method="PM7"), force=True)
         code, _ = run_process(ctx, [str(exe), "job.mop"], cwd=str(work), env=capabilities.engine_env("mopac"), timeout=1800)
         out_path = work / "job.out"
         text = out_path.read_text(encoding="utf-8", errors="replace") if out_path.exists() else ""
         hof = re.search(r"FINAL HEAT OF FORMATION\s*=\s*([-\d.]+)\s*KCAL/MOL\s*=\s*([-\d.]+)\s*KJ/MOL", text)
         if code != 0 or hof is None:
             error = re.search(r"(?m)^\s*(.*(?:ERROR|NOT (?:AVAILABLE|PARAMETERIZED)).*)$", text)
-            raise RpcError(ENGINE_UNAVAILABLE, "PM7 calculation failed", {"engine": "mopac", "detail": error.group(1).strip() if error else ""})
+            raise RpcError(ENGINE_UNAVAILABLE, "PM7 calculation failed", {"code": "ENGINE_FAILED", "engine": "mopac", "detail": error.group(1).strip() if error else "",
+                                                                           "program": "MOPAC"})
         result: dict[str, Any] = {
             # PM7 mean absolute error for organic heats of formation is about 4-5 kcal/mol (~20 kJ/mol).
             "heatOfFormation": {"value": float(hof.group(2)), "unit": "kJ/mol", "method": METHOD, "uncertainty": 20.0},
@@ -68,7 +70,7 @@ def heat_of_formation(mol: Chem.Mol, ctx: JobContext, *, optimize: bool = True, 
         dip = re.search(r"(?m)^\s*SUM\s+[-\d.]+\s+[-\d.]+\s+[-\d.]+\s+([-\d.]+)", text)
         if dip:
             result["dipoleMomentPm7"] = {"value": float(dip.group(1)), "unit": "D", "method": METHOD}
-        ctx.progress(percent_to, "pm7", "PM7 complete", force=True)
+        ctx.progress(percent_to, "pm7", say("methodDone", method="PM7"), force=True)
         return result
     finally:
         shutil.rmtree(work, ignore_errors=True)

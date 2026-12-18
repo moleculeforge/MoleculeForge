@@ -1,0 +1,61 @@
+ Entering Gaussian System, Link 0=g16
+ Input=water.gjf
+ Output=water.log
+ ******************************************
+ Gaussian 16:  ES64L-G16RevC.01  3-Jul-2019
+                 9-Dec-2026 
+ ******************************************
+ Copyright (c) 1988-2019, Gaussian, Inc.  All Rights Reserved.
+ ----------------
+ #P HF/STO-3G Pop=Full
+ ----------------
+ water
+ -----
+ Symbolic Z-matrix:
+ Charge =  0 Multiplicity = 1
+ O                     0.        0.        0.1173 
+ H                     0.        0.7572   -0.4692 
+ H                     0.       -0.7572   -0.4692 
+ 
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.117300
+      2          1           0        0.000000    0.757200   -0.469200
+      3          1           0        0.000000   -0.757200   -0.469200
+ ---------------------------------------------------------------------
+ Standard basis: STO-3G (5D, 7F)
+     7 basis functions,    21 primitive gaussians,     7 cartesian basis functions
+     5 alpha electrons        5 beta electrons
+ SCF Done:  E(RHF) =  -74.9629466565     A.U. after    6 cycles
+ **********************************************************************
+
+            Population analysis using the SCF Density.
+
+ **********************************************************************
+
+ Orbital symmetries:
+       Occupied  (A1) (A1) (B2) (A1) (B1)
+       Virtual   (A1) (B2)
+ The electronic state is 1-A1.
+ Alpha  occ. eigenvalues --  -20.25153  -1.25748  -0.59393  -0.45974  -0.39262
+ Alpha virt. eigenvalues --    0.58179   0.69267
+ Mulliken charges:
+               1
+     1  O   -0.366120
+     2  H    0.183060
+     3  H    0.183060
+ Sum of Mulliken charges =  -0.00000
+ Excitation energies and oscillator strengths:
+
+ Excited State   1:      Singlet-B1     7.8215 eV  158.52 nm  f=0.0102  <S**2>=0.000
+       5 ->  6         0.70711
+ This state for optimization and/or second-order correction.
+ Total Energy, E(TD-HF/TD-DFT) =  -74.6755041
+
+ Excited State   2:      Singlet-A2     9.4518 eV  131.17 nm  f=0.0000  <S**2>=0.000
+       5 ->  7         0.70711
+
+ Normal termination of Gaussian 16 at Wed Dec  9 10:00:00 2026.

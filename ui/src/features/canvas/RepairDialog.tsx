@@ -12,11 +12,12 @@ import type { RepairReport } from "@/ipc/schema";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { base64ToBytes, saveFile } from "@/lib/files";
-import { formatNumber } from "@/lib/i18n";
-import { applyCorrected, withCoordinates } from "@/lib/molecule";
+import { decimalMark, formatNumber } from "@/lib/i18n";
+import { applyCorrected, sameStructure, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
-import { fixReasonText, fixText, issueText, validate } from "./actions";
+import { cancelRelax, fixReasonText, fixText, issueText, validate } from "./actions";
+import { energyMethod, failureText, methodDetails, methodName } from "./repairText";
 
 type Phase = { kind: "running"; percent: number; stage: string } | { kind: "done"; report: RepairReport } | { kind: "error"; message: string };
 
@@ -27,7 +28,13 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 
   useEffect(() => {
     if (!open) return;
+    // The repair streams its own geometry: live physics would draw another over it.
+    cancelRelax();
     const start = useEditor.getState().doc;
+    // The repair is for this structure. Shortcuts still work while the dialog is open (a file opened, a new
+    // document, an undo from the command palette): once another structure is open, the repair stops and
+    // touches nothing.
+    const ours = () => sameStructure(useEditor.getState().doc.molecule, start.molecule);
     const job = new AbortController();
     controller.current = job;
     setPhase({ kind: "running", percent: 0, stage: "detect" });
@@ -35,6 +42,10 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
       .repairGeometry(start.molecule, {
         signal: job.signal,
         onProgress: (p) => {
+          if (!ours()) {
+            job.abort();
+            return;
+          }
           setPhase({ kind: "running", percent: p.percent, stage: p.stage });
           const frame = p.data?.frame;
           const current = useEditor.getState().doc;
@@ -44,6 +55,10 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         },
       })
       .then((report) => {
+        if (!ours()) {
+          onOpenChange(false);
+          return;
+        }
         useEditor.getState().preview(start);
         if (report.status === "repaired") {
           const map = report.atomMap ?? start.molecule.atoms.map((_a, i) => i);
@@ -56,7 +71,7 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         setPhase({ kind: "done", report });
       })
       .catch((err: unknown) => {
-        useEditor.getState().preview(start);
+        if (ours()) useEditor.getState().preview(start);
         if (err instanceof RpcError && err.cancelled) {
           onOpenChange(false);
           return;
@@ -131,15 +146,24 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   );
 }
 
-/** Every label in the exported report, already in the reader's language (locale files stay the single source). */
-function reportStrings(report: RepairReport): Record<string, string | string[] | Record<string, string>> {
-  const labels = (i18next.getResourceBundle(i18next.resolvedLanguage ?? "en", "common") as { report?: Record<string, string> }).report ?? {};
+/**
+ * Every label in the exported report, already in the reader's language (locale files stay the single source), and
+ * the language's decimal mark, which the exporters write the report's numbers with.
+ */
+export function reportStrings(report: RepairReport): Record<string, string | string[] | Record<string, string>> {
+  const lng = i18next.resolvedLanguage ?? "en";
+  const labels = (i18next.getResourceBundle(lng, "common") as { report?: Record<string, string> }).report ?? {};
   return {
     ...labels,
+    decimal: decimalMark(lng),
     statusText: i18next.t(`repair.status.${report.status}`),
     fixLines: report.fixesApplied.map((f) => `${fixText(f)} — ${fixReasonText(f)}`),
     issueLines: (report.finalIssues ?? []).filter((i) => i.severity !== "info").map((i) => issueText(i.code, i.params, i.message)),
     stageNames: Object.fromEntries((report.methods ?? []).map((m) => [m.stage, i18next.t(`repair.stage.${m.stage}`, { defaultValue: m.stage })])),
+    // One entry per report.methods entry, in order; the exporters fall back to the English otherwise.
+    methodNames: (report.methods ?? []).map(methodName),
+    methodDetails: (report.methods ?? []).map(methodDetails),
+    ...(report.residualEnergy ? { energyMethod: energyMethod(report.residualEnergy) } : {}),
   };
 }
 
@@ -158,7 +182,7 @@ export function RepairReportView({ report }: { report: RepairReport }) {
         {report.residualEnergy && report.residualEnergy.value !== null && (
           <span className="text-xs text-ink-2">
             {t("repair.residual")}: <span className="font-mono">{fmt(report.residualEnergy.value, 6)}</span> {report.residualEnergy.unit}
-            <span className="text-ink-3"> · {report.residualEnergy.method}</span>
+            <span className="text-ink-3"> · {energyMethod(report.residualEnergy)}</span>
           </span>
         )}
         {report.rmsd?.value != null && (
@@ -167,7 +191,7 @@ export function RepairReportView({ report }: { report: RepairReport }) {
           </span>
         )}
       </div>
-      {report.status === "failed" && <p className="text-sm text-danger">{report.reason}</p>}
+      {report.status === "failed" && <p className="text-sm text-danger">{failureText(report)}</p>}
       {report.fixesApplied.length > 0 && (
         <section>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-3">{t("repair.fixes")}</h3>
@@ -284,13 +308,16 @@ export function RepairReportView({ report }: { report: RepairReport }) {
           </Tabs.Content>
           <Tabs.Content value="methods">
             <ol className="space-y-2">
-              {report.methods?.map((m, i) => (
-                <li key={i} className="text-xs">
-                  <span className="font-semibold text-ink">{t(`repair.stage.${m.stage}`, { defaultValue: m.stage })}</span>
-                  <span className="text-ink-2"> — {m.method}</span>
-                  {m.details && <span className="text-ink-3"> ({m.details})</span>}
-                </li>
-              ))}
+              {report.methods?.map((m, i) => {
+                const details = methodDetails(m);
+                return (
+                  <li key={i} className="text-xs">
+                    <span className="font-semibold text-ink">{t(`repair.stage.${m.stage}`, { defaultValue: m.stage })}</span>
+                    <span className="text-ink-2"> — {methodName(m)}</span>
+                    {details && <span className="text-ink-3"> ({details})</span>}
+                  </li>
+                );
+              })}
             </ol>
           </Tabs.Content>
         </Tabs.Root>

@@ -3,16 +3,17 @@
  * (IndexedDB). A port of compute/mfcompute/data/library.py, with the same search, sorting,
  * duplicate detection by InChIKey and auto-categorisation.
  */
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { BondSchema, type Molecule } from "@/ipc/schema";
 import { CATEGORIES, CATEGORY_IDS, categorize } from "./categorize";
-import { annotate, MAX_RECORDS, nowIso, parse, singleLine, toRDKitStrict, write } from "./convert";
+import { annotate, MAX_RECORDS, moleculeName, nowIso, parse, singleLine, toRDKitStrict, write } from "./convert";
 import { computeRDKit } from "./descriptors";
 import { layout2d, wedges as wedgesOf } from "./depict";
 import { CONFLICT, INVALID_PARAMS, NOT_FOUND, RpcFailure } from "./errors";
 import type { JobContext } from "./jobs";
 import { withMol } from "./rdkit";
 import type { Store } from "./storage";
+import { say } from "./progress";
 
 export interface LibraryRecord {
   id: string;
@@ -52,6 +53,25 @@ function record(mol: Molecule, options: { layout: unknown; tags: string[]; descr
     category: mol.meta.category || "other", source: mol.meta.source ?? "user", created: mol.meta.created ?? "", updated: Date.now(),
     favorite: options.favorite, tags: options.tags, molecule: mol, layout2d: layout, descriptors: options.descriptors, wedges,
   };
+}
+
+/**
+ * A saved molecule whole enough to list and open, as record() writes it (1.0.x wrote the same). Anything else in the
+ * store (the favourites of the built-in molecules, or an entry damaged in the browser's storage) is left out, so
+ * that it cannot stop the whole library from being listed.
+ */
+function isUserRecord(v: unknown): v is LibraryRecord {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  const molecule = r.molecule as { atoms?: unknown; bonds?: unknown } | null | undefined;
+  const text = (x: unknown) => typeof x === "string";
+  return (
+    text(r.id) && text(r.name) && text(r.formula) && text(r.category) && text(r.created) && r.source === "user" &&
+    typeof r.updated === "number" && typeof r.favorite === "boolean" && Array.isArray(r.tags) && r.tags.every(text) &&
+    (r.inchikey === null || text(r.inchikey)) && (r.smiles === null || text(r.smiles)) &&
+    (r.descriptors === null || (typeof r.descriptors === "object" && !Array.isArray(r.descriptors))) &&
+    typeof molecule === "object" && molecule !== null && Array.isArray(molecule.atoms) && Array.isArray(molecule.bonds)
+  );
 }
 
 /** Tokens as SQLite FTS5's unicode61 tokenizer sees them (letters and digits, case-folded). */
@@ -108,7 +128,8 @@ const ImportedMeta = z.object({
 const ImportedMolecule = z.object({
   // eslint-disable-next-line no-control-regex
   id: z.string().min(1).max(128).regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/, "control characters are not allowed"),
-  name: label(256),
+  // A longer name is cut short, as the desktop does (moleculeName).
+  name: z.string().default("").transform(moleculeName),
   formula: label(256),
   atoms: z.array(ImportedAtom).max(MAX_ATOMS),
   bonds: z.array(BondSchema).max(MAX_ATOMS * 4).default([]),
@@ -123,8 +144,8 @@ const ImportedMolecule = z.object({
   });
 });
 
-function importFailure(message: string, details: Record<string, unknown> = {}): RpcFailure {
-  return new RpcFailure(INVALID_PARAMS, message, { code: "INVALID_IMPORT", ...details });
+function importFailure(message: string, details: { code: string } & Record<string, unknown>): RpcFailure {
+  return new RpcFailure(INVALID_PARAMS, message, details);
 }
 
 /** The molecules of a library JSON file (an export, or a list of molecules), validated. */
@@ -133,22 +154,23 @@ export function importedMolecules(data: string): Molecule[] {
   try {
     payload = JSON.parse(data);
   } catch {
-    throw importFailure("The file is not valid JSON");
+    throw importFailure("The file is not valid JSON", { code: "IMPORT_NOT_JSON" });
   }
   const items = payload !== null && typeof payload === "object" && !Array.isArray(payload) && "molecules" in payload
     ? (payload as { molecules: unknown }).molecules
     : payload;
-  if (!Array.isArray(items)) throw importFailure("The file holds no list of molecules");
+  if (!Array.isArray(items)) throw importFailure("The file holds no list of molecules", { code: "IMPORT_NO_MOLECULES" });
   if (items.length > MAX_RECORDS) {
-    throw importFailure(`The file has more than ${MAX_RECORDS.toLocaleString("en-US")} molecules; split it into smaller files`, { limit: MAX_RECORDS });
+    throw importFailure(`The file has more than ${MAX_RECORDS.toLocaleString("en-US")} molecules; split it into smaller files`, { code: "TOO_MANY_RECORDS", format: "json", limit: MAX_RECORDS });
   }
   return items.map((item, index) => {
     const candidate = item !== null && typeof item === "object" && "molecule" in item ? (item as { molecule: unknown }).molecule : item;
     const result = ImportedMolecule.safeParse(candidate);
     if (!result.success) {
       const issue = result.error.issues[0];
-      const where = issue?.path.length ? ` (${issue.path.join(".")})` : "";
-      throw importFailure(`Molecule ${index + 1} in the file is not valid${where}: ${issue?.message ?? "invalid"}`, { index });
+      const message = issue?.message ?? "invalid";
+      const detail = issue?.path.length ? `${issue.path.join(".")}: ${message}` : message;
+      throw importFailure(`Molecule ${index + 1} in the file is not valid: ${detail}`, { code: "IMPORT_INVALID_MOLECULE", position: index + 1, detail });
     }
     const { meta, ...rest } = result.data;
     return { ...rest, meta: meta ?? ImportedMeta.parse({}) } as Molecule;
@@ -170,7 +192,12 @@ export class Library {
   }
 
   private async users(): Promise<LibraryRecord[]> {
-    return (await this.store.values<LibraryRecord | string[]>()).filter((v): v is LibraryRecord => !Array.isArray(v) && typeof v === "object" && v !== null && "molecule" in v);
+    return (await this.store.values<unknown>()).filter(isUserRecord);
+  }
+
+  /** Whether what this library saves outlives the page (storage.ts). */
+  get persistent(): boolean {
+    return this.store.persistent;
   }
 
   private async all(): Promise<LibraryRecord[]> {
@@ -223,7 +250,7 @@ export class Library {
     const prebuilt = this.prebuilt.find((r) => r.id === id);
     if (prebuilt) return { ...prebuilt, favorite: this.favourites.has(id) };
     const user = await this.store.get<LibraryRecord>(`mol:${id}`);
-    if (!user) throw new RpcFailure(NOT_FOUND, "Molecule not found", { id });
+    if (!user) throw new RpcFailure(NOT_FOUND, "Molecule not found", { code: "LIBRARY_NOT_FOUND", id });
     return user;
   }
 
@@ -262,8 +289,8 @@ export class Library {
   }
 
   async delete(id: string) {
-    if (this.prebuilt.some((r) => r.id === id)) throw new RpcFailure(CONFLICT, "Prebuilt molecules are read-only", { id });
-    if (!(await this.store.get(`mol:${id}`))) throw new RpcFailure(NOT_FOUND, "Molecule not found", { id });
+    if (this.prebuilt.some((r) => r.id === id)) throw new RpcFailure(CONFLICT, "Prebuilt molecules are read-only", { code: "LIBRARY_READ_ONLY", id });
+    if (!(await this.store.get(`mol:${id}`))) throw new RpcFailure(NOT_FOUND, "Molecule not found", { code: "LIBRARY_NOT_FOUND", id });
     await this.store.delete(`mol:${id}`);
     return { deleted: true, id };
   }
@@ -276,7 +303,7 @@ export class Library {
       return { id, favorite };
     }
     const r = await this.store.get<LibraryRecord>(`mol:${id}`);
-    if (!r) throw new RpcFailure(NOT_FOUND, "Molecule not found", { id });
+    if (!r) throw new RpcFailure(NOT_FOUND, "Molecule not found", { code: "LIBRARY_NOT_FOUND", id });
     await this.store.set(`mol:${id}`, { ...r, favorite });
     return { id, favorite };
   }
@@ -292,7 +319,7 @@ export class Library {
     const duplicates: unknown[] = [];
     for (const [idx, molecule] of molecules.entries()) {
       await ctx.tick();
-      ctx.progress((100 * idx) / Math.max(1, molecules.length), "import", molecule.name || molecule.id);
+      ctx.progress((100 * idx) / Math.max(1, molecules.length), "import", say("importing", { name: molecule.name || molecule.id }));
       const fresh = { ...molecule, id: `user-import-${idx}-${Date.now()}` };
       let layout: [number, number][] | null = null;
       let stereo: Record<string, unknown>[] = [];

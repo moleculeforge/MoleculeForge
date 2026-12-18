@@ -8,10 +8,13 @@
 * ``--offline``, ``--no-webui`` and ``--no-slots``: no network access, no exposed UI and no
   endpoint that shows the prompt being processed.
 * GPU offload is enabled automatically when llama.cpp reports a GPU device.
+* A server left running by a sidecar that ended without stopping it (killed, or crashed) is stopped
+  by the next sidecar to start (``stop_orphaned_servers``).
 """
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
@@ -24,9 +27,12 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import psutil
+
 from .. import capabilities, paths
 from ..jobs import JobContext, terminate_process
 from ..models import AiConfigParams
+from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 _LOCK = threading.Lock()
@@ -110,7 +116,7 @@ def configure(params: AiConfigParams) -> dict[str, Any]:
         elif params.modelPath:
             candidate = Path(params.modelPath).expanduser().resolve()
             if not candidate.is_file() or not _is_gguf(candidate):
-                raise RpcError(ENGINE_UNAVAILABLE, "Model must be an existing GGUF file", {"path": str(candidate)})
+                raise RpcError(ENGINE_UNAVAILABLE, "Model must be an existing GGUF file", {"code": "AI_MODEL_FILE", "path": str(candidate)})
             RUNTIME.model_path = candidate
             _choice_file().parent.mkdir(parents=True, exist_ok=True)
             _choice_file().write_text(json.dumps({"path": str(candidate)}), encoding="utf-8")
@@ -170,6 +176,79 @@ def prune_server_logs(log_dir: Path, *, keep: Path, max_age_days: float = 7.0) -
             pass
 
 
+def _record_path(owner: int | None = None) -> Path:
+    return paths.private_dir("run") / f"llama-server-{owner if owner is not None else os.getpid()}.json"
+
+
+def _identity(proc: psutil.Process) -> dict[str, Any]:
+    return {"pid": proc.pid, "name": proc.name(), "created": proc.create_time()}
+
+
+def _record_server(proc: subprocess.Popen[bytes]) -> None:
+    """Note this sidecar's model server, for a later sidecar to stop should this one end without stopping it."""
+    try:
+        record = {"server": _identity(psutil.Process(proc.pid)), "owner": _identity(psutil.Process())}
+        _record_path().write_text(json.dumps(record), encoding="utf-8")
+    except (OSError, psutil.Error):
+        pass  # the server has already ended, or the note cannot be written: nothing to stop later
+
+
+def _forget_server() -> None:
+    with contextlib.suppress(OSError):
+        _record_path().unlink(missing_ok=True)
+
+
+def _running(identity: Any, *, same_start: bool) -> psutil.Process | None:
+    """The running process a note names, if any. A pid can be reused once its process has ended: the name
+    (and, for a server, the start time) must match too. Every doubt means "not that process"."""
+    try:
+        proc = psutil.Process(int(identity["pid"]))
+        if proc.name() != identity["name"] or proc.status() == psutil.STATUS_ZOMBIE:
+            return None
+        if same_start and abs(proc.create_time() - float(identity["created"])) > 2.0:
+            return None
+        return proc
+    except (psutil.Error, KeyError, TypeError, ValueError):
+        return None
+
+
+def stop_orphaned_servers() -> int:
+    """Stop the model servers whose sidecars ended without stopping them; returns how many it stopped.
+
+    A sidecar stops its model server as it shuts down, but one that is killed or crashes cannot, and the
+    server would keep its model in memory (gigabytes) until the computer restarts. Each sidecar notes its
+    server (``_record_server``), and the next one to start stops a server whose own sidecar has gone. A
+    server of another copy of the app that is still open is left alone: its sidecar still runs. A sidecar
+    is recognised by its pid and name, a server also by its start time; a mismatch leaves a process be."""
+    stopped = 0
+    run = paths.private_dir("run")
+    for note in run.glob("llama-server-*.json"):
+        try:
+            record = json.loads(note.read_text(encoding="utf-8"))
+            owner, server = record["owner"], record["server"]
+        except (OSError, ValueError, KeyError, TypeError):
+            with contextlib.suppress(OSError):
+                note.unlink()
+            continue
+        if _running(owner, same_start=False) is not None:
+            continue
+        proc = _running(server, same_start=True)
+        if proc is not None:
+            with contextlib.suppress(psutil.Error):
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except psutil.TimeoutExpired:
+                    proc.kill()
+            stopped += 1
+        with contextlib.suppress(OSError):
+            note.unlink()
+        if isinstance(owner, dict) and isinstance(owner.get("pid"), int):  # a key its start never got to delete
+            with contextlib.suppress(OSError):
+                (run / f"llama-server-{owner['pid']}.key").unlink(missing_ok=True)
+    return stopped
+
+
 def _discard_key_file() -> None:
     if RUNTIME.key_file is not None:
         RUNTIME.key_file.unlink(missing_ok=True)
@@ -187,7 +266,8 @@ def _start_locked() -> None:
     exe = paths.executable("llama", "llama-server")
     model = selected_model()
     if exe is None or model is None or not model.exists():
-        raise RpcError(ENGINE_UNAVAILABLE, "The local language model is not installed", {"engine": "llama", "model": str(model)})
+        raise RpcError(ENGINE_UNAVAILABLE, "The local language model is not installed",
+                       {"code": "AI_MODEL_MISSING", "engine": "llama", "model": str(model)})
     _discard_key_file()
     RUNTIME.port = 0
     RUNTIME.token = secrets.token_urlsafe(24)
@@ -205,6 +285,7 @@ def _start_locked() -> None:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     RUNTIME.started_at = time.time()
+    _record_server(RUNTIME.proc)
 
 
 def _log_text() -> str:
@@ -223,12 +304,13 @@ def _wait_until_ready(ctx: JobContext | None, timeout: float) -> None:
     while time.monotonic() < deadline:
         if ctx is not None:
             ctx.check()
-            ctx.progress(5, "ai.loading", "Loading the local model into memory")
+            ctx.progress(5, "ai.loading", say("modelLoading"))
         proc = RUNTIME.proc
         if proc is None or proc.poll() is not None:
             with _LOCK:
                 _discard_key_file()
-            raise RpcError(ENGINE_UNAVAILABLE, "The local model runtime exited during start-up", {"log": _log_text()[-1500:]})
+            raise RpcError(ENGINE_UNAVAILABLE, "The local model runtime exited during start-up",
+                           {"code": "AI_START_FAILED", "log": _log_text()[-1500:]})
         if not RUNTIME.port:
             RUNTIME.port = listening_port(_log_text())
         if RUNTIME.port:
@@ -241,7 +323,7 @@ def _wait_until_ready(ctx: JobContext | None, timeout: float) -> None:
             except OSError:
                 pass
         time.sleep(0.4)
-    raise RpcError(ENGINE_UNAVAILABLE, "The local model did not become ready in time", {"timeoutSeconds": timeout})
+    raise RpcError(ENGINE_UNAVAILABLE, "The local model did not become ready in time", {"code": "AI_START_TIMEOUT", "timeoutSeconds": timeout})
 
 
 def _request(method: str, path: str, body: dict[str, Any] | None, timeout: float = 600.0) -> tuple[int, bytes]:
@@ -291,7 +373,8 @@ def stream_chat(
                      headers={"Authorization": f"Bearer {RUNTIME.token}", "Content-Type": "application/json"})
         resp = conn.getresponse()
         if resp.status != 200:
-            raise RpcError(ENGINE_UNAVAILABLE, f"Local model request failed ({resp.status})", {"body": resp.read()[:800].decode(errors="replace")})
+            raise RpcError(ENGINE_UNAVAILABLE, f"Local model request failed ({resp.status})",
+                           {"code": "AI_REQUEST_FAILED", "status": resp.status, "body": resp.read()[:800].decode(errors="replace")})
         for event in _sse(resp):
             ctx.check()
             if event == "[DONE]":
@@ -338,6 +421,7 @@ def _sse(resp: http.client.HTTPResponse) -> Iterator[str]:
 def _stop_locked() -> None:
     if RUNTIME.proc is not None:
         terminate_process(RUNTIME.proc)
+        _forget_server()
     RUNTIME.proc = None
     RUNTIME.port = 0
     _discard_key_file()

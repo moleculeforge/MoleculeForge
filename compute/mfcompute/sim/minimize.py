@@ -12,6 +12,7 @@ from rdkit import Chem
 from ..chem import convert
 from ..jobs import JobContext
 from ..models import MinimizeParams
+from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 from . import forcefield, openmm_mmff, xtb
 from .notes import Notes
@@ -38,7 +39,8 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
     converged = False
     if method in ("GFN2-xTB", "GFN-FF"):
         if not xtb.available():
-            raise RpcError(ENGINE_UNAVAILABLE, "xtb is not available on this platform", {"engine": "xtb"})
+            raise RpcError(ENGINE_UNAVAILABLE, "xtb is not available on this platform",
+                           {"code": "ENGINE_NOT_BUNDLED", "engine": "xtb", "program": "GFN2-xTB"})
         res = xtb.run(mol, ctx, task="opt", gfn="ff" if method == "GFN-FF" else "2", opt_level="normal", stage="minimize")
         if res.coordinates:
             conf = mol.GetConformer()
@@ -63,7 +65,7 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
     geometry = convert.from_rdkit(mol, mol_id=params.molecule.id, name=params.molecule.name,
                                   source=params.molecule.meta.source, props=params.molecule.props,
                                   category=params.molecule.meta.category)
-    ctx.progress(100, "done", "Minimisation complete", force=True)
+    ctx.progress(100, "done", say("minimizeDone"), force=True)
     return {
         "jobId": ctx.job_id,
         "method": "energy minimisation",
@@ -89,7 +91,7 @@ def _openmm_minimize(mol: Chem.Mol, method: str, max_steps: int, ctx: JobContext
             if ctx.cancelled:
                 return True
             if iteration % 10 == 0:
-                ctx.progress(min(95.0, 100 * iteration / max_steps), "minimize", f"OpenMM L-BFGS iteration {iteration}")
+                ctx.progress(min(95.0, 100 * iteration / max_steps), "minimize", say("methodIteration", method="OpenMM L-BFGS", iteration=iteration))
             return False
 
     openmm.LocalEnergyMinimizer.minimize(context, 0.5, max_steps, Reporter())

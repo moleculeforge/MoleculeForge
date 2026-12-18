@@ -8,8 +8,9 @@ runs the chemistry and simulation work.
 ```
 ┌────────────────────────── MoleculeForge (Tauri 2, Rust) ─────────────────────────────┐
 │  Web view: React 18 + TypeScript UI                                                  │
-│    design system · 2D sketcher · Three.js viewer · periodic table · library ·        │
-│    simulation dashboard · assistant · i18n (ICU, en/th)                              │
+│    design system · 3D builder · 2D sketcher · Three.js viewer · periodic table ·     │
+│    library · simulation dashboard · Quantum workspace · manual · assistant ·         │
+│    i18n (ICU, 12 languages)                                                          │
 │        │ invoke("rpc_send")  ▲ event "sidecar://message"     (Tauri IPC, no sockets) │
 │  Rust shell: method allowlist + shape/size checks · native open/save dialogs ·       │
 │        │ stdin  ▲ stdout     (newline-delimited JSON-RPC 2.0)                         │
@@ -19,8 +20,10 @@ runs the chemistry and simulation work.
      pydantic-validated methods · job pool with progress + cancellation
      ├─ RDKit (in process): parsing, sanitisation, validation, descriptors, MMFF94/UFF, ETKDG
      ├─ OpenMM (in process): MMFF94 as custom forces, Langevin dynamics, CPU/OpenCL/CUDA
-     ├─ PySCF (spawned worker process; not on Windows): B3LYP single points, finite-field
-     │     polarisability, B3LYP geometry optimisation (PyBerny) for one-heavy-atom hydrides
+     ├─ PySCF 2.15 (spawned worker processes): the quantum-chemistry engine (mfcompute.qc:
+     │     HF, DFT, MP2, CC; Opt/TS/IRC/scan with geomeTRIC; frequencies, NMR, TD-DFT, CPHF,
+     │     PCM; Gaussian 16's defaults; docs/QUANTUM.md), and the repair and property steps'
+     │     B3LYP single points, finite-field polarisability and hydride optimisation (PyBerny)
      ├─ xtb 6.8 (subprocess): GFN2-xTB / GFN-FF optimisation, Hessians, charges
      ├─ MOPAC 23 (subprocess): PM7 heats of formation
      ├─ AutoDock Vina 1.2.7 (subprocess) + Meeko: docking
@@ -30,10 +33,19 @@ runs the chemistry and simulation work.
 ## Process model and protocol
 
 * **UI ↔ shell.** The web view can call exactly four commands (`rpc_send`, `open_text_file`,
-  `save_file`, `choose_model`) and listen to events. Nothing else is granted (see
+  `save_file`, `choose_model`), listen to events and set its own zoom (Tauri's `set_webview_zoom`,
+  which Ctrl + and Ctrl − use on macOS and Linux). Nothing else is granted (see
   `app-shell/src-tauri/capabilities/main.json`). `choose_model` opens a native dialog for a GGUF
   file; `ai.configure` is then accepted only with that exact path. The page is served from the bundle with a strict
-  Content-Security-Policy whose `connect-src` allows only the Tauri IPC origin.
+  Content-Security-Policy whose `connect-src` allows only the Tauri IPC origin and whose `script-src` forbids eval;
+  zod, which checks every engine reply, is therefore set never to generate code (`src/lib/zod.ts`, through which
+  every module imports it), so it does not probe for eval and the unit tests check data as the app does. A command that fails for a
+  reason a person can act on rejects with a code and its parameters (`files::ShellError`, such as
+  `{"code": "FILE_TOO_LARGE", "size": 65, "limit": 64}`: a file too large, unreadable or not text, an
+  export too large or unwritable, a model file unreadable or not GGUF, an engine not running), which
+  the UI translates as it does an engine's error; only internal faults (a poisoned lock, a request the
+  shell refuses) stay English sentences. The dialogs' file-type names come from the UI in the
+  interface language, without control characters and at most 100 characters long (`dialog_label`).
 * **Shell ↔ sidecar.** The shell spawns the sidecar with `MF_RESOURCE_DIR` (bundled engines and data)
   and `MF_DATA_DIR` (per-user state), relays one JSON-RPC request per line to its stdin, and forwards
   every stdout line to the window. Before relaying, `sidecar::validate_request` checks the request is a
@@ -45,13 +57,49 @@ runs the chemistry and simulation work.
 * **Sidecar.** `mfcompute/server.py` reads requests, validates parameters with strict pydantic
   models (unknown fields are rejected), and runs each method on one of three pools: interactive
   (fast queries), job (long computations) or AI. The transport field `jobId` routes progress
-  notifications (`{"method": "progress", "params": {jobId, percent, stage, message, data}}`) and
-  cancellation (`job.cancel`). Control requests are never registered as cancellable work. The
+  notifications (`{"method": "progress", "params": {jobId, percent, stage, message, detail?, data?}}`)
+  and cancellation (`job.cancel`). Control requests are never registered as cancellable work. The
   protocol reads and writes private duplicates of the real stdin and stdout. File descriptor 1 is
   redirected to stderr, so a library that prints cannot corrupt the stream, and file descriptor 0
   (with the standard input handle on Windows) becomes the null device, so neither a library nor a
   child process can read the request pipe. On Windows a read waiting on a synchronous pipe blocks
   every other use of it, so anything else touching the pipe would wait for the next request.
+* **Ending.** On `system.shutdown`, or when stdin closes (then after up to 30 s for the requests
+  still running), the sidecar cancels every job, stops the engines and the model server, ends the
+  PySCF workers still running (`server.stop_workers`: `os._exit` skips multiprocessing's own
+  clean-up) and exits. A worker whose sidecar is killed or crashes ends by itself
+  (`jobs.exit_with_parent`), and the next sidecar to start stops a model server that a killed or
+  crashed sidecar left running (`llm.stop_orphaned_servers`, never another open copy's). An engine
+  run that a killed sidecar leaves ends when it finishes, or when its output can no longer be written.
+* **Progress details.** A job says what it is doing as a code from `mfcompute/progress.py` with
+  its parameters (`detail: {code, params}`, such as `hessianDisplacement` with `done` and `total`)
+  and the same sentence in English as `message`, for logs. The UI shows the catalogue's
+  `progress.<code>` with those parameters (`ui/src/lib/progress.ts`), so numbers, units and word
+  order follow the interface language. A log line or frame carries no detail and keeps the last one
+  until the stage changes. The quantum worker and the DFT processes send their codes across the
+  process boundary as plain data, and the parent checks them against the table before relaying
+  them. The web edition sends the same codes from `ui/src/lite/engine/progress.ts`.
+  `check-i18n.mjs` fails if the two engines word a shared code differently, if a code is never
+  sent or has no translation, or if a translation uses a parameter its code does not send.
+  `tests/unit/compute/test_progress.py` checks the parameters at every Python call site.
+* **Error codes.** An error meant for a person carries, beside its English `message` (kept for logs
+  and the assistant), a code and that code's parameters in its `data`, such as
+  `{"code": "QC_ATOMS_OVERLAP", "first": 2, "second": 3, "distance": 0.06}`. Quantum-chemistry errors
+  come from the table in `mfcompute/qc/errors.py` (`QcError(code, **params)`, or
+  `failure(rpc_code, code, data, **params)` for a JSON-RPC error), and the quantum worker relays them
+  across the process boundary with its `engine` and `category`. Any other error writes its code as
+  the first key of its data, in Python and in the web edition's engine alike. The UI shows the
+  catalogue's `error.code.<CODE>` with the data's strings and finite numbers as parameters, leaving
+  out names i18next reads as options (`ui/src/lib/errors.ts`). The desktop shell's errors and the
+  UI's own (the RPC client's time limits, an engine that stopped) carry codes in the same way. An
+  error without a code, with a code this UI has no message for, or whose message cannot be
+  formatted, is named in the reader's language, `error.engine` for the engine's and
+  `error.unexpected` for anything else, with its own English text after it in brackets
+  (`error.detail`; at most 300 characters), so it can still be looked up. `check-i18n.mjs` collects
+  the raised codes from the compute engine, the desktop shell and the UI, and fails if one has no
+  translation, if a translation uses a parameter that some place raising its code does not send, if
+  a parameter name is one the UI leaves out, or if a translation belongs to no code;
+  `tests/unit/compute/test_qc_errors.py` checks each quantum raise against its template.
 * **UI client.** `ui/src/ipc/client.ts` sends requests, validates every response with zod, supports
   per-call timeouts, and becomes ready either on the sidecar's `ready` notification or on the first
   successful `system.ping`. `ui/src/ipc/api.ts` is the typed method surface.
@@ -67,6 +115,8 @@ runs the chemistry and simulation work.
   the 3D view; structures over 500 atoms, opened files, library entries and repaired structures
   keep their coordinates until the user asks for a relaxation. A deterministic 0.02 Å nudge
   breaks the symmetry of exactly linear or planar sketches, so they are never left on a saddle point.
+  Undo and redo check the structure they restore without fixing it (`undoEdit`, `redoEdit`), so its
+  hydrogens, hybridisation and issues are its own, and an undone fix stays undone.
 * **One-click repair (§7.4, `mfcompute/chem/geometry.py`).** The stages are: detect, fix chemistry,
   perceive hybridisation and VSEPR, add hydrogens, choose a start geometry (keep a usable one,
   otherwise ETKDGv3), minimise with MMFF94 (UFF as fallback), then refine. Hydrides of one heavy atom
@@ -83,7 +133,9 @@ runs the chemistry and simulation work.
   `{value, unit, method, uncertainty?}`. Warnings come as English text (for exports and the
   assistant) and as codes with parameters that the UI translates. Results are cached by InChIKey
   and method. A result in which
-  an engine *failed* is never cached, so the next run tries the engine again.
+  an engine *failed* is never cached, so the next run tries the engine again. The cache only saves
+  time: one SQLite cannot read is replaced, and one that cannot be read or written (a full disk,
+  another copy of the app holding it) is passed by, never failing the calculation.
 * **Dynamics and docking.** MD uses OpenMM with MMFF94 expressed as custom forces (energies
   identical to RDKit's to machine precision, `tests/unit/compute/test_openmm_mmff.py`), or MoleculeForge's own BAOAB integrator on UFF forces.
   OpenMM runs on the fastest platform that opens a context on the machine (CUDA, HIP, OpenCL,
@@ -105,7 +157,12 @@ runs the chemistry and simulation work.
   invented, requires zero-correction validation and idempotent repair, and generates skeletal 2D
   layouts and stereo wedges. In the app the library lives in SQLite with FTS5
   (`mfcompute/data/library.py`). Prebuilt rows are re-synchronised whenever the bundled file's
-  content hash changes, and favourites are kept.
+  content hash changes, and favourites are kept. The library is opened with SQLite's quick check
+  (`open_store`): a file SQLite cannot read as a database is set aside as
+  `library-damaged-<time>.sqlite`, never deleted, and a new library is started with the saved
+  molecules and favourites read back from it (`salvage`, row by row past damaged pages), which
+  `library.list` reports as `recovered` for a week. Damage a later request meets marks the store,
+  and the next request opens the library again.
 * `data/knowledge/`: curated reference passages that the assistant retrieves with BM25.
 * `data/models/`: the GGUF language model, checked against its sha256: Qwen3-4B-Instruct-2507
   (Q4_K_M) on macOS and Linux, Qwen3-1.7B (Q4_K_M) on Windows, whose installers cannot exceed 2 GB.
@@ -126,16 +183,82 @@ data folder.
 ## User interface
 
 * `src/design-system/`: tokens (CSS variables for light and dark, contrast-tested), primitives
-  (Radix), overlays and the `Quantity`/`Formula` renderers.
+  (Radix), overlays and the `Quantity`/`Formula` renderers. `global.css` ends with the rules for
+  forced colours (Windows high contrast): states shown by a background take the system's selection
+  colours, outlines stand in for the shadows forced colours drop, and SVG drawings, which forced colours
+  leave alone, take the system's text and background colours. The shell's column scrolls inside the
+  window at every width, and the desktop window allows page zoom (`zoomHotkeysEnabled`, with the
+  `core:webview:allow-set-webview-zoom` permission that macOS and Linux need); the canvases keep
+  Ctrl + wheel, how a touchpad pinch arrives, for their own zoom (`src/lib/wheel.ts`).
 * `src/features/`: `canvas` (sketcher, 3D viewer, actions, repair dialog), `periodic`, `library`,
   `simulate` and `assistant`. The 3D viewer draws atoms and bonds as two instanced meshes with three
   levels of detail (≤ 300, ≤ 1,500 and more atoms) and turns off multisampling when WebGL runs on a
   CPU rasteriser.
-* `src/state/`: zustand stores. The editor store holds documents with unlimited undo and redo.
+* `src/state/`: zustand stores. The editor store holds documents with undo and redo, bounded by the
+  memory they hold: each step records what its document adds to the one before (`stepBytes`: the
+  atoms, bonds and drawing positions it does not share with it, at sizes measured in Chromium), and
+  the oldest steps are let go beyond `HISTORY_BYTES` (96 MB); the last step is always kept. Putting
+  another document in place of the open one (a new molecule, an opened file, a library
+  molecule, a calculation's structure) is one more step (`replace`); the Undo of the notice that
+  reports it takes that step back with every step since (`undoBackTo`), and does nothing once the
+  step has left the history. Only the document kept from the last session starts without history
+  (`load`). The quantum and simulation stores hold the running job (its structure and the handle that
+  cancels it) and the last result, so that a job keeps running, and stays cancellable, while another
+  view is open.
+* **The open document is kept** (`src/state/lastDocument.ts`): in local storage, 300 ms after the
+  latest change (at least every 3 s while changes keep coming) and at once when the page is hidden
+  or closed; at most 2,000,000 characters of JSON (about 9,000 atoms), and nothing, rather than an
+  older document, when it cannot be written. Each window also keeps its own copy in session storage,
+  which a reload keeps: a reloaded window opens its own document (a web-trial update reloads every
+  window at once), and a new one the document of the window left last. `main.tsx` opens it before
+  the first render, with its unsaved mark, and checks it without fixes once the engine is ready
+  (`checkOpenDocument`). What is read back must match the molecule schema and be whole: one drawing
+  position per atom, atoms numbered in order, every bond between two different atoms that exist.
+* **Results follow their structure.** Whatever the engine computes for a structure (a check, its
+  hydrogens, an added set of hydrogens, a repair, a library save, a calculation's geometry, a
+  simulation's results) is applied to, or shown for, only that structure: the same atoms joined by the
+  same bonds (`sameStructure` in `src/lib/molecule.ts`; coordinates may differ). An answer that arrives
+  after an edit, an undo, a new document or another file is dropped, computed again (hydrogens), or
+  kept with the structure it is for (simulation results come back when an undo restores it).
+* **Keys on every keyboard** (`src/lib/keys.ts`). Shortcuts read `shortcutKey(e)`: the Latin letter
+  or digit typed; else, for a letter key that types another script, the letter of the key's place
+  (`KeyboardEvent.code`), and for the number row its digit; never a character typed with AltGr, and
+  Ctrl shortcuts also require Alt up, since Windows reports AltGr as Ctrl and Alt. Text fields leave
+  Enter and Escape to an input method while it composes (`composing(e)`: `isComposing`, or key code
+  229, which is all Safari gives for the Enter that ends a composition), and dialogs stay open on its
+  Escape (`keepOpenWhileComposing`).
+* **Building without a pointer.** The canvas takes a mouse, a pen or touch; the keyboard and screen
+  readers build through the inspector's SMILES field (`SmilesField`, with `smilesOf` and
+  `buildFromSmiles` in `src/features/canvas/io.ts`), which shows the open structure's SMILES and
+  builds the one typed in its place as one undoable step. The 3D view is a focusable
+  `role="application"` whose keys (`viewKeys.ts`) turn, zoom and fit the camera; both views are named
+  by formula and atom count. A shortcut that shows a panel moves the focus into it only while the
+  person moves with Tab (`navigatingByKeyboard()` in `src/lib/keys.ts`), so that a mouse user's next
+  shortcut still reaches the app.
 * `src/locales/`: ICU message files. `ui/scripts/check-i18n.mjs` fails CI on any missing key,
-  placeholder mismatch, untranslated value family or hard-coded JSX text.
+  placeholder mismatch (in name or in kind), untranslated value family or hard-coded JSX text, and
+  on an engine decimal (`DECIMAL_PARAMS` in `compute/mfcompute/chem/issues.py`) written without
+  `, number`.
+* **Numbers in every language** (`src/lib/i18n.ts`). Numbers are written with the interface
+  language's decimal mark: `formatNumber` for results, `{x, number}` in messages for the engines'
+  numbers, and `decimal` in the strings sent with a report, which both engines' report writers use.
+  Numbers are typed in `NumberField` (`src/design-system/number-field.tsx`) or the builder's value
+  field: text fields read by `readDecimal`, which takes a comma or a point, a minus sign and the
+  full-width digits of input methods, and refuses grouping and exponents; where the mark could also be
+  the language's thousands separator before three digits ("1,000" in English), `readDecimalReadings`
+  gives both readings, and the field keeps the one its range allows, or neither. The browser's number field
+  is not used, because it reads the system's format, not the interface's (Chromium on an English
+  system drops a typed comma); `NumberField` keeps its own text, passes on only numbers its limit
+  allows, and has the spin button role and arrow-key steps of the field it replaces.
 * Failures are contained. Each view is wrapped in an error boundary, and a separate boot script
-  shows a readable message if the app cannot start, so the window is never blank.
+  shows a readable message if the app cannot start, so the window is never blank. That message, and
+  the notice shown when the web edition is opened inside another site's page, come from a small
+  table bundled with the first script (`ui/src/lib/early-text.ts`), since the catalogues may be what
+  failed to load; they are in the saved language, else the browser's (`ui/src/lib/locales.ts`). The
+  error's own English text, on that screen and in an error boundary, is marked `lang="en"`. The
+  boundaries of the views that show the open molecule, and the app's own, also offer New molecule
+  while one is open: since the molecule is opened again at the next start, one that a view fails to
+  show would otherwise fail it at every start.
 
 ## Build pipeline
 
@@ -158,7 +281,12 @@ data folder.
    out (mypy, SQLAlchemy, RDKit's Contrib scripts and sping fonts; on Windows also the time-zone
    data and the app-local UCRT), and RDKit, OpenMM, gemmi and uharfbuzz ship their modules only in
    the archive, not also as `.py` files.
-5. `scripts/collect_licenses.py`: licence texts for every bundled component, written to `LICENSES/`.
+5. `scripts/collect_licenses.py`: licence texts for every bundled component, written to `LICENSES/`,
+   including the libraries built into the sidecar's Python interpreter. That interpreter is uv's
+   managed CPython, a python-build-standalone build whose version the release pins; the script
+   finds each library in the interpreter's binaries, lists those the frozen sidecar ships, takes
+   the versions from the binaries and the build's download list, and stops on any binary no rule
+   explains.
 6. `scripts/stage_resources.py`: stages the installer payload, using hard links.
 7. `tauri build`: builds the installers (`.deb` on Linux, `.msi` and NSIS `.exe` on Windows, `.dmg`
    on macOS; see `.github/workflows/release.yml`). The NSIS `.exe` uses zlib rather than Tauri's
@@ -180,7 +308,20 @@ that import to a stub, so none of it is in the installers.
   ring membership) are read back through its JSON output and SMARTS primitives. OpenChemLib
   provides what MinimalLib lacks: 3D conformers and the MMFF94/MMFF94s force field. Validation,
   fixes, repair, properties (descriptors, QED, Gasteiger charges, pKa estimates, shape, SASA), the
-  library (IndexedDB) and Markdown reports are ports of the Python modules.
+  library (IndexedDB) and Markdown reports are ports of the Python modules. A browser that refuses
+  IndexedDB (site data blocked) leaves the library in memory for the visit; the engine reports it
+  (`system.capabilities`, `storage.persistent`) and the UI says so at the top of the page and in the
+  library. A stored entry that is not whole is left out of the list rather than stopping it.
+* **Minimisation.** OpenChemLib's BFGS minimiser (a port of RDKit's) starts every run from the
+  molecule's coordinates and writes its result back only when the run converges, so it cannot be
+  run in 25-step chunks the way the sidecar streams RDKit's. `descend` in `src/lite/engine/ocl.ts`
+  runs it to a ladder of gradient tolerances instead (1, 10⁻², then RDKit's default 10⁻⁴, the
+  sidecar's), each run starting where the last converged one ended and sending one frame. A run
+  that fails is retraced to a looser tolerance, which converges on the same path and keeps its
+  progress. OpenChemLib does not count iterations, so the web edition reports convergence without
+  a step count. Its angle energy takes the arccosine of an unclamped cosine, NaN for an exactly
+  linear angle in some orientations, so atoms are moved by about 0.001 Å before minimising, and
+  whether MMFF covers a structure is decided by atom typing alone.
 * **Parity.** `scripts/gen_lite_parity.py` runs the sidecar's own functions on 38 scenarios, 400
   random structures and the 187 library molecules and stores the results; `tests/unit/lite/`
   checks the browser engine against them field by field (messages, fixes, atom maps, formulas,

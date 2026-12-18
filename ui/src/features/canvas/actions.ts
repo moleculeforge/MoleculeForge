@@ -9,9 +9,10 @@ import { api } from "@/ipc/api";
 import { RpcError } from "@/ipc/client";
 import type { FixLog, ValidationResult } from "@/ipc/schema";
 import { errorText } from "@/lib/errors";
-import { applyCorrected, type Doc, forgetStereo, stereoKnown, toRdkitLayout, withCoordinates } from "@/lib/molecule";
+import { trimHydrogens } from "@/lib/build3d";
+import { applyCorrected, type Doc, forgetStereo, sameStructure, stereoKnown, toRdkitLayout, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
-import { useEditor } from "@/state/editor";
+import { type Command, useEditor } from "@/state/editor";
 import { useValidation } from "@/state/validation";
 
 export interface Focus {
@@ -47,10 +48,28 @@ export function issueText(code: string, params: Record<string, unknown>, fallbac
   return i18next.t(`issues:code.${code}`, { defaultValue: fallback, ...flatten(params) });
 }
 
-/** Commit an edit; ``announce`` shows the success/fix toast for bond-forming edits. */
-export function commit(label: string, next: Doc, focus: Focus, announce = false): void {
+/**
+ * Commit an edit; ``announce`` shows the success/fix toast for bond-forming edits. Geometry edits
+ * (a distance, angle or dihedral set by hand, a dragged group) pass `relax: false`, so live physics
+ * does not undo them.
+ */
+export function commit(label: string, next: Doc, focus: Focus, announce = false, { relax = true }: { relax?: boolean } = {}): void {
+  // A relaxation of the structure before this edit is out of date.
+  cancelRelax();
   useEditor.getState().execute(label, forgetStereo(next));
-  void validate(focus, announce);
+  void validate(focus, announce, { relax });
+}
+
+/**
+ * Commit an edit made in the 2D sketch. An atom that carries explicit hydrogens (from the 3D builder
+ * or a relaxation) first gives up those the edit leaves it too many of, nearest its partner first
+ * (`partners[k]` for `atoms[k]`), so the structure stays valid instead of being auto-corrected.
+ */
+export function commitSketchEdit(label: string, next: Doc, atoms: number[], partners: (number | null)[], announce = false): void {
+  const { doc, map } = trimHydrogens(next, atoms, partners);
+  const kept = atoms.map((i) => map[i] ?? -1).filter((i) => i >= 0);
+  const bonds = doc.molecule.bonds.flatMap((b, k) => (kept.includes(b.a) && kept.includes(b.b) ? [k] : []));
+  commit(label, doc, { atoms: kept, bonds }, announce);
 }
 
 let wedgeTimer: number | undefined;
@@ -82,11 +101,17 @@ async function refreshWedges(): Promise<void> {
  * large systems are relaxed only on request ("Relax now", Repair). */
 export const LIVE_PHYSICS_MAX_ATOMS = 500;
 
+/** Whether the open structure is still `molecule`: what was checked for it is then still true. */
+const stillOpen = (molecule: Doc["molecule"]) => sameStructure(useEditor.getState().doc.molecule, molecule);
+
 /**
  * Validate the document; `relax: false` skips the live-physics relaxation (a loaded file or
- * library entry already has its own 3D coordinates).
+ * library entry already has its own 3D coordinates), and `fix: false` only reports what is wrong
+ * (a structure the user went back to by undo or redo is theirs to keep). A check describes only the
+ * structure it was given: if another is open by the time it answers (an undo, a new document, an
+ * opened file), the answer is dropped, and that structure's own check decides.
  */
-export async function validate(focus: Focus, announce: boolean, { relax = true }: { relax?: boolean } = {}): Promise<void> {
+export async function validate(focus: Focus, announce: boolean, { relax = true, fix = true }: { relax?: boolean; fix?: boolean } = {}): Promise<void> {
   const seq = ++validationSeq;
   const doc = useEditor.getState().doc;
   const store = useValidation.getState();
@@ -97,8 +122,8 @@ export async function validate(focus: Focus, announce: boolean, { relax = true }
   store.set({ status: "checking" });
   const started = performance.now();
   try {
-    const result = await api.validateBonds(doc.molecule, focus.atoms, focus.bonds, true);
-    if (seq !== validationSeq) return; // a newer edit superseded this check
+    const result = await api.validateBonds(doc.molecule, focus.atoms, focus.bonds, fix);
+    if (seq !== validationSeq || !stillOpen(doc.molecule)) return; // a newer check, or another structure
     const toast = useApp.getState().pushToast;
     let current = useEditor.getState().doc;
     if (result.status === "fixed") {
@@ -110,11 +135,11 @@ export async function validate(focus: Focus, announce: boolean, { relax = true }
         title: i18next.t("validation.fixed"),
         body: describeFixes(result)[0],
         details: describeFixes(result),
-        action: { label: i18next.t("action.undo"), run: () => useEditor.getState().undo() },
+        action: { label: i18next.t("action.undo"), run: undoEdit },
       });
     } else if (result.status === "valid" && announce) {
       toast({ tone: "success", title: i18next.t("validation.valid") });
-    } else if (result.status === "invalid") {
+    } else if (result.status === "invalid" && fix) {
       const first = result.issues.find((i) => i.severity === "error");
       toast({
         tone: "danger",
@@ -123,7 +148,7 @@ export async function validate(focus: Focus, announce: boolean, { relax = true }
       });
     }
     const sanitized = await api.sanitize(current.molecule).catch(() => null);
-    if (seq !== validationSeq) return;
+    if (seq !== validationSeq || !stillOpen(current.molecule)) return;
     const implicitH: number[] = [];
     const hybridization: string[] = [];
     sanitized?.atoms.forEach((a) => {
@@ -141,7 +166,7 @@ export async function validate(focus: Focus, announce: boolean, { relax = true }
       scheduleRelax();
     }
   } catch (err) {
-    if (seq !== validationSeq) return;
+    if (seq !== validationSeq || !stillOpen(doc.molecule)) return;
     useValidation.getState().set({ status: "invalid" });
     if (err instanceof RpcError) {
       useApp.getState().pushToast({ tone: "danger", title: i18next.t("validation.error"), body: errorText(err) });
@@ -149,37 +174,98 @@ export async function validate(focus: Focus, announce: boolean, { relax = true }
   }
 }
 
-export function scheduleRelax(delay = 350): void {
-  window.clearTimeout(relaxTimer);
-  relaxTimer = window.setTimeout(() => void relaxNow(), delay);
+/**
+ * Check the structure an undo or redo brought back: hydrogens, hybridisation and issues then describe it, not
+ * the structure before. Nothing is fixed or relaxed: the structure and its coordinates are as the user had them.
+ */
+export function refreshValidation(): void {
+  cancelRelax();
+  void validate({ atoms: [], bonds: [] }, false, { relax: false, fix: false });
 }
 
-export async function relaxNow(): Promise<void> {
-  relaxJob?.abort();
+/** Undo the latest edit, then check the structure it brings back. Every undo goes through here. */
+export function undoEdit(): void {
+  const before = useEditor.getState().doc;
+  useEditor.getState().undo();
+  if (useEditor.getState().doc !== before) refreshValidation();
+}
+
+/** Redo the edit undone last, then check the structure it brings back. Every redo goes through here. */
+export function redoEdit(): void {
+  const before = useEditor.getState().doc;
+  useEditor.getState().redo();
+  if (useEditor.getState().doc !== before) refreshValidation();
+}
+
+/**
+ * Undo `step` (a molecule opened in place of another) and every step taken since (a check's automatic fix, edits),
+ * bringing back the document before it, then check that: the Undo of the notice that reports the step. Nothing
+ * happens once `step` is no longer in the history (undone already, or dropped by an edit made after undoing it).
+ * The step is recognised by its time, label and starting document, which a drawing folded into it keeps.
+ */
+export function undoBackTo(step: Command): void {
+  const isStep = (c: Command) => c.at === step.at && c.label === step.label && c.before === step.before;
+  const inHistory = () => useEditor.getState().past.some(isStep);
+  if (!inHistory()) return;
+  while (inHistory()) useEditor.getState().undo();
+  refreshValidation();
+}
+
+export function scheduleRelax(delay = 350): void {
+  window.clearTimeout(relaxTimer);
+  const scheduledFor = useEditor.getState().doc;
+  relaxTimer = window.setTimeout(() => {
+    // Not if the document changed meanwhile (an undo, a drag, a hand-set distance): that change decides.
+    if (useEditor.getState().doc === scheduledFor) void relaxNow();
+  }, delay);
+}
+
+/**
+ * Relax the 3D coordinates with the force field, streaming its frames into the views. The result is
+ * folded into the latest edit (live physics), or with `step` recorded as an undoable step of its own
+ * (the user asked for it). It is dropped if anything else changed the structure or its coordinates
+ * meanwhile (an edit, an undo, a drag): it describes an older structure.
+ */
+export async function relaxNow({ step }: { step?: string } = {}): Promise<void> {
+  cancelRelax();
   const job = new AbortController();
   relaxJob = job;
   const start = useEditor.getState().doc;
   if (start.molecule.atoms.length < 2) return;
   useValidation.getState().set({ relaxing: true });
+  // The coordinates on screen are this relaxation's own while the atoms are these (its frames).
+  let shown = start.molecule.atoms;
+  const untouched = () => {
+    const current = useEditor.getState().doc;
+    return current.molecule.atoms === shown && current.molecule.bonds === start.molecule.bonds ? current : null;
+  };
   try {
     const result = await api.relax(start.molecule, {
       signal: job.signal,
       onProgress: (progress) => {
         const frame = progress.data?.frame;
-        const current = useEditor.getState().doc;
-        if (Array.isArray(frame) && current.molecule.atoms === start.molecule.atoms) {
-          useEditor.getState().preview(withCoordinates(current, frame as number[][]));
+        const current = untouched();
+        if (Array.isArray(frame) && current) {
+          const next = withCoordinates(current, frame as number[][]);
+          shown = next.molecule.atoms;
+          useEditor.getState().preview(next);
         }
       },
     });
-    const current = useEditor.getState().doc;
-    // Only fold the result in if the graph did not change meanwhile (same atom array identity or size).
-    if (current.molecule.bonds === start.molecule.bonds && result.molecule.atoms.length === current.molecule.atoms.length) {
-      useEditor.getState().amend(withCoordinates(current, result.molecule.atoms.map((a) => [a.x, a.y, a.z])));
-    } else if (result.molecule.atoms.length > current.molecule.atoms.length && current.molecule.bonds === start.molecule.bonds) {
+    const current = untouched();
+    if (!current) return;
+    let next: Doc | null = null;
+    if (result.molecule.atoms.length === current.molecule.atoms.length) {
+      next = withCoordinates(current, result.molecule.atoms.map((a) => [a.x, a.y, a.z]));
+    } else if (result.molecule.atoms.length > current.molecule.atoms.length) {
       // Relaxation made implicit hydrogens explicit: adopt them (2D positions derived from neighbours).
-      useEditor.getState().amend(applyCorrected(current, result.molecule, current.molecule.atoms.map((_a, i) => i)));
+      next = applyCorrected(current, result.molecule, current.molecule.atoms.map((_a, i) => i));
     }
+    if (!next) return;
+    if (step) {
+      useEditor.getState().preview(start);
+      useEditor.getState().execute(step, next);
+    } else useEditor.getState().amend(next);
   } catch (err) {
     if (!(err instanceof RpcError && err.cancelled)) {
       // A failed relaxation leaves the user's coordinates untouched; nothing else to do.
@@ -192,6 +278,8 @@ export async function relaxNow(): Promise<void> {
   }
 }
 
+/** Stop a running relaxation and one that is scheduled. */
 export function cancelRelax(): void {
+  window.clearTimeout(relaxTimer);
   relaxJob?.abort();
 }

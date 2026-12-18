@@ -47,7 +47,7 @@ export function get(z?: number | null, symbol?: string | null): ElementRecord {
     const record = bySymbol.get(sym);
     if (record) return { ...record };
   }
-  throw new RpcFailure(NOT_FOUND, "Element not found", { z: z ?? null, symbol: symbol ?? null });
+  throw new RpcFailure(NOT_FOUND, "Element not found", { code: "ELEMENT_NOT_FOUND", z: z ?? null, symbol: symbol ?? null });
 }
 
 export function record(symbol: string): ElementRecord | undefined {

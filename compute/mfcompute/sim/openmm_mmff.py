@@ -52,7 +52,7 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94") -> tuple[openmm.System,
         i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
         params = props.GetMMFFBondStretchParams(mol, i, j)
         if params is None:
-            raise RpcError(CHEMISTRY_ERROR, "Missing MMFF bond parameter", {"atoms": [i, j]})
+            raise RpcError(CHEMISTRY_ERROR, "Missing MMFF bond parameter", {"code": "NO_FF_PARAMS", "atoms": [i, j]})
         _, kb, r0 = params
         bond_force.addBond(i, j, [kb, r0])
         r0_of[(i, j)] = r0_of[(j, i)] = r0

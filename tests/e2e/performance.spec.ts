@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { openFile, waterBox } from "./structures";
 
 /**
  * §10 performance, measured in the real UI against the real compute sidecar. The measured values
@@ -22,40 +23,17 @@ test.afterEach(() => {
 async function start(page: Page): Promise<void> {
   await page.addInitScript(() => {
     try {
-      localStorage.setItem("moleculeforge.onboarding", "done");
+      localStorage.setItem("moleculeforge.onboarding", "done-3d");
       localStorage.setItem("moleculeforge.locale", "en");
       localStorage.setItem("moleculeforge.theme", "light");
+      // These tests draw in the 2D sketch, so they start with it beside the 3D view.
+      localStorage.setItem("moleculeforge.canvasLayout", "split");
     } catch {
       /* storage unavailable: defaults apply */
     }
   });
   await page.goto("");
   await expect(page.getByTestId("engine-status")).toHaveClass(/success/, { timeout: 120_000 });
-}
-
-/** A box of water molecules as PDB text (O–H 0.9572 Å, H–O–H 104.52°, 3.1 Å grid). */
-function waterBox(count: number): string {
-  const lines: string[] = [];
-  const side = Math.ceil(Math.cbrt(count));
-  const angle = (104.52 * Math.PI) / 180;
-  const fmt = (v: number) => v.toFixed(3).padStart(8);
-  let serial = 0;
-  const conect: string[] = [];
-  for (let n = 0; n < count; n++) {
-    const [x, y, z] = [(n % side) * 3.1, (Math.floor(n / side) % side) * 3.1, Math.floor(n / side / side) * 3.1];
-    const atoms: [string, string, number, number, number][] = [
-      [" O  ", "O", x, y, z],
-      [" H1 ", "H", x + 0.9572, y, z],
-      [" H2 ", "H", x + 0.9572 * Math.cos(angle), y + 0.9572 * Math.sin(angle), z],
-    ];
-    const first = serial + 1;
-    for (const [name, el, ax, ay, az] of atoms) {
-      serial += 1;
-      lines.push(`HETATM${String(serial).padStart(5)} ${name} HOH A${String(n + 1).padStart(4)}    ${fmt(ax)}${fmt(ay)}${fmt(az)}  1.00  0.00          ${el.padStart(2)}`);
-    }
-    conect.push(`CONECT${String(first).padStart(5)}${String(first + 1).padStart(5)}${String(first + 2).padStart(5)}`);
-  }
-  return [...lines, ...conect, "END", ""].join("\n");
 }
 
 /** Median and worst frame intervals (ms) of requestAnimationFrame over `run`. */
@@ -83,31 +61,10 @@ async function frameTimes(page: Page, run: () => Promise<void>): Promise<{ media
   return { median: at(0.5), p95: at(0.95), max: sorted[sorted.length - 1] ?? 0, frames: frames.length };
 }
 
-/**
- * Open a file with Ctrl+O. On CI the file chooser once never appeared after the shortcut (the
- * test then waited out its 40-minute limit; the same steps passed in the next test and in every
- * other run), so a shortcut that brings no chooser within 15 s is pressed again, up to three times.
- */
-async function openWithShortcut(page: Page, file: { name: string; mimeType: string; buffer: Buffer }): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    const chooser = page.waitForEvent("filechooser", { timeout: 15_000 });
-    await page.keyboard.press("Control+o");
-    let opened;
-    try {
-      opened = await chooser;
-    } catch (err) {
-      if (attempt >= 3) throw err;
-      continue;
-    }
-    await opened.setFiles(file);
-    return;
-  }
-}
-
 /** Open a water box, then measure frame times while orbiting the 3D view for four seconds. */
 async function orbit(page: Page, waters: number): Promise<number> {
   await start(page);
-  await openWithShortcut(page, { name: `water-${waters}.pdb`, mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(waters)) });
+  await openFile(page, { name: `water-${waters}.pdb`, mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(waters)) });
   await expect(page.getByTestId("formula")).toHaveText(`H${waters * 2}O${waters}`, { timeout: 300_000 });
   await page.waitForTimeout(3000);
   const viewer = page.getByTestId("viewer-3d");

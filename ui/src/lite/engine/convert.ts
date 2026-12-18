@@ -4,10 +4,10 @@
  * written by RDKit itself; XYZ and PDB are written here. Reading XYZ, PDB and InChI needs RDKit
  * functions the WebAssembly build does not include, so those stay in the desktop app.
  */
-import type { Atom, Bond, Molecule } from "@/ipc/schema";
+import { type Atom, type Bond, MAX_NAME_LENGTH, type Molecule } from "@/ipc/schema";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import * as OCL from "openchemlib";
-import { breakSymmetry, build, ForceField, hydrogenPositions, positions, type Vec3 } from "./ocl";
+import { breakSymmetry, build, ForceField, hydrogenPositions, minimiseFully, positions, type Vec3 } from "./ocl";
 import { isThreeD, isWedgeSketch, parseWithLog, perceive, pyRound, rdkit, toMolfile, withMol, type Perception, type RDMol } from "./rdkit";
 import { SYMBOLS } from "./tables.generated";
 
@@ -106,7 +106,8 @@ export function toRDKitStereo(m: Molecule): RDMol | null {
 export function toRDKitStrict(m: Molecule): RDMol {
   const parsed = parseWithLog(toMolfile(m));
   if (!parsed.ok) {
-    throw new RpcFailure(CHEMISTRY_ERROR, `Structure is not chemically valid: ${parsed.errors.at(-1) ?? "RDKit rejected it"}`, { code: "SANITIZE_FAILED" });
+    const detail = parsed.errors.at(-1) ?? "RDKit rejected it";
+    throw new RpcFailure(CHEMISTRY_ERROR, `Structure is not chemically valid: ${detail}`, { code: "SANITIZE_FAILED", detail });
   }
   return parsed.mol;
 }
@@ -201,7 +202,7 @@ export function fromRDKit(mol: RDMol, options: FromRDKitOptions = {}): Molecule 
     return { a, b: c, order, stereo };
   });
   const molecule: Molecule = {
-    id: options.id ?? newId(), name: options.name ?? "", formula: "", atoms, bonds, props: { ...(options.props ?? {}) },
+    id: options.id ?? newId(), name: moleculeName(options.name ?? ""), formula: "", atoms, bonds, props: { ...(options.props ?? {}) },
     meta: { smiles: "", inchi: "", inchikey: "", category: options.category ?? "", source: options.source ?? "user", created: nowIso(), stereo: "" },
   };
   return annotate(molecule, mol);
@@ -349,7 +350,7 @@ export function embedFromRDKit(mol: RDMol, seed = EMBED_SEED): Vec3[] {
       bonds.map((b) => ({ a: b.a, b: b.b, order: b.type >= 1 && b.type <= 3 ? b.type : 1 })),
     );
     const ff = new ForceField(polished, "MMFF94s");
-    ff.minimise(500);
+    minimiseFully(ff, 500); // at most 500 iterations a run; the desktop uses MMFFOptimizeMolecule(maxIters=500)
     return positions(ff.built);
   } catch {
     return coords;
@@ -457,7 +458,7 @@ export function embedMolecule(mol: RDMol, options: { name?: string; noImplicit?:
 function failure(errors: string[], what: string): RpcFailure {
   const chemistry = errors.some((e) => /valence|kekulize|aromatic/i.test(e));
   return chemistry
-    ? new RpcFailure(CHEMISTRY_ERROR, `${what} record is not chemically valid: ${errors.at(-1)}`, { code: "SANITIZE_FAILED" })
+    ? new RpcFailure(CHEMISTRY_ERROR, `${what} record is not chemically valid: ${errors.at(-1)}`, { code: "SANITIZE_FAILED", detail: errors.at(-1) ?? "" })
     : new RpcFailure(CHEMISTRY_ERROR, `Could not parse ${what}`, { code: "PARSE_FAILED", format: what.toLowerCase() });
 }
 
@@ -478,7 +479,18 @@ export function singleLine(text: string): string {
   return flat.startsWith("$$$$") ? `_${flat}` : flat;
 }
 
-const LITE_ONLY_FORMATS = new Set(["xyz", "pdb", "inchi"]);
+/**
+ * A molecule's name as kept: one line (singleLine) of at most MAX_NAME_LENGTH characters, a longer one
+ * cut short with "…". Same rule as the desktop's molecule_name (compute/mfcompute/models.py), which
+ * counts characters, not UTF-16 units.
+ */
+export function moleculeName(text: string): string {
+  const flat = singleLine(text);
+  const chars = Array.from(flat);
+  return chars.length <= MAX_NAME_LENGTH ? flat : `${chars.slice(0, MAX_NAME_LENGTH - 1).join("").trimEnd()}…`;
+}
+
+const DESKTOP_ONLY_FORMATS = new Set(["xyz", "pdb", "inchi"]);
 
 /** Most molecules read from one file or text, as on the desktop (security review F-13). */
 export const MAX_RECORDS = 10_000;
@@ -493,7 +505,7 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
   const embed = options.embed3d ?? true;
   const name = options.name ?? "";
   if (!text.trim()) throw new RpcFailure(CHEMISTRY_ERROR, "No input data", { code: "EMPTY_INPUT" });
-  if (LITE_ONLY_FORMATS.has(fmt)) {
+  if (DESKTOP_ONLY_FORMATS.has(fmt)) {
     throw new RpcFailure(CHEMISTRY_ERROR, `Opening ${fmt.toUpperCase()} files needs the MoleculeForge desktop app`, { code: "DESKTOP_ONLY", feature: "formats", format: fmt });
   }
   const out: Molecule[] = [];
@@ -519,7 +531,7 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
       out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, smilesBracketAtoms(smiles!))));
     }
   } else {
-    throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported input format ${fmt}`, { code: "UNSUPPORTED_FORMAT" });
+    throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported input format ${fmt}`, { code: "UNSUPPORTED_FORMAT", format: fmt });
   }
   return out;
 }
@@ -584,7 +596,7 @@ export function write(fmt: string, molecules: Molecule[]): string {
       .join("");
   }
   if (fmt === "pdb") return molecules.map(pdbBlock).join("");
-  throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported output format ${fmt}`, { code: "UNSUPPORTED_FORMAT" });
+  throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported output format ${fmt}`, { code: "UNSUPPORTED_FORMAT", format: fmt });
 }
 
 export { isThreeD, isWedgeSketch };

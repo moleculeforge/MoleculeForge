@@ -1167,7 +1167,7 @@
   },
   "repair": {
     "changes": "Änderungen",
-    "check": "Prüfung",
+    "check": "Prüfen",
     "col": {
       "after": "Nachher",
       "atoms": "Atome",
@@ -1245,10 +1245,11 @@
   },
   "report": {
     "addedAtoms": "Implizite Wasserstoffatome explizit gemacht",
+    "aromatic": "aromatisch",
     "changesAngles": "Änderungen der Bindungswinkel",
     "changesBonds": "Änderungen der Bindungslängen",
     "changesDihedrals": "Änderungen der Diederwinkel",
-    "check": "Prüfung",
+    "check": "Prüfen",
     "colAfter": "Nachher",
     "colAtoms": "Atome",
     "colBefore": "Vorher",

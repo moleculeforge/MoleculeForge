@@ -2,13 +2,15 @@
 
 Every term is taken from RDKit's MMFF parameter assignment, so the OpenMM energy matches
 RDKit's ``MMFFGetMoleculeForceField(...).CalcEnergy()`` (verified per term by
-tests/unit/compute/test_openmm_mmff.py). Functional forms: Halgren, J. Comput. Chem. 17,
-490 (1996). Internal units: Å and kcal/mol converted to OpenMM's nm and kJ/mol.
+tests/unit/compute/test_openmm_mmff.py), except for the bonds MMFF94 lacks (mmff_bonds.py). Functional
+forms: Halgren, J. Comput. Chem. 17, 490 (1996). Internal units: Å and kcal/mol converted to OpenMM's
+nm and kJ/mol.
 """
 
 from __future__ import annotations
 
 import itertools
+import math
 from collections.abc import Callable
 from functools import lru_cache
 from typing import Any
@@ -19,6 +21,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 
 from ..rpc import CHEMISTRY_ERROR, RpcError
+from . import mmff_bonds
 
 KCAL_TO_KJ = 4.184
 RAD_TO_DEG = 57.29577951308232
@@ -31,7 +34,7 @@ LINEAR_TYPES = {4, 42, 53, 61}  # MMFFPROP "lin" flag: sp carbon, sp nitrogen, c
 CUTOFF_ATOMS = 2000  # above this, non-bonded interactions use a 1.2 nm cutoff with switching
 
 
-def build_system(mol: Chem.Mol, variant: str = "MMFF94") -> tuple[openmm.System, dict[str, int]]:
+def build_system(mol: Chem.Mol, variant: str = "MMFF94", *, between_molecules: bool = True) -> tuple[openmm.System, dict[str, int]]:
     props = AllChem.MMFFGetMoleculeProperties(mol, mmffVariant=variant)
     if props is None:
         raise RpcError(CHEMISTRY_ERROR, "MMFF typing failed for this structure", {"code": "NO_FF_PARAMS"})
@@ -50,7 +53,7 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94") -> tuple[openmm.System,
     r0_of: dict[tuple[int, int], float] = {}
     for bond in mol.GetBonds():
         i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
-        params = props.GetMMFFBondStretchParams(mol, i, j)
+        params = mmff_bonds.stretch(mol, props, i, j)
         if params is None:
             raise RpcError(CHEMISTRY_ERROR, "Missing MMFF bond parameter", {"code": "NO_FF_PARAMS", "atoms": [i, j]})
         _, kb, r0 = params
@@ -165,14 +168,14 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94") -> tuple[openmm.System,
     charges = [props.GetMMFFPartialCharge(i) for i in range(n)]
     for i in range(n):
         nb.addParticle([float(local[types[i]]), charges[i]])
-    topo = Chem.GetDistanceMatrix(mol)
+    topo = Chem.GetDistanceMatrix(mol)  # more than n between two molecules
     pair14 = openmm.CustomBondForce(f"{k}*(eps*(1.07*rs/(R+0.07*rs))^7*((1.12*rs^7/(R^7+0.12*rs^7))-2)+0.75*332.0716*qq/(R+0.05)); R=10*r")
     for name in ("rs", "eps", "qq"):
         pair14.addPerBondParameter(name)
     for i in range(n):
         for j in range(i + 1, n):
             d = topo[i][j]
-            if d <= 3:
+            if d <= 3 or (d > n and not between_molecules):
                 nb.addExclusion(i, j)
             if d == 3:
                 params = props.GetMMFFVdWParams(i, j)
@@ -241,11 +244,34 @@ def open_context(system: openmm.System, make_integrator: Callable[[], openmm.Int
     raise error
 
 
+class Field:
+    """MMFF94 for the molecules whose bonds RDKit gets wrong (mmff_bonds.py), with the calls of RDKit's force field that
+    forcefield.py makes: Å and kcal/mol, on the molecule's own coordinates."""
+
+    def __init__(self, mol: Chem.Mol, variant: str = "MMFF94", platform: str = "Reference", *, between_molecules: bool = True) -> None:
+        system, _ = build_system(mol, variant, between_molecules=between_molecules)
+        self._context = openmm.Context(system, openmm.VerletIntegrator(0.001), openmm.Platform.getPlatformByName(platform))
+        self._mol = mol
+
+    def CalcEnergy(self) -> float:
+        self._context.setPositions(positions_nm(self._mol))
+        return float(self._context.getState(getEnergy=True).getPotentialEnergy().value_in_unit(unit.kilocalorie_per_mole))
+
+    def CalcGrad(self) -> list[float]:
+        self._context.setPositions(positions_nm(self._mol))
+        forces = self._context.getState(getForces=True).getForces(asNumpy=True)
+        gradient: list[float] = (-forces.value_in_unit(unit.kilocalorie_per_mole / unit.angstrom)).ravel().tolist()
+        return gradient
+
+    def Minimize(self, maxIts: int = 200, forceTol: float = 1e-4, energyTol: float = 1e-6) -> int:
+        """0 when it converged: a gradient (root mean square) near the one RDKit's minimiser stops at with this tolerance."""
+        self._context.setPositions(positions_nm(self._mol))
+        openmm.LocalEnergyMinimizer.minimize(self._context, forceTol * 10 * KCAL_TO_KJ, maxIts)
+        positions = self._context.getState(getPositions=True).getPositions(asNumpy=True)
+        self._mol.GetConformer().SetPositions(positions.value_in_unit(unit.angstrom))
+        gradient = self.CalcGrad()
+        return int(math.sqrt(sum(g * g for g in gradient) / len(gradient)) > 10 * forceTol)
+
+
 def energy_kcal(mol: Chem.Mol, variant: str = "MMFF94", platform: str = "Reference") -> float:
-    system, _ = build_system(mol, variant)
-    integrator = openmm.VerletIntegrator(0.001)
-    context = openmm.Context(system, integrator, openmm.Platform.getPlatformByName(platform))
-    context.setPositions(positions_nm(mol))
-    value = context.getState(getEnergy=True).getPotentialEnergy().value_in_unit(unit.kilocalorie_per_mole)
-    del context
-    return float(value)
+    return Field(mol, variant, platform).CalcEnergy()

@@ -120,7 +120,7 @@ export async function addHydrogens({ attempts = 3 }: { attempts?: number } = {})
       const { molecule } = await api.relax(doc.molecule, { addHydrogens: true });
       if (useEditor.getState().doc !== doc) continue; // edited meanwhile: these hydrogens are for the structure before
       const next = applyCorrected(doc, molecule, doc.molecule.atoms.map((_a, i) => i));
-      commit(i18next.t("history.addHydrogens"), next, { atoms: [], bonds: [] });
+      commit(i18next.t("history.addHydrogens"), next, { atoms: [], bonds: [] }, false, { sameCompound: true });
       return;
     }
   } catch (err) {

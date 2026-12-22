@@ -9,7 +9,7 @@ import { type AiAnswer, type AiStatus, api, askAssistant } from "@/ipc/api";
 import { rpc, RpcError } from "@/ipc/client";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
-import { formatNumberList } from "@/lib/i18n";
+import { formatNumber, formatNumberList } from "@/lib/i18n";
 import { canChooseModel, chooseModelFile } from "@/lib/files";
 import { composing } from "@/lib/keys";
 import { useApp } from "@/state/app";
@@ -281,7 +281,7 @@ export function AssistantPanel() {
                         {turn.meta.unsupported && turn.meta.unsupported.length > 0 && (
                           <Badge tone="warning">{t("assistant.unsupported", { values: formatNumberList(turn.meta.unsupported, i18n.language) })}</Badge>
                         )}
-                        {turn.meta.durationMs > 0 && <span className="text-2xs text-ink-3">{(turn.meta.durationMs / 1000).toFixed(1)} s</span>}
+                        {turn.meta.durationMs > 0 && <span className="text-2xs text-ink-3">{formatNumber(turn.meta.durationMs / 1000, i18n.language, 1, true)} s</span>}
                       </div>
                     )}
                   </div>

@@ -6,19 +6,22 @@
  * For building it can highlight what the pointer is over, preview the atom a click would add, and
  * let a drag move atoms instead of turning the view.
  */
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { cx } from "@/design-system/primitives";
 import type { Molecule } from "@/ipc/schema";
 import { CPK_FALLBACK } from "@/lib/chemistry";
-import { covalentRadius, formulaOf } from "@/lib/molecule";
+import { formulaOf } from "@/lib/molecule";
 import { keepCtrlWheel } from "@/lib/wheel";
 import { useApp } from "@/state/app";
+import {
+  atomRadii, bondLines, type BondLine, displacedPositions, type Mark, placeAtoms, placeBonds, placeMarks, type RenderStyle, restPositions, swingOf, withRoom,
+} from "./structureMeshes";
 import { viewKey } from "./viewKeys";
 
-export type RenderStyle = "ball-and-stick" | "spacefill" | "sticks";
+export type { RenderStyle } from "./structureMeshes";
 
 /** A triangle mesh drawn with the molecule: an orbital lobe, a density surface, a mapped potential. */
 export interface ViewerSurface {
@@ -87,7 +90,13 @@ interface DevViewerHook {
   elements: () => string[];
 }
 
-const VDW: Record<string, number> = { H: 1.2, C: 1.7, N: 1.55, O: 1.52, F: 1.47, P: 1.8, S: 1.8, Cl: 1.75, Br: 1.85, I: 1.98 };
+/** The marks round atoms with an issue pulse this long when they appear, then stay steady: anything that
+ * moves by itself for longer than five seconds needs a way to stop it (WCAG 2.2.2). */
+const PULSE_MS = 4500;
+const HALO_OPACITY = 0.32;
+/** How long a lost graphics context may stay lost before the view starts a new one. */
+const CONTEXT_WAIT_MS = 2000;
+const CONTEXT_RESTARTS = 3;
 
 function cssColor(variable: string): THREE.Color {
   const raw = getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
@@ -121,9 +130,20 @@ function placeCylinder(mesh: THREE.Mesh, a: { x: number; y: number; z: number },
   mesh.scale.set(radius, length, radius);
 }
 
-export function Viewer3D({
+/**
+ * The 3D view. A graphics driver that restarts takes the view's context with it: usually it comes back and the
+ * picture is drawn again; when it does not, the view starts over with a new one.
+ */
+export function Viewer3D(props: Viewer3DProps) {
+  const [starts, setStarts] = useState(0);
+  return <View key={starts} {...props} onContextGone={starts < CONTEXT_RESTARTS ? () => setStarts(starts + 1) : undefined} />;
+}
+
+const NO_ATOMS: number[] = [];
+
+function View({
   molecule,
-  selectedAtoms = [],
+  selectedAtoms = NO_ATOMS,
   errorAtoms,
   warningAtoms,
   style = "ball-and-stick",
@@ -143,7 +163,8 @@ export function Viewer3D({
   testId = "viewer-3d",
   fitKey,
   formula,
-}: Viewer3DProps) {
+  onContextGone,
+}: Viewer3DProps & { onContextGone?: () => void }) {
   const { t } = useTranslation();
   const theme = useApp((s) => s.theme);
   const elements = useApp((s) => s.elements);
@@ -168,17 +189,25 @@ export function Viewer3D({
     /** Forget what the pointer is over (the molecule changed under it, or the tool did). */
     resetHover: () => void;
     requestRender: () => void;
-    animating: { halos: boolean; vibration: boolean };
+    /** `pulseUntil`: when the marks stop pulsing (the clock of requestAnimationFrame); `swing`: see swingOf. */
+    animating: { halos: boolean; pulseUntil: number; vibration: boolean; swing: number };
+    /** What is drawn round the atoms' positions; see structureMeshes.ts. */
+    drawn: { radii: number[]; lines: BondLine[]; halos: Mark[]; selection: Mark[] };
     dispose: () => void;
   } | null>(null);
-  const latest = useRef({ molecule, onAtomClick, onBondClick, onBackgroundClick, onHover, hoverHighlight, onDragStart, onDrag, onDragEnd, cursor, vibration, testId });
-  latest.current = { molecule, onAtomClick, onBondClick, onBackgroundClick, onHover, hoverHighlight, onDragStart, onDrag, onDragEnd, cursor, vibration, testId };
+  const latest = useRef({ molecule, onAtomClick, onBondClick, onBackgroundClick, onHover, hoverHighlight, onDragStart, onDrag, onDragEnd, cursor, vibration, testId, onContextGone });
+  latest.current = { molecule, onAtomClick, onBondClick, onBackgroundClick, onHover, hoverHighlight, onDragStart, onDrag, onDragEnd, cursor, vibration, testId, onContextGone };
 
   const cpk = useMemo(() => {
     const map = new Map<string, string>();
     for (const el of elements) map.set(el.symbol, el.cpkColorHex);
     return (symbol: string) => map.get(symbol) ?? CPK_FALLBACK[symbol] ?? "#ff1493";
   }, [elements]);
+  const radii = useMemo(() => {
+    const vdw = new Map(elements.map((el) => [el.symbol, el.radiusVanDerWaals.value]));
+    // An element without a measured radius counts as 2 Å, as in the engine's surface areas.
+    return atomRadii(molecule, style, (symbol) => (vdw.get(symbol) ?? 200) / 100);
+  }, [molecule, style, elements]);
 
   // ---- scene setup (once)
   useEffect(() => {
@@ -224,7 +253,7 @@ export function Viewer3D({
     };
     const atoms = make(new THREE.SphereGeometry(1, 32, 20), new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.04 }), 64);
     const bonds = make(new THREE.CylinderGeometry(1, 1, 1, 18, 1, false), new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.03 }), 128);
-    const halos = make(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, depthWrite: false }), 16);
+    const halos = make(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ transparent: true, opacity: HALO_OPACITY, depthWrite: false }), 16);
     const selection = make(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.28, depthWrite: false }), 16);
     const overlay = (geometry: THREE.BufferGeometry, opacity: number) => {
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, opacity, depthWrite: false }));
@@ -238,7 +267,7 @@ export function Viewer3D({
 
     let frame = 0;
     let dirty = true;
-    const animating = { halos: false, vibration: false };
+    const animating = { halos: false, pulseUntil: 0, vibration: false, swing: 0 };
     const requestRender = () => {
       dirty = true;
     };
@@ -246,14 +275,12 @@ export function Viewer3D({
       frame = requestAnimationFrame(tick);
       const moving = controls.update();
       if (animating.halos) {
-        const s = 1 + 0.08 * Math.sin(time / 260);
-        halos.scale.setScalar(1);
-        (halos.material as THREE.MeshBasicMaterial).opacity = 0.22 + 0.14 * (0.5 + 0.5 * Math.sin(time / 260));
-        halos.userData.pulse = s;
+        animating.halos = time < animating.pulseUntil;
+        (halos.material as THREE.MeshBasicMaterial).opacity = animating.halos ? 0.22 + 0.14 * (0.5 + 0.5 * Math.sin(time / 260)) : HALO_OPACITY;
         dirty = true;
       }
       if (animating.vibration) {
-        writeAtoms(time);
+        vibrate(time);
         dirty = true;
       }
       if (dirty || moving) {
@@ -277,6 +304,18 @@ export function Viewer3D({
     const observer = new ResizeObserver(resize);
     observer.observe(container);
     resize();
+
+    // A lost context leaves the canvas blank. Three.js takes a restored one up again, but only draws on request.
+    let waiting = 0;
+    const onContextLost = () => {
+      waiting = window.setTimeout(() => latest.current.onContextGone?.(), CONTEXT_WAIT_MS);
+    };
+    const onContextRestored = () => {
+      window.clearTimeout(waiting);
+      requestRender();
+    };
+    renderer.domElement.addEventListener("webglcontextlost", onContextLost);
+    renderer.domElement.addEventListener("webglcontextrestored", onContextRestored);
 
     // Picking: the nearest atom or bond under the pointer. The meshes are read from the current state:
     // a growing molecule replaces them with larger ones.
@@ -303,8 +342,8 @@ export function Viewer3D({
         const normal = hit.point.clone().sub(new THREE.Vector3(a.x, a.y, a.z)).normalize();
         return { kind: "atom", index: hit.instanceId!, pick: { point: [hit.point.x, hit.point.y, hit.point.z], normal: [normal.x, normal.y, normal.z] } };
       }
-      const bond = (state.bonds.userData.bondOf as number[] | undefined)?.[hit.instanceId!];
-      return bond === undefined ? null : { kind: "bond", index: bond };
+      const line = state.drawn.lines[Math.floor(hit.instanceId! / 2)];
+      return line ? { kind: "bond", index: line.bond } : null;
     };
     const viewPlaneThrough = (p: THREE.Vector3) =>
       new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), p);
@@ -338,13 +377,12 @@ export function Viewer3D({
       if (!state) return;
       const on = latest.current.hoverHighlight;
       const mol = latest.current.molecule;
-      const radii: number[] = state.atoms.userData.radii ?? [];
       state.hover.atom.visible = Boolean(on && hit?.kind === "atom");
       state.hover.bond.visible = Boolean(on && hit?.kind === "bond");
       if (on && hit?.kind === "atom") {
         const a = mol.atoms[hit.index]!;
         state.hover.atom.position.set(a.x, a.y, a.z);
-        state.hover.atom.scale.setScalar((radii[hit.index] ?? 0.3) * 1.35 + 0.1);
+        state.hover.atom.scale.setScalar((state.drawn.radii[hit.index] ?? 0.3) * 1.35 + 0.1);
       } else if (on && hit?.kind === "bond") {
         const b = mol.bonds[hit.index]!;
         placeCylinder(state.hover.bond, mol.atoms[b.a]!, mol.atoms[b.b]!, 0.2);
@@ -453,27 +491,28 @@ export function Viewer3D({
     renderer.domElement.addEventListener("pointercancel", onCancel);
     renderer.domElement.addEventListener("pointerleave", onLeave);
 
-    function writeAtoms(time: number) {
+    /** One frame of the vibration: the atoms along the mode's displacements, with their bonds and marks. */
+    function vibrate(time: number) {
       const state = three.current;
-      if (!state) return;
-      const { molecule: mol, vibration: modes } = latest.current;
-      const amp = modes ? Math.sin(time / 140) * 0.9 : 0;
-      const m4 = new THREE.Matrix4();
-      mol.atoms.forEach((a, i) => {
-        const d = modes?.[i];
-        const r = state.atoms.userData.radii?.[i] ?? 0.3;
-        m4.makeScale(r, r, r).setPosition(a.x + (d ? d[0]! * amp : 0), a.y + (d ? d[1]! * amp : 0), a.z + (d ? d[2]! * amp : 0));
-        state.atoms.setMatrixAt(i, m4);
-      });
-      state.atoms.instanceMatrix.needsUpdate = true;
+      const { molecule: mol, vibration: mode } = latest.current;
+      if (!state || !mode) return;
+      const at = displacedPositions(restPositions(mol), mode, Math.sin(time / 140) * state.animating.swing);
+      placeAtoms(state.atoms, state.drawn.radii, at);
+      placeBonds(state.bonds, state.drawn.lines, at);
+      placeMarks(state.halos, state.drawn.halos, at);
+      placeMarks(state.selection, state.drawn.selection, at);
     }
 
     three.current = {
       renderer, scene, camera, controls, atoms, bonds, halos, selection, hover, ghost, resetHover, requestRender, animating,
+      drawn: { radii: [], lines: [], halos: [], selection: [] },
       dispose: () => {
         cancelAnimationFrame(frame);
         cancelAnimationFrame(hoverFrame);
+        window.clearTimeout(waiting);
         observer.disconnect();
+        renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
+        renderer.domElement.removeEventListener("webglcontextrestored", onContextRestored);
         renderer.domElement.removeEventListener("pointerdown", onDownCapture, { capture: true });
         renderer.domElement.removeEventListener("pointermove", onMove);
         renderer.domElement.removeEventListener("pointerup", onUp);
@@ -541,159 +580,85 @@ export function Viewer3D({
     const state = three.current;
     if (!state) return;
     const atoms = molecule.atoms;
-    const grow = (mesh: THREE.InstancedMesh, needed: number, key: "atoms" | "bonds" | "halos" | "selection") => {
-      if (needed <= mesh.instanceMatrix.count) return mesh;
-      const capacity = Math.max(needed, mesh.instanceMatrix.count * 2);
-      const next = new THREE.InstancedMesh(mesh.geometry, mesh.material, capacity);
-      next.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      next.frustumCulled = false;
-      next.userData = { ...mesh.userData };
-      state.scene.remove(mesh);
-      state.scene.add(next);
-      state[key] = next;
-      return next;
-    };
+    const lines = bondLines(molecule, style);
+    state.drawn = { ...state.drawn, radii, lines };
     // Level of detail: typical molecules keep smooth spheres; large systems trade facets for
     // frame rate (about 7× fewer triangles above 1,500 atoms). Bond ends are hidden inside the
     // atom spheres, so the cheaper tiers drop the cylinder caps.
     const tier = atoms.length > 1500 ? 2 : atoms.length > 300 ? 1 : 0;
-    const atomMesh = grow(state.atoms, atoms.length, "atoms");
+    const atomMesh = (state.atoms = withRoom(state.atoms, atoms.length));
     if (atomMesh.userData.tier !== tier) {
       atomMesh.geometry.dispose();
       atomMesh.geometry = new THREE.SphereGeometry(1, [32, 16, 10][tier], [20, 12, 7][tier]);
       atomMesh.userData.tier = tier;
     }
-    if (state.bonds.userData.tier !== tier) {
-      state.bonds.geometry.dispose();
-      state.bonds.geometry = new THREE.CylinderGeometry(1, 1, 1, [18, 10, 6][tier], 1, tier > 0);
-      state.bonds.userData.tier = tier;
+    const bondMesh = (state.bonds = withRoom(state.bonds, lines.length * 2));
+    if (bondMesh.userData.tier !== tier) {
+      bondMesh.geometry.dispose();
+      bondMesh.geometry = new THREE.CylinderGeometry(1, 1, 1, [18, 10, 6][tier], 1, tier > 0);
+      bondMesh.userData.tier = tier;
     }
-    const radii = atoms.map((a) =>
-      style === "spacefill" ? VDW[a.el] ?? 1.9 : style === "sticks" ? 0.16 : Math.max(0.17, Math.min(0.42, covalentRadius(a.el) * 0.42)),
-    );
-    atomMesh.userData.radii = radii;
-    const m4 = new THREE.Matrix4();
+    const at = restPositions(molecule);
+    placeAtoms(atomMesh, radii, at);
+    placeBonds(bondMesh, lines, at);
     const color = new THREE.Color();
-    atoms.forEach((a, i) => {
-      m4.makeScale(radii[i]!, radii[i]!, radii[i]!).setPosition(a.x, a.y, a.z);
-      atomMesh.setMatrixAt(i, m4);
-      // Color.set converts the sRGB hex to the linear working space already (ColorManagement).
-      atomMesh.setColorAt(i, color.set(cpk(a.el)));
+    // Color.set converts the sRGB hex to the linear working space already (ColorManagement).
+    atoms.forEach((a, i) => atomMesh.setColorAt(i, color.set(cpk(a.el))));
+    lines.forEach((line, i) => {
+      bondMesh.setColorAt(i * 2, color.set(cpk(atoms[line.a]!.el)));
+      bondMesh.setColorAt(i * 2 + 1, color.set(cpk(atoms[line.b]!.el)));
     });
-    atomMesh.count = atoms.length;
-    atomMesh.instanceMatrix.needsUpdate = true;
     if (atomMesh.instanceColor) atomMesh.instanceColor.needsUpdate = true;
-
-    // bonds: two half-cylinders per bond line, offset lines for multiple bonds
-    const segments: { from: THREE.Vector3; to: THREE.Vector3; el: string; radius: number; bond: number }[] = [];
-    if (style !== "spacefill") {
-      const up = new THREE.Vector3();
-      for (const [bondIndex, b] of molecule.bonds.entries()) {
-        const pa = atoms[b.a];
-        const pb = atoms[b.b];
-        if (!pa || !pb) continue;
-        const A = new THREE.Vector3(pa.x, pa.y, pa.z);
-        const B = new THREE.Vector3(pb.x, pb.y, pb.z);
-        const axis = B.clone().sub(A).normalize();
-        up.set(0, 0, 1);
-        if (Math.abs(axis.dot(up)) > 0.9) up.set(0, 1, 0);
-        const perp = new THREE.Vector3().crossVectors(axis, up).normalize();
-        const lines = b.order === "double" || b.order === "aromatic" ? 2 : b.order === "triple" ? 3 : 1;
-        const radius = style === "sticks" ? 0.16 : lines === 1 ? 0.11 : 0.075;
-        const spread = 0.17;
-        for (let k = 0; k < lines; k++) {
-          const offset = lines === 1 ? 0 : lines === 2 ? (k - 0.5) * spread * 1.4 : (k - 1) * spread;
-          const shift = perp.clone().multiplyScalar(offset);
-          const a2 = A.clone().add(shift);
-          const b2 = B.clone().add(shift);
-          const mid = a2.clone().add(b2).multiplyScalar(0.5);
-          const r = b.order === "aromatic" && k === 1 ? radius * 0.6 : radius;
-          segments.push({ from: a2, to: mid, el: pa.el, radius: r, bond: bondIndex });
-          segments.push({ from: mid, to: b2, el: pb.el, radius: r, bond: bondIndex });
-        }
-      }
-    }
-    const bondMesh = grow(state.bonds, segments.length, "bonds");
-    const yAxis = new THREE.Vector3(0, 1, 0);
-    const q = new THREE.Quaternion();
-    segments.forEach((s, i) => {
-      const dir = s.to.clone().sub(s.from);
-      const len = dir.length();
-      q.setFromUnitVectors(yAxis, dir.normalize());
-      m4.compose(s.from.clone().add(s.to).multiplyScalar(0.5), q, new THREE.Vector3(s.radius, len, s.radius));
-      bondMesh.setMatrixAt(i, m4);
-      bondMesh.setColorAt(i, color.set(cpk(s.el)));
-    });
-    bondMesh.userData.bondOf = segments.map((sg) => sg.bond);
-    bondMesh.count = segments.length;
-    bondMesh.instanceMatrix.needsUpdate = true;
     if (bondMesh.instanceColor) bondMesh.instanceColor.needsUpdate = true;
     // What was under the pointer may be another atom now (or gone).
     state.resetHover();
     state.requestRender();
-  }, [molecule, style, cpk]);
+  }, [molecule, style, radii, cpk]);
 
-  // ---- selection + issue halos
+  // ---- marks: issues and the selection, a little larger than the balls of the current style
+  const flagged = useRef("");
   useEffect(() => {
     const state = three.current;
     if (!state) return;
-    const m4 = new THREE.Matrix4();
-    const radii: number[] = state.atoms.userData.radii ?? [];
-    const flagged = [...(errorAtoms ?? []), ...[...(warningAtoms ?? [])].filter((i) => !errorAtoms?.has(i))];
-    const halos = flagged.filter((i) => molecule.atoms[i]);
-    if (halos.length > state.halos.instanceMatrix.count) {
-      const next = new THREE.InstancedMesh(state.halos.geometry, state.halos.material, halos.length * 2);
-      state.scene.remove(state.halos);
-      state.scene.add(next);
-      next.frustumCulled = false;
-      state.halos = next;
+    const mark = (list: readonly number[], factor: number, extra: number): Mark[] =>
+      list.filter((i) => molecule.atoms[i]).map((atom) => ({ atom, radius: (radii[atom] ?? 0.3) * factor + extra }));
+    const halos = mark([...new Set([...(errorAtoms ?? []), ...(warningAtoms ?? [])])], 1.9, 0.25);
+    const selection = mark(selectedAtoms, 1.45, 0.12);
+    state.drawn = { ...state.drawn, halos, selection };
+    state.halos = withRoom(state.halos, halos.length);
+    state.selection = withRoom(state.selection, selection.length);
+    const at = restPositions(molecule);
+    placeMarks(state.halos, halos, at);
+    placeMarks(state.selection, selection, at);
+    // New issues pulse to be noticed; those already shown stay as they are.
+    const key = halos.map((h) => h.atom).join(",");
+    if (!key) {
+      state.animating.halos = false;
+    } else if (key !== flagged.current) {
+      state.animating.halos = true;
+      state.animating.pulseUntil = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : performance.now() + PULSE_MS;
     }
-    halos.forEach((i, k) => {
-      const a = molecule.atoms[i]!;
-      const r = (radii[i] ?? 0.3) * 1.9 + 0.25;
-      m4.makeScale(r, r, r).setPosition(a.x, a.y, a.z);
-      state.halos.setMatrixAt(k, m4);
-    });
-    state.halos.count = halos.length;
-    state.halos.instanceMatrix.needsUpdate = true;
-    state.animating.halos = halos.length > 0;
-    const sel = selectedAtoms.filter((i) => molecule.atoms[i]);
-    if (sel.length > state.selection.instanceMatrix.count) {
-      const next = new THREE.InstancedMesh(state.selection.geometry, state.selection.material, sel.length * 2);
-      state.scene.remove(state.selection);
-      state.scene.add(next);
-      next.frustumCulled = false;
-      state.selection = next;
-    }
-    sel.forEach((i, k) => {
-      const a = molecule.atoms[i]!;
-      const r = (radii[i] ?? 0.3) * 1.45 + 0.12;
-      m4.makeScale(r, r, r).setPosition(a.x, a.y, a.z);
-      state.selection.setMatrixAt(k, m4);
-    });
-    state.selection.count = sel.length;
-    state.selection.instanceMatrix.needsUpdate = true;
+    flagged.current = key;
     state.requestRender();
-  }, [molecule, selectedAtoms, errorAtoms, warningAtoms]);
+  }, [molecule, radii, selectedAtoms, errorAtoms, warningAtoms]);
 
-  // ---- vibration animation toggle
+  // ---- vibration: started here, drawn frame by frame in the scene's loop, and put back to rest at its end
   useEffect(() => {
     const state = three.current;
-    if (!state) return;
-    state.animating.vibration = Boolean(vibration);
-    if (!vibration) {
-      // restore rest positions
-      const m4 = new THREE.Matrix4();
-      const radii: number[] = state.atoms.userData.radii ?? [];
-      molecule.atoms.forEach((a, i) => {
-        const r = radii[i] ?? 0.3;
-        m4.makeScale(r, r, r).setPosition(a.x, a.y, a.z);
-        state.atoms.setMatrixAt(i, m4);
-      });
-      state.atoms.instanceMatrix.needsUpdate = true;
+    if (!state || !vibration) return;
+    state.animating.vibration = true;
+    state.animating.swing = swingOf(latest.current.molecule, vibration);
+    return () => {
+      state.animating.vibration = false;
+      const at = restPositions(latest.current.molecule);
+      if (state.drawn.radii.length * 3 !== at.length) return; // another structure: its own upload places it
+      placeAtoms(state.atoms, state.drawn.radii, at);
+      placeBonds(state.bonds, state.drawn.lines, at);
+      placeMarks(state.halos, state.drawn.halos, at);
+      placeMarks(state.selection, state.drawn.selection, at);
       state.requestRender();
-    }
-  }, [vibration, molecule]);
+    };
+  }, [vibration]);
 
   // ---- isosurfaces (transparent ones are drawn after the atoms, without writing depth)
   useEffect(() => {
@@ -736,45 +701,37 @@ export function Viewer3D({
     };
   }, [surfaces]);
 
+  /** Bring the whole structure into view, seen from `from` (a unit vector) or from where the camera is. */
+  const fit = useCallback((mol: Molecule, from?: THREE.Vector3) => {
+    const state = three.current;
+    if (!state || mol.atoms.length === 0) return;
+    const { camera, controls } = state;
+    const sphere = new THREE.Box3().setFromArray(restPositions(mol)).getBoundingSphere(new THREE.Sphere());
+    const dist = (Math.max(sphere.radius, 1.5) + 1.2) / Math.sin((camera.fov * Math.PI) / 360);
+    const direction = from ?? camera.position.clone().sub(controls.target).normalize();
+    controls.target.copy(sphere.center);
+    camera.position.copy(sphere.center).addScaledVector(direction, dist);
+    camera.near = Math.max(0.05, dist / 200);
+    camera.far = dist * 20;
+    camera.updateProjectionMatrix();
+    state.requestRender();
+  }, []);
+
   // ---- camera fit when a new molecule (or atom count change from empty) arrives
   const fitSignature = fitKey ?? `${molecule.id}:${molecule.atoms.length > 0}`;
   useEffect(() => {
-    const state = three.current;
-    if (!state || molecule.atoms.length === 0) return;
-    const box = new THREE.Box3();
-    for (const a of molecule.atoms) box.expandByPoint(new THREE.Vector3(a.x, a.y, a.z));
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const radius = Math.max(sphere.radius, 1.5) + 1.2;
-    const dist = radius / Math.sin((state.camera.fov * Math.PI) / 360);
-    const dir = state.camera.position.clone().sub(state.controls.target).normalize();
-    state.controls.target.copy(sphere.center);
-    state.camera.position.copy(sphere.center.clone().add(dir.multiplyScalar(dist)));
-    state.camera.near = Math.max(0.05, dist / 200);
-    state.camera.far = dist * 20;
-    state.camera.updateProjectionMatrix();
-    state.requestRender();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitSignature]);
+    fit(latest.current.molecule);
+  }, [fit, fitSignature]);
 
   useEffect(() => {
-    const handler = () => {
-      const state = three.current;
-      if (!state || molecule.atoms.length === 0) return;
-      const box = new THREE.Box3();
-      for (const a of molecule.atoms) box.expandByPoint(new THREE.Vector3(a.x, a.y, a.z));
-      const sphere = box.getBoundingSphere(new THREE.Sphere());
-      const dist = (Math.max(sphere.radius, 1.5) + 1.2) / Math.sin((state.camera.fov * Math.PI) / 360);
-      state.controls.target.copy(sphere.center);
-      state.camera.position.copy(sphere.center.clone().add(new THREE.Vector3(0, 0, dist)));
-      state.requestRender();
-    };
+    const handler = () => fit(molecule, new THREE.Vector3(0, 0, 1));
     fitRef.current = handler;
     window.addEventListener("mf:fit3d", handler);
     return () => {
       fitRef.current = null;
       window.removeEventListener("mf:fit3d", handler);
     };
-  }, [molecule]);
+  }, [fit, molecule]);
 
   /** The keyboard's way to look round the structure: turn, zoom and fit (viewKeys.ts), as dragging and the wheel do. */
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {

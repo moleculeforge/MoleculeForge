@@ -1167,7 +1167,7 @@
   },
   "repair": {
     "changes": "변경 사항",
-    "check": "검사",
+    "check": "확인 필요",
     "col": {
       "after": "복구 후",
       "atoms": "원자",
@@ -1245,10 +1245,11 @@
   },
   "report": {
     "addedAtoms": "암시적 수소를 명시적으로 변환함",
+    "aromatic": "방향족",
     "changesAngles": "결합각 변화",
     "changesBonds": "결합 길이 변화",
     "changesDihedrals": "이면각 변화",
-    "check": "검사",
+    "check": "확인 필요",
     "colAfter": "복구 후",
     "colAtoms": "원자",
     "colBefore": "복구 전",

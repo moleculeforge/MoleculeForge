@@ -483,7 +483,8 @@ describe("lite: exported files keep their structure (security review F-26)", () 
     const crafted: Molecule = { ...water(), name: injection, meta: { ...water().meta, smiles: "O\n$$$$\nfake" } };
     const sdf = writeFormat("sdf", [crafted]);
     expect(sdf.split("\n").filter((line) => line.startsWith("$$$$"))).toHaveLength(1);
-    expect(sdf.split("\n").filter((line) => line.startsWith(">"))).toEqual([">  <SMILES>"]);
+    expect(sdf.split("\n").filter((line) => line.startsWith(">"))).toEqual([">  <SMILES>", ">  <INCHIKEY>"]);
+    expect(sdf.split(">  <SMILES>\n")[1]!.split("\n")[0]).toBe("O"); // of the structure written, not what came with it
     expect(writeFormat("smiles", [crafted]).trimEnd().split("\n")).toHaveLength(1);
     const xyz = writeFormat("xyz", [crafted]).trimEnd().split("\n");
     expect(xyz).toHaveLength(crafted.atoms.length + 2);
@@ -513,14 +514,20 @@ describe("lite: exported files keep their structure (security review F-26)", () 
         angles: [{ atoms: [0, 1, 2], elements: ["H", "C", "C"], old: 100.0, new: 109.47, delta: 9.47, unit: "°", rule: "r" }],
       },
       geometryCheck: {
-        bondTable: [{ type: "C–C", count: 1, mean: 1.54, reference: { low: 1.39, high: 1.69 }, withinTenPercent: true }],
-        angleTable: [{ class: "sp3", count: 2, mean: 109.47, ideal: 109.5, withinTenPercent: true }],
+        bondTable: [
+          { type: "C–C", count: 1, mean: 1.54, min: 1.539, max: 1.541, reference: { low: 1.39, high: 1.69 }, withinRange: true },
+          { type: "C–N", aromatic: true, count: 2, mean: 1.4, min: 1.31, max: 1.52, reference: { low: 1.27, high: 1.41 }, withinRange: false },
+        ],
+        angleTable: [{ element: "C", class: "sp3", count: 2, mean: 125.25, min: 120.5, max: 130, range: [97.4, 121.6], withinRange: false }],
         minNonBondedDistance: { value: 2.512, atoms: [0, 3] },
       },
     };
     const exported = async (strings: Record<string, unknown>) => ((await call("report.export", { report, format: "markdown", locale: "de", strings })).result as { data: string }).data;
     const german = await exported({ decimal: "," });
-    for (const expected of ["-1,500000 Eh", "0,0123 Å", "1,6000 Å", "1,5400 Å", "-0,0600 Å", "100,00°", "109,47°", "+9,47°", "1,39–1,69 Å", "109,50°", "2,512 Å", "1234 ms"]) {
+    for (const expected of [
+      "-1,500000 Eh", "0,0123 Å", "1,6000 Å", "1,5400 Å", "-0,0600 Å", "100,00°", "109,47°", "+9,47°", "2,512 Å", "1234 ms",
+      "| C–C | 1 | 1,5400 Å | 1,39–1,69 Å | OK |", "| C–N (aromatic) | 2 | 1,4000 Å (1,3100–1,5200) | 1,27–1,41 Å | Check |", "| ∠ C sp3 | 2 | 125,25° (120,50–130,00) | 97–122° | Check |",
+    ]) {
       expect(german).toContain(expected);
     }
     // The footer names the version (2.0.0); nothing above it keeps a point between digits.

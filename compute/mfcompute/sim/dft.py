@@ -93,21 +93,18 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
             mf = mf.newton()
             energy = mf.kernel()
         dip = mf.dip_moment(unit="Debye", verbose=0)
-        mo_e = np.asarray(mf.mo_energy)
-        mo_occ = np.asarray(mf.mo_occ)
-        if mo_e.ndim == 2:  # unrestricted
-            occ_e = np.concatenate([mo_e[s][mo_occ[s] > 0] for s in range(2)])
-            vir_e = np.concatenate([mo_e[s][mo_occ[s] == 0] for s in range(2)])
-        else:
-            occ_e, vir_e = mo_e[mo_occ > 0], mo_e[mo_occ == 0]
-        homo = float(occ_e.max()) * HARTREE_TO_EV
-        lumo = float(vir_e.min()) * HARTREE_TO_EV if vir_e.size else None
+        # One set of orbitals, or one for each spin (alpha, beta) of an open shell.
+        mo_e = np.atleast_2d(np.asarray(mf.mo_energy))
+        mo_occ = np.atleast_2d(np.asarray(mf.mo_occ))
+        orbitals = [_level_set(e, o) for e, o in zip(mo_e, mo_occ, strict=True)]
+        homo = max(s["energiesEv"][s["homo"]] for s in orbitals if s["homo"] is not None)
+        empty = [e for s in orbitals for e, o in zip(s["energiesEv"], s["occupations"], strict=True) if o == 0]
+        lumo = min(empty) if empty else None
         charges = mf.mulliken_pop(verbose=0)[1].tolist()
         result: dict[str, Any] = {
             "energy": float(energy), "converged": bool(mf.converged), "dipole": [float(x) for x in dip],
             "homo": homo, "lumo": lumo, "mulliken": charges,
-            "orbitals": (mo_e if mo_e.ndim == 1 else mo_e[0]).tolist(),
-            "occupations": (mo_occ if mo_occ.ndim == 1 else mo_occ[0]).tolist(),
+            "orbitals": orbitals,
             "nao": mol.nao,
         }
         if payload["polarizability"]:
@@ -133,6 +130,13 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
         out.put(("result", result))
     except Exception as exc:
         out.put(("error", f"{type(exc).__name__}: {exc}"))
+
+
+def _level_set(energies: Any, occupations: Any) -> dict[str, Any]:
+    """One spin's orbitals (both spins' of a closed shell): energies in eV, occupations and the HOMO's index."""
+    occupied = [i for i, o in enumerate(occupations) if o > 0]
+    return {"energiesEv": [float(e) * HARTREE_TO_EV for e in energies], "occupations": [float(o) for o in occupations],
+            "homo": max(occupied) if occupied else None}
 
 
 def _report(out: Any, percent: float, code: ProgressCode, **params: Param) -> None:

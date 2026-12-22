@@ -84,9 +84,10 @@ def tool_repair_geometry(args: dict[str, Any], ctx: ToolContext) -> dict[str, An
         "largestBondChanges": changes["bonds"][:5],
         "largestAngleChanges": changes["angles"][:5],
         "counts": {k: changes[f"{k}Total"] for k in ("bonds", "angles", "dihedrals")},
-        "bondTable": [{k: row[k] for k in ("type", "count", "mean", "unit", "withinTenPercent")} | {"reference": row["reference"]}
+        "bondTable": [{k: row[k] for k in ("type", "aromatic", "count", "mean", "unit", "withinRange", "reference")}
                       for row in report["geometryCheck"]["bondTable"]],
-        "angleTable": [{k: row[k] for k in ("class", "count", "mean", "unit", "ideal")} for row in report["geometryCheck"]["angleTable"]],
+        "angleTable": [{k: row[k] for k in ("element", "class", "count", "mean", "unit", "ideal", "range", "withinRange")}
+                       for row in report["geometryCheck"]["angleTable"]],
         "minNonBondedDistance": report["geometryCheck"]["minNonBondedDistance"],
     }
 

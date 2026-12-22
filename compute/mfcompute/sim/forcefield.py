@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from rdkit import Chem
 from rdkit.Chem import AllChem
 from rdkit.ForceField import rdForceField
 
+from ..chem import shapes
 from ..jobs import JobContext
 from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, RpcError
+from . import mmff_bonds
 
 LARGE_SYSTEM = 300  # atoms; above this the static non-bonded list is truncated at 9 Å
 
@@ -45,41 +47,58 @@ class MinimizationResult:
         }
 
 
+def covers(mol: Chem.Mol, method: str) -> bool:
+    """Whether a force field describes every atom. RDKit answers for the elements and their bonds only: its MMFF94 takes the
+    sulfur of SF₄ for a sulfate's, that of SO₃ for a sulfoxide's and the carbon of a methyl anion for an alkene's, and its UFF gives a bent iodine (PhICl₂) an
+    energy of 10⁹ kcal/mol."""
+    if method == "UFF":
+        return bool(AllChem.UFFHasAllMoleculeParams(mol)) and all(shapes.uff_fits(a) for a in mol.GetAtoms())
+    odd = (shapes.lone_pair_shape, shapes.open_carbon, shapes.trigonal)
+    return bool(AllChem.MMFFHasAllMoleculeParams(mol)) and not any(is_odd(a) for a in mol.GetAtoms() for is_odd in odd)
+
+
 def choose_force_field(mol: Chem.Mol, preference: str = "auto") -> str:
-    """Pick MMFF94 when every atom is MMFF-typable, otherwise UFF (all elements up to Lr)."""
+    """Pick MMFF94 when it has every atom, otherwise UFF."""
     if preference in ("MMFF94", "MMFF94s"):
-        if AllChem.MMFFHasAllMoleculeParams(mol):
+        if covers(mol, preference):
             return preference
         preference = "auto"
     if preference == "UFF":
-        if AllChem.UFFHasAllMoleculeParams(mol):
+        if covers(mol, "UFF"):
             return "UFF"
         raise RpcError(CHEMISTRY_ERROR, "UFF has no parameters for at least one atom in this structure", {"code": "NO_FF_PARAMS"})
-    if AllChem.MMFFHasAllMoleculeParams(mol):
-        return "MMFF94"
-    if AllChem.UFFHasAllMoleculeParams(mol):
-        return "UFF"
-    raise RpcError(
-        CHEMISTRY_ERROR,
-        "No classical force field covers every element in this structure (UFF stops at Lr, Z=103)",
-        {"code": "NO_FF_PARAMS"},
-    )
+    for method in ("MMFF94", "UFF"):
+        if covers(mol, method):
+            return method
+    raise RpcError(CHEMISTRY_ERROR, "No classical force field describes every atom in this structure", {"code": "NO_FF_PARAMS"})
 
 
-def build_force_field(mol: Chem.Mol, method: str, conf_id: int = -1) -> rdForceField.ForceField:
+def build_force_field(mol: Chem.Mol, method: str) -> rdForceField.ForceField:
+    if not covers(mol, method):
+        raise RpcError(CHEMISTRY_ERROR, f"{method} does not describe every atom in this structure", {"code": "NO_FF_PARAMS"})
     thresh = 9.0 if mol.GetNumAtoms() > LARGE_SYSTEM else 100.0
     if method in ("MMFF94", "MMFF94s"):
         props = AllChem.MMFFGetMoleculeProperties(mol, mmffVariant=method)
-        if props is None:
-            raise RpcError(CHEMISTRY_ERROR, "MMFF typing failed", {"code": "NO_FF_PARAMS"})
-        ff = AllChem.MMFFGetMoleculeForceField(mol, props, nonBondedThresh=thresh, confId=conf_id, ignoreInterfragInteractions=False)
+        if mmff_bonds.missing(mol, props):
+            from . import openmm_mmff
+
+            return cast(rdForceField.ForceField, openmm_mmff.Field(mol, method))  # the calls made of it here
+        ff = AllChem.MMFFGetMoleculeForceField(mol, props, nonBondedThresh=thresh, ignoreInterfragInteractions=False)
     else:
-        ff = AllChem.UFFGetMoleculeForceField(mol, vdwThresh=4.0 if thresh < 100 else 10.0, confId=conf_id, ignoreInterfragInteractions=False)
+        ff = AllChem.UFFGetMoleculeForceField(mol, vdwThresh=4.0 if thresh < 100 else 10.0, ignoreInterfragInteractions=False)
     if ff is None:
         raise RpcError(CHEMISTRY_ERROR, f"Could not set up {method}", {"code": "NO_FF_PARAMS"})
     ff.Initialize()
     result: rdForceField.ForceField = ff
     return result
+
+
+def settle(ff: rdForceField.ForceField, max_steps: int, force_tol: float = 1e-4, energy_tol: float = 1e-6) -> int:
+    """``ff.Minimize``, 0 when it converged. RDKit raises an error where every force is zero at the start, as in Cl₂ at its
+    rest length: that structure is at its minimum already."""
+    if max(map(abs, ff.CalcGrad()), default=0.0) < 1e-9:
+        return 0
+    return int(ff.Minimize(maxIts=max_steps, forceTol=force_tol, energyTol=energy_tol))
 
 
 def gradient_rms(ff: rdForceField.ForceField) -> float:
@@ -116,7 +135,7 @@ def minimize(
     while done < max_steps:
         ctx.check()
         steps = min(chunk, max_steps - done)
-        status = ff.Minimize(maxIts=steps, forceTol=force_tol, energyTol=energy_tol)
+        status = settle(ff, steps, force_tol, energy_tol)
         done += steps
         converged = status == 0
         fraction = min(1.0, done / max_steps) if not converged else 1.0

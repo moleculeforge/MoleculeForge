@@ -232,7 +232,7 @@ export default defineConfig(({ mode, command }) => {
     },
     test: {
       // Test files live in ../tests/unit/ui (repository layout); resolve their bare imports from here.
-      alias: { zod: here("./node_modules/zod") },
+      alias: { three: here("./node_modules/three"), zod: here("./node_modules/zod") },
       // Transform (rather than externalise) the ICU stack so Node's CommonJS interop matches the app bundle.
       server: { deps: { inline: ["i18next-icu", "intl-messageformat"] } },
       environment: "jsdom",

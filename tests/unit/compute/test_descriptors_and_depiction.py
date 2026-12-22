@@ -190,14 +190,19 @@ def test_report_writes_numbers_with_the_readers_decimal_mark() -> None:
             "angles": [{"atoms": [0, 1, 2], "elements": ["H", "C", "C"], "old": 100.0, "new": 109.47, "delta": 9.47, "unit": "°", "rule": "r"}],
         },
         "geometryCheck": {
-            "bondTable": [{"type": "C–C", "count": 1, "mean": 1.54, "reference": {"low": 1.39, "high": 1.69}, "withinTenPercent": True}],
-            "angleTable": [{"class": "sp3", "count": 2, "mean": 109.47, "ideal": 109.5, "withinTenPercent": True}],
+            "bondTable": [
+                {"type": "C–C", "count": 1, "mean": 1.54, "min": 1.539, "max": 1.541, "reference": {"low": 1.39, "high": 1.69}, "withinRange": True},
+                {"type": "C–N", "aromatic": True, "count": 2, "mean": 1.4, "min": 1.31, "max": 1.52, "reference": {"low": 1.27, "high": 1.41}, "withinRange": False},
+            ],
+            "angleTable": [{"element": "C", "class": "sp3", "count": 2, "mean": 125.25, "min": 120.5, "max": 130, "range": [97.4, 121.6], "withinRange": False}],
             "minNonBondedDistance": {"value": 2.512, "atoms": [0, 3]},
         },
     }
     md = report.export(data, "markdown", "de", {"decimal": ","})["data"]
-    for text in ("-1,500000 Eh", "0,0123 Å", "1,6000 Å", "1,5400 Å", "-0,0600 Å", "100,00°", "109,47°", "+9,47°",
-                 "1,39–1,69 Å", "109,50°", "2,512 Å", "1234 ms"):
+    for text in ("-1,500000 Eh", "0,0123 Å", "1,6000 Å", "1,5400 Å", "-0,0600 Å", "100,00°", "109,47°", "+9,47°", "2,512 Å", "1234 ms",
+                 # what is as expected by its mean alone, what is not with the smallest and the largest of its kind
+                 "| C–C | 1 | 1,5400 Å | 1,39–1,69 Å | OK |", "| C–N (aromatic) | 2 | 1,4000 Å (1,3100–1,5200) | 1,27–1,41 Å | Check |",
+                 "| ∠ C sp3 | 2 | 125,25° (120,50–130,00) | 97–122° | Check |"):
         assert text in md, text
     body = md.split("Computed offline")[0]  # the footer names the version, 2.0.0
     assert not re.search(r"\d\.\d", body), re.findall(r".{12}\d\.\d.{12}", body)

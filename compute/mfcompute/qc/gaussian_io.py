@@ -787,8 +787,9 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
             sets.append(entry)
         if len(sets) == 2:
             out["orbitals"] = {"unrestricted": True, "alpha": sets[0], "beta": sets[1]}
-        elif sets:
-            sets[0]["occupations"] = [2.0 * o for o in sets[0]["occupations"]]
+        elif sets:  # an open shell in one set of orbitals (ROHF) has its unpaired electrons in the highest ones
+            paired = (-1 if sets[0]["homo"] is None else sets[0]["homo"]) - (out["multiplicity"] - 1)
+            sets[0]["occupations"] = [o * (2.0 if i <= paired else 1.0) for i, o in enumerate(sets[0]["occupations"])]
             out["orbitals"] = {"unrestricted": False, **sets[0]}
     if hasattr(data, "vibfreqs"):
         n = len(data.vibfreqs)

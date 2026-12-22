@@ -31,6 +31,8 @@ class XtbResult:
     gap_ev: float | None = None
     homo_ev: float | None = None
     lumo_ev: float | None = None
+    # The highest occupied level's index in ``orbital_energies_ev`` (None: no orbitals, as with GFN-FF).
+    homo: int | None = None
     dipole_debye: float | None = None
     dipole_vector_debye: list[float] | None = None
     charges: list[float] = field(default_factory=list)
@@ -132,7 +134,7 @@ def run(
             tail = "".join(output.splitlines(True)[-25:])
             raise RpcError(ENGINE_UNAVAILABLE, "xtb calculation failed",
                            {"code": "ENGINE_FAILED", "engine": "xtb", "exitCode": code, "log": tail, "program": "GFN2-xTB"})
-        result = _parse(work, output, gfn)
+        result = _parse(work, output, gfn, _unpaired(mol))
         result.cycles = cycles
         result.converged = "FAILED TO CONVERGE" not in output.upper() and "NOT CONVERGED" not in output.upper()
         return result
@@ -157,7 +159,7 @@ def load_xtb_json(path: Path) -> dict[str, Any]:
     return data
 
 
-def _parse(work: Path, output: str, gfn: str) -> XtbResult:
+def _parse(work: Path, output: str, gfn: str, unpaired: int = 0) -> XtbResult:
     data = load_xtb_json(work / "xtbout.json")
     method = "GFN-FF" if gfn == "ff" else f"GFN{gfn}-xTB"
     result = XtbResult(method=method, version=str(data.get("xtb version", "")))
@@ -174,11 +176,15 @@ def _parse(work: Path, output: str, gfn: str) -> XtbResult:
     occ = [float(o) for o in data.get("fractional occupation", [])]
     result.orbital_energies_ev = energies
     result.occupations = occ
-    if energies and occ and len(energies) == len(occ):
-        occupied = [e for e, o in zip(energies, occ, strict=True) if o > 1e-3]
-        virtual = [e for e, o in zip(energies, occ, strict=True) if o <= 1e-3]
-        result.homo_ev = max(occupied) if occupied else None
-        result.lumo_ev = min(virtual) if virtual else None
+    if energies and len(energies) == len(occ):
+        # xtb spreads the electrons over near levels (an electron temperature of 300 K), so a level holding a
+        # thousandth of one is not the HOMO: that is the last level the electrons fill one after another, the
+        # unpaired ones each a level of its own. xtb's own gap is counted the same way.
+        filled = (round(sum(occ)) + unpaired) // 2
+        if 0 < filled <= len(energies):
+            result.homo, result.homo_ev = filled - 1, energies[filled - 1]
+        if filled < len(energies):
+            result.lumo_ev = energies[filled]
     match = re.search(r"Mol\.\s+α\(0\)\s+/au\s+:\s+([-\d.Ee+]+)", output)
     if match:
         result.polarizability_au = float(match.group(1))

@@ -1167,7 +1167,7 @@
   },
   "repair": {
     "changes": "Perubahan",
-    "check": "Pemeriksaan",
+    "check": "Perlu diperiksa",
     "col": {
       "after": "Sesudah",
       "atoms": "Atom",
@@ -1245,10 +1245,11 @@
   },
   "report": {
     "addedAtoms": "Hidrogen implisit dijadikan eksplisit",
+    "aromatic": "aromatik",
     "changesAngles": "Perubahan sudut ikatan",
     "changesBonds": "Perubahan panjang ikatan",
     "changesDihedrals": "Perubahan sudut dihedral",
-    "check": "Pemeriksaan",
+    "check": "Perlu diperiksa",
     "colAfter": "Sesudah",
     "colAtoms": "Atom",
     "colBefore": "Sebelum",

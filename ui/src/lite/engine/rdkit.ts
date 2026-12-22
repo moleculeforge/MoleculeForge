@@ -355,6 +355,8 @@ export interface Perception {
   atoms: AtomPerception[];
   /** Kekulé bond orders (1, 2, 3) in RDKit's bond order. */
   kekule: number[];
+  /** The bonds RDKit makes coordinate ones, from their first atom to their second. */
+  dative: Set<number>;
   aromaticBonds: Set<number>;
   rings: number[][];
   cip: Map<number, string>;
@@ -389,15 +391,36 @@ export function substructMatches(mol: RDMol, smarts: string): number[][] {
   }
 }
 
+/** A coordinate bond in RDKit's JSON. */
+const DATIVE = 17;
+
+type JsonAtom = Pick<AtomPerception, "z" | "charge" | "isotope" | "hs" | "radicals" | "chirality">;
+
+/** What RDKit's JSON says of a molecule, sanitised or not: its atoms, and the order of each bond. */
+export function readJson(mol: RDMol): { atoms: JsonAtom[]; orders: number[]; ext: Record<string, unknown> } {
+  const json = JSON.parse(mol.get_json()) as RdJson;
+  const record = json.molecules[0]!;
+  const bondDefault = Number(json.defaults?.bond?.["bo"] ?? 1);
+  return {
+    atoms: record.atoms.map((raw) => {
+      const a = { ...json.defaults?.atom, ...raw } as Record<string, unknown>;
+      const stereo = String(a["stereo"] ?? "");
+      return {
+        z: Number(a["z"] ?? 6), charge: Number(a["chg"] ?? 0), isotope: Number(a["isotope"] ?? 0), hs: Number(a["impHs"] ?? 0),
+        radicals: Number(a["nRad"] ?? 0), chirality: stereo === "cw" || stereo === "ccw" ? stereo : "",
+      };
+    }),
+    orders: record.bonds.map((b) => Number(b.bo ?? bondDefault)),
+    ext: (record.extensions ?? []).find((e) => e["name"] === "rdkitRepresentation") ?? {},
+  };
+}
+
 const HYBRID = ["s", "sp", "sp2", "sp3", "sp3d", "sp3d2"];
 
 export function perceive(mol: RDMol): Perception {
-  const json = JSON.parse(mol.get_json()) as RdJson;
-  const record = json.molecules[0]!;
-  const atomDefaults = json.defaults?.atom ?? {};
-  const ext = (record.extensions ?? []).find((e) => e["name"] === "rdkitRepresentation") ?? {};
+  const { atoms: raw, orders, ext } = readJson(mol);
   const aromaticAtoms = new Set((ext["aromaticAtoms"] as number[] | undefined) ?? []);
-  const n = record.atoms.length;
+  const n = raw.length;
   const valence = new Array<number>(n).fill(0);
   const hyb = new Array<string>(n).fill("");
   const totalH = new Array<number>(n).fill(0);
@@ -407,27 +430,13 @@ export function perceive(mol: RDMol): Perception {
   for (let k = 1; k <= 8; k++) for (const i of matchAtoms(mol, `[*;H${k}]`)) totalH[i] = k;
   const rings = (ext["atomRings"] as number[][] | undefined) ?? [];
   for (const r of rings) for (const i of r) ring[i] = ring[i] ? Math.min(ring[i]!, r.length) : r.length;
-  const atoms = record.atoms.map((raw, i): AtomPerception => {
-    const a = { ...atomDefaults, ...raw } as Record<string, unknown>;
-    const stereo = String(a["stereo"] ?? "");
-    return {
-      z: Number(a["z"] ?? 6),
-      charge: Number(a["chg"] ?? 0),
-      isotope: Number(a["isotope"] ?? 0),
-      hs: Number(a["impHs"] ?? 0),
-      radicals: Number(a["nRad"] ?? 0),
-      aromatic: aromaticAtoms.has(i),
-      hybridization: hyb[i]!,
-      totalValence: valence[i]!,
-      totalHs: totalH[i]!,
-      smallestRing: ring[i]!,
-      chirality: stereo === "cw" || stereo === "ccw" ? stereo : "",
-    };
-  });
-  const bondDefault = Number(json.defaults?.bond?.["bo"] ?? 1);
+  const atoms = raw.map((a, i): AtomPerception => ({
+    ...a, aromatic: aromaticAtoms.has(i), hybridization: hyb[i]!, totalValence: valence[i]!, totalHs: totalH[i]!, smallestRing: ring[i]!,
+  }));
   return {
     atoms,
-    kekule: record.bonds.map((b) => Number(b.bo ?? bondDefault)),
+    kekule: orders.map((order) => (order === 2 || order === 3 ? order : 1)),
+    dative: new Set(orders.flatMap((order, i) => (order === DATIVE ? [i] : []))),
     aromaticBonds: new Set((ext["aromaticBonds"] as number[] | undefined) ?? []),
     rings,
     cip: new Map(((ext["cipCodes"] as [number, string][] | undefined) ?? []).map(([i, c]) => [i, c])),

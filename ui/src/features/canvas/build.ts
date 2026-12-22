@@ -213,7 +213,7 @@ export function setGeometry(kind: GeometryKind, atoms: number[], value: number):
   if (next === doc) return;
   // The drawing's topology is unchanged, so the 2D sketch stays as it is.
   const title = kind === "distance" ? t("history.setDistance") : kind === "angle" ? t("history.setAngle") : t("history.setDihedral");
-  commit(title, next, { atoms, bonds: [] }, false, { relax: false });
+  commit(title, next, { atoms: [], bonds: [] }, false, { relax: false });
 }
 
 /** Set atom `i`'s formal charge, adding or removing its hydrogens to match (with automatic hydrogens). */
@@ -224,10 +224,10 @@ export function setCharge(i: number, charge: number): void {
 }
 
 /** Commit atoms moved by a drag (`next`, previewed from `start`) as one undoable step, unrelaxed. */
-export function commitMove(start: Doc, next: Doc, atoms: number[]): void {
+export function commitMove(start: Doc, next: Doc): void {
   if (next === start) return;
   useEditor.getState().preview(start);
-  commit(t("history.moveAtoms"), next, { atoms, bonds: [] }, false, { relax: false });
+  commit(t("history.moveAtoms"), next, { atoms: [], bonds: [] }, false, { relax: false });
 }
 
 /** Delete the selected atoms (or else the selected bonds); with automatic hydrogens their

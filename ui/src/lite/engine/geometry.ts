@@ -5,18 +5,23 @@
  * listed in the report as skipped.
  */
 import type { Molecule } from "@/ipc/schema";
-import { annotate, embedFromRDKit, moleculeFromExplicit, toRDKitStereo, toRDKitStrict, withExplicitHydrogens, EMBED_SEED, type ExplicitH } from "./convert";
+import { annotate, embedFromRDKit, heldFlat, moleculeFromExplicit, shownBy, toRDKitStereo, toRDKitStrict, withExplicitHydrogens, EMBED_SEED, type ExplicitH } from "./convert";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import type { JobContext } from "./jobs";
 import { breakSymmetry, build, descend, ForceField, GRADIENT_TOLERANCES, mmffCovers, positions, setPositions, type Variant, type Vec3 } from "./ocl";
 import { isThreeD, perceive, pyRound, withMol, type Perception, type RDMol } from "./rdkit";
-import { bondReference, CUMULATED_CO, VSEPR_ANGLES, vseprClass } from "./reference";
+import { isMetal } from "./elements";
+import { ANGLE_MARGIN, angleReference, BOND_MARGIN, twoDoubles, typeOfBond, vseprClass, type BondRef, type Neighbour } from "./reference";
+import { metalBond, METALS, misshapen, toGraph } from "./shapes";
+import { VSEPR_ANGLES } from "./tables.generated";
 import { closePairs, detect, geometryIssues, validate } from "./validate";
 import { say } from "./progress";
+import { cross, dot, laidOn, norm, sub, superpose } from "./vectors";
 
 const OPTIMAL_RMSD = 0.005;
 const OPTIMAL_DE = 0.05;
 const MAX_LISTED_CHANGES = 2000;
+const OVERLAPS = new Set<string>(["ATOMS_OVERLAP", "CLASH"]);
 const HYBRID_STERIC: Record<string, number> = { sp: 2, sp2: 3, sp3: 4, sp3d: 5, sp3d2: 6 };
 
 /**
@@ -66,15 +71,11 @@ function methodEntry(stage: string, by: { name?: string; method?: string }, deta
 // ---------------------------------------------------------------------------
 
 const deg = (rad: number) => (rad * 180) / Math.PI;
-const sub = (p: Vec3, q: Vec3): Vec3 => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
-const dot = (p: Vec3, q: Vec3) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
-const cross = (p: Vec3, q: Vec3): Vec3 => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
-const len = (p: Vec3) => Math.hypot(p[0], p[1], p[2]);
 
 function angle(a: Vec3, b: Vec3, c: Vec3): number {
   const u = sub(a, b);
   const v = sub(c, b);
-  const cos = dot(u, v) / (len(u) * len(v) + 1e-12);
+  const cos = dot(u, v) / (norm(u) * norm(v) + 1e-12);
   return deg(Math.acos(Math.max(-1, Math.min(1, cos))));
 }
 
@@ -82,7 +83,7 @@ function dihedral(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3): number {
   const b0 = sub(p0, p1);
   const b1 = sub(p2, p1);
   const b2 = sub(p3, p2);
-  const n = len(b1) + 1e-12;
+  const n = norm(b1) + 1e-12;
   const b1n: Vec3 = [b1[0] / n, b1[1] / n, b1[2] / n];
   const v = sub(b0, b1n.map((x) => x * dot(b0, b1n)) as Vec3);
   const w = sub(b2, b1n.map((x) => x * dot(b2, b1n)) as Vec3);
@@ -112,7 +113,7 @@ export function measure(m: Molecule, orders?: string[]): Measurements {
     neighbours[b.b]!.push(b.a);
   }
   const bonds: Measured[] = m.bonds.map((b, i) => ({
-    atoms: [b.a, b.b], elements: [symbols[b.a]!, symbols[b.b]!], order: orders?.[i] ?? b.order, value: len(sub(pos[b.a]!, pos[b.b]!)),
+    atoms: [b.a, b.b], elements: [symbols[b.a]!, symbols[b.b]!], order: orders?.[i] ?? b.order, value: norm(sub(pos[b.a]!, pos[b.b]!)),
   }));
   const angles: Measured[] = [];
   m.atoms.forEach((_, j) => {
@@ -152,7 +153,7 @@ export interface HybridRow {
   smallestRing: number | null;
 }
 
-/** Hybridisation (RDKit's), steric number, lone pairs and VSEPR class for every heavy atom. */
+/** Hybridisation (RDKit's), steric number, lone pairs and VSEPR class for every heavy atom (no class for a metal or a terminal atom). */
 export function perceiveHybridization(m: Molecule, perception: Perception): HybridRow[] {
   const degree = new Array<number>(m.atoms.length).fill(0);
   for (const b of m.bonds) {
@@ -166,7 +167,7 @@ export function perceiveHybridization(m: Molecule, perception: Perception): Hybr
     const sigma = degree[i]!;
     const steric = HYBRID_STERIC[p.hybridization] ?? null;
     const lonePairs = steric !== null ? Math.max(0, steric - sigma) : 0;
-    const vclass = sigma >= 2 ? vseprClass(sigma, lonePairs) : null;
+    const vclass = sigma >= 2 && !isMetal(atom.el) ? vseprClass(sigma, lonePairs) : null;
     const ideal = vclass ? VSEPR_ANGLES[vclass] : undefined;
     rows.push({
       atom: i, element: atom.el, hybridization: p.hybridization || "unspecified", stericNumber: steric, sigmaBonds: sigma,
@@ -176,73 +177,20 @@ export function perceiveHybridization(m: Molecule, perception: Perception): Hybr
   return rows;
 }
 
-/** Kabsch RMSD (proper rotations) via Horn's quaternion method. */
+/** The root-mean-square distance between two sets of points laid on each other as well as a rotation can. */
 export function kabschRmsd(a: Vec3[], b: Vec3[]): number {
   const n = Math.min(a.length, b.length);
-  if (!n) return 0;
-  const centre = (pts: Vec3[]): Vec3 => {
-    const c: Vec3 = [0, 0, 0];
-    for (const p of pts) for (let k = 0; k < 3; k++) c[k]! += p[k]! / pts.length;
-    return c;
-  };
-  const ca = centre(a.slice(0, n));
-  const cb = centre(b.slice(0, n));
-  const pa = a.slice(0, n).map((p) => sub(p, ca));
-  const pb = b.slice(0, n).map((p) => sub(p, cb));
-  const S = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-  let ga = 0;
-  let gb = 0;
-  for (let i = 0; i < n; i++) {
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) S[r * 3 + c]! += pa[i]![r]! * pb[i]![c]!;
-    ga += dot(pa[i]!, pa[i]!);
-    gb += dot(pb[i]!, pb[i]!);
-  }
-  const [xx, xy, xz, yx, yy, yz, zx, zy, zz] = S as [number, number, number, number, number, number, number, number, number];
-  const N = [
-    [xx + yy + zz, yz - zy, zx - xz, xy - yx],
-    [yz - zy, xx - yy - zz, xy + yx, zx + xz],
-    [zx - xz, xy + yx, -xx + yy - zz, yz + zy],
-    [xy - yx, zx + xz, yz + zy, -xx - yy + zz],
-  ];
-  const lambda = Math.max(...jacobiEigenvalues(N));
-  return Math.sqrt(Math.max(0, (ga + gb - 2 * lambda) / n));
+  return n ? Math.sqrt(superpose(a.slice(0, n), b.slice(0, n)).left / n) : 0;
 }
 
-function jacobiEigenvalues(input: number[][]): number[] {
-  const a = input.map((row) => [...row]);
-  const size = a.length;
-  for (let sweep = 0; sweep < 100; sweep++) {
-    let off = 0;
-    for (let p = 0; p < size; p++) for (let q = p + 1; q < size; q++) off += a[p]![q]! ** 2;
-    if (off < 1e-22) break;
-    for (let p = 0; p < size; p++)
-      for (let q = p + 1; q < size; q++) {
-        if (Math.abs(a[p]![q]!) < 1e-30) continue;
-        const theta = (a[q]![q]! - a[p]![p]!) / (2 * a[p]![q]!);
-        const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
-        const c = 1 / Math.sqrt(t * t + 1);
-        const s = t * c;
-        for (let k = 0; k < size; k++) {
-          const akp = a[k]![p]!;
-          const akq = a[k]![q]!;
-          a[k]![p] = c * akp - s * akq;
-          a[k]![q] = s * akp + c * akq;
-        }
-        for (let k = 0; k < size; k++) {
-          const apk = a[p]![k]!;
-          const aqk = a[q]![k]!;
-          a[p]![k] = c * apk - s * aqk;
-          a[q]![k] = s * apk + c * aqk;
-        }
-      }
-  }
-  return a.map((row, i) => row[i]!);
-}
+/** Whether a structure's coordinates are a flat drawing's, or give some atom nothing like its shape. */
+const unshaped = (m: Molecule, explicit: ExplicitH, perception: Perception): boolean =>
+  heldFlat(m, explicit, perception) || misshapen(toGraph(explicit.atoms, explicit.bonds, perception.rings), m.atoms.map((a) => [a.x, a.y, a.z]));
 
 function usableGeometry(m: Molecule): boolean {
   if (!isThreeD(m)) return false;
   const issues = geometryIssues(m);
-  if (issues.some((i) => i.code === "ATOMS_OVERLAP" || i.code === "CLASH")) return false;
+  if (issues.some((i) => OVERLAPS.has(i.code))) return false;
   return !issues.some((i) => i.code === "BOND_TOO_LONG" || i.code === "BOND_TOO_SHORT");
 }
 
@@ -308,64 +256,62 @@ export function perceivedOrders(m: Molecule, perception: Perception): string[] {
 const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
 const r3 = (x: number) => pyRound(x, 3);
 
+/** An angle that bends easily: at an oxygen bound to a heavier atom or boron, or at the nitrogen of X=C=N–R. */
+function isSoft(perception: Perception, around: Neighbour[][], i: number): boolean {
+  const z = perception.atoms[i]!.z;
+  if (z === 8) return around[i]!.some((n) => perception.atoms[n.atom]!.z > 10 || perception.atoms[n.atom]!.z === 5);
+  return z === 7 && around[i]!.some((n) => twoDoubles(around[n.atom]!));
+}
+
+const byKey = <T>(groups: Map<string, T>) => [...groups.entries()].sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0)).map(([, g]) => g);
+/** How many, their mean, the smallest and the largest. */
+const spread = (v: number[], round: (x: number) => number) => ({ count: v.length, mean: round(mean(v)), min: round(Math.min(...v)), max: round(Math.max(...v)) });
+
+/** The bonds by type and the angles by atom, against their expected ranges, and the closest contact. */
 export function geometryTables(m: Molecule, perception: Perception) {
   const orders = perceivedOrders(m, perception);
   const data = measure(m, orders);
-  const doubleOnly = m.atoms.map((_, i) => {
-    const incident = m.bonds.map((b, k) => [b, k] as const).filter(([b]) => b.a === i || b.b === i);
-    return incident.length === 2 && incident.every(([, k]) => orders[k] === "double");
+  const around: Neighbour[][] = m.atoms.map(() => []);
+  m.bonds.forEach((b, k) => {
+    around[b.a]!.push({ atom: b.b, order: orders[k]! });
+    around[b.b]!.push({ atom: b.a, order: orders[k]! });
   });
-  const cumulated = new Set(m.atoms.map((a, i) => (a.el === "C" && doubleOnly[i] ? i : -1)).filter((i) => i >= 0));
-  const groups = new Map<string, { type: string; values: number[]; reference: ReturnType<typeof bondReference> }>();
+  const graph = toGraph(perception.atoms, m.bonds.map((b, k) => ({ a: b.a, b: b.b, order: perception.kekule[k] ?? 1 })), perception.rings);
+  const bonds = new Map<string, { type: string; aromatic: boolean; refs: BondRef[]; values: number[] }>();
   for (const bond of data.bonds) {
-    const [elA, elB] = bond.elements as [string, string];
-    const isCum = cumulated.has(bond.atoms[0]!) || cumulated.has(bond.atoms[1]!);
-    const ref = bondReference(elA, elB, bond.order!, isCum);
-    const [a, b] = elA < elB ? [elA, elB] : [elB, elA];
-    const label = `${a}–${b} (${bond.order}${isCum && ref === CUMULATED_CO ? ", cumulated" : ""})`;
-    const g = groups.get(label) ?? { type: label, values: [], reference: ref };
-    g.values.push(bond.value);
-    groups.set(label, g);
-  }
-  const bondTable = [...groups.values()].map((g) => {
-    const v = g.values;
-    const ref = g.reference;
-    return {
-      type: g.type, count: v.length, mean: r4(mean(v)), min: r4(Math.min(...v)), max: r4(Math.max(...v)), unit: "Å",
-      reference: { typical: ref.typical, low: ref.low, high: ref.high, source: ref.source },
-      withinTenPercent: v.every((x) => Math.abs(x - ref.typical) <= 0.1 * ref.typical),
-      withinRange: v.every((x) => x >= ref.low - 0.02 && x <= ref.high + 0.02),
-    };
-  });
-  bondTable.sort((p, q) => (p.type < q.type ? -1 : p.type > q.type ? 1 : 0));
-  const perceived = new Map(perceiveHybridization(m, perception).map((p) => [p.atom, p]));
-  const angleGroups = new Map<string, number[]>();
-  const strained: number[] = [];
-  for (const ang of data.angles) {
-    const info = perceived.get(ang.atoms[1]!);
-    if (!info || info.vsepr === null) continue;
-    if (info.smallestRing && info.smallestRing <= 4) {
-      strained.push(ang.value);
-      continue;
+    const [a, b] = bond.atoms as [number, number];
+    const kind = typeOfBond(m.atoms, around, [a, b], bond.order!);
+    const metal = [a, b].find((i) => METALS.has(graph.z[i]!));
+    if (metal !== undefined) {
+      const length = metalBond(graph, metal, metal === a ? b : a);
+      kind.reference = { typical: r3(length), low: r3(length * 0.85), high: r3(length * 1.15), source: kind.reference.source };
     }
-    if (["AX5", "AX6", "AX4E", "AX3E2", "AX4E2"].includes(info.vsepr)) continue;
-    angleGroups.set(info.vsepr, [...(angleGroups.get(info.vsepr) ?? []), ang.value]);
+    const key = `${kind.type} ${kind.aromatic}`;
+    if (!bonds.has(key)) bonds.set(key, { type: kind.type, aromatic: kind.aromatic, refs: [], values: [] });
+    bonds.get(key)!.values.push(bond.value);
+    bonds.get(key)!.refs.push(kind.reference);
   }
-  const angleTable: Record<string, unknown>[] = [...angleGroups.entries()]
-    .sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))
-    .map(([cls, v]) => {
-      const [ideal, low, high] = VSEPR_ANGLES[cls]!;
-      return {
-        class: cls, count: v.length, mean: r3(mean(v)), min: r3(Math.min(...v)), max: r3(Math.max(...v)), unit: "°", ideal, range: [low, high],
-        withinTenPercent: v.every((x) => Math.abs(x - ideal) <= 0.1 * ideal),
-      };
-    });
-  if (strained.length) {
-    angleTable.push({
-      class: "small-ring (strained)", count: strained.length, mean: r3(mean(strained)), min: r3(Math.min(...strained)), max: r3(Math.max(...strained)),
-      unit: "°", ideal: null, range: null, withinTenPercent: true,
-    });
+  const bondTable = byKey(bonds).map(({ type, aromatic, refs, values }) => ({
+    type, aromatic, ...spread(values, r4), unit: "Å",
+    reference: { typical: r3(mean(refs.map((r) => r.typical))), low: Math.min(...refs.map((r) => r.low)), high: Math.max(...refs.map((r) => r.high)), source: refs[0]!.source },
+    withinRange: values.every((x, k) => x >= refs[k]!.low * (1 - BOND_MARGIN) && x <= refs[k]!.high * (1 + BOND_MARGIN)),
+  }));
+  const perceived = new Map(perceiveHybridization(m, perception).map((p) => [p.atom, p]));
+  const angles = new Map<string, { element: string; class: string; ideal: number; range: [number, number]; values: number[]; withinRange: boolean }>();
+  for (const { atoms, value } of data.angles) {
+    const info = perceived.get(atoms[1]!);
+    if (!info || info.vsepr === null || (info.smallestRing ?? 9) <= 4) continue; // in small rings the ring sets the angles
+    const expected = angleReference(info.element, info.vsepr, isSoft(perception, around, info.atom));
+    if (!expected) continue;
+    const [ideal, low, high] = expected;
+    const key = `${info.element} ${info.vsepr}`;
+    const g = angles.get(key) ?? { element: info.element, class: info.vsepr, ideal, range: [low, high], values: [], withinRange: true };
+    g.range = [Math.min(g.range[0], low), Math.max(g.range[1], high)];
+    g.values.push(value);
+    g.withinRange &&= value >= low - ANGLE_MARGIN && value <= high + ANGLE_MARGIN;
+    angles.set(key, g);
   }
+  const angleTable = byKey(angles).map(({ values, ...g }) => ({ ...g, ...spread(values, r3), unit: "°" }));
   const minNb: { value: number | null; unit: string; atoms: number[] | null } = { value: null, unit: "Å", atoms: null };
   if (m.atoms.length > 1) {
     const excluded = new Set<string>();
@@ -381,7 +327,7 @@ export function geometryTables(m: Molecule, perception: Perception) {
     let best = Infinity;
     for (const [i, j] of closePairs(pts, 3.0)) {
       if (excluded.has(`${i},${j}`)) continue;
-      const d = len(sub(pts[i]!, pts[j]!));
+      const d = norm(sub(pts[i]!, pts[j]!));
       if (d < best) {
         best = d;
         minNb.atoms = [i, j];
@@ -523,10 +469,12 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
   const initialIssues = initial.issues;
   const fix = validate(molecule, [], [], true);
   const fixed = fix.molecule;
-  if (fix.status === "invalid") {
+  // Atoms on top of each other are what a repair is for: it builds a new geometry (usableGeometry).
+  const blocking = fix.issues.filter((i) => i.severity === "error" && !OVERLAPS.has(i.code));
+  if (blocking.length) {
     return {
-      status: "failed", reason: fix.message, issuesFound: initialIssues, fixesApplied: fix.fixes,
-      remainingIssues: fix.issues.filter((i) => i.severity === "error"), molecule: fixed, durationMs: elapsed(),
+      status: "failed", reason: blocking[0]!.message, issuesFound: initialIssues, fixesApplied: fix.fixes,
+      remainingIssues: blocking, molecule: fixed, durationMs: elapsed(),
     };
   }
   methods.push(methodEntry("sanitize", { name: "sanitize" }, ["corrections", { count: fix.fixes.length }]));
@@ -544,9 +492,9 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
       /* an unmeasurable input simply yields no "before" values */
     }
   }
-  const usable = usableGeometry(fixed);
   const threeD = isThreeD(fixed);
   const explicit = withExplicitHydrogens(fixed, perception, threeD ? undefined : fixed.atoms.map(() => [0, 0, 0]));
+  const usable = usableGeometry(fixed) && !unshaped(fixed, explicit, perception);
   const added = explicit.parents.map((_, k) => explicit.nOriginal + k);
   methods.push(methodEntry("perceive", { name: "perceive" }));
   const chemicallyClean = !initialIssues.some((i) => i.severity === "error");
@@ -568,7 +516,7 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
   if (!(usable && !added.length) && (!usable || !threeD)) {
     ctx.progress(15, "embed", say("embed", { method: "OpenChemLib" }), undefined, true);
     const mol = explicitAsRDKit(fixed, explicit, coords);
-    coords = withMol(mol, (m) => embedFromRDKit(m, EMBED_SEED));
+    coords = withMol(mol, (m) => embedFromRDKit(m, EMBED_SEED, shownBy(fixed)));
     embedded = true;
     methods.push(methodEntry("embed", { name: "oclEmbed" }, ["seed", { seed: EMBED_SEED }]));
   }
@@ -639,29 +587,30 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
 /**
  * Fast local relaxation for live editing (no report). Implicit hydrogens take part in the force
  * field so heavy-atom geometry is realistic, then are dropped again unless `addHydrogens` is set,
- * so the document's atom list never changes underneath the editor.
+ * so the document's atom list never changes underneath the editor. What MMFF94 does not know (SF₆,
+ * cisplatin) stays where it is, but gets its shape if it is a drawing or its bonds are far from their lengths.
  */
 export async function quickRelax(molecule: Molecule, ctx: JobContext, maxSteps = 300, addHydrogens = false): Promise<Molecule> {
   const nOriginal = molecule.atoms.length;
   const rd = toRDKitStrict(molecule);
   const perception = withMol(rd, (mol) => perceive(mol));
   const hasCoords = isThreeD(molecule);
-  let explicit = withExplicitHydrogens(molecule, perception, hasCoords ? undefined : molecule.atoms.map(() => [0, 0, 0]));
+  const explicit = withExplicitHydrogens(molecule, perception, hasCoords ? undefined : molecule.atoms.map(() => [0, 0, 0]));
   let coords: Vec3[] = explicit.atoms.map((a) => [...a.pos] as Vec3);
-  if (!hasCoords) {
-    const mol = explicitAsRDKit(molecule, explicit, coords);
-    coords = withMol(mol, (m) => embedFromRDKit(m));
-  }
+  const embedded = () => withMol(explicitAsRDKit(molecule, explicit, coords), (m) => embedFromRDKit(m, EMBED_SEED, shownBy(molecule)));
+  if (!hasCoords) coords = embedded();
   const variant = chooseForceField(explicit);
-  if (variant === null) return molecule;
-  coords = breakSymmetry(coords);
-  const result = await minimize(explicit, coords, variant, ctx, { maxSteps, stage: "relax", frameAtoms: addHydrogens ? undefined : nOriginal });
+  if (variant !== null) {
+    const result = await minimize(explicit, breakSymmetry(coords), variant, ctx, { maxSteps, stage: "relax", frameAtoms: addHydrogens ? undefined : nOriginal });
+    coords = result.coords;
+  } else if (hasCoords && (unshaped(molecule, explicit, perception) || !usableGeometry(molecule))) {
+    coords = laidOn(embedded(), molecule.atoms.map((a) => [a.x, a.y, a.z])); // as near what is on screen as it can be
+  }
   if (!addHydrogens) {
     const r6 = (x: number) => pyRound(x, 6);
-    return { ...molecule, atoms: molecule.atoms.map((a, i) => ({ ...a, x: r6(result.coords[i]![0]), y: r6(result.coords[i]![1]), z: r6(result.coords[i]![2]) })) };
+    return { ...molecule, atoms: molecule.atoms.map((a, i) => ({ ...a, x: r6(coords[i]![0]), y: r6(coords[i]![1]), z: r6(coords[i]![2]) })) };
   }
-  explicit = { ...explicit, atoms: explicit.atoms.map((a, i) => ({ ...a, pos: result.coords[i]! })) };
-  const built = moleculeFromExplicit(molecule, explicit, result.coords, { keepHCount: true });
+  const built = moleculeFromExplicit(molecule, explicit, coords, { keepHCount: true });
   return { ...built, id: molecule.id, name: molecule.name, props: molecule.props, meta: { ...built.meta, source: molecule.meta.source, category: molecule.meta.category } };
 }
 

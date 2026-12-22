@@ -1167,7 +1167,7 @@
   },
   "repair": {
     "changes": "Alterações",
-    "check": "Verificação",
+    "check": "Verificar",
     "col": {
       "after": "Depois",
       "atoms": "Átomos",
@@ -1245,10 +1245,11 @@
   },
   "report": {
     "addedAtoms": "Hidrogênios implícitos tornados explícitos",
+    "aromatic": "aromática",
     "changesAngles": "Alterações nos ângulos de ligação",
     "changesBonds": "Alterações nos comprimentos de ligação",
     "changesDihedrals": "Alterações nos diedros",
-    "check": "Verificação",
+    "check": "Verificar",
     "colAfter": "Depois",
     "colAtoms": "Átomos",
     "colBefore": "Antes",

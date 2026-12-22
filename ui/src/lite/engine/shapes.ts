@@ -1,0 +1,512 @@
+/**
+ * The shape around an atom, where the 3D generator and the force field do not know it: a port of the rules in
+ * compute/mfcompute/chem/shapes.py, which gives the reasons for them.
+ */
+import { expectedBondLength, get } from "./elements";
+import { bondReference } from "./reference";
+import { COVALENT_RADII, STATED_CORNERS, SYMBOLS } from "./tables.generated";
+import { add, centroid, cross, dot, eigen, norm, scale, sub, unit, type Vec3 } from "./vectors";
+
+/** What the rules need to know of a structure whose hydrogens are all atoms. */
+export interface Graph {
+  z: number[];
+  charge: number[];
+  /** Each atom's neighbours with the order (1, 2 or 3) of their bond, in the order of the bonds. */
+  near: { atom: number; order: number }[][];
+  rings: number[][];
+}
+
+export function toGraph(atoms: { z: number; charge: number }[], bonds: { a: number; b: number; order: number }[], rings: number[][] = []): Graph {
+  const near: Graph["near"] = atoms.map(() => []);
+  for (const { a, b, order } of bonds) {
+    near[a]!.push({ atom: b, order });
+    near[b]!.push({ atom: a, order });
+  }
+  return { z: atoms.map((a) => a.z), charge: atoms.map((a) => a.charge), near, rings };
+}
+
+const span = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => from + k);
+
+export const HALOGENS = new Set([9, 17, 35, 53, 85]);
+export const METALS = new Set([3, 4, ...span(11, 14), ...span(19, 32), ...span(37, 51), ...span(55, 84), ...span(87, 104)]);
+
+/** Electrons a main-group atom brings to its bonds and lone pairs, by group. */
+const MAIN_GROUP = new Map<number, number>(
+  ([
+    [1, [1, 3, 11, 19, 37, 55, 87]],
+    [2, [4, 12, 20, 38, 56, 88, 30, 48, 80]],
+    [3, [5, 13, 31, 49, 81]],
+    [4, [6, 14, 32, 50, 82]],
+    [5, [7, 15, 33, 51, 83]],
+    [6, [8, 16, 34, 52, 84]],
+    [7, [9, 17, 35, 53, 85]],
+    [8, [2, 10, 18, 36, 54, 86]],
+  ] as [number, number[]][]).flatMap(([electrons, list]) => list.map((z) => [z, electrons] as [number, number])),
+);
+/** Ligand atoms whose bonds to a metal are mostly ionic; those of carbon, phosphorus, sulfur and hydrogen are covalent. */
+const IONIC = new Set([7, 8, 9, 17, 35, 53]);
+const PLATINUM_GROUP = new Set([44, 45, 46, 76, 77, 78, 79]);
+/** The first element of each transition series and its group. */
+const SERIES: [number, number][] = [[21, 3], [39, 3], [72, 4]];
+
+function around(n: number, z = 0, turn = 0): Vec3[] {
+  const r = Math.sqrt(1 - z * z);
+  return Array.from({ length: n }, (_, k): Vec3 => [r * Math.cos((2 * Math.PI * (k + turn)) / n), r * Math.sin((2 * Math.PI * (k + turn)) / n), z]);
+}
+
+const T = 1 / Math.sqrt(3);
+const TIP = Math.cos((59.3 * Math.PI) / 180);
+const LINE: Vec3[] = [[0, 0, 1], [0, 0, -1]];
+const TRIANGLE = around(3);
+const TETRAHEDRON: Vec3[] = [[T, T, T], [T, -T, -T], [-T, T, -T], [-T, -T, T]];
+/** The poles come first, so that the first four corners are a see-saw, the first three a T and the first two a line. */
+const BIPYRAMID: Vec3[] = [[0, 0, 1], [0, 0, -1], ...around(3)];
+/** Opposite corners together: the first five are a square pyramid with its tip last. */
+const OCTAHEDRON: Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+const SQUARE: Vec3[] = [[1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0]];
+const PENTAGONAL: Vec3[] = [...around(5), [0, 0, 1], [0, 0, -1]];
+const HEXAGONAL: Vec3[] = [...around(6), [0, 0, 1], [0, 0, -1]];
+const ANTIPRISM: Vec3[] = [...around(4, TIP), ...around(4, -TIP, 0.5)];
+/** Legs under one ring, the ring on top: CpMn(CO)₃ has them at right angles, 125° from the ring. */
+const STOOL = [180, 133, 125.3, 117, 112].map((degrees, k): Vec3[] => [[0, 0, 1], ...around(k + 1, Math.cos((degrees * Math.PI) / 180))]);
+const inPlane = (degrees: number, x: number, y: number, z: number): Vec3 => [x * Math.sin((degrees * Math.PI) / 180), y * Math.sin((degrees * Math.PI) / 180), z * Math.cos((degrees * Math.PI) / 180)];
+/** One to three ligands in the open jaw of two rings (Cp₂TiCl₂). */
+const JAW = [[0], [-47, 47], [-65, 0, 65]].map((legs): Vec3[] => [inPlane(65.5, 1, 0, 1), inPlane(-65.5, 1, 0, 1), ...legs.map((degrees) => inPlane(degrees, 0, 1, -1))]);
+const BY_COUNT: Record<number, Vec3[]> = { 2: LINE, 3: TRIANGLE, 4: TETRAHEDRON, 5: BIPYRAMID, 6: OCTAHEDRON, 7: PENTAGONAL, 8: ANTIPRISM };
+const STATED: Record<string, Vec3[]> = { SP: SQUARE, TB: BIPYRAMID, OH: OCTAHEDRON };
+
+/** Chelate rings up to this size hold their two donors side by side. */
+const CHELATE = 8;
+/** Those up to this size set the angle themselves, and these have no room for a wider one (ethylenediamine, acac). */
+const STRAINED = 4;
+const BITE: Record<number, number> = { 5: 88, 6: 95 };
+
+/** A ligand: an atom, or a double bond, chain or ring held side on, its atoms in their order along it. */
+type Site = number[];
+/** How many corners of a shape it takes: one for a double bond, two for an allyl or a diene, one for a ring's own place. */
+const feet = (site: Site) => (site.length === 3 || site.length === 4 ? 2 : 1);
+const isRing = (site: Site) => site.length > 4;
+
+/** Neighbours a shape places as one: an atom, or the atoms of a ligand held side on that is tied to the metal elsewhere as
+ * well and so turns as its own rings want. */
+interface Group {
+  atoms: number[];
+  /** The direction of their middle, and its distance as a share of the atoms' own. */
+  towards: Vec3;
+  reach: number;
+}
+
+/** The ideal shape around an atom. */
+export interface Shape {
+  atom: number;
+  groups: Group[];
+  /** The angles the shape sets, between two groups by their places; those a chelate ring of four atoms bends are loose. */
+  angles: { a: number; b: number; degrees: number; loose: boolean }[];
+  /** The source states which neighbour goes where, and which of two mirror images it is. */
+  stated: boolean;
+  /** The neighbours that belong to a ligand held side on. */
+  sideOn: Set<number>;
+}
+
+/** A label as a SMILES gives it to a centre (@SP1, @TB12, @OH3), with the centre's neighbours in the SMILES' order. */
+export interface Stated {
+  label: string;
+  neighbours: number[];
+}
+
+/** The direction in which a flat drawing shows each of a centre's neighbours, wedges towards the reader and hashes away. */
+export type Shown = Map<number, Vec3>;
+
+const electronegativity = (z: number) => get(z).electronegativityPauling.value ?? 2;
+
+/** The carbon of M=C=O, M=C=S or M=C=NR, whose pair of electrons is its own however the bonds are drawn. */
+function givesAPair(g: Graph, metal: number, carbon: number): boolean {
+  return g.z[carbon] === 6 && g.charge[carbon] === 0 && g.near[carbon]!.length === 2 && g.near[carbon]!.every((b) => b.order === 2) && g.near[carbon]!.some((b) => b.atom !== metal);
+}
+
+const single = (g: Graph, i: number): Site[] => g.near[i]!.map((b) => [b.atom]);
+
+/** How many of its own electrons an atom has in its bonds. A ligand held side on brings pairs, and an odd electron if it
+ * has an odd number of atoms (one of a cyclopentadienyl's five). */
+function electronsUsed(g: Graph, i: number, sites: Site[]): number {
+  return sites.reduce((sum, site) => {
+    if (site.length > 1) return sum + (site.length % 2);
+    return sum + (METALS.has(g.z[i]!) && givesAPair(g, i, site[0]!) ? 0 : g.near[i]!.find((b) => b.atom === site[0])!.order);
+  }, 0);
+}
+
+/** Neighbours and lone pairs of a main-group atom (an odd electron counts as no pair). */
+export function electronPairs(g: Graph, i: number, sites = single(g, i)): number {
+  const left = MAIN_GROUP.get(g.z[i]!)! - g.charge[i]! - electronsUsed(g, i, sites);
+  return sites.length + Math.max(0, Math.floor(left / 2 + 1e-9));
+}
+
+/** The d electrons a transition metal keeps; null for the f elements. */
+function dElectrons(g: Graph, i: number, sites: Site[]): number | null {
+  const z = g.z[i]!;
+  const series = SERIES.find(([first, group]) => first <= z && z < first + 12 - group);
+  return series ? series[1] + z - series[0] - g.charge[i]! - electronsUsed(g, i, sites) : null;
+}
+
+/** A see-saw or a T (SF₄, PhICl₂): five pairs with one or two of them lone. MMFF94 takes the sulfur of SF₄ for a sulfate's. */
+export function lonePairShape(g: Graph, i: number): boolean {
+  const n = g.near[i]!.length;
+  return MAIN_GROUP.has(g.z[i]!) && (n === 3 || n === 4) && electronPairs(g, i) === 5;
+}
+
+/** A sulfur, phosphorus or silicon with three neighbours and no electrons left (SO₃, PO₃⁻, a silyl cation), which lies in one
+ * plane with them. MMFF94 makes a pyramid of it. */
+export function trigonal(g: Graph, i: number): boolean {
+  const [z, near] = [g.z[i]!, g.near[i]!];
+  return z > 10 && MAIN_GROUP.has(z) && !METALS.has(z) && near.length === 3 && near.reduce((left, b) => left - b.order, MAIN_GROUP.get(z)! - g.charge[i]!) === 0;
+}
+
+/** Whether an atom has three neighbours under a lone pair (NH₃, CH₃⁻), which nothing beside it takes up as boron, silicon or
+ * a double bond would. */
+export function pyramid(g: Graph, i: number): boolean {
+  const [z, near] = [g.z[i]!, g.near[i]!];
+  if (near.length !== 3 || !MAIN_GROUP.has(z)) return false;
+  const left = MAIN_GROUP.get(z)! - g.charge[i]! - near.reduce((sum, b) => sum + b.order, 0);
+  const shared = z <= 10 && near.some((b) => g.near[b.atom]!.length < 4 && g.near[b.atom]!.some((next) => next.order > 1));
+  return left === 2 && !shared && near.every((b) => HALOGENS.has(g.z[b.atom]!) || [1, 6, 7, 8].includes(g.z[b.atom]!));
+}
+
+/** A carbon with an open valence that is bent (a carbene, a vinyl or an acyl radical) or a pyramid (CH₃⁻). MMFF94 takes any
+ * carbon with two neighbours for an alkyne's and any with three for an alkene's. */
+export function openCarbon(g: Graph, i: number): boolean {
+  const near = g.near[i]!;
+  if (g.z[i] !== 6 || g.charge[i]! > 0) return false;
+  return near.length === 3 ? pyramid(g, i) : near.length === 2 && near.reduce((sum, b) => sum + b.order, 0) - g.charge[i]! < 4;
+}
+
+/** An atom's neighbours, those bonded to each other as one; null for a cluster, and for the small rings of non-metals. */
+function sitesOf(g: Graph, i: number): Site[] | null {
+  const left = new Set(g.near[i]!.map((b) => b.atom));
+  const beside = new Map([...left].map((a) => [a, g.near[a]!.map((b) => b.atom).filter((b) => left.has(b))]));
+  const sites: Site[] = [];
+  for (const first of [...left]) {
+    if (!left.has(first)) continue;
+    const members = [first];
+    for (const a of members) for (const b of beside.get(a)!) if (!members.includes(b)) members.push(b);
+    if (members.length > 1 && (!METALS.has(g.z[i]!) || members.some((a) => METALS.has(g.z[a]!) || g.z[a] === 1 || beside.get(a)!.length > 2))) return null;
+    const site: Site = [];
+    let next: number | undefined = members.find((a) => beside.get(a)!.length === 1) ?? first;
+    while (next !== undefined) {
+      site.push(next);
+      left.delete(next);
+      next = beside.get(next)!.find((a) => left.has(a));
+    }
+    sites.push(site);
+  }
+  return sites;
+}
+
+/** How an atom's ligands are joined to each other without it, by their places. */
+interface Chelation {
+  /** The smallest ring through the atom and both, by "a,b" with a < b. */
+  ring: Map<string, number>;
+  sameLigand: Set<string>;
+}
+
+function pairs(n: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) out.push([a, b]);
+  return out;
+}
+
+function chelationOf(g: Graph, centre: number, sites: Site[]): Chelation {
+  const place = new Map(sites.flatMap((site, k) => site.map((a) => [a, k] as [number, number])));
+  const ring = new Map<string, number>();
+  for (const members of g.rings) {
+    const at = members.indexOf(centre);
+    if (at < 0) continue;
+    const ends = [members[(at + members.length - 1) % members.length]!, members[(at + 1) % members.length]!].map((a) => place.get(a)!);
+    if (ends[0] === ends[1]) continue;
+    const key = ends.sort((p, q) => p - q).join();
+    ring.set(key, Math.min(ring.get(key) ?? members.length, members.length));
+  }
+  const ligand = new Map<number, number>();
+  sites.forEach((site, k) => {
+    const stack = [...site];
+    while (stack.length) {
+      const here = stack.pop()!;
+      if (ligand.has(here)) continue;
+      ligand.set(here, k);
+      for (const b of g.near[here]!) if (b.atom !== centre) stack.push(b.atom);
+    }
+  });
+  const same = pairs(sites.length).filter(([a, b]) => ligand.get(sites[a]![0]!) === ligand.get(sites[b]![0]!));
+  return { ring, sameLigand: new Set(same.map(String)) };
+}
+
+/** How many donors one ligand has round the atom, each beside the next in a small ring (a porphyrin, 18-crown-6); else 0. */
+function circleOf(chelation: Chelation): number {
+  const near = [...chelation.ring].filter(([key, size]) => size > STRAINED && size <= CHELATE && chelation.sameLigand.has(key)).map(([key]) => key.split(",").map(Number) as [number, number]);
+  const beside = new Map<number, Set<number>>();
+  for (const [a, b] of near) {
+    beside.set(a, (beside.get(a) ?? new Set()).add(b));
+    beside.set(b, (beside.get(b) ?? new Set()).add(a));
+  }
+  if ([...beside.values()].some((others) => others.size > 2)) return 0;
+  const closed = near.length === beside.size;
+  return (beside.size === 4 && near.length >= 3) || (closed && (beside.size === 5 || beside.size === 6)) ? beside.size : 0;
+}
+
+/** The corners an atom's ligands take, or null where the generator's own rules do or no rule holds. */
+function cornersOf(g: Graph, i: number, sites: Site[], chelation: Chelation): Vec3[] | null {
+  const z = g.z[i]!;
+  const multiple = sites.filter((site) => multiply(g, i, site)).length;
+  const circle = METALS.has(z) ? circleOf(chelation) : 0;
+  if (circle === 4) return sites.length === 4 ? SQUARE : sites.length <= 6 ? OCTAHEDRON.slice(0, sites.length) : null;
+  if (circle) return (circle === 5 ? PENTAGONAL : HEXAGONAL).slice(0, sites.length);
+  if (MAIN_GROUP.has(z)) {
+    const n = sites.length;
+    const count = electronPairs(g, i, sites);
+    if ((HALOGENS.has(z) || [36, 54, 86].includes(z)) && count <= 4) return z === 17 && n === 4 ? null : BY_COUNT[count]!.slice(0, n); // MMFF94 has perchlorate
+    if (count <= 4 && !METALS.has(z)) return trigonal(g, i) ? TRIANGLE : null; // any other is an ordinary atom
+    if (n === 4 && count === 6) return SQUARE;
+    return n === 6 ? OCTAHEDRON : (BY_COUNT[count]?.slice(0, n) ?? null);
+  }
+  const rings = sites.filter(isRing).length;
+  const n = sites.reduce((sum, site) => sum + feet(site), 0);
+  if (n > 8) return null;
+  if (rings === 1) return n === 1 ? LINE.slice(0, 1) : (STOOL[n - 2] ?? null);
+  if (rings) return rings === 2 && n > 2 ? (JAW[n - 3] ?? null) : (BY_COUNT[n] ?? null);
+  const d = dElectrons(g, i, sites);
+  if (d !== null) {
+    if (n <= 3 && d <= 0 && multiple) return null; // VO₂⁺ is bent, CrO₃ a pyramid
+    if (n === 3 && d === 8) return OCTAHEDRON.slice(0, 3);
+    const weak = (z === 28 || z === 29) && g.near[i]!.every((b) => HALOGENS.has(g.z[b.atom]!)); // NiCl₄²⁻ is a tetrahedron
+    if (n === 4 && (d === 8 || (z === 29 && d === 9)) && !weak) return SQUARE;
+  }
+  if (n === 5 && multiple === 1) return OCTAHEDRON.slice(0, 5);
+  return n === 1 ? LINE.slice(0, 1) : (BY_COUNT[n] ?? null);
+}
+
+/** Whether a ligand is a single atom with a multiple bond of its own electrons. */
+function multiply(g: Graph, i: number, site: Site): boolean {
+  return site.length === 1 && g.near[i]!.find((b) => b.atom === site[0])!.order > 1 && !givesAPair(g, i, site[0]!);
+}
+
+function* orders(n: number): Generator<number[]> {
+  const order = Array.from({ length: n }, (_, k) => k);
+  for (;;) {
+    yield order;
+    let i = n - 2;
+    while (i >= 0 && order[i]! > order[i + 1]!) i -= 1;
+    if (i < 0) return;
+    let j = n - 1;
+    while (order[j]! < order[i]!) j -= 1;
+    [order[i], order[j]] = [order[j]!, order[i]!];
+    for (let a = i + 1, b = n - 1; a < b; a++, b--) [order[a], order[b]] = [order[b]!, order[a]!];
+  }
+}
+
+/** The direction in which a flat drawing shows each ligand, or null where it does not say how they are arranged, as for PF₅ or
+ * IF₅, whose places VSEPR gives. */
+function shownFlat(g: Graph, i: number, sites: Site[], corners: Vec3[], shown: Shown | undefined): Vec3[] | null {
+  const n = sites.length;
+  const open = (n === 5 && !MAIN_GROUP.has(g.z[i]!)) || corners === SQUARE || corners === OCTAHEDRON;
+  if (!shown || !open || corners.length !== n || sites.flat().some((a) => !shown.has(a))) return null;
+  return sites.map((site) => unit(site.map((a) => shown.get(a)!).reduce(add)));
+}
+
+const volumeOf = (p: Vec3, q: Vec3, r: Vec3) => dot(p, cross(q, r));
+
+/** The corners each of the atom's ligands takes: the arrangement that suits its chelate rings, multiple bonds and the
+ * neighbours' electronegativities best, then the drawing, and their own order where nothing speaks against it. */
+function arranged(g: Graph, i: number, sites: Site[], corners: Vec3[], chelation: Chelation, drawn: Vec3[] | null): Vec3[][] {
+  const n = corners.length;
+  const main = MAIN_GROUP.has(g.z[i]!);
+  const foot = sites.flatMap((site, k) => (n === sites.length ? [k] : new Array<number>(feet(site)).fill(k)));
+  const multiple = sites.map((site) => multiply(g, i, site));
+  const chi = sites.map((site) => electronegativity(g.z[site[0]!]!));
+  const want = foot.map((k) => { // the cost of each ligand (row) at each corner (column)
+    const row = new Array<number>(n).fill(0);
+    if (main && n >= 3 && BIPYRAMID.slice(0, 3).every((corner, c) => corner === corners[c])) row[0] = row[1] = 4 - chi[k]! + (multiple[k] ? 3 : 0);
+    else if (n === 5 && corners[0] === OCTAHEDRON[0]) row[4] = (main ? chi[k]! : 0) - (multiple[k] ? 5 : 0);
+    else if (n === 7 && corners[0] === PENTAGONAL[0]) row[5] = row[6] = multiple[k] ? -5 : 0;
+    else if (isRing(sites[k]!)) return row.map((_, c) => (c < sites.filter(isRing).length ? 0 : 100)); // a stool's top, a jaw's two sides
+    return row;
+  });
+  const d = main ? null : dElectrons(g, i, sites);
+  const joined = pairs(n).flatMap(([p, q]): { p: number; q: number; cost: (between: number) => number }[] => {
+    const [a, b] = [foot[p]!, foot[q]!];
+    const size = a === b ? 0 : (chelation.ring.get(`${a},${b}`) ?? CHELATE + 1);
+    if (size <= 6) return [{ p, q, cost: (between) => 10 * (1 - between) }];
+    if (size <= CHELATE) return [{ p, q, cost: (between) => (between < -0.6 ? 10 : 0) }];
+    if (chelation.sameLigand.has(`${a},${b}`)) return [{ p, q, cost: (between) => 1 + between }];
+    // two oxo ligands: side by side in MoO₂²⁺ (d⁰), opposite in UO₂²⁺
+    if (n === 6 && multiple[a] && multiple[b]) return [{ p, q, cost: d !== null && d <= 0 ? Math.abs : (between) => 1 + between }];
+    return [];
+  });
+  if (drawn) {
+    for (const [p, q] of pairs(n)) {
+      const seen = dot(drawn[p]!, drawn[q]!);
+      joined.push({ p, q, cost: (between) => 0.5 * (between - seen) ** 2 });
+    }
+  }
+  const handed = drawn?.some((v) => v[2]) ? pairs(n).flatMap(([p, q]) => span(q + 1, n).map((r) => ({ p, q, r, seen: volumeOf(drawn[p]!, drawn[q]!, drawn[r]!) }))) : [];
+  const cosine = corners.map((p) => corners.map((q) => dot(p, q)));
+  let best = corners;
+  let least = Infinity;
+  for (const order of joined.length || want.some((row) => row.some(Boolean)) ? orders(n) : []) {
+    let sum = 0;
+    for (let k = 0; k < n; k++) sum += want[k]![order[k]!]!;
+    for (const pair of joined) sum += pair.cost(cosine[order[pair.p]!]![order[pair.q]!]!);
+    for (const { p, q, r, seen } of handed) sum -= 0.2 * seen * volumeOf(corners[order[p]!]!, corners[order[q]!]!, corners[order[r]!]!);
+    if (sum < least - 1e-6) {
+      least = sum;
+      best = order.map((corner) => corners[corner]!);
+    }
+  }
+  return sites.map((_, k) => best.filter((__, p) => foot[p] === k));
+}
+
+/** The corners a SMILES' label gives the neighbours, or null where it does not name them all. */
+function statedCorners(stated: Stated | undefined, sites: Site[]): Vec3[][] | null {
+  const parts = /^(SP|TB|OH)(\d+)$/.exec(stated?.label ?? "");
+  const places = parts && STATED_CORNERS[parts[1]!]?.[Number(parts[2]) - 1];
+  if (!stated || !places || places.length !== sites.length || sites.some((site) => site.length > 1 || !stated.neighbours.includes(site[0]!))) return null;
+  return sites.map(([i]) => [STATED[parts[1]!]![places[stated.neighbours.indexOf(i!)]!]!]);
+}
+
+/** The expected length of a metal's bond (Å), by the rules of metal_bond in compute/mfcompute/chem/shapes.py. */
+export function metalBond(g: Graph, metal: number, other: number): number {
+  const [m, x] = [g.z[metal]!, g.z[other]!];
+  const radii = (order: string) => expectedBondLength(SYMBOLS[m]!, SYMBOLS[x]!, order);
+  const crystal = COVALENT_RADII[m]! + COVALENT_RADII[x]!;
+  if (METALS.has(x)) return (radii("single") + crystal) / 2;
+  const sites = sitesOf(g, metal);
+  if (sites?.some((site) => site.length > 1 && site.includes(other))) return crystal;
+  const oxide = x === 8 && g.charge[other] === -1 && g.near[other]!.length === 1;
+  const shared = oxide && g.near[metal]!.some((b) => b.order > 1 && !givesAPair(g, metal, b.atom)); // the oxygens of permanganate are all alike
+  const order = shared ? 2 : g.near[metal]!.find((b) => b.atom === other)!.order;
+  if (order > 1) {
+    const multiple = radii(order === 2 ? "double" : "triple");
+    return givesAPair(g, metal, other) ? (radii("single") + multiple) / 2 : multiple;
+  }
+  if (!IONIC.has(x)) return radii("single");
+  const valence = g.charge[metal]! + electronsUsed(g, metal, sites ?? single(g, metal));
+  const bonds = sites?.length ?? g.near[metal]!.length;
+  const longer = 0.37 * Math.log(Math.min(3, Math.max(1, valence > 0 ? bonds / valence : 3)));
+  return PLATINUM_GROUP.has(m) ? radii("single") + longer / 2 : radii("single") + longer - 0.09 * Math.abs(electronegativity(m) - electronegativity(x));
+}
+
+/** A bond between two atoms of a ligand held side on: single as drawn, and in truth between single and double. */
+export const heldBond = (g: Graph, a: number, b: number) => (g.z[a] === 6 && g.z[b] === 6 ? 1.41 : bondReference(SYMBOLS[g.z[a]!]!, SYMBOLS[g.z[b]!]!, "aromatic").typical);
+
+const middle = (corners: Vec3[]) => unit(corners.reduce(add, [0, 0, 0] as Vec3));
+
+/** The way a side-on ligand points, across the direction it lies in. An allyl or a diene reaches from one of its two corners
+ * to the other. A double bond lies across the plane of a square, and in the plane of three ligands (Ni(C₂H₄)₃, the equator
+ * of Fe(CO)₄(C₂H₄)). */
+function wayOf(k: number, taken: Vec3[][], corners: Vec3[]): Vec3 {
+  if (taken[k]!.length > 1) return sub(taken[k]![1]!, taken[k]![0]!);
+  const axis = middle(taken[k]!);
+  const flat = Math.abs(axis[2]) < 0.5 && corners.some((corner) => corner === TRIANGLE[0] || corner === BIPYRAMID[2]);
+  return flat ? cross([0, 0, 1], axis) : Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0];
+}
+
+/** The directions of a side-on ligand's atoms, all as far from the metal, with their middle towards `axis`. */
+function sideOnDirections(g: Graph, metal: number, site: Site, axis: Vec3, way: Vec3): Vec3[] {
+  const k = site.length;
+  const closed = k > 2 && g.near[site[0]!]!.some((b) => b.atom === site[k - 1]);
+  const round = closed ? k : k === 2 ? 2 : 6; // the polygon whose corners they are
+  const radius = heldBond(g, site[0]!, site[1]!) / (2 * Math.sin(Math.PI / round));
+  const sine = Math.min(0.95, radius / metalBond(g, metal, site[0]!));
+  const cosine = Math.sqrt(1 - sine * sine);
+  const angles = site.map((_, j) => ((j - (k - 1) / 2) * 2 * Math.PI) / round);
+  const e2 = unit(add(way, scale(axis, -dot(way, axis))));
+  const side = cross(e2, axis);
+  const off = Math.atan((sine / cosine) * (closed ? 0 : angles.reduce((sum, a) => sum + Math.cos(a), 0) / k));
+  const e3 = add(scale(axis, Math.cos(off)), scale(side, -Math.sin(off)));
+  const e1 = add(scale(axis, Math.sin(off)), scale(side, Math.cos(off)));
+  return angles.map((a) => add(scale(e3, cosine), add(scale(e1, sine * Math.cos(a)), scale(e2, sine * Math.sin(a)))));
+}
+
+/** The ideal shape around an atom, or null where the generator's own rules do or no rule holds. A metal with one neighbour
+ * has one for its bond's length. */
+export function shapeOf(g: Graph, i: number, stated?: Stated, shown?: Shown): Shape | null {
+  if (!METALS.has(g.z[i]!) && !MAIN_GROUP.has(g.z[i]!)) return null;
+  const sites = sitesOf(g, i);
+  if (!sites?.length || sites.length > 8 || (sites.length === 1 && !METALS.has(g.z[i]!))) return null;
+  const chelation = chelationOf(g, i, sites);
+  const given = statedCorners(stated, sites);
+  const ideal = sites.length > 1 ? cornersOf(g, i, sites, chelation) : LINE.slice(0, 1);
+  if (!ideal && !given) return null;
+  const drawn = !given && sites.length > 3 ? shownFlat(g, i, sites, ideal!, shown) : null;
+  const taken = given ?? (sites.length > 1 ? arranged(g, i, sites, ideal!, chelation, drawn) : [ideal!]);
+  const tied = new Set([...chelation.sameLigand].flatMap((key) => key.split(",").map(Number)));
+  const groups: Group[] = [];
+  const places = sites.map((site, k) => {
+    const from = groups.length;
+    const towards = middle(taken[k]!);
+    const directions = site.length > 1 ? sideOnDirections(g, i, site, towards, wayOf(k, taken, ideal!)) : [towards];
+    if (tied.has(k)) groups.push({ atoms: site, towards, reach: norm(directions.reduce(add, [0, 0, 0] as Vec3)) / site.length });
+    else site.forEach((atom, j) => groups.push({ atoms: [atom], towards: directions[j]!, reach: 1 }));
+    return groups.slice(from).map((_, j) => from + j);
+  });
+  const tight = trigonal(g, i) ? 6 : STRAINED; // the largest ring that sets its own angle
+  const strained = new Set([...chelation.ring].filter(([, size]) => size <= tight).flatMap(([key]) => key.split(",").map(Number)));
+  const angle = (a: number, b: number) => (Math.acos(Math.max(-1, Math.min(1, dot(groups[a]!.towards, groups[b]!.towards)))) * 180) / Math.PI;
+  const angles = pairs(sites.length).flatMap(([p, q]) => {
+    const size = chelation.ring.get(`${p},${q}`) ?? CHELATE + 1;
+    if (size <= tight) return [];
+    const most = BITE[size] ?? 180;
+    return places[p]!.flatMap((a) => places[q]!.map((b) => ({ a, b, degrees: Math.min(most, angle(a, b)), loose: strained.has(p) || strained.has(q) })));
+  });
+  const within = places.flatMap((place) => pairs(place.length).map(([a, b]) => ({ a: place[a]!, b: place[b]!, degrees: angle(place[a]!, place[b]!), loose: false })));
+  return { atom: i, groups, angles: [...angles, ...within], stated: given !== null || (drawn?.some((v) => v[2]) ?? false), sideOn: new Set(sites.filter((site) => site.length > 1).flat()) };
+}
+
+const coplanar = (points: Vec3[]): boolean => {
+  if (points.length < 4) return false;
+  const mid = centroid(points);
+  const arms = points.map((p) => sub(p, mid));
+  const spread = [0, 1, 2].map((r) => [0, 1, 2].map((c) => arms.reduce((sum, v) => sum + v[r]! * v[c]!, 0)));
+  return Math.min(...eigen(spread).map((e) => e.value)) < 1e-4;
+};
+
+/** The neighbours an atom has among the first `n` atoms: those after them are hydrogens the source left out. */
+const drawnNear = (g: Graph, i: number, n: number) => g.near[i]!.map((b) => b.atom).filter((a) => a < n);
+
+/** Whether those neighbours cannot all lie in one plane with the atom. */
+function hasDepth(g: Graph, i: number, n: number): boolean {
+  const z = g.z[i]!;
+  if (drawnNear(g, i, n).length < 3) return false;
+  const sites = METALS.has(z) || MAIN_GROUP.has(z) ? sitesOf(g, i) : null;
+  const corners = sites && cornersOf(g, i, sites, chelationOf(g, i, sites));
+  if (corners) return sites.some((site) => site.length > 2) || corners.some((p, a) => corners.some((q, b) => a < b && corners.some((r, c) => b < c && Math.abs(volumeOf(p, q, r)) > 1e-3)));
+  return !METALS.has(z) && (g.near[i]!.length > 3 || pyramid(g, i));
+}
+
+/**
+ * Whether the coordinates are a drawing's: every atom in one plane, though those around some atom (CF₄, SF₆) or in some ring
+ * (cyclohexane) cannot be. No force leads out of a plane, so a minimiser would leave them in it. `at` holds the atoms the
+ * source has, before any hydrogens the graph adds to them, and `hybrid` their hybridisation.
+ */
+export function isDrawing(g: Graph, at: Vec3[], hybrid: string[]): boolean {
+  if (!coplanar(at)) return false;
+  const sp3 = at.map((_, i) => hybrid[i] === "sp3" && !METALS.has(g.z[i]!));
+  return g.rings.some((ring) => ring.length > 3 && ring.some((a, k) => sp3[a] && sp3[ring[(k + 1) % ring.length]!])) || at.some((_, i) => hasDepth(g, i, at.length));
+}
+
+/** Whether the neighbours of some atom are nowhere near its shape: a non-metal's four or more in one plane, or two at less than
+ * half the angle they should have. */
+export function misshapen(g: Graph, at: Vec3[]): boolean {
+  const n = at.length;
+  return at.some((here, i) => {
+    const near = drawnNear(g, i, n);
+    if (near.length > 3 && !METALS.has(g.z[i]!) && hasDepth(g, i, n) && coplanar([here, ...near.map((a) => at[a]!)])) return true;
+    const shape = near.length > 1 ? shapeOf(g, i) : null;
+    if (!shape) return false;
+    const groups = shape.groups.map(({ atoms }) => (atoms.every((a) => a < n) ? { atoms, way: unit(sub(centroid(atoms.map((a) => at[a]!)), here)) } : null));
+    const apart = shape.angles.flatMap(({ a, b, degrees, loose }) => {
+      const [p, q] = [groups[a], groups[b]];
+      if (loose || !p || !q || p.atoms.some((k) => g.near[k]!.some((next) => q.atoms.includes(next.atom)))) return [];
+      return [{ degrees, is: (Math.acos(Math.max(-1, Math.min(1, dot(p.way, q.way)))) * 180) / Math.PI }];
+    });
+    return apart.length > 0 && Math.min(...apart.map((x) => x.is)) < Math.min(...apart.map((x) => x.degrees)) / 2;
+  });
+}

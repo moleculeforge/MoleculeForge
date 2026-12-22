@@ -23,7 +23,8 @@ import { useEditor } from "@/state/editor";
 import { useSimulation } from "@/state/simulation";
 import { DesktopOnly } from "../../app/LiteNotice";
 import { Viewer3D } from "../canvas/Viewer3D";
-import { IrSpectrum, LineChart, OrbitalLevels } from "./charts";
+import { LineChart, type LevelSet, OrbitalLevels } from "./charts";
+import { IrSpectrum } from "./IrSpectrum";
 import { exportFileName, resultToCsv, resultToJson } from "./export";
 import { HelpButton } from "../manual/HelpButton";
 
@@ -48,7 +49,7 @@ const GROUPS: { id: string; icon: ReactNode; keys: string[] }[] = [
 ];
 
 function PropertyCard({ name, pv }: { name: string; pv: PropertyValue }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const value = pv.value;
   let body: ReactNode;
   if (name === "formula" && typeof value === "string") {
@@ -56,7 +57,7 @@ function PropertyCard({ name, pv }: { name: string; pv: PropertyValue }) {
   } else if (Array.isArray(value) && value.every((v) => typeof v === "number")) {
     body = (
       <span className="font-mono text-sm text-ink">
-        {(value as number[]).map((v) => v.toFixed(3)).join(" · ")} <span className="text-2xs text-ink-3">{pv.unit}</span>
+        {(value as number[]).map((v) => formatNumber(v, i18n.language, 3, true)).join(" · ")} <span className="text-2xs text-ink-3">{pv.unit}</span>
       </span>
     );
   } else {
@@ -180,7 +181,7 @@ export function SimulateView() {
   const props = result?.properties ?? {};
   const freq = props.vibrationalFrequencies?.value as number[] | undefined;
   const ir = props.irIntensities?.value as number[] | undefined;
-  const orbitals = (result?.data?.orbitalsDft ?? result?.data?.orbitals) as { energiesEv: number[]; occupations: number[]; method: string } | undefined;
+  const orbitals = (result?.data?.orbitalsDft ?? result?.data?.orbitals) as (LevelSet & { beta?: LevelSet; method: string }) | undefined;
   const md = (result?.data?.timeSeries ?? (result?.data?.md as { timeSeries?: unknown } | undefined)?.timeSeries) as
     | { timePs: number[]; temperature: number[]; potential: number[]; kinetic: number[] }
     | undefined;
@@ -190,6 +191,8 @@ export function SimulateView() {
   const dftCharges = props.partialChargesMulliken?.value as number[] | undefined;
   const pka = props.pKaEstimates?.value as { group: string; groupId?: string; kind: string; pKa: number; uncertainty?: number; atoms: number[] }[] | undefined;
   const desktopOnlyJob = IS_LITE && (job === "md" || job === "dock");
+  const n = (v: number, digits: number) => formatNumber(v, i18n.language, digits, true);
+  const charge = (q: number | null | undefined) => (q === null || q === undefined ? "—" : n(q, 3));
 
   return (
     <div className="flex h-full min-h-0 max-md:flex-col max-md:overflow-y-auto">
@@ -309,7 +312,7 @@ export function SimulateView() {
                 <Panel>
                   <PanelHeader
                     title={t("simulate.resultTitle", { method: result.method })}
-                    subtitle={`${result.engine}${result.forceField ? ` · ${result.forceField}` : ""}${result.hamiltonian ? ` · ${result.hamiltonian}` : ""} · ${(result.durationMs / 1000).toFixed(1)} s`}
+                    subtitle={`${result.engine}${result.forceField ? ` · ${result.forceField}` : ""}${result.hamiltonian ? ` · ${result.hamiltonian}` : ""} · ${n(result.durationMs / 1000, 1)} s`}
                     actions={
                       <>
                         <Badge tone={result.converged ? "success" : "warning"}>{result.converged ? t("simulate.converged") : t("simulate.notConverged")}</Badge>
@@ -364,7 +367,7 @@ export function SimulateView() {
                                 <tr key={i} className="border-t border-line">
                                   <td className="py-1.5 text-ink">{p.groupId ? t(`pka.${p.groupId}`, { defaultValue: p.group }) : p.group}</td>
                                   <td className="py-1.5 text-ink-3">{t(`pka.kind.${p.kind}`)}</td>
-                                  <td className="py-1.5 text-end font-mono text-ink">{p.pKa.toFixed(2)} ± {(p.uncertainty ?? 1.5).toFixed(1)}</td>
+                                  <td className="py-1.5 text-end font-mono text-ink">{n(p.pKa, 2)} ± {n(p.uncertainty ?? 1.5, 1)}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -394,7 +397,7 @@ export function SimulateView() {
                           {ir ? (
                             <>
                               <h3 className="mb-2 text-xs font-semibold text-ink">{t("results.irSpectrum")}</h3>
-                              <IrSpectrum frequencies={freq} intensities={ir} selected={mode} onPick={setMode} />
+                              <IrSpectrum frequencies={freq} intensities={ir} selected={mode} onPick={(i) => setMode(mode === i ? null : i)} />
                               <p className="mt-1 text-2xs text-ink-3">{props.vibrationalFrequencies?.method} · {t("results.broadening")}</p>
                             </>
                           ) : (
@@ -414,11 +417,12 @@ export function SimulateView() {
                                 </tr>
                               </thead>
                               <tbody>
-                                {freq.map((f, i) => f > 10 && (
+                                {/* The modes; the six (or five) that move or turn the whole molecule come out near zero. */}
+                                {freq.map((f, i) => Math.abs(f) > 10 && (
                                   <tr key={i} className={cx("border-t border-line", mode === i && "bg-accent-soft")}>
                                     <td className="px-3 py-1 font-mono text-ink-3">{i + 1}</td>
-                                    <td className="px-3 py-1 text-end font-mono text-ink">{f.toFixed(1)}</td>
-                                    {ir && <td className="px-3 py-1 text-end font-mono text-ink-2">{(ir[i] ?? 0).toFixed(2)}</td>}
+                                    <td className={cx("px-3 py-1 text-end font-mono", f < 0 ? "text-danger" : "text-ink")}>{f < 0 ? `${n(-f, 1)}i` : n(f, 1)}</td>
+                                    {ir && <td className="px-3 py-1 text-end font-mono text-ink-2">{n(ir[i] ?? 0, 2)}</td>}
                                     <td className="px-3 py-1 text-end">
                                       <Button size="sm" variant={mode === i ? "primary" : "ghost"} onClick={() => setMode(mode === i ? null : i)}>
                                         {mode === i ? t("results.stop") : t("results.animate")}
@@ -435,7 +439,7 @@ export function SimulateView() {
                       ) : (
                         <p className="text-sm text-ink-3">{t("results.noSpectra")}</p>
                       )}
-                      {orbitals && <OrbitalLevels energies={orbitals.energiesEv} occupations={orbitals.occupations} method={orbitals.method} />}
+                      {orbitals && <OrbitalLevels levels={orbitals} beta={orbitals.beta} method={orbitals.method} />}
                     </Tabs.Content>
                     <Tabs.Content value="charges">
                       {charges ? (
@@ -453,9 +457,9 @@ export function SimulateView() {
                               {result.geometry.atoms.map((a, i) => (
                                 <tr key={i} className="border-t border-line">
                                   <td className="px-3 py-1 font-mono text-ink">{a.el}{i + 1}</td>
-                                  <td className="px-3 py-1 text-end font-mono text-ink-2">{charges[i]?.toFixed(3) ?? "—"}</td>
-                                  {xtbCharges && <td className="px-3 py-1 text-end font-mono text-ink-2">{xtbCharges[i]?.toFixed(3) ?? "—"}</td>}
-                                  {dftCharges && <td className="px-3 py-1 text-end font-mono text-ink-2">{dftCharges[i]?.toFixed(3) ?? "—"}</td>}
+                                  <td className="px-3 py-1 text-end font-mono text-ink-2">{charge(charges[i])}</td>
+                                  {xtbCharges && <td className="px-3 py-1 text-end font-mono text-ink-2">{charge(xtbCharges[i])}</td>}
+                                  {dftCharges && <td className="px-3 py-1 text-end font-mono text-ink-2">{charge(dftCharges[i])}</td>}
                                 </tr>
                               ))}
                             </tbody>
@@ -495,9 +499,9 @@ export function SimulateView() {
                             {modes.map((md2) => (
                               <tr key={md2.mode} className="border-t border-line">
                                 <td className="py-1.5 font-mono text-ink">{md2.mode}</td>
-                                <td className="py-1.5 text-end font-mono text-ink">{md2.affinity.toFixed(2)} kcal/mol</td>
-                                <td className="py-1.5 text-end font-mono text-ink-2">{md2.rmsdLowerBound.toFixed(2)} Å</td>
-                                <td className="py-1.5 text-end font-mono text-ink-2">{md2.rmsdUpperBound.toFixed(2)} Å</td>
+                                <td className="py-1.5 text-end font-mono text-ink">{n(md2.affinity, 2)} kcal/mol</td>
+                                <td className="py-1.5 text-end font-mono text-ink-2">{n(md2.rmsdLowerBound, 2)} Å</td>
+                                <td className="py-1.5 text-end font-mono text-ink-2">{n(md2.rmsdUpperBound, 2)} Å</td>
                               </tr>
                             ))}
                           </tbody>

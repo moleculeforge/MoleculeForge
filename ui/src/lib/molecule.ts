@@ -350,3 +350,9 @@ export function forgetStereo(doc: Doc): Doc {
   if (!doc.molecule.meta.stereo) return doc;
   return { ...doc, molecule: { ...doc.molecule, meta: { ...doc.molecule.meta, stereo: "" } } };
 }
+
+/** An edited molecule need not belong to the family its library entry or file named: saving finds its own. */
+export function forgetFamily(doc: Doc): Doc {
+  if (!doc.molecule.meta.category) return doc;
+  return { ...doc, molecule: { ...doc.molecule, meta: { ...doc.molecule.meta, category: "" } } };
+}

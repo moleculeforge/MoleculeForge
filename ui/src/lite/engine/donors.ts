@@ -1,0 +1,236 @@
+/**
+ * Bonds in which an atom gives a metal both electrons, as ammonia's nitrogen does in cisplatin: a port of
+ * compute/mfcompute/chem/donors.py, which gives the reasons for the rules. Molecules here hold such a bond as a single one
+ * with + on the donor and - on the metal, a carbonyl as M=C=O and a double bond held side on as a single one with a bond to
+ * the metal from each end. Files and SMILES write all of them as they please.
+ */
+import type { Molecule } from "@/ipc/schema";
+import { isMetal } from "./elements";
+import { atomicNumber, implicitHydrogens } from "./rdkit";
+import { bracketed, isAromatic, readSmiles, without } from "./smiles";
+import { SYMBOLS, VALENCE_LISTS } from "./tables.generated";
+
+/** "any": a file's or a SMILES' bond of no stated kind. */
+export type Order = "single" | "double" | "triple" | "aromatic" | "dative" | "any" | "hydrogen";
+
+export interface DonorGraph {
+  /** `hydrogens`: those the source states, beside the atoms drawn. */
+  atoms: { z: number; charge: number; hydrogens: number }[];
+  /** Of a dative bond, `a` is the donor. */
+  bonds: { a: number; b: number; order: Order; gone?: boolean }[];
+}
+
+const WEIGHT: Record<Order, number> = { single: 1, double: 2, triple: 3, aromatic: 1.5, dative: 1, any: 0, hydrogen: 0 };
+const [HYDROGEN, BORON, CARBON, NITROGEN] = [1, 5, 6, 7];
+
+class Rules {
+  /** Each atom's bonds, by their places. */
+  private readonly at: number[][];
+
+  constructor(private readonly g: DonorGraph) {
+    this.at = g.atoms.map(() => []);
+    g.bonds.forEach((b, k) => {
+      this.at[b.a]!.push(k);
+      this.at[b.b]!.push(k);
+    });
+  }
+
+  private bonds(i: number): number[] {
+    return this.at[i]!.filter((k) => !this.g.bonds[k]!.gone);
+  }
+
+  private other(k: number, i: number): number {
+    const bond = this.g.bonds[k]!;
+    return bond.a === i ? bond.b : bond.a;
+  }
+
+  private metal(i: number): boolean {
+    return isMetal(SYMBOLS[this.g.atoms[i]!.z]!);
+  }
+
+  private toMetals(i: number): number[] {
+    return this.bonds(i).filter((k) => this.metal(this.other(k, i)));
+  }
+
+  private weight(list: number[]): number {
+    return list.reduce((sum, k) => sum + WEIGHT[this.g.bonds[k]!.order], 0);
+  }
+
+  /** Boron with a fourth bond, as in H₃N-BH₃: it takes a lone pair the way a metal does. */
+  private fullBoron(i: number): boolean {
+    const { z, charge, hydrogens } = this.g.atoms[i]!;
+    return z === BORON && charge === 0 && this.weight(this.bonds(i)) + hydrogens > 3;
+  }
+
+  /** The five-membered aromatic rings through an atom, as the atoms beside it in them. */
+  private fiveRings(i: number): Set<number> {
+    const found = new Set<number>();
+    const walk = (path: number[]) => {
+      for (const k of this.bonds(path.at(-1)!)) {
+        if (this.g.bonds[k]!.order !== "aromatic") continue;
+        const next = this.other(k, path.at(-1)!);
+        if (path.length === 5 && next === i) path.slice(1).forEach((a) => found.add(a));
+        else if (path.length < 5 && !path.includes(next)) walk([...path, next]);
+      }
+    };
+    walk([i]);
+    return found;
+  }
+
+  /** Whether an atom of an aromatic ring gives it a lone pair: O, S, and nitrogen with a hydrogen or a substituent. */
+  private givesRingTwo(i: number): boolean {
+    const { z, charge, hydrogens } = this.g.atoms[i]!;
+    if (z !== NITROGEN) return [8, 16, 34, 52].includes(z);
+    return hydrogens > 0 || charge < 0 || this.bonds(i).filter((k) => !this.metal(this.other(k, i))).length > 2;
+  }
+
+  /** The valence an atom's hydrogens and bonds take up, those in `beside` not counted; `plain` collects the nitrogens of
+   * pyrrole's kind. */
+  private used(i: number, beside: number[], plain: Set<number>): number {
+    const bonds = this.bonds(i).filter((k) => !beside.includes(k));
+    if (this.g.atoms[i]!.z === NITROGEN && bonds.length === 2 && bonds.every((k) => this.g.bonds[k]!.order === "aromatic")) {
+      const ring = this.fiveRings(i);
+      if (!ring.size || [...ring].some((a) => plain.has(a) || this.givesRingTwo(a))) return 3;
+      plain.add(i);
+      return 2;
+    }
+    return this.weight(bonds) + this.g.atoms[i]!.hydrogens;
+  }
+
+  beyondValence(i: number, plain = new Set<number>()): { count: number; bonds: number[] } {
+    const { z, charge } = this.g.atoms[i]!;
+    if (this.metal(i) || charge > 0) return { count: 0, bonds: [] };
+    const bonds = this.bonds(i).filter((k) => this.g.bonds[k]!.order === "single" && (this.metal(this.other(k, i)) || this.fullBoron(this.other(k, i))));
+    if (!bonds.length) return { count: 0, bonds: [] };
+    const used = this.used(i, bonds, plain) - charge;
+    const valence = VALENCE_LISTS[z]!.find((v) => v >= used);
+    return valence === undefined ? { count: 0, bonds: [] } : { count: Math.max(0, bonds.length - Math.trunc(valence - used)), bonds };
+  }
+
+  /** Bonds of any kind to a metal are coordinate ones, for which not every format has a sign; hydrogen bonds are not kept. */
+  unstated(): void {
+    for (const b of this.g.bonds) {
+      const metals = [this.metal(b.a), this.metal(b.b)];
+      if (b.order !== "any" && b.order !== "hydrogen") continue;
+      if (metals[0] !== metals[1]) {
+        if (metals[0]) [b.a, b.b] = [b.b, b.a];
+        b.order = "dative";
+      } else if (b.order === "hydrogen") b.gone = true;
+    }
+  }
+
+  /** C=C and C≡C held side on, and rings held by all their atoms, have one electron pair less per bond. */
+  sideOn(): void {
+    const { atoms, bonds } = this.g;
+    const metals = new Map<number, Set<number>>();
+    atoms.forEach(({ z, charge, hydrogens }, i) => {
+      const bound = this.toMetals(i);
+      if (z === CARBON && bound.length && this.weight(this.bonds(i)) + hydrogens + Math.abs(charge) > 4) metals.set(i, new Set(bound.map((k) => this.other(k, i))));
+    });
+    const held = bonds.filter((b) => ["double", "triple", "aromatic"].includes(b.order) && [...(metals.get(b.a) ?? [])].some((m) => metals.get(b.b)?.has(m)));
+    for (const b of held) b.order = b.order === "triple" ? "double" : "single";
+    for (const i of new Set(held.flatMap((b) => [b.a, b.b]))) for (const k of this.toMetals(i)) bonds[k]!.order = "single";
+  }
+
+  /** M-C≡O, however its charges are written, becomes M=C=O, M-C≡N-R becomes M=C=N-R, and M-N≡O becomes M-N=O. */
+  carbonyls(): void {
+    const { atoms, bonds } = this.g;
+    const ends: Record<string, number> = { "6 7": 2, "6 8": 1, "7 8": 1 };
+    for (const bond of bonds) {
+      const [inner, outer] = [bond.a, bond.b].sort((p, q) => atoms[p]!.z - atoms[q]!.z) as [number, number];
+      const [p, q] = [atoms[inner]!, atoms[outer]!];
+      const bound = this.toMetals(inner);
+      if (bond.order !== "triple" || !bound.length || this.bonds(outer).length !== ends[`${p.z} ${q.z}`]) continue;
+      const nitrosyl = p.z === NITROGEN;
+      if (!(p.charge === 0 && q.charge === 0) && !(p.charge === (nitrosyl ? 0 : -1) && q.charge === 1)) continue;
+      bond.order = "double";
+      for (const k of bound) bonds[k]!.order = nitrosyl || bound.length > 1 ? "single" : "double";
+      atoms[this.other(bound[0]!, inner)]!.charge += p.charge + q.charge; // M-N≡O⁺
+      p.charge = q.charge = 0;
+    }
+  }
+
+  lonePairs(): void {
+    const { atoms, bonds } = this.g;
+    const taken = new Map<number, number>(); // lone pairs each metal has been given
+    const give = (donor: number, k: number) => {
+      const metal = this.other(k, donor);
+      bonds[k]!.order = "single";
+      atoms[donor]!.charge += 1;
+      atoms[metal]!.charge -= 1;
+      taken.set(metal, (taken.get(metal) ?? 0) + 1);
+    };
+    bonds.forEach((b, k) => {
+      if (b.order === "dative") give(b.a, k);
+    });
+    const plain = new Set<number>();
+    atoms.forEach((atom, i) => {
+      let { count, bonds: held } = this.beyondValence(i, plain);
+      const shares = (atom.z === HYDROGEN || atom.z === CARBON) && atom.charge === 0;
+      for (; count > 0; count--) {
+        if (shares) { // a hydrogen or a methyl group between two metals keeps its bond to one of them
+          const degree = (k: number) => this.bonds(this.other(k, i)).length;
+          bonds[[...held].sort((p, q) => degree(q) - degree(p) || q - p)[0]!]!.gone = true;
+          held = this.beyondValence(i, plain).bonds;
+        } else { // the bridging halides of Al₂Cl₆: one lone pair for each metal
+          const least = [...held].sort((p, q) => (taken.get(this.other(p, i)) ?? 0) - (taken.get(this.other(q, i)) ?? 0) || p - q)[0]!;
+          held = held.filter((k) => k !== least);
+          give(i, least);
+        }
+      }
+    });
+  }
+}
+
+/** How many of an atom's single bonds to metals (or to a full boron) its valence has no room for, and all of those bonds. */
+export const beyondValence = (g: DonorGraph, i: number) => new Rules(g).beyondValence(i);
+
+/** Puts a structure's bonds to metals as molecules here hold them, in place; false where it has nothing they apply to. */
+export function state(g: DonorGraph): boolean {
+  if (!g.atoms.some(({ z }) => z === BORON || isMetal(SYMBOLS[z]!)) && !g.bonds.some((b) => b.order === "hydrogen")) return false;
+  const rules = new Rules(g);
+  rules.unstated();
+  rules.sideOn();
+  rules.carbonyls();
+  rules.lonePairs();
+  return true;
+}
+
+const SYMBOL_ORDER: Record<string, Order> = { "-": "single", "/": "single", "\\": "single", "=": "double", "#": "triple", ":": "aromatic", "->": "dative", "~": "any" };
+
+/** A SMILES with its bonds to metals as molecules here hold them. */
+export function stateSmiles(text: string): string {
+  const smiles = readSmiles(text);
+  if (!smiles || smiles.bonds.some((b) => b.symbol && !SYMBOL_ORDER[b.symbol])) return text;
+  const z = smiles.atoms.map((a) => (a.symbol.startsWith("#") ? Number(a.symbol.slice(1)) : (atomicNumber(a.symbol[0]!.toUpperCase() + a.symbol.slice(1)) ?? 0)));
+  const given = smiles.bonds.map((b): Order => SYMBOL_ORDER[b.symbol] ?? (isAromatic(smiles.atoms[b.a]!) && isAromatic(smiles.atoms[b.b]!) ? "aromatic" : "single"));
+  const g: DonorGraph = {
+    atoms: smiles.atoms.map((a, i) => ({ z: z[i]!, charge: a.charge, hydrogens: a.hydrogens })),
+    bonds: smiles.bonds.map(({ a, b }, k) => ({ a, b, order: given[k]! })),
+  };
+  if (!state(g)) return text;
+  const { tokens } = smiles;
+  const left = g.bonds.filter((b) => !b.gone);
+  const molecule = {
+    atoms: smiles.atoms.map((a, i) => ({ i, el: SYMBOLS[z[i]!]!, charge: g.atoms[i]!.charge, hCount: a.bracket ? a.hydrogens : null })),
+    bonds: left.map(({ a, b, order }) => ({ a, b, order })),
+  } as Molecule;
+  const aromatic = new Set(left.filter((b) => b.order === "aromatic").flatMap((b) => [b.a, b.b]));
+  smiles.atoms.forEach((atom, i) => {
+    const flat = isAromatic(atom) && !aromatic.has(i);
+    if (atom.charge === g.atoms[i]!.charge && !flat) return;
+    if (flat) atom.symbol = atom.symbol[0]!.toUpperCase() + atom.symbol.slice(1);
+    const plain = !atom.bracket && atom.charge === g.atoms[i]!.charge;
+    atom.hydrogens = atom.bracket ? atom.hydrogens : implicitHydrogens(molecule, i);
+    atom.charge = g.atoms[i]!.charge;
+    tokens[atom.token] = plain ? atom.symbol : bracketed(atom);
+  });
+  smiles.bonds.forEach((bond, k) => {
+    const { order } = g.bonds[k]!;
+    if (order === given[k]) return;
+    for (const place of bond.places) tokens[place] = "";
+    const both = isAromatic(smiles.atoms[bond.a]!) && isAromatic(smiles.atoms[bond.b]!);
+    tokens[bond.places[0]!] = order === "double" ? "=" : order === "triple" ? "#" : both ? "-" : "";
+  });
+  return without(smiles, smiles.bonds.filter((_, k) => g.bonds[k]!.gone));
+}

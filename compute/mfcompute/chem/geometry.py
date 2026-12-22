@@ -16,28 +16,30 @@ from __future__ import annotations
 import contextlib
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
 from rdkit import Chem
-from rdkit.Chem import AllChem
+from rdkit.Chem import rdMolAlign
 
 from .. import capabilities
+from ..data import elements
 from ..jobs import JobContext
 from ..models import Molecule
 from ..progress import say
 from ..rpc import RpcError
 from ..sim import dft, forcefield, xtb
-from . import convert, reference, validate
+from . import convert, reference, shapes, validate
 
 OPTIMAL_RMSD = 0.005  # Å: a fresh optimisation moves further; a re-run of a converged one does not
-# MMFF94 lacks parameters for some species (e.g. cumulated C=O in CO2, where it falls back to an
-# empirical 1.405 Å rule), so "auto" refinement finishes small/medium systems with GFN2-xTB.
+# A force field knows only the structures it was fitted to, so "auto" refinement finishes small and medium systems with
+# GFN2-xTB.
 AUTO_XTB_MAX_ATOMS = 300
 OPTIMAL_DE = 0.05  # kcal/mol
 DFT_FINAL = "B3LYP/def2-SVP"
 MAX_LISTED_CHANGES = 2000
+OVERLAPS = ("ATOMS_OVERLAP", "CLASH")
 HYBRID_STERIC = {
     Chem.HybridizationType.SP: 2,
     Chem.HybridizationType.SP2: 3,
@@ -132,8 +134,7 @@ def measure(mol: Chem.Mol, conf_id: int = -1) -> dict[str, list[dict[str, Any]]]
     bonds, angles, dihedrals = [], [], []
     for bond in mol.GetBonds():
         i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
-        order = "aromatic" if bond.GetIsAromatic() else {Chem.BondType.DOUBLE: "double", Chem.BondType.TRIPLE: "triple"}.get(bond.GetBondType(), "single")
-        bonds.append({"atoms": [i, j], "elements": [symbols[i], symbols[j]], "order": order,
+        bonds.append({"atoms": [i, j], "elements": [symbols[i], symbols[j]], "order": reference.bond_order(bond),
                       "value": float(np.linalg.norm(pos[i] - pos[j]))})
     for atom in mol.GetAtoms():
         j = atom.GetIdx()
@@ -159,7 +160,7 @@ def measure(mol: Chem.Mol, conf_id: int = -1) -> dict[str, list[dict[str, Any]]]
 
 
 def perceive(mol: Chem.Mol) -> list[dict[str, Any]]:
-    """Hybridisation, steric number, lone pairs and VSEPR class for every non-terminal heavy atom."""
+    """Hybridisation, steric number, lone pairs and VSEPR class for every heavy atom (no class for a metal or a terminal atom)."""
     ring_info = mol.GetRingInfo()
     out = []
     for atom in mol.GetAtoms():
@@ -169,7 +170,7 @@ def perceive(mol: Chem.Mol) -> list[dict[str, Any]]:
         hyb = atom.GetHybridization()
         steric = HYBRID_STERIC.get(hyb)
         lone_pairs = max(0, steric - sigma) if steric is not None else 0
-        vclass = reference.vsepr_class(sigma, lone_pairs) if sigma >= 2 else None
+        vclass = reference.vsepr_class(sigma, lone_pairs) if sigma >= 2 and not elements.is_metal(atom.GetSymbol()) else None
         ideal = reference.VSEPR_ANGLES.get(vclass) if vclass else None
         small_ring = ring_info.MinAtomRingSize(atom.GetIdx()) if ring_info.NumAtomRings(atom.GetIdx()) else 0
         out.append({
@@ -185,6 +186,15 @@ def perceive(mol: Chem.Mol) -> list[dict[str, Any]]:
             "smallestRing": small_ring or None,
         })
     return out
+
+
+def _soft(atom: Chem.Atom) -> bool:
+    """An angle that bends easily: at an oxygen bound to a heavier atom or boron, or at the nitrogen of X=C=N–R."""
+    neighbours = atom.GetNeighbors()
+    if atom.GetAtomicNum() == 8:
+        return any(n.GetAtomicNum() > 10 or n.GetAtomicNum() == 5 for n in neighbours)
+    return atom.GetAtomicNum() == 7 and any(
+        n.GetDegree() == 2 and all(b.GetBondType() == Chem.BondType.DOUBLE for b in n.GetBonds()) for n in neighbours)
 
 
 def kabsch_rmsd(a: np.ndarray, b: np.ndarray) -> float:
@@ -210,7 +220,7 @@ def _usable_geometry(molecule: Molecule) -> bool:
     if not convert.is_3d(molecule):
         return False
     issues = validate.geometry_issues(molecule)
-    if any(i.code in ("ATOMS_OVERLAP", "CLASH") for i in issues):
+    if any(i.code in OVERLAPS for i in issues):
         return False
     long_or_short = sum(1 for i in issues if i.code in ("BOND_TOO_LONG", "BOND_TOO_SHORT"))
     return long_or_short == 0
@@ -255,58 +265,59 @@ def _diff(before: dict[str, list[dict[str, Any]]], after: dict[str, list[dict[st
     return result
 
 
+def _bond_types(mol: Chem.Mol) -> Iterator[tuple[str, bool, reference.BondRef]]:
+    """How the report names each bond, whether it is aromatic, and its expected length."""
+    for bond in mol.GetBonds():
+        label, aromatic, ref = reference.bond_type(bond)
+        ends = bond.GetBeginAtom(), bond.GetEndAtom()
+        for metal, other in (ends, ends[::-1]):
+            if metal.GetAtomicNum() in shapes.METALS:
+                length = shapes.metal_bond(metal, other)
+                ref = reference.BondRef(round(length, 3), round(length * 0.85, 3), round(length * 1.15, 3), ref.source)
+                break
+        yield label, aromatic, ref
+
+
+def _within(values: np.ndarray, low: float, high: float) -> bool:
+    return bool(np.all((values >= low) & (values <= high)))
+
+
 def geometry_tables(mol: Chem.Mol) -> dict[str, Any]:
+    """The bonds by type and the angles by atom, against their expected ranges, and the closest contact."""
     data = measure(mol)
-    cumulated = {a.GetIdx() for a in mol.GetAtoms()
-                 if a.GetAtomicNum() == 6 and a.GetDegree() == 2 and all(b.GetBondType() == Chem.BondType.DOUBLE for b in a.GetBonds())}
-    groups: dict[str, dict[str, Any]] = {}
-    for bond in data["bonds"]:
-        el_a, el_b = bond["elements"]
-        is_cum = bond["atoms"][0] in cumulated or bond["atoms"][1] in cumulated
-        ref = reference.bond_reference(el_a, el_b, bond["order"], cumulated=is_cum)
-        a, b = sorted((el_a, el_b))
-        label = f"{a}–{b} ({bond['order']}{', cumulated' if is_cum and ref is reference.CUMULATED_CO else ''})"
-        g = groups.setdefault(label, {"type": label, "values": [], "reference": ref})
-        g["values"].append(bond["value"])
+    groups: dict[tuple[str, bool], list[tuple[float, reference.BondRef]]] = {}
+    for bond, (label, aromatic, ref) in zip(data["bonds"], _bond_types(mol), strict=True):
+        groups.setdefault((label, aromatic), []).append((bond["value"], ref))
+    margin = reference.BOND_MARGIN
     bond_table = []
-    for g in groups.values():
-        vals = np.array(g["values"])
-        ref = g["reference"]
-        within = bool(np.all(np.abs(vals - ref.typical) <= 0.10 * ref.typical))
+    for (label, aromatic), of_type in sorted(groups.items(), key=lambda g: g[0]):
+        vals = np.array([value for value, _ in of_type])
+        refs = [ref for _, ref in of_type]  # a metal's bonds of one name can differ (a carbonyl's to it and to its neighbour)
         bond_table.append({
-            "type": g["type"], "count": int(vals.size), "mean": round(float(vals.mean()), 4),
+            "type": label, "aromatic": aromatic, "count": int(vals.size), "mean": round(float(vals.mean()), 4),
             "min": round(float(vals.min()), 4), "max": round(float(vals.max()), 4), "unit": "Å",
-            "reference": {"typical": ref.typical, "low": ref.low, "high": ref.high, "source": ref.source},
-            "withinTenPercent": within, "withinRange": bool(np.all((vals >= ref.low - 0.02) & (vals <= ref.high + 0.02))),
+            "reference": {"typical": round(sum(r.typical for r in refs) / len(refs), 3), "low": min(r.low for r in refs),
+                          "high": max(r.high for r in refs), "source": refs[0].source},
+            "withinRange": all(r.low * (1 - margin) <= value <= r.high * (1 + margin) for value, r in of_type),
         })
     perceived = {p["atom"]: p for p in perceive(mol)}
-    angle_groups: dict[str, list[float]] = {}
-    strained: list[float] = []
+    angle_groups: dict[tuple[str, str], list[tuple[float, tuple[float, float, float]]]] = {}
     for ang in data["angles"]:
-        center = ang["atoms"][1]
-        info = perceived.get(center)
-        if info is None or info["vsepr"] is None:
-            continue
-        if info["smallestRing"] and info["smallestRing"] <= 4:
-            strained.append(ang["value"])
-            continue
-        if info["vsepr"] in ("AX5", "AX6", "AX4E", "AX3E2", "AX4E2"):
-            continue  # multiple ideal angles; reported per atom in the hybridisation table
-        angle_groups.setdefault(info["vsepr"], []).append(ang["value"])
+        info = perceived.get(ang["atoms"][1])
+        if info is None or info["vsepr"] is None or (info["smallestRing"] or 9) <= 4:
+            continue  # in small rings the ring sets the angles
+        expected = reference.angle_reference(info["element"], info["vsepr"], soft=_soft(mol.GetAtomWithIdx(info["atom"])))
+        if expected is not None:
+            angle_groups.setdefault((info["element"], info["vsepr"]), []).append((ang["value"], expected))
     angle_table = []
-    for cls, values in sorted(angle_groups.items()):
-        ideal, low, high = reference.VSEPR_ANGLES[cls]
-        vals = np.array(values)
+    for (element, cls), found in sorted(angle_groups.items()):
+        vals = np.array([value for value, _ in found])
+        low, high = min(e[1] for _, e in found), max(e[2] for _, e in found)
         angle_table.append({
-            "class": cls, "count": int(vals.size), "mean": round(float(vals.mean()), 3), "min": round(float(vals.min()), 3),
-            "max": round(float(vals.max()), 3), "unit": "°", "ideal": ideal, "range": [low, high],
-            "withinTenPercent": bool(np.all(np.abs(vals - ideal) <= 0.10 * ideal)),
+            "element": element, "class": cls, "count": int(vals.size), "mean": round(float(vals.mean()), 3),
+            "min": round(float(vals.min()), 3), "max": round(float(vals.max()), 3), "unit": "°", "ideal": found[0][1][0], "range": [low, high],
+            "withinRange": all(e[1] - reference.ANGLE_MARGIN <= value <= e[2] + reference.ANGLE_MARGIN for value, e in found),
         })
-    if strained:
-        vals = np.array(strained)
-        angle_table.append({"class": "small-ring (strained)", "count": int(vals.size), "mean": round(float(vals.mean()), 3),
-                            "min": round(float(vals.min()), 3), "max": round(float(vals.max()), 3), "unit": "°",
-                            "ideal": None, "range": None, "withinTenPercent": True})
     pos = mol.GetConformer().GetPositions()
     min_nb: dict[str, Any] = {"value": None, "unit": "Å", "atoms": None}
     if len(pos) > 1:
@@ -330,7 +341,7 @@ def geometry_tables(mol: Chem.Mol) -> dict[str, Any]:
                 best, min_nb["atoms"] = d, [int(i), int(j)]
         if math.isfinite(best):
             min_nb["value"] = round(best, 4)
-    return {"bondTable": sorted(bond_table, key=lambda r: r["type"]), "angleTable": angle_table, "minNonBondedDistance": min_nb}
+    return {"bondTable": bond_table, "angleTable": angle_table, "minNonBondedDistance": min_nb}
 
 
 def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext) -> dict[str, Any]:
@@ -340,13 +351,15 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     initial_issues, _ = validate.detect(molecule)
     fix = validate.validate(molecule, [], [], True)
     fixed: Molecule = fix["molecule"]
-    if fix["status"] == "invalid":
+    # Atoms on top of each other are what a repair is for: it builds a new geometry (_usable_geometry).
+    blocking = [i for i in fix["issues"] if i.severity == "error" and i.code not in OVERLAPS]
+    if blocking:
         return {
             "status": "failed",
-            "reason": fix["message"],
+            "reason": blocking[0].message,
             "issuesFound": initial_issues,
             "fixesApplied": fix["fixes"],
-            "remainingIssues": [i for i in fix["issues"] if i.severity == "error"],
+            "remainingIssues": blocking,
             "molecule": fixed,
             "durationMs": int((time.perf_counter() - started) * 1000),
         }
@@ -359,7 +372,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     if molecule.atoms and not any(i.code in ("SELF_BOND", "DUPLICATE_BOND", "UNKNOWN_ELEMENT") for i in initial_issues):
         with contextlib.suppress(Exception):  # an unmeasurable input simply yields no "before" values
             before_measure = measure(convert.to_rdkit(molecule, sanitize=False))
-    usable = _usable_geometry(fixed)
+    usable = _usable_geometry(fixed) and not shapes.is_drawing(rd) and not shapes.misshapen(rd)
     n_before = rd.GetNumAtoms()
     rd_h = Chem.AddHs(rd, addCoords=rd.GetConformer().Is3D() if rd.GetNumConformers() else False)
     added = list(range(n_before, rd_h.GetNumAtoms()))
@@ -537,17 +550,21 @@ def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_h
 
     Implicit hydrogens are included in the force field so heavy-atom geometry is realistic, then
     dropped again unless ``add_hydrogens`` is set, so the document's atom list never changes
-    underneath the editor. Frames are streamed for the original atoms only.
+    underneath the editor. Frames are streamed for the original atoms only. What no force field
+    knows (SF₆, cisplatin) stays where it is, but gets its shape if it is a drawing or its bonds are far from their lengths.
     """
     n_original = len(molecule.atoms)
     rd = convert.to_rdkit(molecule)
     has_coords = rd.GetNumConformers() > 0 and rd.GetConformer().Is3D()
     rd_h = Chem.AddHs(rd, addCoords=True) if has_coords else convert.embed_3d(rd)
     try:
-        ff = forcefield.choose_force_field(rd_h)
+        ff: str | None = forcefield.choose_force_field(rd_h)
     except RpcError:
-        return molecule
-    _break_symmetry(rd_h)
+        ff = None
+    unshaped = ff != "MMFF94" and (shapes.is_drawing(rd) or shapes.misshapen(rd))  # UFF leaves a flat PF₅ in a tangle
+    if has_coords and (unshaped or (ff is None and not _usable_geometry(molecule))):
+        rd_h = convert.embed_3d(rd_h)
+        rdMolAlign.AlignMol(rd_h, rd, atomMap=[(i, i) for i in range(n_original)])  # as near what is on screen as it can be
     stream_ctx = ctx
     if not add_hydrogens:
         def forward(method: str, params: dict[str, Any]) -> None:
@@ -559,7 +576,9 @@ def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_h
 
         ctx_emit = ctx._emit
         stream_ctx = ctx.derive(forward)
-    forcefield.minimize(rd_h, ff, stream_ctx, max_steps=max_steps, stream=True, stage="relax")
+    if ff is not None:
+        _break_symmetry(rd_h)
+        forcefield.minimize(rd_h, ff, stream_ctx, max_steps=max_steps, stream=True, stage="relax")
     if not add_hydrogens:
         rw = Chem.RWMol(rd_h)
         for idx in sorted(range(n_original, rd_h.GetNumAtoms()), reverse=True):
@@ -570,6 +589,6 @@ def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_h
         atoms = [a.model_copy(update={"x": round(float(p[0]), 6), "y": round(float(p[1]), 6), "z": round(float(p[2]), 6)})
                  for a, p in zip(molecule.atoms, relaxed, strict=True)]
         return molecule.model_copy(update={"atoms": atoms})
-    AllChem.AssignStereochemistryFrom3D(rd_h)
+    convert.assign_stereo(rd_h)
     return convert.from_rdkit(rd_h, mol_id=molecule.id, name=molecule.name, source=molecule.meta.source,
                               props=molecule.props, category=molecule.meta.category)

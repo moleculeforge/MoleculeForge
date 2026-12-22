@@ -372,7 +372,7 @@ export function CanvasView() {
     const d = dragging.current;
     dragging.current = null;
     if (!d) return;
-    if (moved) commitMove(d.start, useEditor.getState().doc, d.atoms);
+    if (moved) commitMove(d.start, useEditor.getState().doc);
     else if (useEditor.getState().doc !== d.start) useEditor.getState().preview(d.start);
   }, []);
 

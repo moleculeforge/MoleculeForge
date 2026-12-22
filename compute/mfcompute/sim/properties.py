@@ -172,8 +172,7 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     failed_steps: list[str] = []
     methods_used: list[str] = []
     ctx.progress(1, "prepare", say("prepare"), force=True)
-    mol = convert.to_rdkit(params.molecule)
-    mol = convert.embed_3d(mol) if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D() else Chem.AddHs(mol, addCoords=True)
+    mol = convert.with_hydrogens(convert.to_rdkit(params.molecule))
     inchikey = convert.annotate(params.molecule).meta.inchikey
     use_cache = "nocache" not in params.include and bool(inchikey)
     key = _cache_key(params, inchikey) if use_cache else ""
@@ -197,14 +196,23 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     methods_used.append("RDKit descriptors")
 
     ctx.progress(8, "forcefield", say("forcefield"))
-    ff_name = forcefield.choose_force_field(mol)
-    ff_res = forcefield.minimize(mol, ff_name, ctx, max_steps=4000, stream=True, stage="forcefield", percent_from=8, percent_to=20)
-    props["potentialEnergy"] = _pv(round(ff_res.energy_final, 4), "kcal/mol", f"{ff_name} (RDKit)")
-    methods_used.append(ff_name)
-    geometry_method = ff_name
+    use_xtb = xtb.available() and xtb.supports(mol) and n_atoms <= limits["xtb"]
+    ff_name: str | None = None
+    ff_res = None
+    geometry_method = ""
+    try:
+        ff_name = forcefield.choose_force_field(mol)
+    except RpcError:
+        if not use_xtb:
+            raise
+    if ff_name is not None:  # GFN2-xTB takes SF₆ or cisplatin as it is
+        ff_res = forcefield.minimize(mol, ff_name, ctx, max_steps=4000, stream=True, stage="forcefield", percent_from=8, percent_to=20)
+        props["potentialEnergy"] = _pv(round(ff_res.energy_final, 4), "kcal/mol", f"{ff_name} (RDKit)")
+        methods_used.append(ff_name)
+        geometry_method = ff_name
 
     xtb_res = None
-    if xtb.available() and xtb.supports(mol) and n_atoms <= limits["xtb"]:
+    if use_xtb:
         try:
             task = "ohess" if n_atoms <= limits["hess"] else "opt"
             xtb_res = xtb.run(mol, ctx, task=task, gfn="2", opt_level="normal", percent_from=20, percent_to=60, stage="gfn2-xtb")
@@ -215,7 +223,8 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
                 geometry_method = "GFN2-xTB"
             props.update(xtb.as_properties(xtb_res))
             methods_used.append("GFN2-xTB")
-            data["orbitals"] = {"energiesEv": xtb_res.orbital_energies_ev, "occupations": xtb_res.occupations, "method": "GFN2-xTB"}
+            data["orbitals"] = {"energiesEv": xtb_res.orbital_energies_ev, "occupations": xtb_res.occupations, "homo": xtb_res.homo,
+                                "method": "GFN2-xTB"}
             if xtb_res.frequencies:
                 real = [f for f in xtb_res.frequencies]
                 intensities, reduced, displacements = xtb_res.ir_intensities, xtb_res.reduced_masses, xtb_res.normal_modes
@@ -249,7 +258,7 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
             elif limits["hess"]:
                 notes.add("hessianSizeLimit", atoms=n_atoms, level=params.level, limit=limits["hess"])
         except RpcError as err:
-            if err.code == -32000:
+            if err.code == -32000 or ff_res is None:  # cancelled, or no other method has a geometry
                 raise
             notes.add("xtbFailed", reason=err.message)
             failed_steps.append("GFN2-xTB")
@@ -279,7 +288,8 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
                 props["homoLumoGap"] = _pv(round(res["lumo"] - res["homo"], 4), "eV", dft.METHOD)
             props["dftEnergy"] = _pv(round(res["energy"], 8), "Eh", dft.METHOD)
             props["partialChargesMulliken"] = _pv([round(q, 4) for q in res["mulliken"]], "e", f"{dft.METHOD} Mulliken")
-            data["orbitalsDft"] = {"energiesEv": [e * dft.HARTREE_TO_EV for e in res["orbitals"]], "occupations": res["occupations"],
+            # A radical has orbitals for each spin: the first set is then the alpha electrons'.
+            data["orbitalsDft"] = {**res["orbitals"][0], **({"beta": res["orbitals"][1]} if len(res["orbitals"]) > 1 else {}),
                                    "method": dft.METHOD}
             if "polarizability" in res:
                 iso = res["polarizability"]["isotropicAu"]
@@ -319,7 +329,7 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
         "engine": "MoleculeForge " + __version__,
         "forceField": ff_name,
         "hamiltonian": "GFN2-xTB" if xtb_res else None,
-        "converged": ff_res.converged and (xtb_res.converged if xtb_res else True),
+        "converged": all(r.converged for r in (ff_res, xtb_res) if r is not None),
         "durationMs": int((time.perf_counter() - started) * 1000),
         "geometry": geometry_out,
         "properties": props,

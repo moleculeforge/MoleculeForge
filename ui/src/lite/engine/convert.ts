@@ -6,10 +6,17 @@
  */
 import { type Atom, type Bond, MAX_NAME_LENGTH, type Molecule } from "@/ipc/schema";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
-import * as OCL from "openchemlib";
-import { breakSymmetry, build, ForceField, hydrogenPositions, minimiseFully, positions, type Vec3 } from "./ocl";
-import { isThreeD, isWedgeSketch, parseWithLog, perceive, pyRound, rdkit, toMolfile, withMol, type Perception, type RDMol } from "./rdkit";
+import { gasteigerCharges } from "./charges";
+import { state, stateSmiles, type DonorGraph, type Order } from "./donors";
+import { isMetal } from "./elements";
+import type { Drawn } from "./embed";
+import { generate } from "./generate";
+import { hydrogenPositions, type Vec3 } from "./ocl";
+import { isThreeD, isWedgeSketch, parseWithLog, perceive, pyRound, rdkit, readJson, toMolfile, withMol, type Perception, type RDMol } from "./rdkit";
+import { isDrawing, toGraph, type Shown, type Stated } from "./shapes";
+import { readSmiles, withoutIdleLabels } from "./smiles";
 import { SYMBOLS } from "./tables.generated";
+import { unit } from "./vectors";
 
 export const EMBED_SEED = 0x5eed;
 
@@ -64,7 +71,10 @@ export function canonicalSmiles(mol: RDMol): string {
   return withMol(copy, (c) => {
     try {
       c.remove_hs_in_place(REMOVE_HS);
-      return c.get_smiles();
+      const smiles = c.get_smiles();
+      const plain = withoutIdleLabels(smiles);
+      const again = plain === smiles ? null : parseWithLog(plain);
+      return again?.ok ? withMol(again.mol, (m) => m.get_smiles()) : smiles;
     } catch {
       return "";
     }
@@ -173,7 +183,7 @@ export interface FromRDKitOptions {
   source?: "prebuilt" | "user";
   props?: Record<string, unknown>;
   category?: string;
-  /** Atoms RDKit holds with a fixed hydrogen count (bracket atoms in SMILES). */
+  /** Atoms whose hydrogens the source states (bracket atoms in SMILES, a molfile's valence field). */
   noImplicit?: boolean[];
 }
 
@@ -185,11 +195,19 @@ export function fromRDKit(mol: RDMol, options: FromRDKitOptions = {}): Molecule 
   const perception = perceive(mol);
   const json = JSON.parse(mol.get_json()) as { molecules: { bonds: RdJsonBond[] }[] };
   const jsonBonds = json.molecules[0]!.bonds;
+  // A coordinate bond (NH₃→Pt), which molecules here have no kind of their own for: + on the donor and - on the metal.
+  const given = new Array<number>(raw.length).fill(0);
+  for (const k of perception.dative) {
+    given[jsonBonds[k]!.atoms[0]]! += 1;
+    given[jsonBonds[k]!.atoms[1]]! -= 1;
+  }
+  const bonded = new Set(jsonBonds.flatMap((b) => b.atoms));
   const atoms: Atom[] = raw.map((a, i) => {
     const p = perception.atoms[i]!;
-    const fixed = options.noImplicit?.[i] && p.z !== 1;
+    // Hydrogens follow from the valence but where the source states them, on radicals and on the nitrogen of pyrrole.
+    const fixed = (options.noImplicit?.[i] || p.radicals > 0 || (p.aromatic && p.z !== 6 && p.hs > 0)) && (p.z !== 1 || !bonded.has(i));
     return {
-      i, el: SYMBOLS[p.z] ?? a.el, x: r6(a.x), y: r6(a.y), z: r6(a.z), charge: p.charge,
+      i, el: SYMBOLS[p.z] ?? a.el, x: r6(a.x), y: r6(a.y), z: r6(a.z), charge: p.charge + given[i]!,
       isotope: p.isotope || null, hCount: fixed ? p.hs : null,
     };
   });
@@ -301,60 +319,43 @@ export function setMolfileCoords(block: string, coords: Vec3[]): string {
   return lines.join("\n");
 }
 
-/**
- * Hydrogen-complete 3D coordinates for an RDKit molecule whose hydrogens are all explicit atoms
- * (the role of ETKDGv3 + an MMFF94s polish in the desktop engine). The stereochemistry is handed
- * to OpenChemLib the way chemists draw it: RDKit's own 2D depiction with its wedge bonds, from
- * which OpenChemLib derives the parities its conformer generator honours.
- */
-export function embedFromRDKit(mol: RDMol, seed = EMBED_SEED): Vec3[] {
+/** How the source says the ligands of a centre with more than four of them, or a square, are arranged. */
+export interface Arrangement {
+  stated?: Map<number, Stated>;
+  shown?: Map<number, Shown>;
+}
+
+/** What the 3D generator needs of an RDKit molecule whose hydrogens are all atoms, with a drawing of it that shows its
+ * stereochemistry. */
+export function drawn(mol: RDMol, { stated = new Map(), shown = new Map() }: Arrangement = {}): { drawing: Drawn; partial: number[] } {
   const copy = mol.copy();
-  if (!copy) throw new RpcFailure(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", { code: "EMBED_FAILED" });
+  if (!copy) throw embedFailure();
   const block = withMol(copy, (c) => {
     c.set_new_coords(true);
     return c.get_num_atoms() > 999 ? c.get_v3Kmolblock() : c.get_molblock();
   });
-  const { atoms } = molfileAtoms(block);
-  const bonds = molfileBonds(block);
-  const charges = perceive(mol).atoms;
-  const z = atoms.map((_, i) => charges[i]?.z ?? 6);
-  const order = [...atoms.keys()].sort((i, j) => Number(z[i] === 1) - Number(z[j] === 1) || i - j);
-  const oclMol = new OCL.Molecule(atoms.length, bonds.length);
-  const toOcl = new Array<number>(atoms.length);
-  for (const i of order) {
-    const k = oclMol.addAtom(z[i]!);
-    toOcl[i] = k;
-    oclMol.setAtomX(k, atoms[i]!.x);
-    oclMol.setAtomY(k, -atoms[i]!.y);
-    oclMol.setAtomZ(k, 0);
-    if (charges[i]?.charge) oclMol.setAtomCharge(k, charges[i]!.charge);
-    if (charges[i]?.isotope) oclMol.setAtomMass(k, charges[i]!.isotope);
-  }
-  const plain = [OCL.Molecule.cBondTypeSingle, OCL.Molecule.cBondTypeSingle, OCL.Molecule.cBondTypeDouble, OCL.Molecule.cBondTypeTriple];
-  for (const b of bonds) {
-    const k = oclMol.addBond(toOcl[b.a]!, toOcl[b.b]!);
-    // OpenChemLib's y axis points down, so an RDKit wedge (towards the viewer) stays a wedge.
-    const type = b.type === 1 && b.stereo === 1 ? OCL.Molecule.cBondTypeUp : b.type === 1 && b.stereo === 6 ? OCL.Molecule.cBondTypeDown : plain[b.type] ?? OCL.Molecule.cBondTypeSingle;
-    oclMol.setBondType(k, type);
-  }
-  oclMol.ensureHelperArrays(OCL.Molecule.cHelperParities);
-  const generated = new OCL.ConformerGenerator(seed).getOneConformerAsMolecule(oclMol);
-  if (!generated || generated.getAllAtoms() !== atoms.length) {
-    throw new RpcFailure(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", { code: "EMBED_FAILED" });
-  }
-  const coords: Vec3[] = toOcl.map((k) => [generated.getAtomX(k), generated.getAtomY(k), generated.getAtomZ(k)]);
-  try {
-    const nudged = breakSymmetry(coords, 1e-3, seed);
-    const polished = build(
-      atoms.map((_, i) => ({ z: z[i]!, charge: charges[i]?.charge ?? 0, isotope: charges[i]?.isotope ?? 0, pos: nudged[i]! })),
-      bonds.map((b) => ({ a: b.a, b: b.b, order: b.type >= 1 && b.type <= 3 ? b.type : 1 })),
-    );
-    const ff = new ForceField(polished, "MMFF94s");
-    minimiseFully(ff, 500); // at most 500 iterations a run; the desktop uses MMFFOptimizeMolecule(maxIters=500)
-    return positions(ff.built);
-  } catch {
-    return coords;
-  }
+  const perception = perceive(mol);
+  const bonds = molfileBonds(block).map((b, i) => ({ a: b.a, b: b.b, order: Math.max(1, Math.min(3, b.type)), aromatic: perception.aromaticBonds.has(i), wedge: b.stereo }));
+  const { atoms } = perception;
+  const charges = gasteigerCharges({ atoms: atoms.map(() => ({ hCount: 0 })), bonds }, perception);
+  return {
+    drawing: {
+      ...toGraph(atoms, bonds, perception.rings), isotope: atoms.map((a) => a.isotope), hybrid: atoms.map((a) => a.hybridization),
+      hand: atoms.map((a) => a.chirality), at: molfileAtoms(block).atoms.map((a) => [a.x, a.y]), bonds, stated, shown,
+    },
+    partial: charges.map((q, i) => q ?? atoms[i]!.charge),
+  };
+}
+
+const embedFailure = () => new RpcFailure(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", { code: "EMBED_FAILED" });
+
+/** 3D coordinates for an RDKit molecule whose hydrogens are all atoms (the role of ETKDGv3 and a force-field polish in the
+ * desktop engine). */
+export function embedFromRDKit(mol: RDMol, seed = EMBED_SEED, arrangement?: Arrangement): Vec3[] {
+  const { drawing, partial } = drawn(mol, arrangement);
+  const coords = generate(drawing, partial, seed);
+  if (!coords) throw embedFailure();
+  return coords;
 }
 
 /** A molecule rebuilt from explicit-hydrogen coordinates, annotated (stereo read from the 3D structure). */
@@ -382,25 +383,38 @@ export function moleculeFromExplicit(m: Molecule, explicit: ExplicitH, coords: V
 // File formats
 // ---------------------------------------------------------------------------------------------
 
-/** Atoms written in brackets in a SMILES string (RDKit gives them a fixed hydrogen count). */
-export function smilesBracketAtoms(smiles: string): boolean[] {
-  const out: boolean[] = [];
-  let i = 0;
-  while (i < smiles.length) {
-    const ch = smiles[i]!;
-    if (ch === "[") {
-      const end = smiles.indexOf("]", i);
-      out.push(true);
-      i = end < 0 ? smiles.length : end + 1;
-    } else if (/[A-Za-z*]/.test(ch)) {
-      const two = smiles.slice(i, i + 2);
-      i += two === "Cl" || two === "Br" ? 2 : 1;
-      out.push(false);
-    } else {
-      i += 1;
-    }
-  }
-  return out;
+const MOL_ORDER: Record<number, Order> = { 0: "any", 1: "single", 2: "double", 3: "triple", 4: "aromatic", 5: "any", 6: "any", 7: "any", 8: "any", 9: "dative", 10: "hydrogen" };
+
+/** The atoms of a molfile that state their valence, and with it their hydrogens. */
+function statedValences(block: string): boolean[] {
+  const rows = block.split("\n");
+  if (!(rows[3] ?? "").includes("V3000")) return rows.slice(4, 4 + Number((rows[3] ?? "").slice(0, 3))).map((row) => Number(row.slice(48, 51)) > 0);
+  const from = rows.findIndex((row) => row.startsWith("M  V30 BEGIN ATOM"));
+  return rows.slice(from + 1, rows.findIndex((row) => row.startsWith("M  V30 END ATOM"))).map((row) => /\sVAL=(?!0\b)/.test(row));
+}
+
+/** A molfile with its bonds to metals as molecules here hold them; the file itself where it has none. */
+function stateMolfile(block: string, threeD: boolean): string {
+  const { atoms: at, wedges } = molfileAtoms(block);
+  const bonds = molfileBonds(block).map((b) => ({ a: b.a, b: b.b, order: MOL_ORDER[b.type]! }));
+  if (!at.some(({ el }) => el === "B" || isMetal(el)) && !bonds.some((b) => b.order === "hydrogen")) return block;
+  const raw = parseWithLog(block, JSON.stringify({ sanitize: false, removeHs: false }));
+  if (!raw.ok) return block;
+  const { atoms } = withMol(raw.mol, readJson);
+  const stated = statedValences(block);
+  const g: DonorGraph = { atoms: atoms.map((a, i) => ({ z: a.z, charge: a.charge, hydrogens: stated[i] ? a.hs : 0 })), bonds };
+  if (atoms.length !== at.length || bonds.some((b) => !b.order) || !state(g)) return block;
+  const molecule: Molecule = {
+    id: "", name: "", formula: "", props: {}, meta: { smiles: "", inchi: "", inchikey: "", category: "", source: "user", created: "", stereo: "" },
+    atoms: atoms.map((a, i) => ({
+      i, el: SYMBOLS[a.z]!, x: at[i]!.x, y: at[i]!.y, z: at[i]!.z, charge: g.atoms[i]!.charge, isotope: a.isotope || null, hCount: stated[i] || a.radicals ? a.hs : null,
+    })),
+    bonds: g.bonds.filter((b) => !b.gone).map(({ a, b, order }) => {
+      const wedge = wedges.get(`${a}-${b}`);
+      return { a, b, order: order === "any" ? ("single" as const) : (order as Bond["order"]), stereo: wedge === 1 ? "wedge" : wedge === 6 ? "hash" : "none" };
+    }),
+  };
+  return toMolfile(molecule, { dimension: threeD ? "3D" : "2D" });
 }
 
 function stereoOrigin(mol: RDMol, threeD: boolean): Molecule["meta"]["stereo"] {
@@ -415,36 +429,74 @@ function stereoOrigin(mol: RDMol, threeD: boolean): Molecule["meta"]["stereo"] {
   }
 }
 
-function finish(mol: RDMol, name: string, embed: boolean, threeD: boolean, noImplicit?: boolean[]): Molecule {
+function finish(mol: RDMol, name: string, embed: boolean, threeD: boolean, noImplicit?: boolean[], arrangement?: Arrangement): Molecule {
   const origin = stereoOrigin(mol, threeD);
   let molecule = fromRDKit(mol, { name, noImplicit });
-  if (!threeD) {
-    if (embed) {
-      molecule = embedMolecule(mol, { name, noImplicit, keepIds: molecule });
-    } else if (molecule.atoms.every((a) => a.x === 0 && a.y === 0 && a.z === 0)) {
-      const copy = mol.copy();
-      if (copy) {
-        molecule = withMol(copy, (c) => {
-          c.set_new_coords(true);
-          const { atoms } = molfileAtoms(c.get_molblock());
-          return { ...molecule, atoms: molecule.atoms.map((a, i) => ({ ...a, x: r6(atoms[i]!.x), y: r6(atoms[i]!.y), z: 0 })) };
-        });
-      }
-    }
+  if (!threeD && embed) {
+    molecule = embedMolecule(mol, { name, noImplicit, keepIds: molecule, arrangement });
+  } else if (!threeD && molecule.atoms.every((a) => a.x === 0 && a.y === 0 && a.z === 0)) {
+    mol.set_new_coords(true);
+    molecule = fromRDKit(mol, { name, noImplicit });
   }
   return { ...molecule, meta: { ...molecule.meta, stereo: origin } };
 }
 
+/** The arrangements a SMILES states (@SP1, @TB5, @OH12), by the atom, with its neighbours as they are numbered once every
+ * hydrogen is an atom: RDKit adds those after all others, atom by atom. */
+function statedArrangements(smiles: string, mol: RDMol): Map<number, Stated> {
+  const atoms = readSmiles(smiles)?.atoms ?? [];
+  if (!atoms.some((a) => /^@[STO]/.test(a.label))) return new Map();
+  const added = readJson(mol).atoms.map((a) => a.hs);
+  return new Map(atoms.flatMap((atom, i) => {
+    if (!/^@(SP|TB|OH)/.test(atom.label)) return [];
+    let next = atoms.length + added.slice(0, i).reduce((sum, n) => sum + n, 0);
+    return [[i, { label: atom.label.slice(1), neighbours: atom.neighbours.map((n) => (n < 0 ? next++ : n)) }] as [number, Stated]];
+  }));
+}
+
+/** The direction in which a flat drawing shows each atom's neighbours. A wedge's narrow end is at the centre it is about. */
+function shownIn(atoms: { x: number; y: number }[], bonds: { a: number; b: number; stereo: number | Bond["stereo"] }[]): Map<number, Shown> {
+  const shown = new Map<number, Shown>();
+  for (const { a, b, stereo } of bonds) {
+    const [x, y] = [atoms[b]!.x - atoms[a]!.x, atoms[b]!.y - atoms[a]!.y];
+    const long = Math.hypot(x, y);
+    if (long < 1e-3) continue;
+    const z = stereo === 1 || stereo === "wedge" ? 1 : stereo === 6 || stereo === "hash" ? -1 : 0;
+    shown.set(a, (shown.get(a) ?? new Map()).set(b, unit([x / long, y / long, z])));
+    shown.set(b, (shown.get(b) ?? new Map()).set(a, [-x / long, -y / long, 0]));
+  }
+  return shown;
+}
+
+/** The same for a structure held in the app, if it is flat. */
+export function shownBy(m: Molecule): Arrangement {
+  return m.atoms.every((a) => Math.abs(a.z - m.atoms[0]!.z) < 1e-3) ? { shown: shownIn(m.atoms, m.bonds) } : {};
+}
+
+/** Whether a structure held in the app has a drawing's coordinates only (see isDrawing). */
+export function heldFlat(m: Molecule, explicit: ExplicitH, perception: Perception): boolean {
+  return isDrawing(toGraph(explicit.atoms, explicit.bonds, perception.rings), m.atoms.map((a) => [a.x, a.y, a.z]), perception.atoms.map((a) => a.hybridization));
+}
+
+/** The molecule with every hydrogen an atom, for a calculation: where it is, or in new coordinates if it has none or only a
+ * drawing's. */
+export function withHydrogens(m: Molecule): Molecule {
+  const perception = withMol(toRDKitStrict(m), (mol) => perceive(mol));
+  const explicit = withExplicitHydrogens(m, perception);
+  if (!isThreeD(m) || heldFlat(m, explicit, perception)) return withMol(toRDKitStrict(m), (mol) => embedMolecule(mol, { keepIds: m, arrangement: shownBy(m) }));
+  return explicit.parents.length ? moleculeFromExplicit(m, explicit, explicit.atoms.map((a) => a.pos), { keepHCount: true }) : m;
+}
+
 /** Embed an RDKit molecule in 3D (hydrogens made explicit) and convert it, stereo read from the result. */
-export function embedMolecule(mol: RDMol, options: { name?: string; noImplicit?: boolean[]; keepIds?: Molecule; seed?: number } = {}): Molecule {
+export function embedMolecule(mol: RDMol, options: { name?: string; noImplicit?: boolean[]; keepIds?: Molecule; seed?: number; arrangement?: Arrangement } = {}): Molecule {
   const h = mol.copy();
-  if (!h) throw new RpcFailure(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", { code: "EMBED_FAILED" });
+  if (!h) throw embedFailure();
   return withMol(h, (withH) => {
     withH.add_hs_in_place();
-    const coords = embedFromRDKit(withH, options.seed ?? EMBED_SEED);
+    const coords = embedFromRDKit(withH, options.seed ?? EMBED_SEED, options.arrangement);
     const block = withH.get_num_atoms() > 999 ? withH.get_v3Kmolblock() : withH.get_molblock();
     const parsed = parseWithLog(setMolfileCoords(block, coords));
-    if (!parsed.ok) throw new RpcFailure(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", { code: "EMBED_FAILED" });
+    if (!parsed.ok) throw embedFailure();
     const base = options.keepIds;
     return withMol(parsed.mol, (mol3d) =>
       fromRDKit(mol3d, {
@@ -513,8 +565,18 @@ function sdfField(fields: string, field: string): string {
   return singleLine(value.join(" "));
 }
 
+/** A MOL record begins with three lines that may be empty. Copied text often has one too few or too many. */
+function wholeHeader(record: string): string {
+  const rows = record.split("\n");
+  const counts = rows.slice(0, 9).flatMap((row, i) => (/V[23]000\s*$/.test(row) ? [i] : []));
+  if (!counts.length || counts.includes(3)) return record;
+  if (counts[0]! < 3) return "\n".repeat(3 - counts[0]!) + record;
+  const surplus = counts[0]! - 3;
+  return rows.slice(0, surplus).some((row) => row.trim()) ? record : rows.slice(surplus).join("\n");
+}
+
 export function parse(fmt: string, data: string, options: { charge?: number; embed3d?: boolean; name?: string } = {}): Molecule[] {
-  const text = data.replace(/^\uFEFF/, "");
+  const text = data.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const embed = options.embed3d ?? true;
   const name = options.name ?? "";
   if (!text.trim()) throw new RpcFailure(CHEMISTRY_ERROR, "No input data", { code: "EMPTY_INPUT" });
@@ -523,16 +585,17 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
   }
   const out: Molecule[] = [];
   if (fmt === "sdf" || fmt === "mol") {
-    const records = text.split(/^\$\$\$\$\s*$/m).map((r) => r.replace(/^\s*\n/, "")).filter((r) => r.includes("M  END"));
+    const records = text.split(/^\$\$\$\$.*\n?/m).map(wholeHeader).filter((r) => r.includes("M  END"));
     if (records.length > MAX_RECORDS) throw tooManyRecords(fmt);
     for (const record of records) {
       const end = record.indexOf("M  END") + 6;
       const block = record.slice(0, end);
-      const parsed = parseWithLog(block);
+      const threeD = molfileAtoms(block).threeD && !block.split("\n").slice(4).every((l) => !/\S/.test(l.slice(20, 30)) || Number(l.slice(20, 30)) === 0);
+      const given = stateMolfile(block, threeD);
+      const parsed = parseWithLog(given);
       if (!parsed.ok) throw failure(parsed.errors, fmt.toUpperCase());
       const title = block.split("\n")[0]?.trim() ?? "";
-      const threeD = molfileAtoms(block).threeD && !block.split("\n").slice(4).every((l) => !/\S/.test(l.slice(20, 30)) || Number(l.slice(20, 30)) === 0);
-      const molecule = withMol(parsed.mol, (mol) => finish(mol, title || name, embed, threeD));
+      const molecule = withMol(parsed.mol, (mol) => finish(mol, title || name, embed, threeD, statedValences(block), { shown: shownIn(molfileAtoms(given).atoms, molfileBonds(given)) }));
       // The category a library export wrote (">  <CATEGORY>"); the library keeps it when it is one of its own.
       const category = Array.from(sdfField(record.slice(end), "CATEGORY")).slice(0, 64).join("");
       out.push(category ? { ...molecule, meta: { ...molecule.meta, category } } : molecule);
@@ -543,14 +606,26 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
     if (entries.length > MAX_RECORDS) throw tooManyRecords(fmt);
     for (const line of entries) {
       const [smiles, ...rest] = line.split(/\s+/);
-      const parsed = parseWithLog(smiles!, JSON.stringify({ removeHs: false }));
+      const given = stateSmiles(smiles!);
+      const parsed = parseWithLog(given, JSON.stringify({ removeHs: false }));
       if (!parsed.ok) throw failure(parsed.errors, "SMILES");
-      out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, smilesBracketAtoms(smiles!))));
+      const bracket = readSmiles(smiles!)?.atoms.map((a) => a.bracket);
+      out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, bracket, { stated: statedArrangements(given, mol) })));
     }
   } else {
     throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported input format ${fmt}`, { code: "UNSUPPORTED_FORMAT", format: fmt });
   }
   return out;
+}
+
+/** As in xyz.py: a charge the second line of an XYZ file states. */
+const STATED_CHARGE = /(?<![\p{L}\p{N}_.-])(?:total_)?charge\s*[=:]\s*"?[+-]?\d{1,2}(?![\d.])/iu;
+
+/** The second line of an XYZ file: the name, and the charge unless it is 0 and the name says nothing of the kind. */
+function xyzTitle(m: Molecule): string {
+  const name = singleLine(m.name || m.id);
+  const charge = m.atoms.reduce((sum, a) => sum + a.charge, 0);
+  return charge || STATED_CHARGE.test(name) ? `${name} charge=${charge}` : name;
 }
 
 function pdbBlock(m: Molecule): string {
@@ -590,8 +665,9 @@ export function write(fmt: string, molecules: Molecule[]): string {
         let block = mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock();
         if (!block.endsWith("\n")) block += "\n";
         if (fmt === "sdf") {
+          const named = annotate(molecule, mol).meta; // of the structure written: what it was opened with may since have been edited
           for (const key of ["smiles", "inchikey", "category"] as const) {
-            const value = singleLine(String(molecule.meta[key] ?? ""));
+            const value = singleLine(String(named[key] ?? ""));
             if (value) block += `>  <${key.toUpperCase()}>\n${value}\n\n`;
           }
           block += "$$$$\n";
@@ -609,7 +685,7 @@ export function write(fmt: string, molecules: Molecule[]): string {
   }
   if (fmt === "xyz") {
     return molecules
-      .map((m) => `${m.atoms.length}\n${singleLine(m.name || m.id)}\n${m.atoms.map((a) => `${a.el.padEnd(3)}${a.x.toFixed(8).padStart(15)}${a.y.toFixed(8).padStart(15)}${a.z.toFixed(8).padStart(15)}`).join("\n")}\n`)
+      .map((m) => `${m.atoms.length}\n${xyzTitle(m)}\n${m.atoms.map((a) => `${a.el.padEnd(3)}${a.x.toFixed(8).padStart(15)}${a.y.toFixed(8).padStart(15)}${a.z.toFixed(8).padStart(15)}`).join("\n")}\n`)
       .join("");
   }
   if (fmt === "pdb") return molecules.map(pdbBlock).join("");

@@ -1167,7 +1167,7 @@
   },
   "repair": {
     "changes": "変更点",
-    "check": "チェック",
+    "check": "要確認",
     "col": {
       "after": "修正後",
       "atoms": "原子",
@@ -1245,10 +1245,11 @@
   },
   "report": {
     "addedAtoms": "暗黙の水素を明示化",
+    "aromatic": "芳香族",
     "changesAngles": "結合角の変化",
     "changesBonds": "結合長の変化",
     "changesDihedrals": "二面角の変化",
-    "check": "チェック",
+    "check": "要確認",
     "colAfter": "修正後",
     "colAtoms": "原子",
     "colBefore": "修正前",

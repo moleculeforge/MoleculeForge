@@ -11,7 +11,7 @@ import numpy as np
 import openmm
 from openmm import unit
 from rdkit import Chem
-from rdkit.Chem import AllChem, rdMolDescriptors
+from rdkit.Chem import rdMolDescriptors
 
 from ..chem import convert, isotopes
 from ..jobs import JobContext
@@ -23,15 +23,6 @@ from .notes import single
 KB_KCAL = 0.0019872043  # kcal/(mol·K)
 R_J = 8.314462618  # J/(mol·K)
 MAX_FRAMES = 200
-
-
-def _prepare(params: MdParams) -> Chem.Mol:
-    mol = convert.to_rdkit(params.molecule)
-    if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D():
-        mol = convert.embed_3d(mol)
-    else:
-        mol = Chem.AddHs(mol, addCoords=True)
-    return mol
 
 
 def _block_error(series: np.ndarray, blocks: int = 5) -> float:
@@ -77,13 +68,13 @@ def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
     # The particles' masses are the atoms' (RDKit's, the labelled isotope's): one with no mass would be held still.
     isotopes.check(params.molecule)
     started = time.perf_counter()
-    mol = _prepare(params)
+    mol = convert.with_hydrogens(convert.to_rdkit(params.molecule))
     n = mol.GetNumAtoms()
     masses = np.array([a.GetMass() for a in mol.GetAtoms()])
     reports = max(1, params.steps // params.reportEvery)
     frame_stride = max(1, reports // MAX_FRAMES)
     dof = 3 * n - 3 if n > 1 else 3
-    if AllChem.MMFFHasAllMoleculeParams(mol):
+    if forcefield.covers(mol, "MMFF94"):
         engine, ff = "OpenMM", "MMFF94"
         result = _run_openmm(mol, params, ctx, masses, frame_stride, dof)
     else:
@@ -169,7 +160,7 @@ def _run_openmm(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.nda
 def _run_uff(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.ndarray, stride: int, dof: int):  # type: ignore[no-untyped-def]
     """BAOAB Langevin integrator (Leimkuhler & Matthews 2013) on RDKit UFF forces; Å, fs, kcal/mol, amu."""
     ff = forcefield.build_force_field(mol, "UFF")
-    ff.Minimize(maxIts=200)
+    forcefield.settle(ff, 200)
     rng = np.random.default_rng(params.seed)
     x = np.asarray(ff.Positions(), dtype=float).reshape(-1, 3)
     m = masses[:, None]

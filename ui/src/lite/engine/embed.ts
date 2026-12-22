@@ -1,0 +1,438 @@
+/**
+ * 3D coordinates by distance geometry, for the structures OpenChemLib's generator has no rules for: the centres of
+ * shapes.ts (SF₆, cisplatin), the metals holding a ring side on, and whatever else it gives up on.
+ *
+ * Bond lengths come from the reference tables, angles from the shapes, the rings and VSEPR. From a random start in four
+ * dimensions, where atoms can pass each other, the distances these give are met; then a small force field (bonds, angles,
+ * planes, torsions, van der Waals) settles the structure in three.
+ */
+import { vdwRadius } from "./elements";
+import { rng } from "./ocl";
+import { angleReference, typeOfBond, vseprClass } from "./reference";
+import { heldBond, metalBond, METALS, shapeOf, type Graph, type Shape, type Shown, type Stated } from "./shapes";
+import { SYMBOLS } from "./tables.generated";
+import { centroid, cross, dot, sub, type Vec3 } from "./vectors";
+
+/** A structure with every hydrogen an atom, and a flat drawing of it. */
+export interface Drawn extends Graph {
+  isotope: number[];
+  /** RDKit's hybridisation of each atom. */
+  hybrid: string[];
+  /** The handedness of each stereocentre as RDKit gives it, for its neighbours in the order of their bonds. */
+  hand: ("cw" | "ccw" | "")[];
+  /** The arrangements a SMILES states for centres with more than four neighbours or a square of them. */
+  stated: Map<number, Stated>;
+  /** Where the source is itself a drawing, how it shows each atom's neighbours. */
+  shown: Map<number, Shown>;
+  bonds: { a: number; b: number; order: number; aromatic: boolean; wedge: number }[];
+  at: [number, number][];
+}
+
+const ATTEMPTS = 24;
+const WANTED = 4;
+const DEGREE = Math.PI / 180;
+
+type Pair = [a: number, b: number, value: number, stiffness: number];
+/** Between two atoms, or the middles of two groups of them. */
+type Angle = [a: number[], middle: number, b: number[], degrees: number, stiffness: number];
+type Gap = [a: number[], b: number[], value: number, stiffness: number];
+type Torsion = [a: number, b: number, c: number, d: number, fold: number, phase: number, stiffness: number];
+/** The volume the first three atoms span with the fourth: nought in a plane, of one sign or the other at a stereocentre. */
+type Volume = [a: number, b: number, c: number, middle: number, least: number];
+
+/** What a structure's bonds, angles and planes should be. */
+interface Rules {
+  bonds: Pair[];
+  angles: Angle[];
+  torsions: Torsion[];
+  volumes: Volume[];
+  /** Distances across two or three bonds, for the rough start. */
+  across: Gap[];
+  /** How near two atoms that nothing else ties may come (n × n). */
+  contact: Float64Array;
+}
+
+const thirdSide = (a: number, b: number, degrees: number) => Math.sqrt(Math.max(0, a * a + b * b - 2 * a * b * Math.cos(degrees * DEGREE)));
+
+/** The shapes of the atoms that need one stated. */
+export const shapesOf = (d: Drawn): Shape[] => d.z.flatMap((_, i) => shapeOf(d, i, d.stated.get(i), d.shown.get(i)) ?? []);
+
+export function rules(d: Drawn, shapes: Shape[]): Rules {
+  const n = d.z.length;
+  const shaped = new Map(shapes.map((s) => [s.atom, s]));
+  const heldBy = (metal: number, atom: number) => shaped.get(metal)?.sideOn.has(atom) ?? false;
+  /** The neighbours that set an atom's angles: not a metal that holds it side on. */
+  const near = d.near.map((list, i) => list.filter((b) => !heldBy(b.atom, i)));
+  const held = d.near.map((list, i) => list.length > near[i]!.length);
+
+  const orderName = (b: { order: number; aromatic: boolean }) => (b.aromatic ? "aromatic" : b.order === 2 ? "double" : b.order === 3 ? "triple" : "single");
+  const atoms = d.z.map((z, i) => ({ el: SYMBOLS[z]!, charge: d.charge[i]! }));
+  const around = d.z.map(() => [] as { atom: number; order: string }[]);
+  for (const b of d.bonds) {
+    around[b.a]!.push({ atom: b.b, order: orderName(b) });
+    around[b.b]!.push({ atom: b.a, order: orderName(b) });
+  }
+  const length = new Map<number, number>();
+  const key = (a: number, b: number) => Math.min(a, b) * n + Math.max(a, b);
+  const bonds = d.bonds.map((b): Pair => {
+    const metal = METALS.has(d.z[b.a]!) ? b.a : METALS.has(d.z[b.b]!) ? b.b : -1;
+    const other = metal === b.a ? b.b : b.a;
+    const together = b.order === 1 && d.near[b.a]!.some((x) => heldBy(x.atom, b.a) && heldBy(x.atom, b.b));
+    const value = metal >= 0 ? metalBond(d, metal, other) : together ? heldBond(d, b.a, b.b) : typeOfBond(atoms, around, [b.a, b.b], orderName(b)).reference.typical;
+    length.set(key(b.a, b.b), value);
+    return [b.a, b.b, value, 600];
+  });
+  const bond = (a: number, b: number) => length.get(key(a, b))!;
+
+  const ringOf = (a: number, middle: number, b: number) => d.rings.filter((r) => {
+    const at = r.indexOf(middle);
+    const ends = [r[(at + 1) % r.length], r[(at + r.length - 1) % r.length]];
+    return at >= 0 && ends.includes(a) && ends.includes(b);
+  }).sort((p, q) => p.length - q.length)[0];
+  const special = (i: number) => shaped.has(i) || METALS.has(d.z[i]!);
+  const flat = d.z.map((_, i) => !shaped.has(i) && near[i]!.length <= 3 && (d.hybrid[i] === "sp2" || held[i]!));
+
+  const angles: Angle[] = [];
+  const across: Gap[] = [];
+  const met = new Set(length.keys());
+  const contact = new Float64Array(n * n);
+  const size = d.z.map((z) => vdwRadius(SYMBOLS[z]!));
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) contact[i * n + j] = i === j || length.has(key(i, j)) ? 0 : size[i]! + size[j]!;
+  const opened = (a: number[], b: number[], middle: number, degrees: number, stiffness: number, reachA = 1, reachB = 1) => {
+    angles.push([a, middle, b, degrees, stiffness]);
+    for (const i of a) for (const j of b) contact[i * n + j] = contact[j * n + i] = 0;
+    if (a.length * b.length === 1 && met.has(key(a[0]!, b[0]!))) return;
+    across.push([a, b, thirdSide(reachA * bond(a[0]!, middle), reachB * bond(middle, b[0]!), degrees), stiffness]);
+    if (a.length * b.length === 1) met.add(key(a[0]!, b[0]!));
+  };
+  for (const shape of shapes) for (const { a, b, degrees, loose } of shape.angles) {
+    const [p, q] = [shape.groups[a]!, shape.groups[b]!];
+    opened(p.atoms, q.atoms, shape.atom, degrees, loose ? 15 : 120, p.reach, q.reach);
+  }
+  near.forEach((list, i) => {
+    if (shaped.has(i) || list.length < 2 || (special(i) && list.length > 4)) return;
+    const pairs = list.flatMap((p, k) => list.slice(k + 1).map((q) => [p.atom, q.atom] as const));
+    const domains = flat[i] ? 3 : d.hybrid[i] === "sp" ? 2 : 4;
+    const lone = Math.max(0, domains - list.length);
+    const known = angleReference(atoms[i]!.el, vseprClass(list.length, lone), false);
+    const ideal = !known ? [180, 120, 109.5][domains - 2]! : lone && d.z[i]! > 10 ? (known[1] + known[2]) / 2 : known[0];
+    // A ring sets its own angles, and what they leave is shared by the others.
+    const inRing = pairs.map(([a, b]) => {
+      const ring = ringOf(a, i, b);
+      if (!ring || ring.some(special)) return null;
+      const s = ring.length;
+      if (s <= 4 || (flat[i] && s <= 6) || ring.every((x) => flat[x])) return 180 * (1 - 2 / s);
+      return s === 5 ? 104 : flat[i] ? null : ideal + 1.5;
+    });
+    const set = inRing.filter((x) => x !== null);
+    const open = pairs.length - set.length;
+    const rest = !set.length ? ideal : flat[i] && list.length === 3 ? (360 - set.reduce((s, x) => s + x, 0)) / Math.max(1, open) : ideal + set.reduce((s, x) => s + 0.17 * Math.max(0, 109.5 - x), 0);
+    pairs.forEach(([a, b], k) => {
+      const chelate = !inRing[k] && ringOf(a, i, b);
+      opened([a], [b], i, inRing[k] ?? rest, chelate ? 25 : special(a) || special(b) ? 50 : 110);
+    });
+  });
+
+  const volumes: Volume[] = [];
+  near.forEach((list, i) => {
+    const [a, b, c] = list.map((x) => x.atom) as [number, number, number];
+    if (flat[i] && list.length === 3) volumes.push([a, b, c, i, 0]);
+  });
+  d.near.forEach((list, i) => {
+    const shape = shaped.get(i);
+    if (shape?.stated) { // its neighbours' distances leave the mirror image open
+      shape.groups.forEach((p, k) => shape.groups.slice(k + 1).forEach((q, l) => shape.groups.slice(k + l + 2).forEach((s) => {
+        const volume = dot(p.towards, cross(q.towards, s.towards));
+        if (Math.abs(volume) > 0.8) volumes.push([p.atoms[0]!, q.atoms[0]!, s.atoms[0]!, i, Math.sign(volume) * 2]);
+      })));
+    } else if (d.hand[i] && list.length >= 3 && !held[i]) {
+      const [a, b, c] = list.map((x) => x.atom) as [number, number, number];
+      volumes.push([a, b, c, i, (d.hand[i] === "cw" ? -1 : 1) * 0.4 * bond(a, i) * bond(b, i) * bond(c, i)]);
+    }
+  });
+
+  // Turns about bonds: rigid ones lie as the rings and the drawing have them, others where their neighbours like it.
+  const torsions: Torsion[] = [];
+  const pull = (i: number) => near[i]!.some((b) => b.order > 1);
+  for (const { a, b, order, aromatic } of d.bonds) {
+    if (shaped.has(a) || shaped.has(b) || heldBy(a, b) || heldBy(b, a)) continue;
+    const left = near[a]!.filter((x) => x.atom !== b).map((x) => x.atom);
+    const right = near[b]!.filter((x) => x.atom !== a).map((x) => x.atom);
+    if (!left.length || !right.length || d.hybrid[a] === "sp" || d.hybrid[b] === "sp") continue;
+    const rigid = flat[a]! && flat[b]! && (aromatic || order === 2 || (held[a]! && held[b]!));
+    for (const p of left) for (const q of right) {
+      if (p === q) continue;
+      if (rigid) {
+        const cis = sameSide(d, a, b, p, q);
+        torsions.push([p, a, b, q, 1, cis ? 0 : 180, 8]);
+        if (met.has(key(p, q))) continue;
+        met.add(key(p, q));
+        const [x, y, z] = [bond(p, a), bond(a, b), bond(b, q)];
+        const [one, two] = [angleAt(angles, p, a, b), angleAt(angles, a, b, q)].map((v) => v * DEGREE) as [number, number];
+        across.push([[p], [q], Math.hypot(y - x * Math.cos(one) - z * Math.cos(two), x * Math.sin(one) - (cis ? 1 : -1) * z * Math.sin(two)), 60]);
+      } else if (flat[a]! && flat[b]!) {
+        const shared = (pull(a) && !pull(b)) || (pull(b) && !pull(a)); // an ester's, an amide's
+        torsions.push([p, a, b, q, 2, 0, shared ? 1.5 : 0.4]);
+      } else if (!flat[a] && !flat[b]) torsions.push([p, a, b, q, 3, 60, 0.15]);
+    }
+  }
+
+  return { bonds, angles, torsions, volumes, across, contact };
+}
+
+const angleAt = (angles: Angle[], a: number, middle: number, b: number) =>
+  angles.find(([x, m, y]) => m === middle && ((x[0] === a && y[0] === b) || (x[0] === b && y[0] === a)))?.[3] ?? 120;
+
+/** Whether `p` and `q`, neighbours of `a` and `b`, lie on one side of the rigid bond a–b: in one ring with it, or both
+ * outside it, or else as they are drawn. */
+function sameSide(d: Drawn, a: number, b: number, p: number, q: number): boolean {
+  const rings = d.rings.filter((r) => r.length <= 8 && r.includes(a) && r.includes(b));
+  if (rings.length) {
+    const [mine, yours] = [rings.findIndex((r) => r.includes(p)), rings.findIndex((r) => r.includes(q))];
+    return mine >= 0 && yours >= 0 ? rings.some((r) => r.includes(p) && r.includes(q)) : mine === yours || rings.length > 1;
+  }
+  const side = (i: number) => (d.at[b]![0] - d.at[a]![0]) * (d.at[i]![1] - d.at[a]![1]) - (d.at[b]![1] - d.at[a]![1]) * (d.at[i]![0] - d.at[a]![0]);
+  return side(p) * side(q) > 0;
+}
+
+type Energy = (x: Float64Array, g: Float64Array) => number;
+
+/** The rough start's: distances to meet, planes and stereocentres, no atom nearer than contact, and a price on the
+ * fourth coordinate. */
+export function rough(r: Rules, n: number, fourth: number): Energy {
+  const springs: Gap[] = [...r.bonds.map(([a, b, value, stiffness]): Gap => [[a], [b], value, stiffness]), ...r.across];
+  return (x, g) => {
+    let sum = 0;
+    const push = (i: number, j: number, force: number) => {
+      for (let k = 0; k < 4; k++) {
+        const f = force * (x[4 * i + k]! - x[4 * j + k]!);
+        g[4 * i + k]! += f;
+        g[4 * j + k]! -= f;
+      }
+    };
+    const mean = (atoms: number[], k: number) => atoms.reduce((total, i) => total + x[4 * i + k]!, 0) / atoms.length;
+    for (const [a, b, value, stiffness] of springs) {
+      const gap = [0, 1, 2, 3].map((k) => mean(a, k) - mean(b, k));
+      const now = Math.hypot(...gap) + 1e-9;
+      sum += 0.5 * stiffness * (now - value) ** 2;
+      gap.forEach((v, k) => {
+        const f = (stiffness * (now - value) * v) / now;
+        for (const i of a) g[4 * i + k]! += f / a.length;
+        for (const i of b) g[4 * i + k]! -= f / b.length;
+      });
+    }
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const least = 0.8 * r.contact[i * n + j]!;
+      if (!least) continue;
+      const dx = x[4 * i]! - x[4 * j]!, dy = x[4 * i + 1]! - x[4 * j + 1]!, dz = x[4 * i + 2]! - x[4 * j + 2]!, dw = x[4 * i + 3]! - x[4 * j + 3]!;
+      const square = dx * dx + dy * dy + dz * dz + dw * dw;
+      if (square >= least * least) continue;
+      const now = Math.sqrt(square) + 1e-9;
+      sum += 30 * (now - least) ** 2;
+      push(i, j, (60 * (now - least)) / now);
+    }
+    sum += volumeEnergy(r.volumes, x, g, 4);
+    for (let i = 0; i < n; i++) {
+      sum += fourth * x[4 * i + 3]! ** 2;
+      g[4 * i + 3]! += 2 * fourth * x[4 * i + 3]!;
+    }
+    return sum;
+  };
+}
+
+function volumeEnergy(volumes: Volume[], x: Float64Array, g: Float64Array, stride: number): number {
+  let sum = 0;
+  const at = (i: number): Vec3 => [x[stride * i]!, x[stride * i + 1]!, x[stride * i + 2]!];
+  for (const [a, b, c, middle, least] of volumes) {
+    const m = at(middle);
+    const [p, q, s] = [sub(at(a), m), sub(at(b), m), sub(at(c), m)];
+    const parts = [cross(q, s), cross(s, p), cross(p, q)];
+    const volume = dot(p, parts[0]!);
+    if (least && volume / least >= 1) continue;
+    sum += 4 * (volume - least) ** 2;
+    const force = 8 * (volume - least);
+    for (let k = 0; k < 3; k++) {
+      [a, b, c].forEach((i, which) => {
+        g[stride * i + k]! += force * parts[which]![k]!;
+        g[stride * middle + k]! -= force * parts[which]![k]!;
+      });
+    }
+  }
+  return sum;
+}
+
+/** The force field that settles the structure, in kcal/mol and Å. */
+export function settled(r: Rules, n: number): Energy {
+  const cosines = r.angles.map(([, , , degrees]) => Math.cos(degrees * DEGREE));
+  return (x, g) => {
+    let sum = 0;
+    const at = (i: number): Vec3 => [x[3 * i]!, x[3 * i + 1]!, x[3 * i + 2]!];
+    const middleOf = (atoms: number[]) => (atoms.length === 1 ? at(atoms[0]!) : centroid(atoms.map(at)));
+    const pushed = (i: number, f: Vec3, s: number) => {
+      g[3 * i]! += s * f[0];
+      g[3 * i + 1]! += s * f[1];
+      g[3 * i + 2]! += s * f[2];
+    };
+    for (const [i, j, value, stiffness] of r.bonds) {
+      const gap = sub(at(i), at(j));
+      const now = Math.sqrt(dot(gap, gap)) + 1e-9;
+      sum += 0.5 * stiffness * (now - value) ** 2;
+      const force = (stiffness * (now - value)) / now;
+      pushed(i, gap, force);
+      pushed(j, gap, -force);
+    }
+    r.angles.forEach(([a, middle, b, , stiffness], k) => {
+      const [u, v] = [sub(middleOf(a), at(middle)), sub(middleOf(b), at(middle))];
+      const [lu, lv] = [Math.sqrt(dot(u, u)) + 1e-9, Math.sqrt(dot(v, v)) + 1e-9];
+      const now = dot(u, v) / (lu * lv);
+      const want = cosines[k]!;
+      const straight = want < -0.985;
+      const slope = straight ? stiffness : (stiffness * (now - want)) / (1 - want * want);
+      sum += straight ? stiffness * (1 + now) : 0.5 * slope * (now - want);
+      for (let q = 0; q < 3; q++) {
+        const [fa, fb] = [slope * (v[q]! / (lu * lv) - (now * u[q]!) / (lu * lu)), slope * (u[q]! / (lu * lv) - (now * v[q]!) / (lv * lv))];
+        for (const i of a) g[3 * i + q]! += fa / a.length;
+        for (const i of b) g[3 * i + q]! += fb / b.length;
+        g[3 * middle + q]! -= fa + fb;
+      }
+    });
+    for (const [a, b, c, e, fold, phase, stiffness] of r.torsions) {
+      const [p, q, s] = [sub(at(b), at(a)), sub(at(c), at(b)), sub(at(e), at(c))];
+      const [u, v] = [cross(p, q), cross(q, s)];
+      const [uu, vv, lq] = [dot(u, u), dot(v, v), Math.sqrt(dot(q, q)) + 1e-9];
+      if (uu < 1e-4 || vv < 1e-4) continue; // three atoms in a line have no turn
+      const angle = Math.atan2(dot(cross(u, v), q) / lq, dot(u, v)) * fold - phase * fold * DEGREE;
+      sum += stiffness * (1 - Math.cos(angle));
+      const slope = stiffness * fold * Math.sin(angle);
+      const [near, far] = [dot(p, q) / (lq * lq), dot(s, q) / (lq * lq)];
+      for (let k = 0; k < 3; k++) {
+        const [fa, fe] = [(-slope * lq * u[k]!) / uu, (slope * lq * v[k]!) / vv];
+        g[3 * a + k]! += fa;
+        g[3 * e + k]! += fe;
+        g[3 * b + k]! += -fa - near * fa + far * fe;
+        g[3 * c + k]! += -fe + near * fa - far * fe;
+      }
+    }
+    sum += volumeEnergy(r.volumes, x, g, 3);
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const touch = 1.1 * r.contact[i * n + j]!;
+      if (!touch) continue;
+      const dx = x[3 * i]! - x[3 * j]!, dy = x[3 * i + 1]! - x[3 * j + 1]!, dz = x[3 * i + 2]! - x[3 * j + 2]!;
+      const square = dx * dx + dy * dy + dz * dz + 1e-6;
+      if (square > 100) continue;
+      const pull = ((touch * touch) / square) ** 3;
+      sum += 0.08 * (pull * pull - 2 * pull);
+      const force = (-0.96 * (pull * pull - pull)) / square;
+      g[3 * i]! += force * dx;
+      g[3 * i + 1]! += force * dy;
+      g[3 * i + 2]! += force * dz;
+      g[3 * j]! -= force * dx;
+      g[3 * j + 1]! -= force * dy;
+      g[3 * j + 2]! -= force * dz;
+    }
+    return sum;
+  };
+}
+
+/** Downhill by L-BFGS from `x`, in place; returns the energy. */
+export function descend(energy: Energy, x: Float64Array, steps: number, tolerance: number): number {
+  const size = x.length;
+  const past: { s: Float64Array; y: Float64Array; rho: number }[] = [];
+  let g = new Float64Array(size);
+  let now = energy(x, g);
+  for (let step = 0; step < steps; step++) {
+    if (Math.sqrt(g.reduce((sum, v) => sum + v * v, 0) / size) < tolerance) break;
+    const d = Float64Array.from(g, (v) => -v);
+    const weights: number[] = [];
+    for (let k = past.length - 1; k >= 0; k--) {
+      const { s, y, rho } = past[k]!;
+      weights[k] = rho * inner(s, d);
+      for (let i = 0; i < size; i++) d[i]! -= weights[k]! * y[i]!;
+    }
+    const last = past.at(-1);
+    const scaled = last ? 1 / (last.rho * inner(last.y, last.y)) : 1e-3;
+    for (let i = 0; i < size; i++) d[i]! *= scaled;
+    past.forEach(({ s, y, rho }, k) => {
+      const back = weights[k]! - rho * inner(y, d);
+      for (let i = 0; i < size; i++) d[i]! += back * s[i]!;
+    });
+    let slope = inner(d, g);
+    if (slope >= 0) {
+      past.length = 0;
+      for (let i = 0; i < size; i++) d[i] = -1e-3 * g[i]!;
+      slope = inner(d, g);
+    }
+    const longest = d.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
+    let along = Math.min(1, 0.5 / longest);
+    let next = x;
+    let there = now;
+    let slopes = g;
+    let tries = 0;
+    for (; tries < 20; tries++, along /= 2) {
+      next = Float64Array.from(x, (v, i) => v + along * d[i]!);
+      slopes = new Float64Array(size);
+      there = energy(next, slopes);
+      if (there <= now + 1e-4 * along * slope) break;
+    }
+    if (tries === 20) break;
+    const s = Float64Array.from(next, (v, i) => v - x[i]!);
+    const y = Float64Array.from(slopes, (v, i) => v - g[i]!);
+    const curve = inner(s, y);
+    if (curve > 1e-10) past.push({ s, y, rho: 1 / curve });
+    if (past.length > 10) past.shift();
+    x.set(next);
+    g = slopes;
+    const gain = now - there;
+    now = there;
+    if (gain < 1e-9 * Math.max(1, Math.abs(now))) break;
+  }
+  return now;
+}
+
+function inner(a: Float64Array, b: Float64Array): number {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += a[i]! * b[i]!;
+  return sum;
+}
+
+/** Whether a structure is what the rules ask for: bonds and angles near their values, stereocentres as given, and no two
+ * atoms through each other. */
+function sound(r: Rules, n: number, at: Vec3[]): boolean {
+  const apart = (a: number, b: number) => Math.hypot(...sub(at[a]!, at[b]!));
+  if (r.bonds.some(([a, b, value]) => Math.abs(apart(a, b) - value) > 0.1)) return false;
+  if (r.volumes.some(([a, b, c, middle, least]) => {
+    const [p, q, s] = [a, b, c].map((i) => sub(at[i]!, at[middle]!)) as [Vec3, Vec3, Vec3];
+    const volume = dot(p, cross(q, s));
+    return least ? volume / least < 0.5 : Math.abs(volume) > 1.2;
+  })) return false;
+  if (r.angles.some(([a, middle, b, degrees, stiffness]) => {
+    const [p, q] = [a, b].map((group) => sub(centroid(group.map((i) => at[i]!)), at[middle]!)) as [Vec3, Vec3];
+    const angle = Math.acos(Math.max(-1, Math.min(1, dot(p, q) / Math.sqrt(dot(p, p) * dot(q, q))))) / DEGREE;
+    return Math.abs(angle - degrees) > (stiffness < 60 ? 35 : 20);
+  })) return false;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (apart(i, j) < 0.65 * r.contact[i * n + j]!) return false;
+  return true;
+}
+
+/** Coordinates for one molecule, or null if none of the attempts gives a sound one. */
+export function embed(d: Drawn, seed: number): Vec3[] | null {
+  const n = d.z.length;
+  const r = rules(d, shapesOf(d));
+  const random = rng(seed);
+  const box = 1.6 * Math.cbrt(n) + 1;
+  const wanted = n > 150 ? 1 : WANTED;
+  let best: Vec3[] | null = null;
+  let least = Infinity;
+  for (let attempt = 0, found = 0; attempt < ATTEMPTS && found < wanted; attempt++) {
+    const start = Float64Array.from({ length: 4 * n }, () => box * (random() - 0.5));
+    descend(rough(r, n, 0.1), start, 300, 0.5);
+    descend(rough(r, n, 30), start, 300, 0.1);
+    const x = Float64Array.from({ length: 3 * n }, (_, k) => start[4 * Math.floor(k / 3) + (k % 3)]!);
+    const energy = descend(settled(r, n), x, 2000, 1e-3);
+    const at = d.z.map((_, i): Vec3 => [x[3 * i]!, x[3 * i + 1]!, x[3 * i + 2]!]);
+    if (!sound(r, n, at)) continue;
+    found += 1;
+    if (energy < least) [best, least] = [at, energy];
+  }
+  return best;
+}

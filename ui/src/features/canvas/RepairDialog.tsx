@@ -13,7 +13,7 @@ import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { base64ToBytes, saveFile } from "@/lib/files";
 import { decimalMark, formatNumber } from "@/lib/i18n";
-import { applyCorrected, sameStructure, withCoordinates } from "@/lib/molecule";
+import { applyCorrected, forgetFamily, sameStructure, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { cancelRelax, fixReasonText, fixText, issueText, validate } from "./actions";
@@ -63,7 +63,7 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         if (report.status === "repaired") {
           const map = report.atomMap ?? start.molecule.atoms.map((_a, i) => i);
           const next = applyCorrected(start, report.molecule, map);
-          useEditor.getState().execute(t("history.repair"), next);
+          useEditor.getState().execute(t("history.repair"), report.fixesApplied.length ? forgetFamily(next) : next);
           // The repaired geometry is the report's result: live physics must not re-relax it.
           void validate({ atoms: [], bonds: [] }, false, { relax: false });
           window.dispatchEvent(new Event("mf:fit3d"));
@@ -165,6 +165,38 @@ export function reportStrings(report: RepairReport): Record<string, string | str
     methodDetails: (report.methods ?? []).map(methodDetails),
     ...(report.residualEnergy ? { energyMethod: energyMethod(report.residualEnergy) } : {}),
   };
+}
+
+/** One kind of bond or angle in the geometry check; where one of them is unusual, the smallest and largest show under the mean. */
+function CheckRow({ name, row, value, unit, expected }: {
+  name: string;
+  row: { count: number; mean: number; min: number; max: number; withinRange: boolean };
+  value: (v: number) => string;
+  unit: string;
+  expected: string;
+}) {
+  const { t } = useTranslation();
+  const [min, max] = [value(row.min), value(row.max)];
+  return (
+    <tr className="border-t border-line">
+      <td className="py-1.5 font-mono text-ink">{name}</td>
+      <td className="py-1.5 text-end text-ink-2">{row.count}</td>
+      <td className="py-1.5 text-end font-mono text-ink">
+        {value(row.mean)}
+        {unit}
+        {!row.withinRange && min !== max && (
+          <span className="block text-ink-3">
+            {min}–{max}
+            {unit}
+          </span>
+        )}
+      </td>
+      <td className="py-1.5 text-end font-mono text-ink-3">{expected}</td>
+      <td className="py-1.5 text-end">
+        <Badge tone={row.withinRange ? "success" : "warning"}>{row.withinRange ? t("repair.ok") : t("repair.check")}</Badge>
+      </td>
+    </tr>
+  );
 }
 
 export function RepairReportView({ report }: { report: RepairReport }) {
@@ -273,28 +305,24 @@ export function RepairReportView({ report }: { report: RepairReport }) {
                   </thead>
                   <tbody>
                     {report.geometryCheck.bondTable.map((row) => (
-                      <tr key={row.type} className="border-t border-line">
-                        <td className="py-1.5 font-mono text-ink">{row.type}</td>
-                        <td className="py-1.5 text-end text-ink-2">{row.count}</td>
-                        <td className="py-1.5 text-end font-mono text-ink">{fmt(row.mean)} Å</td>
-                        <td className="py-1.5 text-end font-mono text-ink-3">
-                          {fmt(row.reference.low, 2)}–{fmt(row.reference.high, 2)} Å
-                        </td>
-                        <td className="py-1.5 text-end">
-                          <Badge tone={row.withinTenPercent ? "success" : "warning"}>{row.withinTenPercent ? t("repair.ok") : t("repair.check")}</Badge>
-                        </td>
-                      </tr>
+                      <CheckRow
+                        key={`${row.type} ${row.aromatic}`}
+                        name={row.type + (row.aromatic ? ` (${t("report.aromatic")})` : "")}
+                        row={row}
+                        value={(v) => fmt(v)}
+                        unit=" Å"
+                        expected={`${fmt(row.reference.low, 2)}–${fmt(row.reference.high, 2)} Å`}
+                      />
                     ))}
                     {report.geometryCheck.angleTable.map((row) => (
-                      <tr key={row.class} className="border-t border-line">
-                        <td className="py-1.5 font-mono text-ink">∠ {row.class}</td>
-                        <td className="py-1.5 text-end text-ink-2">{row.count}</td>
-                        <td className="py-1.5 text-end font-mono text-ink">{fmt(row.mean, 2)}°</td>
-                        <td className="py-1.5 text-end font-mono text-ink-3">{row.ideal !== null ? `${fmt(row.ideal, 2)}°` : "—"}</td>
-                        <td className="py-1.5 text-end">
-                          <Badge tone={row.withinTenPercent ? "success" : "warning"}>{row.withinTenPercent ? t("repair.ok") : t("repair.check")}</Badge>
-                        </td>
-                      </tr>
+                      <CheckRow
+                        key={`${row.element} ${row.class}`}
+                        name={`∠ ${row.element} ${row.class}`}
+                        row={row}
+                        value={(v) => fmt(v, 2)}
+                        unit="°"
+                        expected={`${fmt(row.range[0], 0)}–${fmt(row.range[1], 0)}°`}
+                      />
                     ))}
                   </tbody>
                 </table>

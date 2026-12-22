@@ -12,6 +12,7 @@ export interface ElementRecord {
   atomicMass: { value: number | null };
   radiusCovalent: { single: Quantity; double: Quantity; triple: Quantity };
   radiusVanDerWaals: Quantity;
+  electronegativityPauling: Quantity;
   cpkColorHex: string;
   [key: string]: unknown;
 }

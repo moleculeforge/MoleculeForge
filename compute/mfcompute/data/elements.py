@@ -78,6 +78,14 @@ def expected_bond_length(symbol_a: str, symbol_b: str, order: str) -> float:
     return covalent_radius(symbol_a, n) + covalent_radius(symbol_b, n)
 
 
+METAL_CATEGORIES = {"alkali-metal", "alkaline-earth-metal", "transition-metal", "post-transition-metal", "lanthanide", "actinide"}
+
+
+def is_metal(symbol: str) -> bool:
+    record = _by_symbol().get(symbol)
+    return record is not None and record["category"] in METAL_CATEGORIES
+
+
 def cpk_color(symbol: str) -> str:
     record = _by_symbol().get(symbol)
     return str(record["cpkColorHex"]) if record else "#ff1493"

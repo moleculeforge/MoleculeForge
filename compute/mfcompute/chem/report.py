@@ -64,6 +64,7 @@ DEFAULTS: dict[str, str] = {
     "colStatus": "Status",
     "ok": "OK",
     "check": "Check",
+    "aromatic": "aromatic",
     "footer": "Computed offline by MoleculeForge {version}.",
 }
 STATUS_DEFAULTS = {"repaired": "Repaired", "already-optimal": "Already optimal", "failed": "Repair failed"}
@@ -199,18 +200,28 @@ class _Model:
         return rows
 
     def check_rows(self) -> list[list[str]]:
+        """Each kind of bond and angle: how many, their mean (with the smallest and largest where one is unusual), the
+        expected range and the verdict."""
         rows = []
         for r in self.bond_rows:
             ref = _obj(r.get("reference"))
-            rows.append([_text(r.get("type"), 60), str(r.get("count", "")), f"{self.fmt(r.get('mean'), 4)} Å",
-                         f"{self.fmt(ref.get('low'), 2)}–{self.fmt(ref.get('high'), 2)} Å",
-                         self.label["ok"] if r.get("withinTenPercent") else self.label["check"]])
+            rows.append([_text(r.get("type"), 60) + (f" ({self.label['aromatic']})" if r.get("aromatic") else ""), str(r.get("count", "")),
+                         f"{self.fmt(r.get('mean'), 4)} Å{self.spread(r, 4)}", f"{self.fmt(ref.get('low'), 2)}–{self.fmt(ref.get('high'), 2)} Å",
+                         self.verdict(r)])
         for r in self.angle_rows:
-            ideal = r.get("ideal")
-            rows.append([f"∠ {_text(r.get('class'), 40)}", str(r.get("count", "")), f"{self.fmt(r.get('mean'), 2)}°",
-                         f"{self.fmt(ideal, 2)}°" if isinstance(ideal, (int, float)) else "—",
-                         self.label["ok"] if r.get("withinTenPercent") else self.label["check"]])
+            span = r.get("range")
+            rows.append([f"∠ {_text(r.get('element'), 3)} {_text(r.get('class'), 40)}", str(r.get("count", "")),
+                         f"{self.fmt(r.get('mean'), 2)}°{self.spread(r, 2)}",
+                         f"{self.fmt(span[0], 0)}–{self.fmt(span[1], 0)}°" if isinstance(span, list) and len(span) == 2 else "—",
+                         self.verdict(r)])
         return rows
+
+    def verdict(self, row: dict[str, Any]) -> str:
+        return self.label["ok" if row.get("withinRange") else "check"]
+
+    def spread(self, row: dict[str, Any], digits: int) -> str:
+        low, high = self.fmt(row.get("min"), digits), self.fmt(row.get("max"), digits)
+        return "" if row.get("withinRange") or low == high else f" ({low}–{high})"
 
     def footer(self) -> str:
         return self.label["footer"].replace("{version}", __version__)

@@ -57,7 +57,7 @@ test("Simulate weighs heavy water with deuterium and lists its modes without an 
   await expect(rows).toHaveCount(4); // the header and three modes
   // The bend: about 1127 cm⁻¹ for D₂O at GFN2-xTB, against water's 1539.
   const bend = rows.nth(1);
-  const wavenumber = Number(await bend.getByRole("cell").nth(1).textContent());
+  const wavenumber = Number((await bend.getByRole("cell").nth(1).textContent())!.replace(",", "")); // written 1,127.4 in English
   expect(wavenumber).toBeGreaterThan(1050);
   expect(wavenumber).toBeLessThan(1200);
   await bend.getByRole("button", { name: "Animate" }).click();

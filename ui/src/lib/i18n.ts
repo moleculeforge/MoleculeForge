@@ -93,15 +93,18 @@ export async function changeLanguage(lng: LocaleCode): Promise<void> {
 }
 
 /**
- * Locale-aware number formatting. ``fixed`` keeps trailing zeros so columns of measurements
- * line up (1.390 Å next to 1.351 Å); otherwise insignificant zeros are dropped.
+ * Locale-aware number formatting. ``fixed`` keeps the decimals so columns of measurements line up
+ * (1.390 Å next to 1.351 Å) and a value too small for them reads as zero (the dipole moment of methane is
+ * 0.0000 D, not the 4.658 × 10⁻⁷ D a computer's rounding leaves); otherwise insignificant zeros are dropped
+ * and a small value is written with an exponent. Nothing is written as minus zero.
  */
 export function formatNumber(value: number, lng: string, maximumFractionDigits = 4, fixed = false): string {
   const abs = Math.abs(value);
-  if (abs !== 0 && (abs < 1e-3 || abs >= 1e7)) {
+  if (abs >= 1e7 || (!fixed && abs !== 0 && abs < 1e-3)) {
     return new Intl.NumberFormat(lng, { notation: "scientific", maximumFractionDigits: 3 }).format(value);
   }
-  return new Intl.NumberFormat(lng, { maximumFractionDigits, minimumFractionDigits: fixed ? maximumFractionDigits : 0 }).format(value);
+  const shown = abs * 10 ** maximumFractionDigits < 0.5 ? 0 : value;
+  return new Intl.NumberFormat(lng, { maximumFractionDigits, minimumFractionDigits: fixed ? maximumFractionDigits : 0 }).format(shown);
 }
 
 /**

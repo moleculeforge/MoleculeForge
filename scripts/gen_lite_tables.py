@@ -4,7 +4,9 @@
 MoleculeForge Lite (the browser and Android builds) runs RDKit's official WebAssembly build, which
 does not expose RDKit's periodic table, QED or Gasteiger parameters. This script copies those
 tables from the RDKit release the desktop sidecar uses, so both engines apply the same valence
-rules, drug-likeness model and partial-charge parameters. Run it after upgrading RDKit:
+rules, drug-likeness model and partial-charge parameters, and the sidecar's own tables: the bonds
+MMFF94 lacks, and the bond lengths and angles a repair report expects. Run it after upgrading RDKit
+or changing one of those:
 
     compute/.venv/bin/python scripts/gen_lite_tables.py
 
@@ -14,15 +16,22 @@ reproduced at the version pinned in compute/pyproject.toml.
 
 from __future__ import annotations
 
+import itertools
 import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import rdkit
 from rdkit import Chem
 from rdkit.Chem import QED
+from rdkit.Geometry import Point3D
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "compute"))
+from mfcompute.chem import reference, shapes  # noqa: E402
+from mfcompute.sim.mmff_bonds import BONDS  # noqa: E402
+
 OUT = ROOT / "ui" / "src" / "lite" / "engine" / "tables.generated.ts"
 
 # RDKit's GasteigerParams.cpp (defaultParamData + additionalParamData), release pinned above.
@@ -62,7 +71,31 @@ Al sp2 5.795 5.020 0.695
 """
 
 
-def main() -> int:
+STATED = {"SP": shapes.SQUARE, "TB": shapes.BIPYRAMID, "OH": shapes.OCTAHEDRON}
+
+
+def _length(ref: reference.BondRef) -> list[float]:
+    return [ref.typical, ref.low, ref.high]
+
+
+def stated_corners(corners: np.ndarray) -> list[tuple[int, ...]]:
+    """For each label a SMILES can give a centre with these corners (@SP1 to @SP3, @TB1 to @TB20, @OH1 to @OH30), the
+    corner each neighbour takes, in the order in which the SMILES lists them."""
+    first, *rest = ["F", "Cl", "Br", "I", "[NH2]", "[OH]"][:len(corners)]
+    mol = Chem.MolFromSmiles(f"{first}[Pt]" + "".join(f"({ligand})" for ligand in rest), sanitize=False)
+    found: dict[int, tuple[int, ...]] = {}
+    for places in itertools.permutations(range(len(corners))):
+        conformer = Chem.Conformer(mol.GetNumAtoms())
+        for atom, place in zip(mol.GetAtomWithIdx(1).GetNeighbors(), places, strict=True):
+            conformer.SetAtomPosition(atom.GetIdx(), Point3D(*(float(2 * v) for v in corners[place])))
+        mol.RemoveAllConformers()
+        mol.AddConformer(conformer)
+        Chem.AssignStereochemistryFrom3D(mol)
+        found.setdefault(mol.GetAtomWithIdx(1).GetIntProp("_chiralPermutation"), places)
+    return [found[label] for label in range(1, len(found) + 1)]
+
+
+def render() -> str:
     pt = Chem.GetPeriodicTable()
     symbols = [pt.GetElementSymbol(z) for z in range(0, 119)]
     valences = [list(pt.GetValenceList(z)) for z in range(0, 119)]
@@ -96,10 +129,27 @@ def main() -> int:
         f"export const ISOTOPE_MASSES: Record<string, number> = {json.dumps(isotope_masses)};",
         f"export const GASTEIGER_PARAMS: Record<string, [number, number, number]> = {json.dumps(gasteiger)};",
         f"export const QED_PARAMS = {json.dumps(qed, ensure_ascii=False)} as const;",
+        "/** Bonds MMFF94's table lacks: the atoms' types, force constant (mdyn/Å) and length (Å). From compute/mfcompute/sim/mmff_bonds.py. */",
+        f"export const MMFF_BONDS: [number, number, number, number][] = {json.dumps([[*types, *bond] for types, bond in sorted(BONDS.items())])};",
+        "/** Typical, shortest and longest usual length (Å) of a bond, by elements and order; then of the double bonds of an atom with two. "
+        "From compute/mfcompute/chem/reference.py, as are the angles. */",
+        f"export const BOND_REFERENCES: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.BOND_REFS.items()})};",
+        f"export const CUMULATED_BONDS: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.CUMULATED.items()})};",
+        "/** VSEPR class: ideal angle, and the usual range up to fluorine and for heavier atoms (degrees). */",
+        f"export const VSEPR_ANGLES: Record<string, [number, [number, number], [number, number]]> = {json.dumps(reference.VSEPR_ANGLES)};",
+        "/** RDKit's covalent radii (Å), by atomic number. */",
+        f"export const COVALENT_RADII: number[] = {json.dumps([pt.GetRcovalent(z) for z in range(0, 119)])};",
+        "/** The arrangements a SMILES can state (@SP1, @TB1, @OH1 first): for each neighbour, in the SMILES' order, its corner in SQUARE, BIPYRAMID and "
+        "OCTAHEDRON of shapes.ts. */",
+        f"export const STATED_CORNERS: Record<string, number[][]> = {json.dumps({name: stated_corners(corners) for name, corners in STATED.items()})};",
         "",
     ]
+    return "\n".join(body)
+
+
+def main() -> int:
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text("\n".join(body), encoding="utf-8")
+    OUT.write_text(render(), encoding="utf-8")
     print(f"wrote {OUT.relative_to(ROOT)} (RDKit {rdkit.__version__})")
     return 0
 

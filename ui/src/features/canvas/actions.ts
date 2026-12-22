@@ -10,7 +10,7 @@ import { RpcError } from "@/ipc/client";
 import type { FixLog, ValidationResult } from "@/ipc/schema";
 import { errorText } from "@/lib/errors";
 import { trimHydrogens } from "@/lib/build3d";
-import { applyCorrected, type Doc, forgetStereo, sameStructure, stereoKnown, toRdkitLayout, withCoordinates } from "@/lib/molecule";
+import { applyCorrected, type Doc, forgetFamily, forgetStereo, sameStructure, stereoKnown, toRdkitLayout, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { type Command, useEditor } from "@/state/editor";
 import { useValidation } from "@/state/validation";
@@ -51,12 +51,15 @@ export function issueText(code: string, params: Record<string, unknown>, fallbac
 /**
  * Commit an edit; ``announce`` shows the success/fix toast for bond-forming edits. Geometry edits
  * (a distance, angle or dihedral set by hand, a dragged group) pass `relax: false`, so live physics
- * does not undo them.
+ * does not undo them. `focus` names the atoms and bonds the edit gave other neighbours, charges or orders;
+ * `sameCompound`: it only wrote out what the structure had already (its hydrogens).
  */
-export function commit(label: string, next: Doc, focus: Focus, announce = false, { relax = true }: { relax?: boolean } = {}): void {
+export function commit(label: string, next: Doc, focus: Focus, announce = false, { relax = true, sameCompound = false }: { relax?: boolean; sameCompound?: boolean } = {}): void {
   // A relaxation of the structure before this edit is out of date.
   cancelRelax();
-  useEditor.getState().execute(label, forgetStereo(next));
+  const editor = useEditor.getState();
+  const same = sameCompound || sameStructure(editor.doc.molecule, next.molecule);
+  editor.execute(label, forgetStereo(same ? next : forgetFamily(next)));
   void validate(focus, announce, { relax });
 }
 
@@ -127,7 +130,7 @@ export async function validate(focus: Focus, announce: boolean, { relax = true, 
     const toast = useApp.getState().pushToast;
     let current = useEditor.getState().doc;
     if (result.status === "fixed") {
-      const corrected = applyCorrected(current, result.molecule, result.atomMap);
+      const corrected = forgetFamily(applyCorrected(current, result.molecule, result.atomMap));
       useEditor.getState().execute(i18next.t("history.autoFix"), corrected);
       current = corrected;
       toast({

@@ -208,27 +208,29 @@ export const RepairReportSchema = z.object({
       bondTable: z.array(
         z.object({
           type: z.string(),
+          aromatic: z.boolean(),
           count: z.number(),
           mean: z.number(),
           min: z.number(),
           max: z.number(),
           unit: z.string(),
           reference: z.object({ typical: z.number(), low: z.number(), high: z.number(), source: z.string() }),
-          withinTenPercent: z.boolean(),
+          // Every one of them lies in the expected range, or within 5% of it (angles: 2°).
           withinRange: z.boolean(),
         }),
       ),
       angleTable: z.array(
         z.object({
+          element: z.string(),
           class: z.string(),
           count: z.number(),
           mean: z.number(),
           min: z.number(),
           max: z.number(),
           unit: z.string(),
-          ideal: z.number().nullable(),
-          range: z.array(z.number()).nullable(),
-          withinTenPercent: z.boolean(),
+          ideal: z.number(),
+          range: z.tuple([z.number(), z.number()]),
+          withinRange: z.boolean(),
         }),
       ),
       minNonBondedDistance: z.object({ value: z.number().nullable(), unit: z.string(), atoms: z.array(z.number()).nullable() }),

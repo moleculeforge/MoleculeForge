@@ -195,9 +195,13 @@ export function sample(grid: Grid, points: Float32Array): Float32Array {
   return out;
 }
 
+/** A display (sRGB) colour value as the linear one three.js takes for a vertex. */
+const linear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+
 /**
  * Colours for a mapped surface (electrostatic potential on the density), GaussView's convention:
- * red for the most negative value, through green, to blue for the most positive; linear-sRGB triples.
+ * red for the most negative value, through green, to blue for the most positive. They are mixed as the
+ * scale beside the view mixes them, in display colours, and given as linear-sRGB triples.
  */
 export function potentialColors(values: Float32Array, min: number, max: number): Float32Array {
   const out = new Float32Array(values.length * 3);
@@ -208,9 +212,9 @@ export function potentialColors(values: Float32Array, min: number, max: number):
     const r = t < 0.25 ? 1 : t < 0.5 ? 1 - (t - 0.25) * 4 : 0;
     const g = t < 0.25 ? t * 4 : t < 0.75 ? 1 : 1 - (t - 0.75) * 4;
     const b = t < 0.5 ? 0 : t < 0.75 ? (t - 0.5) * 4 : 1;
-    out[i * 3] = r;
-    out[i * 3 + 1] = g;
-    out[i * 3 + 2] = b;
+    out[i * 3] = linear(r);
+    out[i * 3 + 1] = linear(g);
+    out[i * 3 + 2] = linear(b);
   }
   return out;
 }

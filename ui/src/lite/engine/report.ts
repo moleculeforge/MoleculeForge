@@ -14,7 +14,7 @@ const DEFAULTS: Record<string, string> = {
   removedAtoms: "Atoms removed by valence fixes", geometryCheck: "Geometry check", minContact: "Closest non-bonded contact",
   methods: "Methods", remainingIssues: "Remaining issues", none: "None", colAtoms: "Atoms", colBefore: "Before",
   colAfter: "After", colDelta: "Change", colMethod: "Method", colBondType: "Bond type", colCount: "Count", colMean: "Mean",
-  colExpected: "Expected", colStatus: "Status", ok: "OK", check: "Check", footer: "Computed offline by MoleculeForge {version}.",
+  colExpected: "Expected", colStatus: "Status", ok: "OK", check: "Check", aromatic: "aromatic", footer: "Computed offline by MoleculeForge {version}.",
 };
 const STATUS_DEFAULTS: Record<string, string> = { repaired: "Repaired", "already-optimal": "Already optimal", failed: "Repair failed" };
 const MAX_TABLE_ROWS = 200;
@@ -112,13 +112,26 @@ export function toMarkdown(report: Obj, strings: Obj = {}): string {
   if (added.length) out.push("", `## ${L["addedAtoms"]}`, "", md(added.join(", ")));
   if (removed.length) out.push("", `## ${L["removedAtoms"]}`, "", md(removed.join(", ")));
   const check = obj(report["geometryCheck"]);
+  const verdict = (r: Obj) => L[r["withinRange"] ? "ok" : "check"]!;
+  // Where one of them is unusual, the smallest and the largest follow the mean.
+  const spread = (r: Obj, digits: number) => {
+    const [low, high] = [fmt(r["min"], digits), fmt(r["max"], digits)];
+    return r["withinRange"] || low === high ? "" : ` (${low}–${high})`;
+  };
   const rows: string[][] = [];
   for (const r of ((check["bondTable"] as Obj[]) ?? []).slice(0, MAX_TABLE_ROWS)) {
     const ref = obj(r["reference"]);
-    rows.push([text(r["type"], 60), String(r["count"] ?? ""), `${fmt(r["mean"], 4)} Å`, `${fmt(ref["low"], 2)}–${fmt(ref["high"], 2)} Å`, r["withinTenPercent"] ? L["ok"]! : L["check"]!]);
+    rows.push([
+      text(r["type"], 60) + (r["aromatic"] ? ` (${L["aromatic"]})` : ""), String(r["count"] ?? ""), `${fmt(r["mean"], 4)} Å${spread(r, 4)}`,
+      `${fmt(ref["low"], 2)}–${fmt(ref["high"], 2)} Å`, verdict(r),
+    ]);
   }
   for (const r of ((check["angleTable"] as Obj[]) ?? []).slice(0, MAX_TABLE_ROWS)) {
-    rows.push([`∠ ${text(r["class"], 40)}`, String(r["count"] ?? ""), `${fmt(r["mean"], 2)}°`, num(r["ideal"]) ? `${fmt(r["ideal"], 2)}°` : "—", r["withinTenPercent"] ? L["ok"]! : L["check"]!]);
+    const span = Array.isArray(r["range"]) ? r["range"] : [];
+    rows.push([
+      `∠ ${text(r["element"], 3)} ${text(r["class"], 40)}`, String(r["count"] ?? ""), `${fmt(r["mean"], 2)}°${spread(r, 2)}`,
+      span.length === 2 ? `${fmt(span[0], 0)}–${fmt(span[1], 0)}°` : "—", verdict(r),
+    ]);
   }
   const contact = obj(check["minNonBondedDistance"]);
   const pair = Array.isArray(contact["atoms"]) ? (contact["atoms"] as number[]) : null;

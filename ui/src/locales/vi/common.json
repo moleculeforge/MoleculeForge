@@ -1167,7 +1167,7 @@
   },
   "repair": {
     "changes": "Thay đổi",
-    "check": "Kiểm tra",
+    "check": "Cần kiểm tra",
     "col": {
       "after": "Sau",
       "atoms": "Nguyên tử",
@@ -1245,10 +1245,11 @@
   },
   "report": {
     "addedAtoms": "Hydrogen ngầm định đã được biểu diễn tường minh",
+    "aromatic": "thơm",
     "changesAngles": "Thay đổi góc liên kết",
     "changesBonds": "Thay đổi độ dài liên kết",
     "changesDihedrals": "Thay đổi góc nhị diện",
-    "check": "Kiểm tra",
+    "check": "Cần kiểm tra",
     "colAfter": "Sau",
     "colAtoms": "Nguyên tử",
     "colBefore": "Trước",

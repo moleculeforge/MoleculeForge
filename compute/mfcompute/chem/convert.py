@@ -4,23 +4,27 @@ Round-trip guarantees (verified by tests/integration/compute/test_formats.py):
 
 * ``sdf`` / ``mol``: graph, formal charges, isotopes, stereo and coordinates (1e-4 Å).
 * ``pdb``: graph incl. bond orders (multiple CONECT), charges and coordinates (1e-3 Å).
-* ``xyz``: elements and coordinates (1e-5 Å); bonds re-perceived for the given net charge.
+* ``xyz``: elements and coordinates (1e-5 Å), and the net charge on the second line; bonds are perceived again from the
+  distances (see ``xyz``).
 * ``smiles`` / ``inchi``: molecular graph identity (canonical SMILES / standard InChI);
-  coordinates are regenerated with ETKDGv3 when ``embed3d`` is true.
+  coordinates are regenerated with ETKDGv3 when ``embed3d`` is true, separate molecules set side by side (``packing``).
 """
 
 from __future__ import annotations
 
 import io
+import re
 import uuid
 from collections.abc import Iterable
 
+import numpy as np
 from rdkit import Chem, RDLogger
-from rdkit.Chem import AllChem, rdDetermineBonds, rdMolDescriptors
+from rdkit.Chem import AllChem, rdMolDescriptors, rdMolTransforms
 from rdkit.Geometry import Point3D
 
 from ..models import Atom, Bond, Molecule, MoleculeMeta, single_line
 from ..rpc import CHEMISTRY_ERROR, RpcError
+from . import donors, packing, shapes, xyz
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -105,13 +109,47 @@ def to_rdkit(molecule: Molecule, *, sanitize: bool = True) -> Chem.Mol:
             Chem.SanitizeMol(mol)
         except Exception as exc:
             raise RpcError(CHEMISTRY_ERROR, f"Structure is not chemically valid: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
-        if three_d:
-            Chem.AssignStereochemistryFrom3D(mol)
-        else:
-            Chem.AssignChiralTypesFromBondDirs(mol)
-            _apply_double_bond_flags(mol, molecule)
-            Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
+        assign_stereo(mol, molecule)
     return mol
+
+
+def assign_stereo(mol: Chem.Mol, molecule: Molecule | None = None) -> None:
+    """Stereochemistry from the 3D coordinates; without them from a sketch's wedges and its cis and trans bonds."""
+    if mol.GetNumConformers() and mol.GetConformer().Is3D():
+        Chem.AssignStereochemistryFrom3D(mol)
+    else:
+        Chem.AssignChiralTypesFromBondDirs(mol)
+        if molecule is not None:
+            _apply_double_bond_flags(mol, molecule)
+        Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
+    _clear_idle_tags(mol)
+
+
+#: Sites around a square-planar, trigonal-bipyramidal and octahedral centre.
+SITES = {Chem.ChiralType.CHI_SQUAREPLANAR: 4, Chem.ChiralType.CHI_TRIGONALBIPYRAMIDAL: 5, Chem.ChiralType.CHI_OCTAHEDRAL: 6}
+
+
+def _clear_idle_tags(mol: Chem.Mol) -> None:
+    """RDKit labels every such centre (@SP, @TB, @OH in SMILES). In SF₆, IF₅ or PF₅, whose ligands can be arranged in one
+    way only, the label says nothing, and one molecule would have as many SMILES as there are labels. A sulfate drawn flat,
+    with right angles, is no square either."""
+    flat = shapes.is_flat(mol)
+    for atom in mol.GetAtoms():
+        square = atom.GetChiralTag() == Chem.ChiralType.CHI_SQUAREPLANAR and atom.GetAtomicNum() in shapes.MAIN_GROUP
+        if (square or (flat and atom.GetChiralTag() in SITES)) and not shapes.arrangement_shown(atom):
+            atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+    tagged = [a for a in mol.GetAtoms() if a.GetChiralTag() in SITES and not a.IsInRing()]  # a chelate's ligands keep an order
+    if not tagged:
+        return
+    bare = Chem.Mol(mol)
+    for atom in tagged:
+        bare.GetAtomWithIdx(atom.GetIdx()).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+    ranks = Chem.CanonicalRankAtoms(bare, breakTies=False)
+    for atom in tagged:
+        ligands = [ranks[n.GetIdx()] for n in atom.GetNeighbors()] + [-1] * atom.GetTotalNumHs()
+        others = SITES[atom.GetChiralTag()] - max(map(ligands.count, ligands), default=0)
+        if len(set(ligands)) <= 1 or (others == 1 and atom.GetChiralTag() != Chem.ChiralType.CHI_TRIGONALBIPYRAMIDAL):
+            atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
 
 
 def _apply_double_bond_flags(mol: Chem.Mol, molecule: Molecule) -> None:
@@ -150,6 +188,15 @@ def _bond_order(bond: Chem.Bond) -> str:
     }.get(bond.GetBondType(), "single")
 
 
+def _stated_hydrogens(atom: Chem.Atom) -> int | None:
+    """The hydrogens an atom has beside those drawn, where the source settles their number, as it does for an atom with
+    unpaired electrons and the nitrogen of pyrrole; None where they follow from the valence."""
+    if atom.GetAtomicNum() == 1 and atom.GetDegree():
+        return None
+    stated = atom.GetNoImplicit() or atom.GetNumRadicalElectrons() or atom.GetNumExplicitHs()
+    return atom.GetTotalNumHs() if stated else None
+
+
 def from_rdkit(
     mol: Chem.Mol,
     *,
@@ -161,6 +208,13 @@ def from_rdkit(
 ) -> Molecule:
     conf = mol.GetConformer() if mol.GetNumConformers() else None
     atoms: list[Atom] = []
+    # A coordinate bond (NH₃→Pt), which molecules here have no kind of their own for: a single bond, with + on the donor and
+    # - on the metal. Without them the donor would have a bond too many.
+    given = [0] * mol.GetNumAtoms()
+    for bond in mol.GetBonds():
+        if bond.GetBondType() == Chem.BondType.DATIVE:
+            given[bond.GetBeginAtomIdx()] += 1
+            given[bond.GetEndAtomIdx()] -= 1
     for rd_atom in mol.GetAtoms():
         idx = rd_atom.GetIdx()
         pos = conf.GetAtomPosition(idx) if conf is not None else Point3D(0, 0, 0)
@@ -171,9 +225,9 @@ def from_rdkit(
                 x=round(float(pos.x), 6),
                 y=round(float(pos.y), 6),
                 z=round(float(pos.z), 6),
-                charge=rd_atom.GetFormalCharge(),
+                charge=rd_atom.GetFormalCharge() + given[idx],
                 isotope=rd_atom.GetIsotope() or None,
-                hCount=rd_atom.GetNumExplicitHs() if rd_atom.GetNoImplicit() and rd_atom.GetAtomicNum() != 1 else None,
+                hCount=_stated_hydrogens(rd_atom),
             )
         )
     bonds = [
@@ -225,27 +279,75 @@ def annotate(molecule: Molecule, mol: Chem.Mol | None = None) -> Molecule:
     return molecule.model_copy(update={"formula": formula, "meta": meta})
 
 
+def _embed(mol: Chem.Mol, seed: int, bounds: np.ndarray | None = None, *, together: bool = False) -> bool:
+    """Coordinates by ETKDGv3, in place; False if it finds none. ``bounds``: distance bounds other than RDKit's own;
+    ``together``: they tie separate molecules to each other."""
+    params = AllChem.ETKDGv3()
+    params.randomSeed = seed
+    params.useRandomCoords = mol.GetNumAtoms() > 200
+    params.maxIterations = 2000
+    params.useBasicKnowledge = not any(map(shapes.bent, mol.GetAtoms()))
+    if bounds is not None:
+        params.SetBoundsMat(bounds)
+        params.embedFragmentsSeparately = not together
+    if AllChem.EmbedMolecule(mol, params) == 0:
+        return True
+    params.useRandomCoords = True
+    if AllChem.EmbedMolecule(mol, params) == 0:
+        return True
+    # without what holds for organic molecules only (M=C=O fits none of it)
+    params.useExpTorsionAnglePrefs = params.useBasicKnowledge = False
+    return bool(AllChem.EmbedMolecule(mol, params) == 0)
+
+
+HANDEDNESS_ATTEMPTS = 12
+
+
 def embed_3d(mol: Chem.Mol, *, seed: int = EMBED_SEED, keep_existing: bool = False) -> Chem.Mol:
     """Return a hydrogen-complete molecule with a 3D conformer (ETKDGv3 + short force-field polish)."""
     has_coords = mol.GetNumConformers() > 0
     mol_h = Chem.AddHs(mol, addCoords=has_coords)
     if keep_existing and has_coords and mol_h.GetConformer().Is3D():
         return mol_h
-    params = AllChem.ETKDGv3()
-    params.randomSeed = seed
-    params.useRandomCoords = mol_h.GetNumAtoms() > 200
-    params.maxIterations = 2000
-    status = AllChem.EmbedMolecule(mol_h, params)
-    if status != 0:
-        params.useRandomCoords = True
-        status = AllChem.EmbedMolecule(mol_h, params)
-    if status != 0:
+    special = shapes.shapes(mol_h)  # SF₆, XeF₄, cisplatin: RDKit has no angles for these
+    loose = shapes.loosened(mol_h, special) if special else mol_h
+    bounds = shapes.distance_bounds(loose, special) if special else None
+    together = any(shape.side_on for shape in special)
+    placed = False
+    for attempt in range(HANDEDNESS_ATTEMPTS if bounds is not None else 0):  # distances are the same in a mirror image
+        placed = _embed(loose, seed + attempt, bounds, together=together)
+        if not placed or not any(shapes.mirrored(loose, shape) for shape in special):
+            break
+    if not placed and not _embed(mol_h, seed):
         raise RpcError(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", {"code": "EMBED_FAILED"})
-    if AllChem.MMFFHasAllMoleculeParams(mol_h):
-        AllChem.MMFFOptimizeMolecule(mol_h, maxIters=500, mmffVariant="MMFF94s")
-    elif AllChem.UFFHasAllMoleculeParams(mol_h):
+    if bounds is not None and loose.GetNumConformers():
+        mol_h.RemoveAllConformers()
+        mol_h.AddConformer(loose.GetConformer(), assignId=True)
+    from ..sim import forcefield, mmff_bonds, openmm_mmff
+
+    if special:
+        shapes.tidy(mol_h, special)
+    elif forcefield.covers(mol_h, "MMFF94s"):
+        if mmff_bonds.missing(mol_h):  # CO₂, N₂, SO₂
+            openmm_mmff.Field(mol_h, "MMFF94s", between_molecules=False).Minimize(500)
+        else:
+            AllChem.MMFFOptimizeMolecule(mol_h, maxIters=500, mmffVariant="MMFF94s")
+    elif forcefield.covers(mol_h, "UFF"):
         AllChem.UFFOptimizeMolecule(mol_h, maxIters=500)
+    for bond in mol_h.GetBonds():
+        a, b = bond.GetBeginAtom(), bond.GetEndAtom()
+        if a.GetDegree() == b.GetDegree() == 1:  # H₂, HCl: the table's length is the measured one
+            rdMolTransforms.SetBondLength(mol_h.GetConformer(), a.GetIdx(), b.GetIdx(), shapes.bond_length(a, b.GetIdx()))
+    packing.set_apart(mol_h)
     return mol_h
+
+
+def with_hydrogens(mol: Chem.Mol) -> Chem.Mol:
+    """The molecule with every hydrogen an atom, for a calculation: where it is, or in new coordinates if it has none or
+    only a drawing's."""
+    if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D() or shapes.is_drawing(mol):
+        return embed_3d(mol)
+    return Chem.AddHs(mol, addCoords=True)
 
 
 # ---------------------------------------------------------------------------
@@ -285,15 +387,12 @@ def _finish(mol: Chem.Mol, name: str, embed3d: bool) -> Molecule:
 def _sanitized(mol: Chem.Mol | None, what: str) -> Chem.Mol:
     if mol is None:
         raise RpcError(CHEMISTRY_ERROR, f"Could not parse {what}", {"code": "PARSE_FAILED", "format": what.lower()})
+    mol = donors.state(mol)
     try:
         Chem.SanitizeMol(mol)
     except Exception as exc:
         raise RpcError(CHEMISTRY_ERROR, f"{what} record is not chemically valid: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
-    if mol.GetNumConformers() and mol.GetConformer().Is3D():
-        Chem.AssignStereochemistryFrom3D(mol)
-    else:
-        Chem.AssignChiralTypesFromBondDirs(mol)
-        Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
+    assign_stereo(mol)
     return mol
 
 
@@ -307,14 +406,28 @@ def _too_many_records(fmt: str) -> RpcError:
                     {"code": "TOO_MANY_RECORDS", "format": fmt, "limit": MAX_RECORDS})
 
 
+def _whole_header(record: str) -> str:
+    """A MOL record begins with three lines that may be empty. Copied text often has one too few or too many."""
+    rows = record.split("\n", 9)
+    counts = [i for i, row in enumerate(rows[:9]) if row.rstrip().endswith(("V2000", "V3000"))]
+    if not counts or 3 in counts:
+        return record
+    if counts[0] < 3:
+        return "\n" * (3 - counts[0]) + record
+    surplus = rows[: counts[0] - 3]
+    return record if any(row.strip() for row in surplus) else "\n".join(rows[len(surplus):])
+
+
 def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: str = "") -> list[Molecule]:
-    text = data.strip("\ufeff")  # byte-order mark
+    text = data.strip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")  # without the byte-order mark
     if not text.strip():
         raise RpcError(CHEMISTRY_ERROR, "No input data", {"code": "EMPTY_INPUT"})
     out: list[Molecule] = []
     if fmt in ("sdf", "mol"):
-        if sum(1 for line in text.splitlines() if line.startswith("$$$$")) > MAX_RECORDS:
+        records = re.split(r"^\$\$\$\$.*\n?", text, flags=re.MULTILINE)
+        if len(records) > MAX_RECORDS + 1:
             raise _too_many_records(fmt)  # refused before any record is parsed
+        text = "$$$$\n".join(_whole_header(record) for record in records if record.strip())
         supplier = Chem.ForwardSDMolSupplier(io.BytesIO(text.encode("utf-8")), sanitize=False, removeHs=False, strictParsing=False)
         for record in supplier:
             if len(out) >= MAX_RECORDS:
@@ -341,16 +454,9 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
                 raise RpcError(CHEMISTRY_ERROR, "Could not parse InChI", {"code": "PARSE_FAILED", "format": "inchi"})
             out.append(_finish(mol, name, embed3d))
     elif fmt == "xyz":
-        mol = Chem.MolFromXYZBlock(text if text.endswith("\n") else text + "\n")
-        if mol is None:
-            raise RpcError(CHEMISTRY_ERROR, "Could not parse XYZ", {"code": "PARSE_FAILED", "format": "xyz"})
         lines = text.splitlines()
-        title = lines[1].strip() if len(lines) > 1 else ""
-        try:
-            rdDetermineBonds.DetermineBonds(mol, charge=charge)
-        except Exception:
-            mol = Chem.MolFromXYZBlock(text if text.endswith("\n") else text + "\n")
-            rdDetermineBonds.DetermineConnectivity(mol)
+        stated, title = xyz.stated_charge(lines[1].strip() if len(lines) > 1 else "")
+        mol = xyz.perceive(text if text.endswith("\n") else text + "\n", charge or stated)
         out.append(from_rdkit(_sanitized(mol, "XYZ"), name=title or name))
     elif fmt == "pdb":
         mol = Chem.MolFromPDBBlock(text, sanitize=False, removeHs=False, proximityBonding=False)
@@ -384,8 +490,9 @@ def write(fmt: str, molecules: list[Molecule]) -> str:
             block = Chem.MolToV3KMolBlock(mol) if mol.GetNumAtoms() > 999 else Chem.MolToMolBlock(mol)
             buf.write(block)
             if fmt == "sdf":
+                named = annotate(molecule, mol).meta  # of the structure written: what it was opened with may since have been edited
                 for key in ("smiles", "inchikey", "category"):
-                    value = single_line(str(getattr(molecule.meta, key)))
+                    value = single_line(str(getattr(named, key)))
                     if value:
                         buf.write(f">  <{key.upper()}>\n{value}\n\n")
                 buf.write("$$$$\n")
@@ -398,7 +505,8 @@ def write(fmt: str, molecules: list[Molecule]) -> str:
         chunks = []
         for m in molecules:
             rows = [f"{a.el:<3}{a.x:15.8f}{a.y:15.8f}{a.z:15.8f}" for a in m.atoms]
-            chunks.append(f"{len(m.atoms)}\n{single_line(m.name or m.id)}\n" + "\n".join(rows) + "\n")
+            title = xyz.title_line(single_line(m.name or m.id), sum(a.charge for a in m.atoms))
+            chunks.append(f"{len(m.atoms)}\n{title}\n" + "\n".join(rows) + "\n")
         return "".join(chunks)
     if fmt == "pdb":
         blocks = []

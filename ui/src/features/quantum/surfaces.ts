@@ -6,6 +6,8 @@ import { type Grid, isosurface, potentialColors, sample } from "@/lib/isosurface
 
 /** GaussView's defaults: 0.02 (e/bohr³)^½ for orbitals, 0.0004 e/bohr³ for the density. */
 export const DEFAULT_ISO = { orbital: 0.02, density: 0.0004 } as const;
+/** The isovalues on offer. The engine's grid holds the surface of the lowest one whole (LOWEST_ISO in compute/mfcompute/qc/analysis.py). */
+export const ISO_RANGE = { orbital: [0.002, 0.2], density: [0.00005, 0.05] } as const;
 
 export type SurfaceKind = "orbital" | "density" | "potential";
 

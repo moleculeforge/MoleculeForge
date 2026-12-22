@@ -1,0 +1,359 @@
+"""Audit loop 57: what files say and the reader left out.
+
+* The unpaired electrons of a radical (``M  RAD``) were dropped on the way to a calculation, which took a closed shell; opening
+  one was an error the checker "corrected".
+* An XYZ file holds no bonds and seldom its charge: ions could not be opened, some molecules changed, and at a wrong charge the
+  search for bond orders ran for hours.
+* A file whose title is empty, with a line too many or too few, with a blank line at its end, or with old line ends.
+* Text for several molecules (a salt, a hydrate) put them all in one place.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+import time
+
+import numpy as np
+import pytest
+from rdkit import Chem
+from rdkit.Chem import AllChem
+
+from mfcompute.chem import convert, packing, validate
+from mfcompute.chem.xyz import stated_charge, title_line
+from mfcompute.models import Molecule
+from mfcompute.rpc import RpcError
+
+Row = tuple[str, float, float, float]
+
+
+def mol_file(atoms: list[Row], bonds: list[tuple[int, int, int]], extra: str = "", header: str = "x\n  t\n\n") -> str:
+    rows = "".join(f"{x:10.4f}{y:10.4f}{z:10.4f} {el:<3s} 0  0  0  0  0  0  0  0  0  0  0  0\n" for el, x, y, z in atoms)
+    return (f"{header}{len(atoms):3d}{len(bonds):3d}  0  0  0  0  0  0  0  0999 V2000\n{rows}"
+            + "".join(f"{a:3d}{b:3d}{o:3d}  0\n" for a, b, o in bonds) + extra + "M  END\n")
+
+
+def read(fmt: str, text: str) -> Molecule:
+    return convert.parse(fmt, text)[0]
+
+
+def net(molecule: Molecule) -> int:
+    return sum(a.charge for a in molecule.atoms)
+
+
+def unpaired(molecule: Molecule) -> int:
+    return sum(a.GetNumRadicalElectrons() for a in convert.to_rdkit(molecule).GetAtoms())
+
+
+# ---------------------------------------------------------------------------
+# Radicals
+# ---------------------------------------------------------------------------
+
+METHYL: list[Row] = [("C", 0, 0, 0.0), ("H", 1.08, 0, 0.05), ("H", -0.54, 0.935, 0.05), ("H", -0.54, -0.935, 0.05)]
+STAR = [(1, 2, 1), (1, 3, 1), (1, 4, 1)]
+RADICALS = [
+    ("mol", mol_file(METHYL, STAR, "M  RAD  1   1   2\n"), "CH3", 1),
+    ("sdf", mol_file(METHYL, STAR, "M  RAD  1   1   2\n") + "$$$$\n", "CH3", 1),
+    ("mol", mol_file([("C", 0, 0, 0), ("C", 1.5, 0, 0.1)], [(1, 2, 1)], "M  RAD  1   2   2\n"), "C2H5", 1),
+    ("mol", mol_file([("C", 0, 0, 0), ("H", 1.1, 0, 0.1), ("H", -0.2, 1.1, 0)], [(1, 2, 1), (1, 3, 1)], "M  RAD  1   1   3\n"), "CH2", 2),
+    ("mol", mol_file([("N", 0, 0, 0), ("O", 1.15, 0, 0.1)], [(1, 2, 2)], "M  RAD  1   1   2\n"), "NO", 1),
+    ("mol", mol_file([("C", 0, 0, 0), ("C", 1.5, 0, 0.1)], [(1, 2, 1)]), "C2H6", 0),  # without the line: ethane
+    ("smiles", "[CH3]", "CH3", 1),
+    ("smiles", "CC1(C)CCCC(C)(C)N1[O]", "C9H18NO", 1),
+    ("smiles", "[O][O]", "O2", 2),
+    ("inchi", "InChI=1S/CH3/h1H3", "CH3", 1),
+    ("xyz", "4\nmethyl\nC 0 0 0\nH 1.08 0 0\nH -0.54 0.935 0\nH -0.54 -0.935 0\n", "CH3", 1),
+    ("xyz", "3\nnitrogen dioxide\nN 0 0 0\nO 1.19 0 0\nO -0.83 0.86 0\n", "NO2", 1),
+]
+
+
+@pytest.mark.parametrize(("fmt", "text", "formula", "electrons"), RADICALS)
+def test_a_radical_stays_one(fmt: str, text: str, formula: str, electrons: int) -> None:
+    molecule = read(fmt, text)
+    assert (molecule.formula, unpaired(molecule)) == (formula, electrons)
+    checked = validate.validate(molecule, [], [], True)
+    assert (checked["fixes"], {i.code for i in checked["issues"]}) == ([], {"RADICAL"} if electrons else set())
+    for other in ("sdf", "mol", "smiles"):
+        again = read(other, convert.write(other, [checked["molecule"]]))
+        assert (other, again.formula, unpaired(again)) == (other, formula, electrons)
+
+
+def test_an_edit_beside_a_radical_leaves_it_alone() -> None:
+    """Only on an atom just edited is a missing hydrogen an oversight, which the checker puts right."""
+    ethyl = read("smiles", "C[CH2]")
+    radical = next(i for i, a in enumerate(convert.to_rdkit(ethyl).GetAtoms()) if a.GetNumRadicalElectrons())
+    other = 1 - radical
+    away = validate.validate(ethyl, [other], [], True)
+    assert (away["fixes"], unpaired(away["molecule"])) == ([], 1)
+    here = validate.validate(ethyl, [radical], [], True)
+    assert ([f["reason"] for f in here["fixes"]], unpaired(here["molecule"])) == ([here["fixes"][0]["reason"]], 0)
+
+
+# ---------------------------------------------------------------------------
+# XYZ
+# ---------------------------------------------------------------------------
+
+AXES = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
+CORNERS = [(1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)]
+
+
+def star(centre: str, ligand: str, length: float, directions: list[tuple[int, int, int]]) -> list[Row]:
+    return [(centre, 0.0, 0.0, 0.0), *((ligand, *(length * c / math.hypot(*d) for c in d)) for d in directions)]  # type: ignore[misc]
+
+
+def around(centre: str, ligand: str, length: float, n: int, z: float = 0.0) -> list[Row]:
+    return [(centre, 0.0, 0.0, 0.0), *((ligand, length * math.cos(2 * math.pi * k / n), length * math.sin(2 * math.pi * k / n), z) for k in range(n))]
+
+
+def ammonias(directions: list[tuple[int, int, int]], length: float) -> list[Row]:
+    rows: list[Row] = []
+    for d in directions:
+        u = np.array(d) / np.linalg.norm(d)
+        a = np.cross(u, (0, 0, 1) if abs(u[2]) < 0.9 else (1, 0, 0))
+        b = np.cross(u, a)
+        nitrogen = length * u
+        rows.append(("N", *map(float, nitrogen)))  # type: ignore[arg-type]
+        for k in range(3):
+            turn = 2 * math.pi * k / 3
+            rows.append(("H", *map(float, nitrogen + 0.34 * u + 0.96 * (math.cos(turn) * a + math.sin(turn) * b))))  # type: ignore[arg-type]
+    return rows
+
+
+def carbonyls(directions: list[tuple[int, int, int]], length: float) -> list[Row]:
+    return [(el, *(r * c / math.hypot(*d) for c in d)) for d in directions for el, r in (("C", length), ("O", length + 1.15))]  # type: ignore[misc]
+
+
+def ring(z: float) -> list[Row]:
+    out: list[Row] = []
+    for k in range(5):
+        turn = 2 * math.pi * k / 5
+        out += [("C", 1.21 * math.cos(turn), 1.21 * math.sin(turn), z), ("H", 2.30 * math.cos(turn), 2.30 * math.sin(turn), z)]
+    return out
+
+
+def xyz(rows: list[Row], title: str = "") -> str:
+    return f"{len(rows)}\n{title}\n" + "\n".join(f"{el} {x:.5f} {y:.5f} {z:.5f}" for el, x, y, z in rows) + "\n"
+
+
+def embedded(smiles: str) -> str:
+    """The molecule's hydrogens and coordinates, separate molecules 9 Å apart, as an XYZ block that says nothing of its charge."""
+    rows: list[Row] = []
+    for k, part in enumerate(Chem.GetMolFrags(Chem.AddHs(Chem.MolFromSmiles(smiles)), asMols=True)):
+        assert AllChem.EmbedMolecule(part, randomSeed=7) == 0
+        for atom, (x, y, z) in zip(part.GetAtoms(), part.GetConformer().GetPositions(), strict=True):
+            rows.append((atom.GetSymbol(), float(x) + 9 * k, float(y), float(z)))
+    return xyz(rows)
+
+
+@pytest.mark.parametrize("smiles", [
+    "CCO", "c1ccccc1", "CC(=O)[O-]", "[NH4+]", "[OH3+]", "O=S(=O)([O-])[O-]", "O=[N+]([O-])[O-]", "O=[N+]([O-])c1ccccc1", "C[N+](C)(C)[O-]",
+    "[NH3+]CC(=O)[O-]", "NC(N)=[NH2+]", "CCCCn1cc[n+](C)c1", "CC(=O)OCC[N+](C)(C)C", "C[S+](C)C", "F[B-](F)(F)F", "[Cl-].[Na+]", "O.O.[Cl-].[Na+]",
+    "O=C([O-])[O-]", "COP(=O)([O-])[O-]", "CS(C)=O", "CS(=O)(=O)[O-]", "C[P+](C)(C)C", "[BH3-][NH3+]", "[O]c1ccccc1", "[CH2]c1ccccc1", "[CH2]C=C",
+    "CC1(C)CCCC(C)(C)N1[O]", "[O]O", "O=O", "[C-]#[O+]", "O=C=O", "CC#N", "O=[O+][O-]", "CN=[N+]=[N-]", "NS(=O)(=O)c1ccccc1", "Cn1c(=O)c2c(ncn2C)n(C)c1=O",
+    "C[n+]1ccccc1",
+])
+def test_xyz_files_that_say_nothing_of_their_charge(smiles: str) -> None:
+    """Each molecule is neutral, or has the charge of the groups that always carry one."""
+    molecule = read("xyz", embedded(smiles))
+    assert Chem.CanonSmiles(molecule.meta.smiles) == Chem.CanonSmiles(smiles)
+
+
+@pytest.mark.parametrize(("name", "rows", "smiles"), [
+    ("SF6", star("S", "F", 1.56, AXES), "FS(F)(F)(F)(F)F"),
+    ("PF6-", star("P", "F", 1.60, AXES), "F[P-](F)(F)(F)(F)F"),
+    ("PF5", [*around("P", "F", 1.53, 3), ("F", 0, 0, 1.58), ("F", 0, 0, -1.58)], "FP(F)(F)(F)F"),
+    ("SO3", around("S", "O", 1.42, 3), "O=S(=O)=O"),
+    ("CO3 2-", around("C", "O", 1.29, 3), "O=C([O-])[O-]"),
+    ("ClO4-", star("Cl", "O", 1.44, CORNERS), "[O-][Cl+3]([O-])([O-])[O-]"),
+    ("XeF4", star("Xe", "F", 1.95, AXES[:4]), "F[Xe](F)(F)F"),
+    ("I3-", star("I", "I", 2.92, AXES[:2]), "I[I-]I"),
+    ("MnO4-", star("Mn", "O", 1.63, CORNERS), "[O]=[Mn-](=[O])(=[O])=[O]"),
+    ("OsO4", star("Os", "O", 1.71, CORNERS), "[O]=[Os](=[O])(=[O])=[O]"),
+    ("AlCl4-", star("Al", "Cl", 2.13, CORNERS), "[Cl][Al-]([Cl])([Cl])[Cl]"),
+    ("Ni(CO)4", [("Ni", 0, 0, 0), *carbonyls(CORNERS, 1.82)], "O=[C]=[Ni](=[C]=O)(=[C]=O)=[C]=O"),
+    ("cisplatin", [("Pt", 0, 0, 0), ("Cl", 2.32, 0, 0), ("Cl", 0, 2.32, 0), *ammonias([(-1, 0, 0), (0, -1, 0)], 2.05)], "[NH3+][Pt-2]([NH3+])([Cl])[Cl]"),
+    ("ferrocene", [("Fe", 0, 0, 0), *ring(1.66), *ring(-1.66)], "[CH]12[CH]3[CH]4[CH]5[CH]1[Fe]23451678[CH]2[CH]1[CH]6[CH]7[CH]28"),
+    ("diborane", [("B", 0.885, 0, 0), ("B", -0.885, 0, 0), ("H", 0, 0, 0.975), ("H", 0, 0, -0.975),
+                  *(("H", 1.46 * a, 1.04 * b, 0) for a in (1, -1) for b in (1, -1))], "B.B"),
+    ("Na+ and water", [("Na", 0, 0, 0), ("O", 2.4, 0, 0), ("H", 2.99, 0.76, 0), ("H", 2.99, -0.76, 0)], "O.[Na+]"),
+])
+def test_xyz_files_of_ions_and_metal_compounds(name: str, rows: list[Row], smiles: str) -> None:
+    molecule = read("xyz", xyz(rows, name))
+    assert (molecule.name, Chem.MolToSmiles(Chem.MolFromSmiles(molecule.meta.smiles, sanitize=False), isomericSmiles=False)) == (
+        name, Chem.MolToSmiles(Chem.MolFromSmiles(smiles, sanitize=False), isomericSmiles=False))
+
+
+@pytest.mark.parametrize(("title", "charge", "name"), [
+    ("charge=-1", -1, ""),
+    ("hydroxide charge=-1", -1, "hydroxide"),
+    ("Charge: +2 of a salt", 2, "of a salt"),
+    ('Properties=species:S:1:pos:R:3 total_charge="1" pbc="F F F"', 1, 'Properties=species:S:1:pos:R:3 pbc="F F F"'),
+    ("charge=3 in its name charge=-1", -1, "charge=3 in its name"),
+    ("charges of -1 and 2", None, "charges of -1 and 2"),
+    ("partial-charge=1", None, "partial-charge=1"),
+    ("charge=0.35", None, "charge=0.35"),
+    ("water", None, "water"),
+])
+def test_the_charge_on_an_xyz_files_second_line(title: str, charge: int | None, name: str) -> None:
+    assert stated_charge(title) == (charge, name)
+
+
+@pytest.mark.parametrize(("smiles", "name"), [
+    ("O=S(=O)([O-])[O-]", "sulfate"), ("[NH4+]", "ammonium"), ("[OH-]", "hydroxide"), ("[Fe+2]", "Fe2+"), ("CC(=O)[O-]", "acetate, charge=3 in its name"),
+    ("N#[O+]", "NO+"), ("[O][O-]", "superoxide"), ("[cH-]1cccc1", "cyclopentadienide"), ("[Cl][Au-][Cl]", "AuCl2-"), ("[NH3+][Cu-2]([NH3+])([NH3+])[NH3+]", "Cu(NH3)4 2+"),
+    ("O", "water, charge=1 (not so)"), ("[NH3+]CC(=O)[O-]", "glycine"),
+])
+def test_an_ion_written_as_xyz_comes_back(smiles: str, name: str) -> None:
+    molecule = convert.parse("smiles", smiles, name=name)[0]
+    text = convert.write("xyz", [molecule])
+    assert text.splitlines()[1] == title_line(name, net(molecule))
+    back = read("xyz", text)
+    assert (back.name, net(back), back.meta.smiles) == (name, net(molecule), molecule.meta.smiles)
+
+
+def test_an_xyz_file_without_hydrogens_implies_them() -> None:
+    ethanol = "\n".join(line for line in embedded("CCO").splitlines()[2:] if not line.startswith("H"))
+    assert read("xyz", f"3\n\n{ethanol}\n").formula == "C2H6O"
+
+
+def test_a_protonated_peptide_is_read_at_once() -> None:
+    """An arginine, a lysine with NH₃⁺ and a carboxylic acid at the wrong total charge: the search for bond orders did not end."""
+    mol = Chem.MolFromSequence("KRMCHW")
+    for (i,) in mol.GetSubstructMatches(Chem.MolFromSmarts("[NX3;H2;$(N[CH2][CH2][CH2][CH2])]")):
+        mol.GetAtomWithIdx(i).SetFormalCharge(1)
+        mol.GetAtomWithIdx(i).SetNumExplicitHs(3)
+    mol.UpdatePropertyCache()
+    Chem.SanitizeMol(mol)
+    text = embedded(Chem.MolToSmiles(mol))
+    start = time.monotonic()
+    molecule = read("xyz", text)
+    assert time.monotonic() - start < 20
+    found = Chem.CanonSmiles(Chem.CanonSmiles(molecule.meta.smiles, useChiral=0))  # twice: the first keeps [H]N= for its stereo
+    assert (net(molecule), found) == (1, Chem.MolToSmiles(mol, isomericSmiles=False))
+
+
+# ---------------------------------------------------------------------------
+# Headers, line ends, the end of the file
+# ---------------------------------------------------------------------------
+
+BODY = mol_file([("C", 0, 0, 0), ("O", 1.299, 0.75, 0)], [(1, 2, 1)], header="")
+
+
+@pytest.mark.parametrize(("header", "name"), [
+    ("methanol\n     TEST\n\n", "methanol"),
+    ("\n     TEST\n\n", ""),
+    ("\n\n\n", ""),
+    ("", ""),
+    ("\n", ""),
+    ("     TEST\n\n", ""),
+    ("\n\n\n\n", ""),
+    ("\nmethanol\n     TEST\n\n", "methanol"),
+    ("Compound V2000\n     TEST\n\n", "Compound V2000"),
+])
+def test_mol_headers(header: str, name: str) -> None:
+    """Three lines, any of which may be empty; text copied by hand has often lost or gained one."""
+    for ends in ("\n", "\r\n", "\r"):
+        molecule = convert.parse("mol", (header + BODY).replace("\n", ends), embed3d=False)[0]
+        assert (molecule.formula, molecule.name) == ("CH4O", name), repr(ends)
+
+
+@pytest.mark.parametrize("end", ["$$$$\n", "$$$$\n\n", "$$$$\n\n\n\n", "$$$$", "$$$$  \n", "\n", "\n\n\n", ""])
+def test_the_end_of_an_sdf_file(end: str) -> None:
+    """A blank line after the last ``$$$$`` was an empty molecule, for which the whole file was refused."""
+    first = "a\n     TEST\n\n" + BODY + ">  <NOTE>\nkept out\n\n$$$$\n"
+    second = "\n     TEST\n\n" + BODY + end
+    molecules = convert.parse("sdf", first + second, embed3d=False)
+    assert [(m.name, m.formula) for m in molecules] == [("a", "CH4O"), ("", "CH4O")]
+
+
+def test_a_broken_record_is_still_an_error() -> None:
+    with pytest.raises(RpcError):
+        convert.parse("sdf", "a\n     TEST\n\n" + BODY + "$$$$\nb\n     TEST\n\n  9  9  0\n$$$$\n", embed3d=False)
+
+
+# ---------------------------------------------------------------------------
+# What an SDF file calls its molecule, and stereochemistry through the checks
+# ---------------------------------------------------------------------------
+
+
+def test_an_sdf_file_names_the_structure_written() -> None:
+    """Its SMILES and InChIKey fields were those the molecule was opened with, whatever had been done to it since."""
+    opened = read("smiles", "CCO")
+    edited = opened.model_copy(update={"atoms": [a.model_copy(update={"el": "S"}) if a.el == "O" else a for a in opened.atoms]})
+    text = convert.write("sdf", [edited])
+    assert "CCS" in text and "CCO" not in text
+    assert text.count("DNJIEGIFACGWOD-UHFFFAOYSA-N") == 1
+    assert opened.meta.inchikey not in text
+
+
+@pytest.mark.parametrize("smiles", ["C[C@H](N)C(=O)O", "C[C@@H](N)C(=O)O", "C/C=C/C", "C/C=C\\C", "C[S@](=O)c1ccccc1", "OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O"])
+def test_checks_keep_stereochemistry(smiles: str) -> None:
+    molecule = read("smiles", smiles)
+    known = (molecule.meta.smiles, molecule.meta.inchi, molecule.meta.inchikey)
+    assert "@" in known[0] or "/" in known[0]
+    for checked in (validate.validate(molecule, [], [], True)["molecule"], validate.sanitize(molecule)["molecule"]):
+        assert (checked.meta.smiles, checked.meta.inchi, checked.meta.inchikey) == known
+
+
+@pytest.mark.parametrize(("label", "plain"), [
+    ("F[S@OH1](F)(F)(F)(F)F", "FS(F)(F)(F)(F)F"), ("F[S@OH2](F)(F)(F)(F)Cl", "FS(F)(F)(F)(F)Cl"), ("F[P@TB1](F)(F)(F)F", "FP(F)(F)(F)F"),
+    ("Cl[Pt@SP1-2](Cl)(Cl)[NH3+]", "[NH3+][Pt-2]([Cl])([Cl])[Cl]"),
+])
+def test_labels_that_say_nothing_are_left_out(label: str, plain: str) -> None:
+    """RDKit labels every centre with right angles; ligands that can be arranged in one way only need no label."""
+    assert read("smiles", label).meta.smiles == plain
+    in_space = read("sdf", convert.write("sdf", [read("smiles", plain)]))
+    assert in_space.meta.smiles == plain
+
+
+def test_labels_that_tell_isomers_apart_are_kept() -> None:
+    texts = ["Cl[Pt@SP1-2](Cl)([NH3+])[NH3+]", "Cl[Pt@SP2-2](Cl)([NH3+])[NH3+]", "F[S@OH1](F)(F)(F)(Cl)Cl", "F[S@OH3](F)(F)(F)(Cl)Cl"]
+    names = [read("smiles", text).meta.smiles for text in texts]
+    assert len(set(names)) == 4 and all("@" in name for name in names)
+
+
+# ---------------------------------------------------------------------------
+# Several molecules in one text
+# ---------------------------------------------------------------------------
+
+
+def parts(molecule: Molecule) -> list[tuple[list[int], np.ndarray]]:
+    rd = convert.to_rdkit(molecule)
+    points = np.array([(a.x, a.y, a.z) for a in molecule.atoms])
+    return [(list(p), points[list(p)]) for p in Chem.GetMolFrags(rd)]
+
+
+@pytest.mark.parametrize(("smiles", "near", "far"), [
+    ("[Na+].[Cl-]", 2.4, 2.9), ("O.O", 1.7, 2.4), ("[K+].[K+].[O-]S(=O)(=O)[O-]", 2.4, 3.1), ("CC(=O)Oc1ccccc1C(=O)[O-].[Na+]", 2.1, 2.7),
+    ("c1ccccc1.c1ccccc1", 2.4, 3.8), ("CN(C)CCC=C1c2ccccc2CCc2ccccc21.Cl", 1.7, 3.2), ("[Fe+2].[Cl-].[Cl-]", 2.1, 2.9),
+])
+def test_separate_molecules_lie_side_by_side(smiles: str, near: float, far: float) -> None:
+    """All lay around the same point: sodium chloride opened from its SMILES had both ions in one place."""
+    molecule = read("smiles", smiles)
+    found = parts(molecule)
+    assert len(found) == smiles.count(".") + 1
+    for k, (_, points) in enumerate(found):
+        others = np.concatenate([p for j, (_, p) in enumerate(found) if j != k])
+        assert near <= float(np.linalg.norm(points[:, None] - others[None], axis=2).min()) <= far
+    assert not [i.code for i in validate.geometry_issues(molecule)]
+
+
+def test_ions_of_one_kind_have_the_other_between_them() -> None:
+    molecule = read("smiles", "[Na+].[Na+].[Cl-].[Cl-]")
+    points = {k: np.array([(a.x, a.y, a.z) for a in molecule.atoms if a.charge == k]) for k in (1, -1)}
+    for alike in points.values():
+        assert np.linalg.norm(alike[0] - alike[1]) > 3.0
+
+
+def test_molecules_are_moved_whole() -> None:
+    """Set beside each other they keep their own shape and handedness."""
+    rd = Chem.AddHs(Chem.MolFromSmiles("C[C@H](N)C(=O)O.C[C@H](N)C(=O)O.OCC(F)Cl"))
+    assert AllChem.EmbedMolecule(rd, randomSeed=3) == 0
+    before = rd.GetConformer().GetPositions()
+    packing.set_apart(rd)
+    after = rd.GetConformer().GetPositions()
+    for part in Chem.GetMolFrags(rd):
+        a, b = before[list(part)], after[list(part)]
+        for (i, j) in itertools.combinations(range(len(part)), 2):
+            assert np.linalg.norm(a[i] - a[j]) == pytest.approx(np.linalg.norm(b[i] - b[j]), abs=1e-6)
+        assert np.linalg.det(a[1:4] - a[0]) == pytest.approx(np.linalg.det(b[1:4] - b[0]), abs=1e-6)

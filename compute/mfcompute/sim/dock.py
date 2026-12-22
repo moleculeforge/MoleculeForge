@@ -23,6 +23,7 @@ from ..jobs import JobContext, run_process
 from ..models import DockParams
 from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, ENGINE_UNAVAILABLE, RpcError
+from . import forcefield
 from .notes import single
 
 VINA_METHOD = "AutoDock Vina 1.2.7 scoring function"
@@ -30,11 +31,7 @@ MAX_RECEPTOR_ATOMS = 5000
 
 
 def _prepared(molecule: Any, role: str) -> Chem.Mol:
-    mol = convert.to_rdkit(molecule)
-    if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D():
-        mol = convert.embed_3d(mol)
-    else:
-        mol = Chem.AddHs(mol, addCoords=True)
+    mol = convert.with_hydrogens(convert.to_rdkit(molecule))
     if role == "receptor" and mol.GetNumAtoms() > MAX_RECEPTOR_ATOMS:
         raise RpcError(CHEMISTRY_ERROR, f"Receptor exceeds {MAX_RECEPTOR_ATOMS} atoms",
                        {"code": "RECEPTOR_TOO_LARGE", "limit": MAX_RECEPTOR_ATOMS})
@@ -85,7 +82,7 @@ def _contacts(rec: Chem.Mol, lig: Chem.Mol) -> dict[str, Any]:
 
 
 def _interaction_energy(rec: Chem.Mol, lig: Chem.Mol) -> dict[str, Any] | None:
-    if not (AllChem.MMFFHasAllMoleculeParams(rec) and AllChem.MMFFHasAllMoleculeParams(lig)):
+    if not (forcefield.covers(rec, "MMFF94") and forcefield.covers(lig, "MMFF94")):
         return None
     complex_ = Chem.CombineMols(rec, lig)
     Chem.SanitizeMol(complex_)

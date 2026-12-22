@@ -7,15 +7,15 @@
  */
 import type { Molecule } from "@/ipc/schema";
 import * as elements from "./elements";
-import { embedMolecule, toRDKitStrict, withExplicitHydrogens, moleculeFromExplicit } from "./convert";
+import { toRDKitStrict, withExplicitHydrogens, withHydrogens } from "./convert";
 import { computeRDKit } from "./descriptors";
 import { ENGINE_UNAVAILABLE, RpcFailure } from "./errors";
 import { chooseForceField, kabschRmsd, minimize as runMinimize } from "./geometry";
 import type { JobContext } from "./jobs";
-import type { Vec3 } from "./ocl";
-import { isThreeD, perceive, pyRound, rdkit, withMol } from "./rdkit";
+import { perceive, pyRound, rdkit, withMol } from "./rdkit";
 import { ATOMIC_WEIGHTS, ISOTOPE_MASSES } from "./tables.generated";
 import { say } from "./progress";
+import { eigen, type Vec3 } from "./vectors";
 
 type PV = { value: unknown; unit: string; method: string; uncertainty?: number };
 const pv = (value: unknown, unit: string, method: string): PV => ({ value, unit, method });
@@ -38,15 +38,6 @@ class Notes {
   }
 }
 
-/** The structure with every hydrogen explicit and 3D coordinates (embedding a flat structure). */
-function prepare(molecule: Molecule): Molecule {
-  if (!isThreeD(molecule)) return withMol(toRDKitStrict(molecule), (mol) => embedMolecule(mol, { keepIds: molecule }));
-  const perception = withMol(toRDKitStrict(molecule), (mol) => perceive(mol));
-  const explicit = withExplicitHydrogens(molecule, perception);
-  if (!explicit.parents.length) return molecule;
-  return moleculeFromExplicit(molecule, explicit, explicit.atoms.map((a) => a.pos), { keepHCount: true });
-}
-
 function masses(m: Molecule): number[] {
   return m.atoms.map((a) => {
     const z = rdkitZ(a.el);
@@ -58,36 +49,6 @@ function masses(m: Molecule): number[] {
 function rdkitZ(symbol: string): number {
   const rec = elements.record(symbol);
   return rec ? rec.Z : 0;
-}
-
-function symmetricEigenvalues(a: number[][]): number[] {
-  const m = a.map((r) => [...r]);
-  for (let sweep = 0; sweep < 100; sweep++) {
-    let off = 0;
-    for (let p = 0; p < 3; p++) for (let q = p + 1; q < 3; q++) off += m[p]![q]! ** 2;
-    if (off < 1e-30) break;
-    for (let p = 0; p < 3; p++)
-      for (let q = p + 1; q < 3; q++) {
-        if (Math.abs(m[p]![q]!) < 1e-40) continue;
-        const theta = (m[q]![q]! - m[p]![p]!) / (2 * m[p]![q]!);
-        const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
-        const c = 1 / Math.sqrt(t * t + 1);
-        const s = t * c;
-        for (let k = 0; k < 3; k++) {
-          const kp = m[k]![p]!;
-          const kq = m[k]![q]!;
-          m[k]![p] = c * kp - s * kq;
-          m[k]![q] = s * kp + c * kq;
-        }
-        for (let k = 0; k < 3; k++) {
-          const pk = m[p]![k]!;
-          const qk = m[q]![k]!;
-          m[p]![k] = c * pk - s * qk;
-          m[q]![k] = s * pk + c * qk;
-        }
-      }
-  }
-  return [m[0]![0]!, m[1]![1]!, m[2]![2]!].sort((x, y) => x - y);
 }
 
 const H = 6.62607015e-34;
@@ -109,7 +70,7 @@ function shape(m: Molecule): Record<string, PV> {
       const r2 = r[0] ** 2 + r[1] ** 2 + r[2] ** 2;
       for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) I[a]![b]! += w[i]! * ((a === b ? r2 : 0) - r[a]! * r[b]!);
     });
-    const momentsAmuA2 = symmetricEigenvalues(I);
+    const momentsAmuA2 = eigen(I).map((e) => e.value).sort((x, y) => x - y);
     const momentsSI = momentsAmuA2.map((x) => x * AMU * 1e-20);
     const ghz = momentsSI.map((x) => (x > 1e-50 ? H / (8 * Math.PI ** 2 * x) / 1e9 : null));
     props["rotationalConstants"] = pv(ghz.map((x) => (x ? pyRound(x, 6) : null)), "GHz", "rigid rotor from principal moments");
@@ -179,7 +140,7 @@ export async function properties(params: { molecule: Molecule; level?: string; m
   const started = performance.now();
   const notes = new Notes();
   ctx.progress(1, "prepare", say("prepare"), undefined, true);
-  let molecule = prepare(params.molecule);
+  let molecule = withHydrogens(params.molecule);
   ctx.progress(4, "descriptors", say("descriptors"));
   const props: Record<string, PV> = withMol(toRDKitStrict(molecule), (mol) => computeRDKit(molecule, mol));
   ctx.progress(8, "forcefield", say("forcefield"));
@@ -219,7 +180,7 @@ export async function minimizeJob(params: { molecule: Molecule; method?: string;
   if (["GFN2-xTB", "GFN-FF", "UFF"].includes(method)) {
     throw new RpcFailure(ENGINE_UNAVAILABLE, `${method} runs in the MoleculeForge desktop app`, { code: "DESKTOP_ONLY", engine: method === "UFF" ? "uff" : "xtb", feature: "quantum" });
   }
-  const molecule = prepare(params.molecule);
+  const molecule = withHydrogens(params.molecule);
   const perception = withMol(toRDKitStrict(molecule), (mol) => perceive(mol));
   const explicit = withExplicitHydrogens(molecule, perception);
   const ff = chooseForceField(explicit, method === "auto" ? "auto" : method);

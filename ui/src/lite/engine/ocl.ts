@@ -5,23 +5,52 @@
  * maps below translate between the two orders.
  */
 import * as OCL from "openchemlib";
+import { lonePairShape, openCarbon, toGraph, trigonal } from "./shapes";
+import { MMFF_BONDS } from "./tables.generated";
+import { add, cross, norm, perpendicular, scale, sub, unit, type Vec3 } from "./vectors";
 
 type OclMolecule = InstanceType<typeof OCL.Molecule>;
 
-let resourcesReady: Promise<void> | null = null;
+interface NodeModules {
+  "node:fs": { readFileSync(path: string, encoding: "utf8"): string };
+  "node:module": { createRequire(from: string): { resolve(name: string): string } };
+}
+type NodeProcess = { versions?: { node?: string }; getBuiltinModule<K extends keyof NodeModules>(name: K): NodeModules[K] };
 
-/** Register OpenChemLib's force-field and torsion tables: in Node from the package, in the browser
- * from resources.json next to the bundled library (the build emits it), or from ``resourcesUrl``. */
-export function loadOCL(resourcesUrl?: string): Promise<void> {
-  resourcesReady ??= (async () => {
-    const node = Boolean((globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node);
-    if (node && !resourcesUrl) OCL.Resources.registerFromNodejs();
-    else await OCL.Resources.registerFromUrl(resourcesUrl);
-  })();
-  return resourcesReady;
+/** OpenChemLib's resources.json: in Node from the package, in the browser the copy the build emits for the library. */
+async function resources(): Promise<string> {
+  const process = (globalThis as { process?: NodeProcess }).process;
+  if (process?.versions?.node) {
+    const library = process.getBuiltinModule("node:module").createRequire(import.meta.url).resolve("openchemlib");
+    return process.getBuiltinModule("node:fs").readFileSync(library.replace(/[^/\\]+$/, "resources.json"), "utf8");
+  }
+  const response = await fetch(new URL("../../../node_modules/openchemlib/dist/resources.json", import.meta.url));
+  if (!response.ok) throw new Error(`could not load the force field's tables (${response.status})`);
+  return response.text();
 }
 
-export type Vec3 = [number, number, number];
+const BOND_TABLE = "/resources/forcefield/mmff94/bond.csv";
+
+/** MMFF94's table of bonds with those it lacks, in the order OpenChemLib's binary search needs. */
+export function completeBonds(csv: string): string {
+  const [, columns, ...lines] = csv.trim().split("\n");
+  const rows = [...lines.map((line) => line.split(",").map(Number)), ...MMFF_BONDS.map((bond) => [0, ...bond])];
+  rows.sort((p, q) => p[1]! - q[1]! || p[2]! - q[2]! || p[0]! - q[0]!);
+  return [rows.length, columns, ...rows.map((row) => row.join(","))].join("\n") + "\n";
+}
+
+let ready: Promise<void> | null = null;
+
+/** Register OpenChemLib's force-field and torsion tables. */
+export function loadOCL(): Promise<void> {
+  ready ??= resources().then((text) => {
+    const tables = JSON.parse(text) as Record<string, string>;
+    OCL.Resources.register({ ...tables, [BOND_TABLE]: completeBonds(tables[BOND_TABLE]!) });
+  });
+  return ready;
+}
+
+export type { Vec3 };
 
 export interface OclAtom {
   z: number;
@@ -41,6 +70,9 @@ export interface OclBuild {
   mol: OclMolecule;
   /** input atom index -> OpenChemLib atom index */
   toOcl: number[];
+  /** Whether MMFF94 knows the shape of every atom it has a type for: it takes the sulfur of SF₄ for a sulfate's, that of SO₃
+   * for a sulfoxide's and the carbon of a methyl anion for an alkene's. */
+  shaped: boolean;
 }
 
 const BOND_TYPE = () => [OCL.Molecule.cBondTypeSingle, OCL.Molecule.cBondTypeSingle, OCL.Molecule.cBondTypeDouble, OCL.Molecule.cBondTypeTriple];
@@ -64,7 +96,24 @@ export function build(atoms: OclAtom[], bonds: OclBond[]): OclBuild {
     const k = mol.addBond(toOcl[b.a]!, toOcl[b.b]!);
     mol.setBondType(k, types[b.order] ?? OCL.Molecule.cBondTypeSingle);
   }
-  return { mol, toOcl };
+  closeValences(mol);
+  const graph = toGraph(atoms, bonds);
+  const shaped = atoms.every((_, i) => !lonePairShape(graph, i) && !trigonal(graph, i) && (mol.isAromaticAtom(toOcl[i]!) || !openCarbon(graph, i)));
+  return { mol, toOcl, shaped };
+}
+
+/** Say of every atom with an open valence that it is meant: OpenChemLib fills them with hydrogens, and its MMFF94 refuses a
+ * molecule with any missing. */
+export function closeValences(mol: OclMolecule): void {
+  mol.ensureHelperArrays(OCL.Molecule.cHelperRings);
+  for (let k = 0; k < mol.getAllAtoms(); k++) {
+    const open = () => mol.getImplicitHydrogens(k) > 0 || mol.getFreeValence(k) < 0;
+    if (!open()) continue;
+    const used = mol.getOccupiedValence(k);
+    mol.setAtomAbnormalValence(k, used);
+    if (open()) mol.setAtomAbnormalValence(k, 2 * used - mol.getMaxValence(k)); // it allows a charged atom more or less
+  }
+  mol.ensureHelperArrays(OCL.Molecule.cHelperRings);
 }
 
 export function positions(b: OclBuild): Vec3[] {
@@ -174,6 +223,7 @@ export function minimiseFully(ff: ForceField, maxIts: number): number {
  * origin, before 3D coordinates exist) or where an angle is exactly linear.
  */
 export function mmffCovers(b: OclBuild, variant: Variant = "MMFF94"): boolean {
+  if (!b.shaped) return false;
   try {
     return new ForceField(b, variant).variant === variant; // the constructor throws for an untyped atom
   } catch {
@@ -181,32 +231,9 @@ export function mmffCovers(b: OclBuild, variant: Variant = "MMFF94"): boolean {
   }
 }
 
-/** One 3D conformer (OpenChemLib's torsion-library generator, fixed seed); null if none is found. */
-export function conformer(b: OclBuild, seed = 0x5eed): Vec3[] | null {
-  const generator = new OCL.ConformerGenerator(seed);
-  const result = generator.getOneConformerAsMolecule(b.mol);
-  if (!result || result.getAllAtoms() !== b.mol.getAllAtoms()) return null;
-  return b.toOcl.map((k) => [result.getAtomX(k), result.getAtomY(k), result.getAtomZ(k)]);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Geometry helpers
 // ---------------------------------------------------------------------------------------------
-
-const sub = (p: Vec3, q: Vec3): Vec3 => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
-const add = (p: Vec3, q: Vec3): Vec3 => [p[0] + q[0], p[1] + q[1], p[2] + q[2]];
-const scale = (p: Vec3, s: number): Vec3 => [p[0] * s, p[1] * s, p[2] * s];
-const norm = (p: Vec3) => Math.hypot(p[0], p[1], p[2]);
-const unit = (p: Vec3): Vec3 => {
-  const n = norm(p);
-  return n > 1e-9 ? scale(p, 1 / n) : [1, 0, 0];
-};
-const cross = (p: Vec3, q: Vec3): Vec3 => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
-
-function perpendicular(v: Vec3): Vec3 {
-  const trial: Vec3 = Math.abs(v[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
-  return unit(cross(v, trial));
-}
 
 /**
  * Starting positions for hydrogens added to an atom: spread away from its existing bonds at

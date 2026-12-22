@@ -1167,7 +1167,7 @@
   },
   "repair": {
     "changes": "更改",
-    "check": "检查",
+    "check": "需检查",
     "col": {
       "after": "修复后",
       "atoms": "原子",
@@ -1245,10 +1245,11 @@
   },
   "report": {
     "addedAtoms": "隐式氢已转为显式",
+    "aromatic": "芳香",
     "changesAngles": "键角变化",
     "changesBonds": "键长变化",
     "changesDihedrals": "二面角变化",
-    "check": "检查",
+    "check": "需检查",
     "colAfter": "修复后",
     "colAtoms": "原子",
     "colBefore": "修复前",

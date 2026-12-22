@@ -1245,6 +1245,7 @@
   },
   "report": {
     "addedAtoms": "Implicit hydrogens made explicit",
+    "aromatic": "aromatic",
     "changesAngles": "Bond angle changes",
     "changesBonds": "Bond length changes",
     "changesDihedrals": "Dihedral changes",

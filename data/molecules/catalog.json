@@ -1612,6 +1612,10 @@
     {
       "name": "Uranium hexafluoride",
       "smiles": "F[U](F)(F)(F)(F)F",
+      "measured": {
+        "bond": 1.996,
+        "source": "Electron diffraction: M. Kimura et al., J. Chem. Phys. 48, 4001 (1968)"
+      },
       "category": "coordination",
       "tags": [
         "octahedral",

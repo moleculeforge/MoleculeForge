@@ -4,6 +4,7 @@ volumetric data (orbitals, density, potential) for the 3D viewer."""
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -256,6 +257,11 @@ def polarizability(mf: Any) -> np.ndarray[Any, Any]:
     return np.asarray(0.5 * (alpha + alpha.T), dtype=float)
 
 
+#: The lowest isovalues the workspace offers (ISO_RANGE in ui/src/features/quantum/surfaces.ts): the grid holds these whole.
+LOWEST_ISO = {"orbital": 0.002, "density": 0.00005}
+MARGINS = (4.0, 5.0, 6.5, 8.0, 10.0, 12.5, 16.0)  # Å around the atoms
+
+
 def grid_box(mol: Any, spacing: float = 0.2, margin: float = 4.0,
              max_points: int = 80) -> tuple[np.ndarray[Any, Any], list[int], float]:
     """A cubic grid around the molecule: origin (bohr), points per axis and spacing (bohr), the spacing
@@ -266,6 +272,25 @@ def grid_box(mol: Any, spacing: float = 0.2, margin: float = 4.0,
     step = max(spacing / BOHR, float((hi - lo).max()) / (max_points - 1))
     counts = [math.ceil((hi[k] - lo[k]) / step) + 1 for k in range(3)]
     return lo, counts, step
+
+
+def _faces(mol: Any, margin: float) -> np.ndarray[Any, Any]:
+    """Points about 0.5 Å apart on the six sides of the box with this margin."""
+    coords = mol.atom_coords()
+    lo, hi = coords.min(0) - margin / BOHR, coords.max(0) + margin / BOHR
+    axes = [np.linspace(lo[k], hi[k], min(60, math.ceil((hi[k] - lo[k]) * BOHR / 0.5) + 1)) for k in range(3)]
+    sides = [np.stack(np.meshgrid(*axes[:k], np.array([end]), *axes[k + 1:], indexing="ij"), -1).reshape(-1, 3)
+             for k in range(3) for end in (lo[k], hi[k])]
+    return np.concatenate(sides)
+
+
+def _margin(mol: Any, field: Callable[[np.ndarray[Any, Any]], np.ndarray[Any, Any]], lowest: float) -> float:
+    """The margin beyond which the field is smaller than any isovalue on offer: 4 Å for most, more for a diffuse orbital or
+    an anion, whose surface would otherwise end flat at the side of the grid."""
+    for margin in MARGINS[:-1]:
+        if float(np.abs(field(_faces(mol, margin))).max()) < lowest:
+            return margin
+    return MARGINS[-1]
 
 
 def _points(origin: np.ndarray[Any, Any], counts: list[int], step: float) -> np.ndarray[Any, Any]:
@@ -287,25 +312,33 @@ def volume(mol: Any, mo_coeff: Any, mo_occ: Any, kind: str, index: int | None = 
     unrestricted = mo_coeff.ndim == 3
     if kind == "potential":  # smooth away from the nuclei: a coarser grid is enough
         spacing, max_points = max(spacing, 0.3), min(max_points, 60)
-    origin, counts, step = grid_box(mol, spacing, max_points=max_points)
-    pts = _points(origin, counts, step)
     if unrestricted:
         dm = sum((mo_coeff[s] * mo_occ[s]) @ mo_coeff[s].T for s in range(2))
     else:
         dm = (mo_coeff * mo_occ) @ mo_coeff.T
-    values = np.empty(len(pts), dtype=np.float32)
+
+    def density(at: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+        return np.asarray(numint.eval_rho(mol, mol.eval_gto("GTOval", at), dm))
+
     if kind == "orbital":
         if index is None:
             raise ValueError("an orbital index is needed")
         coeff = mo_coeff[spin][:, index] if unrestricted else mo_coeff[:, index]
-        for i in range(0, len(pts), 20000):
-            values[i:i + 20000] = mol.eval_gto("GTOval", pts[i:i + 20000]) @ coeff
-    elif kind == "density":
-        for i in range(0, len(pts), 20000):
-            values[i:i + 20000] = numint.eval_rho(mol, mol.eval_gto("GTOval", pts[i:i + 20000]), dm)
-    elif kind == "potential":
-        values[:] = _esp_at(mol, dm, pts)
+
+        def field(at: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+            return np.asarray(mol.eval_gto("GTOval", at) @ coeff)
+    elif kind in ("density", "potential"):  # the potential is shown on the density's surface: it needs the same box
+        field = density
     else:
         raise ValueError(f"unknown volume {kind!r}")
+    margin = _margin(mol, field, LOWEST_ISO["orbital" if kind == "orbital" else "density"])
+    origin, counts, step = grid_box(mol, spacing, margin, max_points)
+    pts = _points(origin, counts, step)
+    values = np.empty(len(pts), dtype=np.float32)
+    if kind == "potential":
+        values[:] = _esp_at(mol, dm, pts)
+    else:
+        for i in range(0, len(pts), 20000):
+            values[i:i + 20000] = field(pts[i:i + 20000])
     return {"kind": kind, "index": index, "spin": spin, "origin": (origin * BOHR).tolist(), "counts": counts,
             "spacing": step * BOHR, "values": values}

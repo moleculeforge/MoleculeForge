@@ -20,19 +20,17 @@ from .notes import Notes
 OPENMM_THRESHOLD = 1500  # atoms; larger MMFF systems minimise on OpenMM (cutoffs, multithreaded/GPU)
 
 
-def _prepare(molecule: Any) -> Chem.Mol:
-    mol = convert.to_rdkit(molecule)
-    if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D():
-        return convert.embed_3d(mol)
-    return Chem.AddHs(mol, addCoords=True)
-
-
 def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
     started = time.perf_counter()
-    mol = _prepare(params.molecule)
+    mol = convert.with_hydrogens(convert.to_rdkit(params.molecule))
     method: str = params.method
     if method == "auto":
-        method = forcefield.choose_force_field(mol)
+        try:
+            method = forcefield.choose_force_field(mol)
+        except RpcError:
+            if not (xtb.available() and xtb.supports(mol)):
+                raise
+            method = "GFN2-xTB"  # SF₆, cisplatin
     properties: dict[str, dict[str, Any]] = {}
     notes = Notes()
     engine = "RDKit"

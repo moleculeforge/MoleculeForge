@@ -8,20 +8,21 @@ import { NumberField } from "@/design-system/number-field";
 import { Badge, Button, Field, Segmented, Switch, cx } from "@/design-system/primitives";
 import type { QcResult } from "@/ipc/qc";
 import { errorText } from "@/lib/errors";
-import { formatNumber, formatNumberList } from "@/lib/i18n";
+import { formatNumber, formatNumberList, formatPlain } from "@/lib/i18n";
 import { useApp } from "@/state/app";
 import { useQuantum } from "@/state/quantum";
 import type { ViewerSurface } from "../canvas/Viewer3D";
 import { LineChart } from "../simulate/charts";
+import { frontierLevels, type FrontierLevel } from "./frontier";
 import {
+  aroundLines,
+  broaden,
+  curveGrid,
   ENERGY_UNITS,
   EV_CM,
   HARTREE_EV,
   HARTREE_KCAL,
   irSpectrum,
-  linspace,
-  lorentzian,
-  broaden,
   modeLines,
   nmrDefaults,
   nmrPeaks,
@@ -29,11 +30,13 @@ import {
   relativeEnergies,
   stateLines,
   toCalories,
-  uvVisSpectrum,
+  unitLorentzian,
+  uvVisCurve,
+  vibrationalRange,
   type Line,
 } from "./spectra";
 import { SpectrumPlot } from "./SpectrumPlot";
-import { buildSurfaces, DEFAULT_ISO, type SurfaceKind } from "./surfaces";
+import { buildSurfaces, DEFAULT_ISO, ISO_RANGE, type SurfaceKind } from "./surfaces";
 
 /** What the spectrum controls take: a frequency scale factor, line widths in cm⁻¹ (HWHM) and eV (σ), a laser in nm. */
 const SPECTRUM_LIMITS = {
@@ -188,8 +191,10 @@ export function correlationLabel(e: QcResult["energy"], t: TFunction, language: 
 function Summary({ result }: { result: QcResult }) {
   const { t, i18n } = useTranslation();
   const n = (v: number, digits: number) => formatNumber(v, i18n.language, digits, true);
-  const orb = result.orbitals;
-  const frontier = orb ? (orb.unrestricted ? orb.alpha : orb) : null;
+  const frontier = result.orbitals ? frontierLevels(result.orbitals) : null;
+  const level = (l: FrontierLevel) => `${n(l.energy * HARTREE_EV, 3)} eV${l.spin ? ` (${l.spin})` : ""}`;
+  // S(S + 1) of the multiplicity 2S + 1: a pure spin state's ⟨S²⟩.
+  const pure = result.scf?.s2Exact ?? (result.multiplicity ** 2 - 1) / 4;
   const e = result.energy;
   return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -212,7 +217,7 @@ function Summary({ result }: { result: QcResult }) {
               </Row>
             )}
             {result.scf?.s2 !== undefined && (
-              <Row label={t("quantum.result.s2")}>{`${n(result.scf.s2, 4)} (${n(result.scf.s2Exact ?? 0, 4)})`}</Row>
+              <Row label={t("quantum.result.s2")}>{`${n(result.scf.s2, 4)} (${n(pure, 4)})`}</Row>
             )}
             {result.program && <Row label={t("quantum.result.program")}>{result.program}</Row>}
           </tbody>
@@ -229,13 +234,21 @@ function Summary({ result }: { result: QcResult }) {
             {!!e.dispersion && <Row label={t("quantum.result.dispersionEnergy")}>{`${n(e.dispersion, 8)} Eh`}</Row>}
             {!!e.correlation && <Row label={correlationLabel(e, t, i18n.language)}>{`${n(e.correlation, 8)} Eh`}</Row>}
             {!!e.triples && <Row label={t("quantum.result.triples")}>{`${n(e.triples, 8)} Eh`}</Row>}
-            {frontier?.homo !== null && frontier?.homo !== undefined && (
-              <Row label={t("quantum.result.homo")}>{`${n(frontier.energies[frontier.homo]! * HARTREE_EV, 3)} eV`}</Row>
+            {frontier?.homo && (
+              <Row label={t("quantum.result.homo")} testId="qc-homo">
+                {level(frontier.homo)}
+              </Row>
             )}
-            {frontier?.lumo !== null && frontier?.lumo !== undefined && (
-              <Row label={t("quantum.result.lumo")}>{`${n(frontier.energies[frontier.lumo]! * HARTREE_EV, 3)} eV`}</Row>
+            {frontier?.lumo && (
+              <Row label={t("quantum.result.lumo")} testId="qc-lumo">
+                {level(frontier.lumo)}
+              </Row>
             )}
-            {frontier?.gapEv !== undefined && <Row label={t("quantum.result.gap")}>{`${n(frontier.gapEv, 3)} eV`}</Row>}
+            {frontier?.gapEv !== undefined && (
+              <Row label={t("quantum.result.gap")} testId="qc-gap">
+                {`${n(frontier.gapEv, 3)} eV`}
+              </Row>
+            )}
             {result.multipoles && (
               <Row label={t("quantum.result.dipole")}>{`${n(result.multipoles.dipoleTotal, 4)} D (${formatNumberList(result.multipoles.dipole.map((v) => n(v, 4)), i18n.language)})`}</Row>
             )}
@@ -361,15 +374,15 @@ function Orbitals({ result, onSurfaces }: { result: QcResult; onSurfaces: (s: Vi
               <input
                 id="qc-iso"
                 type="range"
-                min={Math.log10(kind === "orbital" ? 0.002 : 0.00005)}
-                max={Math.log10(kind === "orbital" ? 0.2 : 0.05)}
+                min={Math.log10(ISO_RANGE[kind === "orbital" ? "orbital" : "density"][0])}
+                max={Math.log10(ISO_RANGE[kind === "orbital" ? "orbital" : "density"][1])}
                 step={0.01}
                 value={Math.log10(iso)}
                 onChange={(e) => setIso(Number((10 ** Number(e.target.value)).toPrecision(2)))}
                 className="w-full accent-[hsl(var(--accent))]"
               />
             </Field>
-            <p className="-mt-2 font-mono text-2xs text-ink-3">{formatNumber(iso, i18n.language, 5)}</p>
+            <p className="-mt-2 font-mono text-2xs text-ink-3">{formatPlain(iso, i18n.language)}</p>
             <Field label={t("quantum.opacity")} htmlFor="qc-opacity">
               <input id="qc-opacity" type="range" min={0.2} max={1} step={0.05} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} className="w-full accent-[hsl(var(--accent))]" />
             </Field>
@@ -422,9 +435,14 @@ function Vibrations({ result, onAnimate }: { result: QcResult; onAnimate: (d: nu
     const lines = modeLines(vib.frequencies, vib.raman, scale);
     return raman === "intensity" ? ramanIntensities(lines, laser, result.thermochemistry?.temperature ?? 298.15) : lines;
   }, [vib, scale, raman, laser, result.thermochemistry?.temperature]);
-  const grid = useMemo(() => linspace(0, 4000, 2001), []);
+  // Both spectra run over the same wavenumbers: far enough for every real mode, and through each one's centre.
+  const grid = useMemo(() => {
+    const bands = vib.frequencies.map((f) => f * scale).filter((f) => f > 0);
+    const [from, to] = vibrationalRange(bands, hwhm);
+    return curveGrid(from, to, aroundLines(bands, hwhm));
+  }, [vib.frequencies, scale, hwhm]);
   const ir = useMemo(() => irSpectrum(irLines, grid, hwhm), [irLines, grid, hwhm]);
-  const ramanCurve = useMemo(() => broaden(ramanLines, grid, (x, x0) => lorentzian(x, x0, hwhm)), [ramanLines, grid, hwhm]);
+  const ramanCurve = useMemo(() => broaden(ramanLines, grid, (x, x0) => unitLorentzian(x, x0, hwhm)), [ramanLines, grid, hwhm]);
 
   return (
     <div className="space-y-5">
@@ -473,6 +491,8 @@ function Vibrations({ result, onAnimate }: { result: QcResult; onAnimate: (d: nu
             x={grid}
             y={ramanCurve}
             sticks={ramanLines}
+            sticksOnAxis
+            stickTitle={(l) => `${n(l.x, 1)} cm⁻¹ · ${raman === "activity" ? `${n(l.y, 2)} Å⁴/amu` : n(l.y, 1)}`}
             xLabel={t("quantum.ramanShift")}
             yLabel={raman === "activity" ? t("quantum.ramanActivityUnit") : t("quantum.ramanIntensityUnit")}
             invertX
@@ -526,25 +546,38 @@ function ExcitedStates({ result }: { result: QcResult }) {
   const { t, i18n } = useTranslation();
   const states = result.excitedStates!;
   const [sigma, setSigma] = useState(0.4);
+  const [axis, setAxis] = useState<"nm" | "ev">("nm");
   const n = (v: number, d: number) => formatNumber(v, i18n.language, d, true);
   const lines = useMemo(() => stateLines(states), [states]);
-  const curve = useMemo(() => {
-    const maxNm = Math.min(1000, Math.max(...states.map((s) => s.wavelengthNm ?? 0), 200) * 1.4);
-    const minNm = Math.max(80, Math.min(...states.map((s) => s.wavelengthNm ?? 1000)) * 0.7);
-    const nm = linspace(minNm, maxNm, 600);
-    const cm = nm.map((x) => 1e7 / x);
-    return { nm, eps: uvVisSpectrum(lines, cm, sigma) };
-  }, [states, lines, sigma]);
-  const sticksNm: Line[] = lines.map((l) => ({ ...l, x: 1e7 / l.x }));
+  const curve = useMemo(() => uvVisCurve(lines, sigma, axis), [lines, sigma, axis]);
+  const sticks: Line[] = lines.map((l) => ({ ...l, x: axis === "nm" ? 1e7 / l.x : l.x / EV_CM }));
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
         <Field label={t("quantum.bandWidth")} htmlFor="qc-uv-sigma">
           <NumberField id="qc-uv-sigma" step={0.05} limit={SPECTRUM_LIMITS.bandWidth} className="w-28" value={sigma} onChange={setSigma} />
         </Field>
+        <Segmented
+          label={t("quantum.energyUnit")}
+          value={axis}
+          onChange={setAxis}
+          size="sm"
+          options={[
+            { value: "nm", label: "nm" },
+            { value: "ev", label: "eV" },
+          ]}
+        />
         <p className="pb-2 text-2xs text-ink-3">{result.excitedStatesMethod}</p>
       </div>
-      <SpectrumPlot x={curve.nm} y={curve.eps} sticks={sticksNm} xLabel={t("quantum.wavelength")} yLabel={t("quantum.epsilon")} testId="qc-uvvis" stickTitle={(l) => `${n(l.x, 1)} nm · f = ${n(l.y, 4)}`} />
+      <SpectrumPlot
+        x={curve.x}
+        y={curve.y}
+        sticks={sticks}
+        xLabel={axis === "nm" ? t("quantum.wavelength") : "E (eV)"}
+        yLabel={t("quantum.epsilon")}
+        testId="qc-uvvis"
+        stickTitle={(l) => `${axis === "nm" ? `${n(l.x, 1)} nm` : `${n(l.x, 3)} eV`} · f = ${n(l.y, 4)}`}
+      />
       <Table head={["#", "eV", "nm", "f", t("quantum.result.multiplicity"), t("quantum.transitions")]}>
         {states.map((s, i) => (
           <tr key={i} className="border-t border-line align-top">
@@ -583,9 +616,9 @@ function Nmr({ result }: { result: QcResult }) {
     if (peaks.length === 0) return null;
     const shifts = peaks.map((p) => p.shift);
     const pad = Math.max(1, (Math.max(...shifts) - Math.min(...shifts)) * 0.15);
-    const x = linspace(Math.min(...shifts) - pad, Math.max(...shifts) + pad, 1500);
+    const x = curveGrid(Math.min(...shifts) - pad, Math.max(...shifts) + pad, aroundLines(shifts, defaults.hwhm));
     const lines = peaks.map((p, index) => ({ x: p.shift, y: p.atoms.length, index }));
-    return { x, y: broaden(lines, x, (v, v0) => lorentzian(v, v0, defaults.hwhm)), lines };
+    return { x, y: broaden(lines, x, (v, v0) => unitLorentzian(v, v0, defaults.hwhm)), lines };
   }, [peaks, defaults.hwhm]);
   const n = (v: number, d: number) => formatNumber(v, i18n.language, d, true);
   return (
@@ -608,7 +641,7 @@ function Nmr({ result }: { result: QcResult }) {
       ) : (
         <p className="text-2xs leading-4 text-ink-3">{t("quantum.nmrNoReference")}</p>
       )}
-      {curve && <SpectrumPlot x={curve.x} y={curve.y} sticks={curve.lines} xLabel={t("quantum.shiftPpm")} yLabel={t("quantum.relative")} invertX testId="qc-nmr-spectrum" stickTitle={(l) => `${n(l.x, 2)} ppm · ${l.y}`} />}
+      {curve && <SpectrumPlot x={curve.x} y={curve.y} sticks={curve.lines} sticksOnAxis xLabel={t("quantum.shiftPpm")} yLabel={t("quantum.relative")} invertX testId="qc-nmr-spectrum" stickTitle={(l) => `${n(l.x, 2)} ppm · ${l.y}`} />}
       {peaks.length > 0 && (
         <Table head={[t("quantum.shiftPpm"), t("quantum.nuclei"), t("quantum.atomNumbers")]}>
           {peaks.map((p, i) => (
@@ -794,7 +827,7 @@ function Profile({ result, onGeometry }: { result: QcResult; onGeometry: (c: num
           <Badge tone={result.optimization.converged ? "success" : "warning"}>{result.optimization.converged ? t("quantum.result.converged") : t("quantum.result.notConverged")}</Badge>
         )}
       </div>
-      <LineChart series={[{ name: "E", points: data.points, tone: "accent" }]} xLabel={data.xLabel} yLabel={t("quantum.relativeEnergy", { unit: unit.label })} />
+      <LineChart series={[{ name: "E", points: data.points, tone: "accent" }]} points selected={point ?? resting} wholeX={!result.scan && !result.irc} xLabel={data.xLabel} yLabel={t("quantum.relativeEnergy", { unit: unit.label })} />
       <div className="flex items-center gap-3">
         <input
           type="range"

@@ -13,6 +13,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,14 @@ from pydantic import ValidationError
 from .. import paths
 from ..chem import convert
 from ..jobs import JobContext
-from ..models import LibraryExportParams, LibraryImportParams, LibraryListParams, LibrarySaveParams, Molecule
+from ..models import (
+    LibraryExportParams,
+    LibraryImportParams,
+    LibraryListParams,
+    LibrarySaveParams,
+    Molecule,
+    single_line,
+)
 from ..progress import say
 from ..rpc import CONFLICT, INTERNAL_ERROR, INVALID_PARAMS, NOT_FOUND, RpcError
 from .categorize import CATEGORIES, CATEGORY_IDS, categorize
@@ -100,6 +108,59 @@ def _valid_layout(layout: Any, n_atoms: int) -> bool:
     """A 2D layout is kept only if it has one finite (x, y) pair per atom; otherwise the UI lays it out."""
     return (isinstance(layout, list) and len(layout) == n_atoms and all(
         isinstance(p, list) and len(p) == 2 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in p) for p in layout))
+
+
+# What an imported entry may bring along with its molecule (as the web edition takes it, ui/src/lite/engine/library.ts).
+MAX_TAGS, MAX_TAG_LENGTH = 32, 64
+
+
+@dataclass(frozen=True)
+class ImportedEntry:
+    """A molecule of a library file, with the 2D drawing, tags and favourite mark a JSON export keeps for it."""
+
+    molecule: Molecule
+    layout2d: list[list[float]] | None = None
+    tags: list[str] = field(default_factory=list)
+    favorite: bool = False
+
+
+def _imported_layout(value: Any, atoms: int) -> list[list[float]] | None:
+    """A 2D drawing as an export wrote it: one finite [x, y] per atom, else None (a new one is drawn)."""
+    if not isinstance(value, list) or len(value) != atoms:
+        return None
+    points: list[list[float]] = []
+    for point in value:
+        # NaN and the infinities fail the comparison, so the bound also refuses numbers that are not finite.
+        if (not isinstance(point, list) or len(point) != 2
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e6 for v in point)):
+            return None
+        points.append([float(point[0]), float(point[1])])
+    return points
+
+
+def _imported_tags(value: Any) -> list[str]:
+    """Tags as an export wrote them: single-line text of up to 64 characters each, at most 32, no repeats."""
+    tags: list[str] = []
+    for tag in value if isinstance(value, list) else []:
+        text = single_line(tag)[:MAX_TAG_LENGTH] if isinstance(tag, str) else ""
+        if text and text not in tags and len(tags) < MAX_TAGS:
+            tags.append(text)
+    return tags
+
+
+def imported_entries(data: str) -> list[ImportedEntry]:
+    """The entries of a library JSON file (an export, or a list of molecules): each molecule validated as the web
+    edition validates it, so neither imports half a molecule, with the drawing, tags and favourite mark an export
+    kept for it (left out where they are not as an export writes them)."""
+    molecules = imported_molecules(data)
+    payload = json.loads(data)
+    items = payload["molecules"] if isinstance(payload, dict) and "molecules" in payload else payload
+    entries: list[ImportedEntry] = []
+    for molecule, item in zip(molecules, items, strict=True):
+        extra = item if isinstance(item, dict) and "molecule" in item else {}
+        entries.append(ImportedEntry(molecule, _imported_layout(extra.get("layout2d"), len(molecule.atoms)),
+                                     _imported_tags(extra.get("tags")), extra.get("favorite") is True))
+    return entries
 
 
 def imported_molecules(data: str) -> list[Molecule]:
@@ -345,25 +406,28 @@ class LibraryStore:
     @_guarded
     def import_data(self, params: LibraryImportParams, ctx: JobContext) -> dict[str, Any]:
         if params.format == "json":
-            molecules = imported_molecules(params.data)
+            entries = imported_entries(params.data)
         else:
-            molecules = convert.parse("sdf", params.data, embed3d=True)
+            entries = [ImportedEntry(m) for m in convert.parse("sdf", params.data, embed3d=True)]
         saved: list[Any] = []
         duplicates: list[Any] = []
-        for idx, molecule in enumerate(molecules):
+        for idx, entry in enumerate(entries):
+            molecule = entry.molecule
             ctx.check()
-            ctx.progress(100 * idx / max(1, len(molecules)), "import", say("importing", name=molecule.name or molecule.id))
+            ctx.progress(100 * idx / max(1, len(entries)), "import", say("importing", name=molecule.name or molecule.id))
             fresh = molecule.model_copy(update={"id": f"user-import-{idx}-{int(time.time() * 1000)}"})
-            layout, stereo = None, []
+            layout, stereo = entry.layout2d, []
             try:  # imported files carry real stereo (3D, or 2D wedges kept through embedding)
                 from ..chem import depict
 
                 rd = convert.to_rdkit(fresh)
-                layout = depict.layout_2d(rd)
+                if layout is None:  # a drawing the export kept is kept; else one is drawn
+                    layout = depict.layout_2d(rd)
                 stereo = depict.wedges(rd, layout)
             except RpcError:
                 pass
-            result = self.save(LibrarySaveParams(molecule=fresh, layout2d=layout, wedges=stereo))
+            result = self.save(LibrarySaveParams(molecule=fresh, layout2d=layout, wedges=stereo, tags=entry.tags,
+                                                 favorite=entry.favorite))
             (saved if result["saved"] else duplicates).append(result.get("id") or result.get("duplicateOf"))
         return {"imported": len(saved), "duplicates": duplicates, "ids": saved}
 
@@ -379,7 +443,8 @@ class LibraryStore:
         if params.format == "json":
             data = json.dumps({"format": "moleculeforge.library/1",
                                "molecules": [{"molecule": m.model_dump(mode="json"), "layout2d": json.loads(r["layout2d"]) if r["layout2d"] else None,
-                                              "tags": json.loads(r["tags"])} for m, r in zip(molecules, rows, strict=True)]},
+                                              "tags": json.loads(r["tags"]), "favorite": bool(r["favorite"])}
+                                             for m, r in zip(molecules, rows, strict=True)]},
                               ensure_ascii=False, indent=1)
         else:
             data = convert.write("sdf", molecules) if molecules else ""

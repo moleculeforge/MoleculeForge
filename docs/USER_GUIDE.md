@@ -238,7 +238,9 @@ add it to the current drawing.
 
 * **Save to library** (inspector) files your molecule into a family automatically. If an identical
   structure already exists, the app tells you and offers to save it anyway.
-* **Import / Export**: SDF or JSON, for moving collections between computers.
+* **Import / Export**: SDF or JSON, for moving collections between computers. JSON brings back everything the
+  library holds for each molecule: its 2D drawing, tags, favourite mark and family. SDF, which other programs
+  read, brings back the structures, their names and families.
 * **A damaged library file** (after a crash or a failing disk) is set aside, never deleted, and a
   new library is started with the built-in molecules and the saved molecules and favourites that
   could still be read from it. For a week the library says so, and where the damaged file is kept.
@@ -384,7 +386,9 @@ scrolls on its own, so nothing is pushed out of reach.
 
 **Open** (Ctrl O, or from the command palette) reads MOL, SDF, SMILES, InChI, XYZ and PDB files of
 up to 64 MB (MoleculeForge Lite opens MOL, SDF and SMILES). Opened files are treated as untrusted and checked before use. **Export** writes the
-same formats; the round trip keeps connectivity, charges, isotopes, stereochemistry and coordinates.
+same formats. MOL and SDF keep everything the molecule holds: connectivity, charges, isotopes, stereochemistry and
+coordinates. SMILES and InChI keep the structure but not the coordinates. XYZ and PDB keep the coordinates but have
+no place for isotope labels (the app says so when an export leaves them out), and PDB none for radicals.
 
 **Your work is kept.** The molecule on the canvas is kept on your computer or phone as you work (a
 moment after each change, and at once when you switch to another app), and it opens again the next

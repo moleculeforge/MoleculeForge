@@ -410,6 +410,7 @@
   "io": {
     "exportFailed": "Falha na exportação",
     "exported": "{name} salvo",
+    "isotopesNotKept": "Arquivos {format} não guardam marcações de isótopo: neste arquivo, cada átomo é o isótopo mais abundante do seu elemento. MOL, SDF, SMILES e InChI mantêm as marcações.",
     "openFailed": "Não foi possível abrir o arquivo",
     "opened": "{name} aberto",
     "openedFirstOf": "O arquivo contém {count, plural, one {# molécula} many {# de moléculas} other {# moléculas}}; a primeira foi aberta.",

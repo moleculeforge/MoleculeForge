@@ -225,7 +225,10 @@ def _diff(before: dict[str, list[dict[str, Any]]], after: dict[str, list[dict[st
             if -1 in atoms:
                 continue
             key = tuple(atoms)
-            out[key if key[0] <= key[-1] else key[::-1]] = item
+            if key[0] <= key[-1]:
+                out[key] = item
+            else:  # read from the other end, its elements too, so each atom number keeps its own element
+                out[key[::-1]] = {**item, "elements": item["elements"][::-1]}
         return out
 
     result: dict[str, Any] = {}

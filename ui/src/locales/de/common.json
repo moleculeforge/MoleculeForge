@@ -410,6 +410,7 @@
   "io": {
     "exportFailed": "Export fehlgeschlagen",
     "exported": "{name} gespeichert",
+    "isotopesNotKept": "{format}-Dateien können keine Isotopenkennzeichnung enthalten: In dieser Datei ist jedes Atom das häufigste Isotop seines Elements. MOL, SDF, SMILES und InChI behalten die Kennzeichnung.",
     "openFailed": "Die Datei konnte nicht geöffnet werden",
     "opened": "{name} geöffnet",
     "openedFirstOf": "Die Datei enthält {count, plural, one {# Molekül} other {# Moleküle}}; das erste ist geöffnet.",

@@ -321,7 +321,12 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
                 raise _too_many_records(fmt)
             mol = _sanitized(record, fmt.upper())
             title = mol.GetProp("_Name") if mol.HasProp("_Name") else ""
-            out.append(_finish(mol, title or name, embed3d))
+            category = single_line(mol.GetProp("CATEGORY"))[:64] if mol.HasProp("CATEGORY") else ""
+            molecule = _finish(mol, title or name, embed3d)
+            if category:
+                # The category a library export wrote (">  <CATEGORY>"); the library keeps it when it is one of its own.
+                molecule = molecule.model_copy(update={"meta": molecule.meta.model_copy(update={"category": category})})
+            out.append(molecule)
         if not out:
             raise RpcError(CHEMISTRY_ERROR, "No molecules found in file", {"code": "PARSE_FAILED", "format": fmt})
     elif fmt == "smiles":

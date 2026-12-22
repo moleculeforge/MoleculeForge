@@ -177,6 +177,49 @@ export function importedMolecules(data: string): Molecule[] {
   });
 }
 
+/** What an imported entry may bring along with its molecule (as the desktop takes it, compute/mfcompute/data/library.py). */
+const MAX_TAGS = 32;
+const MAX_TAG_LENGTH = 64;
+
+/** A molecule of a library file, with the 2D drawing, tags and favourite mark a JSON export keeps for it. */
+export interface ImportedEntry {
+  molecule: Molecule;
+  layout2d: [number, number][] | null;
+  tags: string[];
+  favorite: boolean;
+}
+
+/** Tags as an export wrote them: single-line text of up to 64 characters each, at most 32, no repeats. */
+function importedTags(value: unknown): string[] {
+  const tags: string[] = [];
+  for (const tag of Array.isArray(value) ? value : []) {
+    const text = typeof tag === "string" ? Array.from(singleLine(tag)).slice(0, MAX_TAG_LENGTH).join("") : "";
+    if (text && !tags.includes(text) && tags.length < MAX_TAGS) tags.push(text);
+  }
+  return tags;
+}
+
+/**
+ * The entries of a library JSON file (an export, or a list of molecules): each molecule validated (importedMolecules),
+ * with the drawing, tags and favourite mark an export kept for it, left out where they are not as an export writes them.
+ */
+export function importedEntries(data: string): ImportedEntry[] {
+  const molecules = importedMolecules(data);
+  const payload = JSON.parse(data) as unknown;
+  const items = (payload !== null && typeof payload === "object" && !Array.isArray(payload) && "molecules" in payload
+    ? (payload as { molecules: unknown }).molecules
+    : payload) as unknown[];
+  return molecules.map((molecule, index) => {
+    const item = items[index];
+    const extra = item !== null && typeof item === "object" && "molecule" in item ? (item as Record<string, unknown>) : {};
+    const drawn = extra["layout2d"];
+    const layout = validLayout(drawn, molecule.atoms.length) && drawn.every((point) => point.every((v) => Math.abs(v) < 1e6))
+      ? drawn.map(([x, y]) => [x, y] as [number, number])
+      : null;
+    return { molecule, layout2d: layout, tags: importedTags(extra["tags"]), favorite: extra["favorite"] === true };
+  });
+}
+
 export class Library {
   private prebuilt: LibraryRecord[] = [];
   private favourites = new Set<string>();
@@ -309,27 +352,25 @@ export class Library {
   }
 
   async importData(params: { format: "sdf" | "json"; data: string }, ctx: JobContext) {
-    let molecules: Molecule[];
-    if (params.format === "json") {
-      molecules = importedMolecules(params.data);
-    } else {
-      molecules = parse("sdf", params.data, { embed3d: true });
-    }
+    const entries: ImportedEntry[] = params.format === "json"
+      ? importedEntries(params.data)
+      : parse("sdf", params.data, { embed3d: true }).map((molecule) => ({ molecule, layout2d: null, tags: [], favorite: false }));
     const saved: string[] = [];
     const duplicates: unknown[] = [];
-    for (const [idx, molecule] of molecules.entries()) {
+    for (const [idx, entry] of entries.entries()) {
+      const molecule = entry.molecule;
       await ctx.tick();
-      ctx.progress((100 * idx) / Math.max(1, molecules.length), "import", say("importing", { name: molecule.name || molecule.id }));
+      ctx.progress((100 * idx) / Math.max(1, entries.length), "import", say("importing", { name: molecule.name || molecule.id }));
       const fresh = { ...molecule, id: `user-import-${idx}-${Date.now()}` };
-      let layout: [number, number][] | null = null;
+      let layout: [number, number][] | null = entry.layout2d;
       let stereo: Record<string, unknown>[] = [];
       try {
-        layout = layout2d(fresh);
+        layout ??= layout2d(fresh); // a drawing the export kept is kept; else one is drawn
         stereo = wedgesOf(fresh, layout);
       } catch (err) {
         if (!(err instanceof RpcFailure)) throw err;
       }
-      const result = await this.save({ molecule: fresh, layout2d: layout, wedges: stereo });
+      const result = await this.save({ molecule: fresh, layout2d: layout, wedges: stereo, tags: entry.tags, favorite: entry.favorite });
       if (result.saved) saved.push(result.id!);
       else duplicates.push(result.duplicateOf);
     }
@@ -341,7 +382,7 @@ export class Library {
     const records = rows.filter((r): r is LibraryRecord => r !== null);
     const molecules = records.map((r) => r.molecule);
     const data = params.format === "json"
-      ? JSON.stringify({ format: "moleculeforge.library/1", molecules: records.map((r) => ({ molecule: r.molecule, layout2d: r.layout2d, tags: r.tags })) }, null, 1)
+      ? JSON.stringify({ format: "moleculeforge.library/1", molecules: records.map((r) => ({ molecule: r.molecule, layout2d: r.layout2d, tags: r.tags, favorite: r.favorite })) }, null, 1)
       : molecules.length ? write("sdf", molecules) : "";
     return { format: params.format, count: molecules.length, data };
   }

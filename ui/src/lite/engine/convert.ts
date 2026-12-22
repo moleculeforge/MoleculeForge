@@ -500,6 +500,19 @@ function tooManyRecords(fmt: string): RpcFailure {
     { code: "TOO_MANY_RECORDS", format: fmt, limit: MAX_RECORDS });
 }
 
+/** A data field of an SDF record (">  <NAME>", then its lines up to a blank line), as one line, or "". */
+function sdfField(fields: string, field: string): string {
+  const rows = fields.split(/\r?\n/);
+  const start = rows.findIndex((row) => row.startsWith(">") && /<([^>]*)>/.exec(row)?.[1] === field);
+  if (start < 0) return "";
+  const value: string[] = [];
+  for (const row of rows.slice(start + 1)) {
+    if (!row.trim()) break;
+    value.push(row);
+  }
+  return singleLine(value.join(" "));
+}
+
 export function parse(fmt: string, data: string, options: { charge?: number; embed3d?: boolean; name?: string } = {}): Molecule[] {
   const text = data.replace(/^\uFEFF/, "");
   const embed = options.embed3d ?? true;
@@ -513,12 +526,16 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
     const records = text.split(/^\$\$\$\$\s*$/m).map((r) => r.replace(/^\s*\n/, "")).filter((r) => r.includes("M  END"));
     if (records.length > MAX_RECORDS) throw tooManyRecords(fmt);
     for (const record of records) {
-      const block = record.slice(0, record.indexOf("M  END") + 6);
+      const end = record.indexOf("M  END") + 6;
+      const block = record.slice(0, end);
       const parsed = parseWithLog(block);
       if (!parsed.ok) throw failure(parsed.errors, fmt.toUpperCase());
       const title = block.split("\n")[0]?.trim() ?? "";
       const threeD = molfileAtoms(block).threeD && !block.split("\n").slice(4).every((l) => !/\S/.test(l.slice(20, 30)) || Number(l.slice(20, 30)) === 0);
-      out.push(withMol(parsed.mol, (mol) => finish(mol, title || name, embed, threeD)));
+      const molecule = withMol(parsed.mol, (mol) => finish(mol, title || name, embed, threeD));
+      // The category a library export wrote (">  <CATEGORY>"); the library keeps it when it is one of its own.
+      const category = Array.from(sdfField(record.slice(end), "CATEGORY")).slice(0, 64).join("");
+      out.push(category ? { ...molecule, meta: { ...molecule.meta, category } } : molecule);
     }
     if (!out.length) throw new RpcFailure(CHEMISTRY_ERROR, "No molecules found in file", { code: "PARSE_FAILED", format: fmt });
   } else if (fmt === "smiles") {

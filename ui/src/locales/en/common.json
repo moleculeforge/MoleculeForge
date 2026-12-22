@@ -410,6 +410,7 @@
   "io": {
     "exportFailed": "Export failed",
     "exported": "Saved {name}",
+    "isotopesNotKept": "{format} files cannot hold isotope labels: in this file every atom is its element's most abundant isotope. MOL, SDF, SMILES and InChI keep the labels.",
     "openFailed": "Could not open the file",
     "opened": "Opened {name}",
     "openedFirstOf": "The file contains {count, plural, one {# molecule} other {# molecules}}; the first one is open.",

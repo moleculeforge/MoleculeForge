@@ -179,6 +179,9 @@ export async function smilesOf(molecule: Molecule): Promise<string> {
   return (data ?? "").split("\n")[0]!.split(/[ \t]/)[0]!.trim();
 }
 
+/** Formats with no place for an isotope label: a labelled atom is written as its element (audit loop 56). */
+export const NO_ISOTOPE_FORMATS: ReadonlySet<string> = new Set(["xyz", "pdb"]);
+
 export async function exportMolecule(format: "sdf" | "mol" | "smiles" | "inchi" | "xyz" | "pdb"): Promise<void> {
   const { molecule } = useEditor.getState().doc;
   if (molecule.atoms.length === 0) return;
@@ -187,7 +190,11 @@ export async function exportMolecule(format: "sdf" | "mol" | "smiles" | "inchi" 
     const ext = format === "smiles" ? "smi" : format;
     const name = `${fileStem(molecule.name)}.${ext}`;
     if (await saveFile(name, data ?? "", [{ name: format.toUpperCase(), extensions: [ext] }])) {
-      toast({ tone: "success", title: i18next.t("io.exported", { name }) });
+      // Heavy water saved as XYZ is water to whatever reads it: say so rather than let the labels vanish.
+      const lost = NO_ISOTOPE_FORMATS.has(format) && molecule.atoms.some((a) => a.isotope);
+      toast(lost
+        ? { tone: "warning", title: i18next.t("io.exported", { name }), body: i18next.t("io.isotopesNotKept", { format: format.toUpperCase() }) }
+        : { tone: "success", title: i18next.t("io.exported", { name }) });
     }
   } catch (err) {
     toast({ tone: "danger", title: i18next.t("io.exportFailed"), body: errorText(err) });

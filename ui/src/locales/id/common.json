@@ -410,6 +410,7 @@
   "io": {
     "exportFailed": "Ekspor gagal",
     "exported": "{name} disimpan",
+    "isotopesNotKept": "Berkas {format} tidak dapat menyimpan label isotop: dalam berkas ini, setiap atom adalah isotop yang paling melimpah dari unsurnya. MOL, SDF, SMILES, dan InChI menyimpan label tersebut.",
     "openFailed": "Berkas tidak dapat dibuka",
     "opened": "{name} dibuka",
     "openedFirstOf": "Berkas ini berisi {count, plural, other {# molekul}}; molekul pertama dibuka.",

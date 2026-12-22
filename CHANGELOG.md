@@ -232,6 +232,13 @@ entry for its version (`scripts/release_assets.py`).
   frequency job the workspace's thermochemistry gives every value Gaussian printed to the last digit.
 * The correlation energy's label stayed English in every language; it now names the method in the
   reader's language.
+* A library exported as JSON and imported again lost each molecule's 2D drawing and tags, which the export
+  wrote, and its favourite mark, which it did not; exported as SDF it lost the family each molecule was filed
+  under. All of them now come back.
+* The repair's lists of changed dihedrals (and some bonds) named atoms by the wrong element when a row was read
+  from its other end: ethanol's O3–C2–C1–H6 read H3–C2–C1–O6, in the repair dialog and in the exported report.
+* Exporting a molecule with isotope labels as XYZ or PDB, which have no place for them, now says the file has
+  each element's most abundant isotope.
 
 ### Known limits
 

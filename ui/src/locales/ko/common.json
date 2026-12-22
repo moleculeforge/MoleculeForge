@@ -410,6 +410,7 @@
   "io": {
     "exportFailed": "내보내기 실패",
     "exported": "{name} 저장됨",
+    "isotopesNotKept": "{format} 파일에는 동위 원소 표시를 담을 수 없습니다. 이 파일의 모든 원자는 해당 원소에서 가장 풍부한 동위 원소입니다. MOL, SDF, SMILES, InChI에는 표시가 그대로 남습니다.",
     "openFailed": "파일을 열 수 없습니다",
     "opened": "{name} 열림",
     "openedFirstOf": "이 파일에는 {count, plural, other {분자 #개}}가 들어 있습니다. 첫 번째 분자를 열었습니다.",

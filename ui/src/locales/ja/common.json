@@ -410,6 +410,7 @@
   "io": {
     "exportFailed": "エクスポートに失敗しました",
     "exported": "{name}を保存しました",
+    "isotopesNotKept": "{format}ファイルには同位体の指定を保存できません。このファイルでは、すべての原子がその元素で最も存在比の大きい同位体になります。MOL、SDF、SMILES、InChIでは指定が保たれます。",
     "openFailed": "ファイルを開けませんでした",
     "opened": "{name}を開きました",
     "openedFirstOf": "このファイルには{count, plural, other {#個の分子}}が含まれています。最初の分子を開きました。",

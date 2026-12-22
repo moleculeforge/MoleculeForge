@@ -265,8 +265,10 @@ function diff(before: Measurements, after: Measurements, mapping: Map<number, nu
     for (const item of items) {
       const atoms = remap ? item.atoms.map((a) => mapping.get(a) ?? -1) : item.atoms;
       if (atoms.includes(-1)) continue;
-      const key = atoms[0]! <= atoms[atoms.length - 1]! ? atoms : [...atoms].reverse();
-      out.set(key.join(","), item);
+      const forward = atoms[0]! <= atoms[atoms.length - 1]!;
+      const key = forward ? atoms : [...atoms].reverse();
+      // Read from the other end, its elements too, so each atom number keeps its own element.
+      out.set(key.join(","), forward ? item : { ...item, elements: [...item.elements].reverse() });
     }
     return out;
   };

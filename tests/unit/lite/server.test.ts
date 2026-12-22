@@ -287,6 +287,58 @@ describe("lite server: library", () => {
   });
 });
 
+describe("lite: results read back as they were written (audit loop 56)", () => {
+  const fromSmiles = async (smiles: string, name: string): Promise<Molecule> => {
+    const conv = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: smiles, name });
+    return (conv.result as { molecules: Molecule[] }).molecules[0]!;
+  };
+  type Loaded = { id: string; category: string; tags: string[]; favorite: boolean; layout2d: [number, number][] | null };
+  const load = async (id: string) => (await call("library.load", { id })).result as Loaded;
+
+  it("brings back a library's drawings, tags, favourites and categories from JSON, and categories from SDF", async () => {
+    // Not a built-in molecule, so an import is no duplicate; "solvents" is not what its structure would be filed under.
+    const ester = await fromSmiles("CC(=O)OCC(C)(C)C", "neopentyl acetate");
+    const drawing = ester.atoms.map((_, i) => [i, i % 3] as [number, number]);
+    const saved = await call("library.save", { molecule: { ...ester, meta: { ...ester.meta, category: "solvents" } }, layout2d: drawing, tags: ["mine", "solvent"], favorite: true });
+    const { id } = saved.result as { id: string };
+    const json = ((await call("library.export", { format: "json", ids: [id] })).result as { data: string }).data;
+    expect((JSON.parse(json) as { molecules: { favorite: boolean }[] }).molecules[0]!.favorite).toBe(true);
+    await call("library.delete", { id });
+    const back = (await call("library.import", { format: "json", data: json })).result as { ids: string[] };
+    const fromJson = await load(back.ids[0]!);
+    expect(fromJson).toMatchObject({ category: "solvents", tags: ["mine", "solvent"], favorite: true, layout2d: drawing });
+    const sdf = ((await call("library.export", { format: "sdf", ids: back.ids })).result as { data: string }).data;
+    expect(sdf).toContain(">  <CATEGORY>\nsolvents\n");
+    await call("library.delete", { id: back.ids[0]! });
+    const again = (await call("library.import", { format: "sdf", data: sdf })).result as { ids: string[] };
+    // SDF has no place for tags, favourites or a drawing: those come with JSON.
+    expect(await load(again.ids[0]!)).toMatchObject({ category: "solvents", tags: [], favorite: false });
+    await call("library.delete", { id: again.ids[0]! });
+  });
+
+  it("leaves out an imported drawing, tags or favourite that is not as an export writes it", async () => {
+    const ester = await fromSmiles("CC(=O)OCC(C)(C)C", "neopentyl acetate");
+    const data = JSON.stringify({ molecules: [{ molecule: ester, layout2d: [[0, 0]], tags: [3, "", "a\nb", "x".repeat(100), "dup", "dup"], favorite: "yes" }] });
+    const result = (await call("library.import", { format: "json", data })).result as { ids: string[] };
+    const loaded = await load(result.ids[0]!);
+    expect(loaded.favorite).toBe(false);
+    expect(loaded.tags).toEqual(["a b", "x".repeat(64), "dup"]);
+    expect(loaded.layout2d).toHaveLength(ester.atoms.length); // drawn anew
+    await call("library.delete", { id: result.ids[0]! });
+  });
+
+  it("names every atom of a repair's changes by its own element", async () => {
+    const ethanol = await fromSmiles("CCO", "ethanol");
+    const stretched = { ...ethanol, atoms: ethanol.atoms.map((a, i) => (i === 1 ? { ...a, x: a.x + 1 } : a)) };
+    const report = RepairReportSchema.parse((await call("chem.repairGeometry", { molecule: stretched, refine: "auto" })).result);
+    const symbols = report.molecule.atoms.map((a) => a.el);
+    const rows = [...report.changes.bonds, ...report.changes.angles, ...report.changes.dihedrals];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.atoms.map((a) => symbols[a])).toEqual(row.elements);
+    expect(report.changes.dihedrals.some((row) => row.elements[0] === "O")).toBe(true);
+  });
+});
+
 describe("lite server: storage the browser refuses or damages (audit loop 48)", () => {
   it("says when the browser keeps nothing it saves", async () => {
     // Node has no IndexedDB, as a browser that blocks site data refuses it: memory for this session, said so.

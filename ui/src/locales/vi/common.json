@@ -410,6 +410,7 @@
   "io": {
     "exportFailed": "Không xuất được",
     "exported": "Đã lưu {name}",
+    "isotopesNotKept": "Tệp {format} không lưu được nhãn đồng vị: trong tệp này, mỗi nguyên tử là đồng vị phổ biến nhất của nguyên tố đó. Tệp MOL, SDF, SMILES và InChI giữ nguyên các nhãn.",
     "openFailed": "Không mở được tệp",
     "opened": "Đã mở {name}",
     "openedFirstOf": "Tệp chứa {count, plural, other {# phân tử}}; phân tử đầu tiên đã được mở.",

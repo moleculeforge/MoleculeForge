@@ -410,6 +410,7 @@
   "io": {
     "exportFailed": "导出失败",
     "exported": "已保存 {name}",
+    "isotopesNotKept": "{format} 文件无法保存同位素标记：此文件中的每个原子都是其元素丰度最高的同位素。MOL、SDF、SMILES 和 InChI 会保留这些标记。",
     "openFailed": "无法打开该文件",
     "opened": "已打开 {name}",
     "openedFirstOf": "该文件包含 {count, plural, other {# 个分子}}；已打开第一个。",

@@ -145,6 +145,9 @@ def coordinates(mol: Chem.Mol, conf_id: int = -1) -> list[list[float]]:
 
 
 Turn = tuple[int, int, int, int]
+#: The labels of a stereocentre. Those of squares and octahedra (@SP, @OH) say nothing here: no force moves a ligand past
+#: another, and TiCl₄ built nearly flat has one until it is the tetrahedron it should be.
+HANDS = (Chem.ChiralType.CHI_TETRAHEDRAL_CW, Chem.ChiralType.CHI_TETRAHEDRAL_CCW)
 
 
 def _as_placed(mol: Chem.Mol) -> Chem.Mol:
@@ -161,7 +164,7 @@ def turned_over(before: Chem.Mol, after: Chem.Mol) -> tuple[list[Turn], bool]:
     unsaid = (Chem.BondStereo.STEREONONE, Chem.BondStereo.STEREOANY)
     bonds = [(b.GetStereoAtoms()[0], b.GetBeginAtomIdx(), b.GetEndAtomIdx(), b.GetStereoAtoms()[1])
              for b, now in zip(before.GetBonds(), seen.GetBonds(), strict=True) if b.GetStereo() not in unsaid and b.GetStereo() != now.GetStereo()]
-    centres = any(a.GetChiralTag() not in (Chem.ChiralType.CHI_UNSPECIFIED, now.GetChiralTag())
+    centres = any(a.GetChiralTag() in HANDS and a.GetChiralTag() != now.GetChiralTag()
                   for a, now in zip(before.GetAtoms(), seen.GetAtoms(), strict=True))
     return bonds, centres
 

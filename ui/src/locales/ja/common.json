@@ -284,6 +284,7 @@
       "LIBRARY_NOT_FOUND": "この分子はもうライブラリにありません。",
       "LIBRARY_READ_ONLY": "付属の分子は削除できません。",
       "MD_UFF_LIMIT": "UFFによる分子動力学計算は{limit, number}原子までです。MMFF94のパラメーターがある分子は、代わりにOpenMMで計算します。",
+      "MD_UNSTABLE": "シミュレーションが不安定になりました。{temperature, number} Kでは{timestep, number} fsの時間刻みは長すぎます。温度を下げるか、時間刻みを短くしてください。",
       "MODEL_NOT_GGUF": "このファイルはGGUF形式の言語モデルではありません。",
       "MODEL_UNREADABLE": "モデルファイルを読み込めませんでした：{detail}",
       "NO_FF_PARAMS": "この構造の一部の原子には力場のパラメーターがありません。",

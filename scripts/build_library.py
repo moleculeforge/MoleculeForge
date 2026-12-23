@@ -3,15 +3,16 @@
 
 For every catalogue entry:
 1. parse SMILES, assert identity (InChIKey) and stereochemistry (CIP labels) when declared;
-2. run the same one-click repair pipeline users get (ETKDGv3 → MMFF94/UFF → GFN2-xTB);
-3. assert the result validates with zero corrections, every bond and angle is usual for its kind and
-   a second repair is a no-op;
-4. store canonical JSON (spec 6.1), a CoordGen 2D layout and summary descriptors.
+2. build many conformers and take the one that GFN2-xTB finds lowest;
+3. run the same one-click repair pipeline users get on it (GFN2-xTB, or B3LYP for the small hydrides);
+4. assert that the result is a minimum, still the same stereoisomer, validates with zero corrections,
+   that every bond and angle is usual for its kind and that a second repair is a no-op;
+5. store canonical JSON (spec 6.1), a CoordGen 2D layout and summary descriptors.
 
 An entry with "measured" (uranium hexafluoride: no method in the app is good enough for uranium) is
-scaled to the experimental bond length after step 2.
+scaled to the experimental bond length after step 3.
 
-Outputs data/molecules/library.json and data/molecules/library.sdf.
+Outputs data/molecules/library.json and data/molecules/library.sdf. All of it takes some ten minutes on four processors.
 Run from compute/:  uv run python ../scripts/build_library.py [--only NAME …] [--layout-only]
 """
 
@@ -19,26 +20,35 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from rdkit import Chem
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "compute"))
 
-from mfcompute.chem import convert, descriptors, geometry, validate  # noqa: E402
+from mfcompute import capabilities  # noqa: E402
+from mfcompute.chem import convert, descriptors, geometry, shapes, validate  # noqa: E402
 from mfcompute.chem.depict import layout_2d, wedges  # noqa: E402
 from mfcompute.data.categorize import CATEGORY_IDS  # noqa: E402
 from mfcompute.jobs import JobContext  # noqa: E402
 from mfcompute.models import Molecule  # noqa: E402
+from mfcompute.rpc import RpcError  # noqa: E402
+from mfcompute.sim import dft, forcefield, xtb  # noqa: E402
 
 CATALOG = ROOT / "data" / "molecules" / "catalog.json"
 OUT_JSON = ROOT / "data" / "molecules" / "library.json"
 OUT_SDF = ROOT / "data" / "molecules" / "library.sdf"
+#: Conformers built of each molecule, and how many of them GFN2-xTB compares: the lowest by the force field, within NEAR
+#: kcal/mol. Two are the same form when no distance between two atoms differs by more than ALIKE (Å).
+BUILT, COMPARED, NEAR, ALIKE = 60, 12, 6.0, 0.1
 
 
 def slug(name: str) -> str:
@@ -104,7 +114,54 @@ def at_measured_length(molecule: Molecule, length: float) -> Molecule:
         k: round(at(centre)[n] + scale * (at(a)[n] - at(centre)[n]), 6) for n, k in enumerate("xyz")}) for a in molecule.atoms]})
 
 
-def build(spec: dict[str, Any], released: str, seen_keys: dict[str, str], ctx: JobContext) -> dict[str, Any]:
+def distances(rd: Chem.Mol) -> np.ndarray:
+    """Every distance between two atoms, in an order that does not depend on how like atoms are numbered."""
+    at, kinds = rd.GetConformer().GetPositions(), [a.GetAtomicNum() for a in rd.GetAtoms()]
+    pairs = sorted((min(kinds[i], kinds[j]), max(kinds[i], kinds[j]), float(np.linalg.norm(at[i] - at[j])))
+                   for i in range(len(kinds)) for j in range(i))
+    return np.array([d for *_, d in pairs])
+
+
+def forms(rd: Chem.Mol) -> list[Chem.Mol]:
+    """Different conformers, the lowest by the force field first; those far above it are left out."""
+    found: list[tuple[float, np.ndarray, Chem.Mol]] = []
+    try:
+        method: str | None = forcefield.choose_force_field(rd, "MMFF94s")
+    except RpcError:
+        method = None
+    for k in range(BUILT):
+        form = convert.embed_3d(Chem.Mol(rd), seed=convert.EMBED_SEED + k, most=1)
+        energy = 0.0 if method is None else float(forcefield.build_force_field(form, method).CalcEnergy())
+        shape = distances(form)
+        if not any(abs(energy - e) < 0.1 and np.abs(shape - s).max() < ALIKE for e, s, _ in found):
+            found.append((energy, shape, form))
+    found.sort(key=lambda f: f[0])
+    return [form for energy, _, form in found if energy < found[0][0] + NEAR][:COMPARED]
+
+
+def lowest_form(molecule: Molecule, ctx: JobContext) -> Molecule:
+    """The conformer that GFN2-xTB finds lowest. Its gas-phase order of conformers is good to about 1 kcal/mol; that of
+    MMFF94s, which does not know a hydrogen bond in the molecule from one outside, is not."""
+    rd = convert.to_rdkit(molecule)
+    best: tuple[float, Chem.Mol] | None = None
+    for form in forms(rd):
+        result = xtb.run(form, ctx, task="opt", gfn="2", opt_level="tight")
+        xtb.place(form, result.coordinates)
+        energy = result.energy_hartree
+        if result.converged and energy is not None and not shapes.strayed(form) and (best is None or energy < best[0]):
+            best = energy, form
+    if best is None:
+        return molecule
+    return convert.from_rdkit(best[1], mol_id=molecule.id, name=molecule.name, source=molecule.meta.source, category=molecule.meta.category)
+
+
+def at_minimum(molecule: Molecule, ctx: JobContext) -> bool:
+    """Whether no vibration is imaginary, beyond the noise of GFN2-xTB's second derivatives."""
+    result = xtb.run(convert.to_rdkit(molecule), ctx, task="hess", gfn="2")
+    return min(result.frequencies) > -xtb.NOISE
+
+
+def build(spec: dict[str, Any], released: str, ctx: JobContext) -> dict[str, Any]:
     """One library entry, or ValueError saying what is wrong with it."""
     name = spec["name"]
     if spec["category"] not in CATEGORY_IDS:
@@ -123,21 +180,23 @@ def build(spec: dict[str, Any], released: str, seen_keys: dict[str, str], ctx: J
         raise ValueError(f"InChIKey {key} != expected {spec['inchikey']}")
     if "inchikeyPrefix" in spec and not key.startswith(spec["inchikeyPrefix"]):
         raise ValueError(f"InChIKey {key} lacks prefix {spec['inchikeyPrefix']}")
-    # 3D embedding must not silently choose (or flip) a stereoisomer the catalogue did not name.
     if len(molecule.atoms) > 1:
-        expected, got = Chem.MolToSmiles(mol2d), stereo_smiles_from_3d(molecule)
-        if got != expected:
-            raise ValueError(f"3D stereochemistry {got} differs from catalogue {expected}; name the stereoisomer")
-    if key in seen_keys:
-        raise ValueError(f"duplicate of {seen_keys[key]}")
-    seen_keys[key] = name
-    if len(molecule.atoms) > 1:
+        rd = convert.to_rdkit(molecule)
+        by_xtb = xtb.supports(rd) and not dft.tiny_hydride(rd)  # B3LYP does the small hydrides
+        if by_xtb:
+            molecule = lowest_form(molecule, ctx)
         report = geometry.repair(molecule, refine="auto", force_field="auto", ctx=ctx)
         if report["status"] == "failed":
             raise ValueError(f"repair failed: {report.get('reason')}")
         molecule = report["molecule"]
+        # 3D embedding must not silently choose (or flip) a stereoisomer the catalogue did not name.
+        expected, got = Chem.MolToSmiles(mol2d), stereo_smiles_from_3d(molecule)
+        if got != expected:
+            raise ValueError(f"3D stereochemistry {got} differs from catalogue {expected}; name the stereoisomer")
         if "measured" in spec:  # where no method in the app is good enough
             molecule = at_measured_length(molecule, spec["measured"]["bond"])
+        elif by_xtb and not at_minimum(molecule, ctx):
+            raise ValueError("the geometry is at a saddle point")
         check = validate.validate(molecule, [], [], True)
         if check["fixes"] or check["status"] != "valid":
             raise ValueError(f"prebuilt geometry needed corrections: {check['fixes'] or check['message']}")
@@ -160,6 +219,19 @@ def build(spec: dict[str, Any], released: str, seen_keys: dict[str, str], ctx: J
             "tags": spec.get("tags", []), "descriptors": summary}
 
 
+def one_thread() -> None:
+    capabilities.recommended_threads = lambda: 1
+
+
+def attempt(job: tuple[dict[str, Any], str]) -> tuple[str, dict[str, Any] | None, str]:
+    """``build`` for a process of its own: name, entry, and what went wrong instead."""
+    spec, released = job
+    try:
+        return spec["name"], build(spec, released, JobContext("library-build")), ""
+    except Exception as exc:
+        return spec["name"], None, str(exc)
+
+
 def main(only: list[str]) -> int:
     """Build every entry, or rebuild those named and keep the rest."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
@@ -169,19 +241,24 @@ def main(only: list[str]) -> int:
         return 1
     entries, failures = [], []
     seen_keys: dict[str, str] = {}
-    ctx = JobContext("library-build")
     started = time.time()
+    jobs = [(spec, catalog["released"]) for spec in catalog["molecules"] if not only or spec["name"] in only]
+    with ProcessPoolExecutor(max_workers=os.cpu_count(), initializer=one_thread) as pool:
+        built = {}
+        for name, entry, error in pool.map(attempt, jobs):
+            built[name] = entry
+            if entry is None:
+                failures.append({"name": name, "error": error})
+            print(f"  FAIL {name}: {error}" if entry is None else f"  ok  {name:32} {entry['molecule']['formula']:12} {entry['molecule']['meta']['category']}", flush=True)
     for spec in catalog["molecules"]:
-        name = spec["name"]
-        if name in kept and name not in only:
-            entries.append(kept[name])
+        entry = built.get(spec["name"], kept.get(spec["name"]))
+        if entry is None:
             continue
-        try:
-            entries.append(build(spec, catalog["released"], seen_keys, ctx))
-            print(f"  ok  {name:32} {entries[-1]['molecule']['formula']:12} {spec['category']}")
-        except Exception as exc:
-            failures.append({"name": name, "error": str(exc)})
-            print(f"  FAIL {name}: {exc}")
+        key = entry["molecule"]["meta"]["inchikey"]
+        if key in seen_keys:
+            failures.append({"name": spec["name"], "error": f"duplicate of {seen_keys[key]}"})
+        seen_keys[key] = spec["name"]
+        entries.append(entry)
     if failures or len(entries) < 100:
         print(f"\n{len(failures)} of {len(catalog['molecules'])} failed; {OUT_JSON.name} and {OUT_SDF.name} are left as they were")
         for failure in failures:

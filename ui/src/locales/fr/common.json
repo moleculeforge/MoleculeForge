@@ -284,6 +284,7 @@
       "LIBRARY_NOT_FOUND": "Cette molécule n'est plus dans la bibliothèque.",
       "LIBRARY_READ_ONLY": "Les molécules prédéfinies ne peuvent pas être supprimées.",
       "MD_UFF_LIMIT": "La dynamique avec UFF est limitée à {limit, number} atomes. Les molécules qui ont des paramètres MMFF94 s'exécutent plutôt avec OpenMM.",
+      "MD_UNSTABLE": "La simulation est devenue instable : un pas de temps de {timestep, number} fs est trop long à {temperature, number} K. Choisissez une température plus basse ou un pas de temps plus court.",
       "MODEL_NOT_GGUF": "Ce fichier n'est pas un modèle de langage au format GGUF.",
       "MODEL_UNREADABLE": "Impossible de lire le fichier du modèle : {detail}",
       "NO_FF_PARAMS": "Le champ de force n'a pas de paramètres pour certains atomes de cette structure.",

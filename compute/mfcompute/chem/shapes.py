@@ -23,15 +23,14 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
 from rdkit import Chem, DistanceGeometry
-from rdkit.Chem import rdDistGeom, rdForceFieldHelpers
+from rdkit.Chem import rdDistGeom
 
 from ..data import elements
-from . import conformers, reference
+from . import reference
 from .xyz import HALOGENS, METALS
 
 #: Electrons a main-group atom brings to its bonds and lone pairs (the zinc group's d electrons count for neither).
@@ -189,7 +188,7 @@ def _electrons_used(atom: Chem.Atom, sites: list[Site] | None = None) -> float:
     return used
 
 
-def _electron_pairs(atom: Chem.Atom, sites: list[Site] | None = None) -> int:
+def electron_pairs(atom: Chem.Atom, sites: list[Site] | None = None) -> int:
     """Ligands and lone pairs of a main-group atom (an odd electron counts as no pair)."""
     left = MAIN_GROUP[atom.GetAtomicNum()] - atom.GetFormalCharge() - _electrons_used(atom, sites)
     return (int(atom.GetDegree()) if sites is None else len(sites)) + max(0, math.floor(left / 2 + 1e-9))
@@ -263,7 +262,7 @@ def _corners(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> np.nda
         round_it = {(4, 4): SQUARE, (4, 5): OCTAHEDRON[:5], (4, 6): OCTAHEDRON}
         return round_it.get((circle, n)) if circle == 4 else (PENTAGONAL if circle == 5 else HEXAGONAL)[:n]
     if z in MAIN_GROUP:
-        pairs = _electron_pairs(atom, sites)
+        pairs = electron_pairs(atom, sites)
         if z in HALOGENS | NOBLE_GASES and pairs <= 4:
             return None if (z, n) == (17, 4) else BY_COUNT[pairs][:n]  # MMFF94 has perchlorate
         if pairs <= 4 and z not in METALS:
@@ -483,7 +482,7 @@ def bent(atom: Chem.Atom) -> bool:
     in CO₂ and a nitrile, and the sulfur of SO₂, a sulfur diimide or NSF₃ is no such atom."""
     orders = [b.GetBondType() for b in atom.GetBonds()]
     straight = len(orders) > 1 and (Chem.BondType.TRIPLE in orders or orders == [Chem.BondType.DOUBLE] * 2)
-    return straight and atom.GetAtomicNum() in MAIN_GROUP and _electron_pairs(atom) > 2
+    return straight and atom.GetAtomicNum() in MAIN_GROUP and electron_pairs(atom) > 2
 
 
 #: Ligand atoms whose bonds to a metal are mostly ionic; those of carbon, phosphorus, sulfur and hydrogen are covalent.
@@ -545,7 +544,7 @@ def _bound(matrix: np.ndarray, a: int, b: int, low: float, high: float) -> None:
     matrix[max(a, b), min(a, b)], matrix[min(a, b), max(a, b)] = low, high
 
 
-def _third_side(a: float, b: float, degrees: float) -> float:
+def third_side(a: float, b: float, degrees: float) -> float:
     return math.sqrt(a**2 + b**2 - 2 * a * b * math.cos(math.radians(degrees)))
 
 
@@ -712,8 +711,8 @@ def distance_bounds(mol: Chem.Mol, found: list[Shape]) -> np.ndarray | None:
                 _bound(matrix, shape.atom, x, across - 0.05, across + 0.05)
         for (a, b), angle in shape.loose.items():
             slack = 45.0 if flat & {shape.neighbours[a], shape.neighbours[b]} else 30.0
-            _bound(matrix, shape.neighbours[a], shape.neighbours[b], _third_side(shape.lengths[a], shape.lengths[b], max(60.0, angle - slack)),
-                   _third_side(shape.lengths[a], shape.lengths[b], min(180.0, angle + 45)))
+            _bound(matrix, shape.neighbours[a], shape.neighbours[b], third_side(shape.lengths[a], shape.lengths[b], max(60.0, angle - slack)),
+                   third_side(shape.lengths[a], shape.lengths[b], min(180.0, angle + 45)))
             for here, there in ((a, b), (b, a)):
                 for n, x in reach:
                     if n == shape.neighbours[there] and mol.GetBondBetweenAtoms(x, shape.neighbours[here]) is None:
@@ -722,10 +721,10 @@ def distance_bounds(mol: Chem.Mol, found: list[Shape]) -> np.ndarray | None:
             if mol.GetBondBetweenAtoms(shape.neighbours[a], shape.neighbours[b]) is not None:
                 continue
             theta = math.radians(angle)
-            across = _third_side(shape.lengths[a], shape.lengths[b], angle)
+            across = third_side(shape.lengths[a], shape.lengths[b], angle)
             near = far = across
             if ring_of.get(a) != ring_of.get(b):  # however a ring turns about its axis
-                turns = [_third_side(shape.lengths[a], shape.lengths[b], float(turned[i, j]))
+                turns = [third_side(shape.lengths[a], shape.lengths[b], float(turned[i, j]))
                          for i in ring_of.get(a, [a]) for j in ring_of.get(b, [b])]
                 near, far = min(turns), max(turns)
             _bound(matrix, shape.neighbours[a], shape.neighbours[b], near - (0.01 if theta > 3 else 0.05), far + 0.05)
@@ -870,7 +869,7 @@ STRAYED = 15.0
 
 def _hypervalent(atom: Chem.Atom) -> bool:
     """More than four electron pairs, and no ring that has a say in the angles."""
-    return atom.GetAtomicNum() in MAIN_GROUP and atom.GetAtomicNum() not in METALS and not atom.IsInRing() and _electron_pairs(atom) > 4
+    return atom.GetAtomicNum() in MAIN_GROUP and atom.GetAtomicNum() not in METALS and not atom.IsInRing() and electron_pairs(atom) > 4
 
 
 def strayed(mol: Chem.Mol) -> list[str]:
@@ -899,7 +898,7 @@ def flat_peroxide(mol: Chem.Mol) -> bool:
 def lone_pair_shape(atom: Chem.Atom) -> bool:
     """A see-saw or a T (SF₄, PhICl₂): five pairs with one or two of them lone. No force field here knows these: MMFF94
     takes the sulfur of SF₄ for a sulfate's, UFF makes a tetrahedron of TeCl₄."""
-    return atom.GetAtomicNum() in MAIN_GROUP and atom.GetDegree() in (3, 4) and _electron_pairs(atom) == 5
+    return atom.GetAtomicNum() in MAIN_GROUP and atom.GetDegree() in (3, 4) and electron_pairs(atom) == 5
 
 
 def crowded(atom: Chem.Atom) -> bool:
@@ -930,85 +929,3 @@ def open_carbon(atom: Chem.Atom) -> bool:
     if atom.GetDegree() == 3:
         return pyramid(atom)
     return bool(atom.GetDegree() == 2 and sum(b.GetBondTypeAsDouble() for b in atom.GetBonds()) - atom.GetFormalCharge() < 4)
-
-
-#: UFF gives these a straight angle, by a formula that has no other: RDKit's energy for a bent one is 10⁹ kcal/mol.
-STRAIGHT_IN_UFF = {3, 11, 19, 37, 55, 87, 9, 17, 35, 53, 85, 47, 80}
-
-
-def _uff_angles(atom: Chem.Atom) -> tuple[float, ...]:
-    """The angles at which RDKit's UFF terms for an atom are lowest."""
-    hybrid = atom.GetHybridization()
-    periodic = {Chem.HybridizationType.SP: (180.0,), Chem.HybridizationType.SP2: (120.0,), Chem.HybridizationType.SP3D2: (90.0, 180.0)}
-    if hybrid in periodic:
-        return periodic[hybrid]
-    a, b = (n.GetIdx() for n in list(atom.GetNeighbors())[:2])
-    typed = rdForceFieldHelpers.GetUFFAngleBendParams(atom.GetOwningMol(), a, atom.GetIdx(), b)
-    rest = 180.0 if atom.GetAtomicNum() in STRAIGHT_IN_UFF else float(typed[1]) if typed else 109.47
-    if hybrid == Chem.HybridizationType.SP3D and atom.GetDegree() == 5 and rest < 179.0:
-        return 90.0, 120.0, 180.0
-    return (rest,)
-
-
-def uff_fits(atom: Chem.Atom) -> bool:
-    """Whether UFF, where it has a type for the atom, has one for its shape: the angles its terms prefer are the shape's. It
-    knows a metal as a tetrahedron (zinc) or by right angles (iron, the lanthanides), whatever its ligands are: it folds
-    FeCl₄⁻, buckles a zinc porphyrin and pulls the legs of (C₆H₆)Cr(CO)₃ out of place."""
-    z, n = atom.GetAtomicNum(), atom.GetDegree()
-    if n < 2:
-        return True
-    if z not in STRAIGHT_IN_UFF and z in MAIN_GROUP and _electron_pairs(atom) <= 4 and (z not in METALS or _electron_pairs(atom) > n):
-        # An ordinary atom, or a heavy one under a lone pair (BiCl₃ has 97°, UFF 90° and VSEPR 109.5°). Phosphorus is a pyramid
-        # in UFF, whatever its type.
-        return not (z in (15, 33, 51) and trigonal(atom))
-    shape = shape_of(atom)
-    if shape is None or (not shape.held and z in STRAIGHT_IN_UFF):  # a small ring's angle is not straight: Al₂Cl₆
-        return False
-    rest = _uff_angles(atom)
-    off = [min(abs(angle - r) for r in rest) for angle in shape.held.values()]
-    return math.sqrt(sum(x * x for x in off) / max(1, len(off))) < STRAYED
-
-
-#: Stands in, while a structure is tidied, for an element UFF cannot do: UFF takes it with any number of bonds.
-STAND_IN = 12
-
-
-def tidy(mol: Chem.Mol, found: list[Shape], turns: Sequence[conformers.Turn] = ()) -> float | None:
-    """A short UFF minimisation in place with the shapes held, and their bonds at their lengths. An atom UFF cannot do
-    (platinum, xenon, the sulfur of SF₆) is stood in for. ``turns``: torsion angles held as well. Returns the energy, good
-    for comparing forms of the same molecule only; None where UFF knows an atom besides those not."""
-    found = [as_embedded(mol, s) for s in found]
-    work = loosened(mol, found)
-    unknown = [s for s in found if mol.GetAtomWithIdx(s.atom).GetAtomicNum() in STRAIGHT_IN_UFF and not uff_fits(mol.GetAtomWithIdx(s.atom))]
-    if not rdForceFieldHelpers.UFFHasAllMoleculeParams(work):
-        unknown = [s for s in found if s in unknown or any(
-            rdForceFieldHelpers.GetUFFBondStretchParams(mol, s.atom, n) is None for n in s.neighbours)]
-    for shape in unknown:
-        work.GetAtomWithIdx(shape.atom).SetAtomicNum(STAND_IN)
-    work.UpdatePropertyCache(strict=False)
-    if not rdForceFieldHelpers.UFFHasAllMoleculeParams(work):
-        return None
-    ff = rdForceFieldHelpers.UFFGetMoleculeForceField(work, ignoreInterfragInteractions=False)
-    ff.Initialize()
-    for shape in found:
-        for n, length in zip(shape.neighbours, shape.lengths, strict=True):
-            ff.UFFAddDistanceConstraint(shape.atom, n, False, length, length, 20000.0 if shape.side_on else 5000.0)
-        if not shape.side_on:
-            for (a, b), angle in shape.held.items():
-                ff.UFFAddAngleConstraint(shape.neighbours[a], shape.atom, shape.neighbours[b], False, angle - 0.5, min(180.0, angle + 0.5), 1.0)
-            continue
-        # As distances: UFF's angle constraints between so many neighbours, some of them opposite each other, end anywhere.
-        for (a, b), angle in (shape.held | shape.loose).items():
-            low, high = (angle, angle) if (a, b) in shape.held else (max(0.0, angle - 30.0), min(180.0, angle + 30.0))
-            near, far = (_third_side(shape.lengths[a], shape.lengths[b], x) for x in (low, high))
-            ff.UFFAddDistanceConstraint(shape.neighbours[a], shape.neighbours[b], False, near, far, 500.0)
-        for site in shape.side_on:
-            for a, b in itertools.combinations(site, 2):
-                if work.GetBondBetweenAtoms(a, b) is not None:
-                    held = held_bond(mol.GetAtomWithIdx(a), mol.GetAtomWithIdx(b))
-                    ff.UFFAddDistanceConstraint(a, b, False, held, held, 5000.0)
-    for atoms, degrees in turns:
-        ff.UFFAddTorsionConstraint(*atoms, False, degrees - 5.0, degrees + 5.0, 1.0)
-    ff.Minimize(maxIts=500)
-    mol.GetConformer().SetPositions(work.GetConformer().GetPositions())
-    return float(ff.CalcEnergy())

@@ -243,7 +243,7 @@ def test_a_form_that_cannot_be_built_does_not_end_the_search() -> None:
         rd.GetConformer().SetAtomPosition(0, [float(n), 9.0, 9.0])
         return True
 
-    assert conformers.lowest(rd, build, lambda turns: energies[made[-1]], 20)
+    assert conformers.lowest(rd, build, lambda turns: energies.get(made[-1], 9.0), 20)
     assert rd.GetNumConformers() == 1 and rd.GetConformer().GetAtomPosition(0).x == 2.0
     assert made == [0, 1, 2, 3, 4]  # the third that fails ends it
     assert not conformers.lowest(rd, lambda n: False, lambda turns: 0.0, 20)

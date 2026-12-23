@@ -284,6 +284,7 @@
       "LIBRARY_NOT_FOUND": "Molekul ini sudah tidak ada di pustaka.",
       "LIBRARY_READ_ONLY": "Molekul bawaan tidak dapat dihapus.",
       "MD_UFF_LIMIT": "Dinamika dengan UFF dibatasi hingga {limit, number} atom. Molekul yang memiliki parameter MMFF94 dijalankan dengan OpenMM sebagai gantinya.",
+      "MD_UNSTABLE": "Simulasi menjadi tidak stabil: langkah waktu {timestep, number} fs terlalu panjang pada {temperature, number} K. Pilih suhu yang lebih rendah atau langkah waktu yang lebih pendek.",
       "MODEL_NOT_GGUF": "Berkas ini bukan model bahasa berformat GGUF.",
       "MODEL_UNREADABLE": "Berkas model tidak dapat dibaca: {detail}",
       "NO_FF_PARAMS": "Medan gaya tidak memiliki parameter untuk beberapa atom dalam struktur ini.",

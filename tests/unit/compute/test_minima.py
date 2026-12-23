@@ -350,9 +350,9 @@ def test_the_search_goes_on_from_a_saddle_point(monkeypatch: pytest.MonkeyPatch)
     rd = two_atoms(0.0)
     result = xtb.optimize(rd, job())
     assert abs(rd.GetConformer().GetAtomPosition(0).x) == 1.0
-    assert surface.calls == 2 and result.cycles == 6 and min(result.frequencies) > 0
+    assert surface.calls == 2 and result.cycles == 6 and min(result.frequencies) > 0 and result.from_saddle
     surface.calls = 0
-    xtb.optimize(two_atoms(0.9), job())
+    assert not xtb.optimize(two_atoms(0.9), job()).from_saddle
     assert surface.calls == 1
 
 
@@ -362,7 +362,21 @@ def test_the_search_ends_where_nothing_is_gained(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(xtb, "run", surface.run)
     rd = two_atoms(1.0)
     result = xtb.optimize(rd, job())
-    assert surface.calls <= 3 and rd.GetConformer().GetAtomPosition(0).x == 1.0 and result.energy_hartree == 0.0
+    assert surface.calls <= 3 and rd.GetConformer().GetAtomPosition(0).x == 1.0 and result.energy_hartree == 0.0 and not result.from_saddle
+
+
+def test_a_structure_on_a_saddle_point_is_not_optimal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Acetone with its methyl groups turned to where an imaginary frequency is, 0.02 kcal/mol above the minimum: Repair
+    said that nothing was to be gained."""
+    def optimised(from_saddle: bool) -> Any:
+        return lambda *_, **__: xtb.XtbResult(method="GFN2-xTB", version="6.8.0", converged=True, energy_hartree=-20.00003, from_saddle=from_saddle)
+
+    monkeypatch.setattr(xtb, "available", lambda: True)
+    monkeypatch.setattr(xtb, "run", lambda *_, **__: xtb.XtbResult(method="GFN2-xTB", version="6.8.0", energy_hartree=-20.0))
+    acetone = read("CC(C)=O")
+    for from_saddle, status in ((False, "already-optimal"), (True, "repaired")):
+        monkeypatch.setattr(xtb, "optimize", optimised(from_saddle))
+        assert geometry.repair(acetone, refine="gfn2-xtb", force_field="auto", ctx=job())["status"] == status
 
 
 G98 = """ Harmonic frequencies (cm**-1), IR intensities (km*mol⁻¹),

@@ -284,6 +284,7 @@
       "LIBRARY_NOT_FOUND": "Dieses Molekül ist nicht mehr in der Bibliothek.",
       "LIBRARY_READ_ONLY": "Mitgelieferte Moleküle können nicht gelöscht werden.",
       "MD_UFF_LIMIT": "Dynamik mit UFF ist auf {limit, number} Atome begrenzt. Moleküle mit MMFF94-Parametern laufen stattdessen mit OpenMM.",
+      "MD_UNSTABLE": "Die Simulation ist instabil geworden: Ein Zeitschritt von {timestep, number} fs ist bei {temperature, number} K zu lang. Wählen Sie eine niedrigere Temperatur oder einen kürzeren Zeitschritt.",
       "MODEL_NOT_GGUF": "Die Datei ist kein Sprachmodell im GGUF-Format.",
       "MODEL_UNREADABLE": "Die Modelldatei konnte nicht gelesen werden: {detail}",
       "NO_FF_PARAMS": "Das Kraftfeld hat für einige Atome dieser Struktur keine Parameter.",

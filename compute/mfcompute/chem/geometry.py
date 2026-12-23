@@ -426,7 +426,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         rd_h = convert.embed_3d(rd_h, keep_existing=False)
         embedded = True
         added = list(range(n_before, rd_h.GetNumAtoms()))
-        forms = conformers.count(rd_h.GetNumAtoms())
+        forms = conformers.compared(rd_h.GetNumAtoms())
         methods.append(_method("embed", name="etkdg", details=("lowestForm", {"count": forms, "seed": convert.EMBED_SEED}) if forms > 1 else ("seed", {"seed": convert.EMBED_SEED})))
 
     def by_force_field() -> None:
@@ -473,6 +473,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
             rd_h, xtb_result, final_method = before, None, without_xtb
             methods.append(_method("refine", name="xtbOpt", details=("otherShape", {"atom": strayed[0]})))
         else:
+            candidate_optimal = candidate_optimal and not xtb_result.from_saddle  # however little lower the minimum is
             methods.append(_method("refine", name="xtbOpt", details=(
                 "cycles", {"count": int(xtb_result.cycles), "converged": bool(xtb_result.converged)})))
 

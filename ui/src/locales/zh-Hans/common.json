@@ -284,6 +284,7 @@
       "LIBRARY_NOT_FOUND": "该分子已不在分子库中。",
       "LIBRARY_READ_ONLY": "内置分子无法删除。",
       "MD_UFF_LIMIT": "使用 UFF 的分子动力学最多支持 {limit, number} 个原子。具有 MMFF94 参数的分子会改用 OpenMM 运行。",
+      "MD_UNSTABLE": "模拟变得不稳定：在 {temperature, number} K 下，{timestep, number} fs 的时间步长过长。请选择较低的温度或较短的时间步长。",
       "MODEL_NOT_GGUF": "该文件不是 GGUF 格式的语言模型。",
       "MODEL_UNREADABLE": "无法读取模型文件：{detail}",
       "NO_FF_PARAMS": "力场缺少此结构中部分原子的参数。",

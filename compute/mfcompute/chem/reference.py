@@ -40,6 +40,12 @@ BOND_REFS: dict[tuple[str, str, str], BondRef] = {
     ("C", "S", "single"): BondRef(1.82, 1.74, 1.86),
     ("C", "S", "double"): BondRef(1.67, 1.59, 1.71),
     ("C", "S", "aromatic"): BondRef(1.71, 1.68, 1.75),
+    ("C", "Se", "aromatic"): BondRef(1.86, 1.82, 1.91),
+    ("C", "Te", "aromatic"): BondRef(2.06, 2.02, 2.12),
+    ("C", "P", "aromatic"): BondRef(1.74, 1.71, 1.79),
+    ("B", "C", "aromatic"): BondRef(1.51, 1.47, 1.55),
+    ("N", "S", "aromatic"): BondRef(1.65, 1.60, 1.74),
+    ("N", "Se", "aromatic"): BondRef(1.85, 1.78, 1.91),
     ("C", "F", "single"): BondRef(1.36, 1.32, 1.40),
     ("C", "Cl", "single"): BondRef(1.76, 1.71, 1.80),
     ("Br", "C", "single"): BondRef(1.94, 1.88, 1.98),
@@ -74,12 +80,124 @@ BOND_REFS: dict[tuple[str, str, str], BondRef] = {
     ("N", "S", "single"): BondRef(1.65, 1.60, 1.70),
     ("N", "S", "double"): BondRef(1.53, 1.50, 1.64),
     ("N", "P", "double"): BondRef(1.57, 1.54, 1.62),
-    ("B", "N", "single"): BondRef(1.45, 1.40, 1.66),
     ("F", "N", "single"): BondRef(1.37, 1.33, 1.42),
     ("F", "O", "single"): BondRef(1.41, 1.38, 1.45),
     ("F", "F", "single"): BondRef(1.41, 1.39, 1.43),
     ("Cl", "O", "single"): BondRef(1.68, 1.62, 1.72),
     ("Cl", "O", "double"): BondRef(1.43, 1.40, 1.50),
+    # Boron with three neighbours; for four see FOUR_ON_BORON.
+    ("B", "F", "single"): BondRef(1.32, 1.29, 1.36),
+    ("B", "Cl", "single"): BondRef(1.75, 1.72, 1.79),
+    ("B", "Br", "single"): BondRef(1.90, 1.87, 1.94),
+    ("B", "I", "single"): BondRef(2.12, 2.08, 2.16),
+    ("B", "O", "single"): BondRef(1.37, 1.32, 1.41),
+    ("B", "N", "single"): BondRef(1.42, 1.38, 1.46),
+    ("B", "S", "single"): BondRef(1.80, 1.77, 1.86),
+    ("B", "C", "single"): BondRef(1.57, 1.53, 1.61),
+    ("B", "B", "single"): BondRef(1.71, 1.66, 1.77),
+    ("B", "P", "single"): BondRef(1.89, 1.80, 1.98),
+    ("B", "Si", "single"): BondRef(2.02, 1.97, 2.07),
+    # Silicon and germanium.
+    ("F", "Si", "single"): BondRef(1.58, 1.55, 1.63),
+    ("Cl", "Si", "single"): BondRef(2.04, 2.01, 2.09),
+    ("Br", "Si", "single"): BondRef(2.21, 2.18, 2.25),
+    ("I", "Si", "single"): BondRef(2.46, 2.42, 2.50),
+    ("O", "Si", "single"): BondRef(1.64, 1.58, 1.69),
+    ("N", "Si", "single"): BondRef(1.74, 1.69, 1.79),
+    ("S", "Si", "single"): BondRef(2.14, 2.10, 2.18),
+    ("Si", "Si", "single"): BondRef(2.34, 2.31, 2.40),
+    ("Ge", "H", "single"): BondRef(1.53, 1.51, 1.55),
+    ("C", "Ge", "single"): BondRef(1.95, 1.91, 1.98),
+    ("F", "Ge", "single"): BondRef(1.69, 1.66, 1.77),
+    ("Cl", "Ge", "single"): BondRef(2.13, 2.09, 2.19),
+    ("Br", "Ge", "single"): BondRef(2.29, 2.26, 2.34),
+    ("Ge", "I", "single"): BondRef(2.51, 2.48, 2.56),
+    ("Ge", "O", "single"): BondRef(1.77, 1.73, 1.82),
+    ("Ge", "S", "single"): BondRef(2.22, 2.18, 2.26),
+    ("Ge", "N", "single"): BondRef(1.84, 1.80, 1.89),
+    ("Ge", "Ge", "single"): BondRef(2.42, 2.39, 2.48),
+    # Phosphorus, arsenic and antimony.
+    ("F", "P", "single"): BondRef(1.57, 1.52, 1.61),
+    ("Cl", "P", "single"): BondRef(2.03, 1.98, 2.08),
+    ("Br", "P", "single"): BondRef(2.22, 2.17, 2.27),
+    ("I", "P", "single"): BondRef(2.44, 2.40, 2.49),
+    ("N", "P", "single"): BondRef(1.68, 1.62, 1.74),
+    ("P", "P", "single"): BondRef(2.22, 2.18, 2.27),
+    ("P", "S", "single"): BondRef(2.08, 2.04, 2.13),
+    ("As", "H", "single"): BondRef(1.51, 1.49, 1.54),
+    ("As", "C", "single"): BondRef(1.95, 1.89, 1.99),
+    ("As", "F", "single"): BondRef(1.71, 1.66, 1.74),
+    ("As", "Cl", "single"): BondRef(2.17, 2.12, 2.24),
+    ("As", "Br", "single"): BondRef(2.33, 2.29, 2.41),
+    ("As", "I", "single"): BondRef(2.56, 2.51, 2.61),
+    ("As", "O", "single"): BondRef(1.76, 1.69, 1.82),
+    ("As", "N", "single"): BondRef(1.86, 1.81, 1.90),
+    ("As", "S", "single"): BondRef(2.25, 2.20, 2.30),
+    ("As", "As", "single"): BondRef(2.44, 2.40, 2.49),
+    ("H", "Sb", "single"): BondRef(1.70, 1.68, 1.73),
+    ("C", "Sb", "single"): BondRef(2.15, 2.10, 2.19),
+    ("F", "Sb", "single"): BondRef(1.89, 1.84, 1.96),
+    ("Cl", "Sb", "single"): BondRef(2.34, 2.30, 2.39),
+    ("Br", "Sb", "single"): BondRef(2.50, 2.46, 2.55),
+    ("I", "Sb", "single"): BondRef(2.72, 2.68, 2.76),
+    ("O", "Sb", "single"): BondRef(1.96, 1.91, 2.02),
+    ("Sb", "Sb", "single"): BondRef(2.83, 2.79, 2.87),
+    # Sulfur, selenium and tellurium.
+    ("F", "S", "single"): BondRef(1.58, 1.53, 1.65),
+    ("Cl", "S", "single"): BondRef(2.02, 1.98, 2.09),
+    ("Br", "S", "single"): BondRef(2.24, 2.20, 2.29),
+    ("H", "Se", "single"): BondRef(1.47, 1.45, 1.49),
+    ("C", "Se", "single"): BondRef(1.94, 1.88, 1.98),
+    ("Se", "Se", "single"): BondRef(2.33, 2.30, 2.36),
+    ("F", "Se", "single"): BondRef(1.73, 1.68, 1.78),
+    ("Cl", "Se", "single"): BondRef(2.17, 2.13, 2.22),
+    ("Br", "Se", "single"): BondRef(2.33, 2.29, 2.37),
+    ("O", "Se", "single"): BondRef(1.74, 1.69, 1.82),
+    ("N", "Se", "single"): BondRef(1.83, 1.78, 1.87),
+    ("S", "Se", "single"): BondRef(2.19, 2.16, 2.23),
+    ("H", "Te", "single"): BondRef(1.66, 1.64, 1.69),
+    ("C", "Te", "single"): BondRef(2.14, 2.08, 2.17),
+    ("Te", "Te", "single"): BondRef(2.70, 2.67, 2.75),
+    ("F", "Te", "single"): BondRef(1.84, 1.80, 1.90),
+    ("Cl", "Te", "single"): BondRef(2.34, 2.30, 2.39),
+    ("Br", "Te", "single"): BondRef(2.50, 2.47, 2.55),
+    ("O", "Te", "single"): BondRef(1.95, 1.89, 2.01),
+    # Halogens with each other and with nitrogen.
+    ("Cl", "Cl", "single"): BondRef(1.99, 1.97, 2.01),
+    ("Br", "Br", "single"): BondRef(2.28, 2.26, 2.30),
+    ("I", "I", "single"): BondRef(2.67, 2.64, 2.72),
+    ("Cl", "F", "single"): BondRef(1.63, 1.59, 1.70),
+    ("Br", "F", "single"): BondRef(1.76, 1.70, 1.82),
+    ("F", "I", "single"): BondRef(1.89, 1.82, 1.98),
+    ("Br", "Cl", "single"): BondRef(2.14, 2.11, 2.17),
+    ("Cl", "I", "single"): BondRef(2.32, 2.29, 2.38),
+    ("Br", "I", "single"): BondRef(2.47, 2.45, 2.52),
+    ("Cl", "N", "single"): BondRef(1.74, 1.68, 1.78),
+    ("Br", "N", "single"): BondRef(1.86, 1.80, 1.91),
+    # Double bonds of the heavier elements.
+    ("P", "S", "double"): BondRef(1.94, 1.90, 1.98),
+    ("P", "Se", "double"): BondRef(2.10, 2.07, 2.14),
+    ("As", "O", "double"): BondRef(1.65, 1.61, 1.69),
+    ("As", "S", "double"): BondRef(2.09, 2.05, 2.13),
+    ("O", "Se", "double"): BondRef(1.62, 1.57, 1.67),
+    ("O", "Te", "double"): BondRef(1.83, 1.79, 1.87),
+    ("C", "Se", "double"): BondRef(1.76, 1.69, 1.86),
+    ("C", "P", "double"): BondRef(1.67, 1.64, 1.71),
+}
+
+#: A boron with four neighbours has no empty orbital left that the lone pairs of these could fill: its bonds are longer.
+FOUR_ON_BORON: dict[tuple[str, str], BondRef] = {
+    ("B", "H"): BondRef(1.22, 1.17, 1.26),
+    ("B", "C"): BondRef(1.62, 1.57, 1.68),
+    ("B", "N"): BondRef(1.60, 1.52, 1.67),
+    ("B", "O"): BondRef(1.47, 1.42, 1.54),
+    ("B", "F"): BondRef(1.39, 1.35, 1.44),
+    ("B", "P"): BondRef(1.92, 1.88, 1.99),
+    ("B", "S"): BondRef(1.92, 1.87, 1.97),
+    ("B", "Cl"): BondRef(1.84, 1.80, 1.88),
+    ("B", "Br"): BondRef(2.02, 1.97, 2.07),
+    ("B", "I"): BondRef(2.24, 2.19, 2.29),
+    ("B", "B"): BondRef(1.77, 1.70, 1.84),
 }
 
 #: Double bonds of a carbon or nitrogen that has two: those of CO₂, a carbodiimide or an azide are shorter than others.
@@ -112,10 +230,13 @@ VSEPR_ANGLES: dict[str, tuple[float, tuple[float, float], tuple[float, float]]] 
 }
 
 
-def bond_reference(el_a: str, el_b: str, order: str, *, cumulated: bool = False, anion: bool = False) -> BondRef:
+def bond_reference(el_a: str, el_b: str, order: str, *, cumulated: bool = False, anion: bool = False, four: bool = False) -> BondRef:
     """The expected length of a bond. ``anion``: a bond drawn single to an anion whose charge is shared, as in a
-    carboxylate, a nitro group or perchlorate; it lies between a double and a single one."""
+    carboxylate, a nitro group or perchlorate; it lies between a double and a single one. ``four``: a bond of a boron
+    with four neighbours."""
     a, b = sorted((el_a, el_b))
+    if four and (a, b) in FOUR_ON_BORON:
+        return FOUR_ON_BORON[a, b]
     if cumulated and order == "double" and (a, b) in CUMULATED:
         return CUMULATED[a, b]
     if anion:
@@ -157,7 +278,8 @@ def bond_type(bond: Chem.Bond) -> tuple[str, bool, BondRef]:
         centre = bond.GetOtherAtom(anion[0])
         if centre.GetFormalCharge() > 0 or any(bond_order(x) != "single" for x in centre.GetBonds()):
             return f"{centre.GetSymbol()}–{anion[0].GetSymbol()}⁻", False, bond_reference(a, b, order, anion=True)
-    return f"{a}{BOND_SIGN[order]}{b}", order == "aromatic", bond_reference(a, b, order)
+    four = order == "single" and any(x.GetAtomicNum() == 5 and x.GetDegree() == 4 for x in ends)
+    return f"{a}{BOND_SIGN[order]}{b}", order == "aromatic", bond_reference(a, b, order, four=four)
 
 
 def vsepr_class(steric_bonds: int, lone_pairs: int) -> str:

@@ -6,7 +6,6 @@ import math
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from functools import partial
 from typing import Any, cast
 
 import numpy as np
@@ -14,7 +13,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolAlign, rdMolTransforms
 from rdkit.ForceField import rdForceField
 
-from ..chem import conformers, convert, shapes
+from ..chem import conformers, convert, shapes, uff
 from ..jobs import JobContext
 from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, RpcError
@@ -60,7 +59,7 @@ def covers(mol: Chem.Mol, method: str) -> bool:
     sulfur of SF₄ for a sulfate's, that of SO₃ for a sulfoxide's, the carbon of a methyl anion for an alkene's and the
     silicon of SiF₆²⁻ for a silane's, and its UFF gives a bent iodine (PhICl₂) an energy of 10⁹ kcal/mol."""
     if method == "UFF":
-        return bool(AllChem.UFFHasAllMoleculeParams(mol)) and all(shapes.uff_fits(a) for a in mol.GetAtoms())
+        return uff.has_types(mol) and all(uff.fits(a) for a in mol.GetAtoms())
     odd = (shapes.lone_pair_shape, shapes.open_carbon, shapes.trigonal, shapes.crowded)
     return bool(AllChem.MMFFHasAllMoleculeParams(mol)) and not any(is_odd(a) for a in mol.GetAtoms() for is_odd in odd)
 
@@ -82,13 +81,11 @@ def choose_force_field(mol: Chem.Mol, preference: str = "auto") -> str:
 
 
 def _rdkit_field(mol: Chem.Mol, method: str, *, between_molecules: bool = True) -> rdForceField.ForceField:
-    thresh = 9.0 if mol.GetNumAtoms() > LARGE_SYSTEM else 100.0
-    apart = not between_molecules
-    if method in ("MMFF94", "MMFF94s"):
-        props = AllChem.MMFFGetMoleculeProperties(mol, mmffVariant=method)
-        ff = AllChem.MMFFGetMoleculeForceField(mol, props, nonBondedThresh=thresh, ignoreInterfragInteractions=apart)
-    else:
-        ff = AllChem.UFFGetMoleculeForceField(mol, vdwThresh=4.0 if thresh < 100 else 10.0, ignoreInterfragInteractions=apart)
+    large = mol.GetNumAtoms() > LARGE_SYSTEM
+    if method == "UFF":
+        return cast(rdForceField.ForceField, uff.Field(mol, between_molecules=between_molecules, reach=4.0 if large else 10.0))
+    props = AllChem.MMFFGetMoleculeProperties(mol, mmffVariant=method)
+    ff = AllChem.MMFFGetMoleculeForceField(mol, props, nonBondedThresh=9.0 if large else 100.0, ignoreInterfragInteractions=not between_molecules)
     if ff is None:
         raise RpcError(CHEMISTRY_ERROR, f"Could not set up {method}", {"code": "NO_FF_PARAMS"})
     ff.Initialize()
@@ -169,43 +166,87 @@ def turned_over(before: Chem.Mol, after: Chem.Mol) -> tuple[list[Turn], bool]:
     return bonds, centres
 
 
-def descend(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = (), *, steps: int = 500, between_molecules: bool = True) -> float:
-    """Downhill in place, without frames, the given torsion angles held within 5°; returns the energy in kcal/mol."""
-    if turns:
+#: Two atoms and the length (Å) their bond is held at.
+Length = tuple[int, int, float]
+
+
+def descend(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = (), *, lengths: Sequence[Length] = (), steps: int = 500,
+            between_molecules: bool = True) -> float:
+    """Downhill in place, without frames, the given torsion angles held within 5°, and bonds (by MMFF94) at their lengths;
+    returns the energy in kcal/mol."""
+    if turns or lengths:
         ff = _rdkit_field(mol, method, between_molecules=between_molecules)
         hold = ff.UFFAddTorsionConstraint if method == "UFF" else ff.MMFFAddTorsionConstraint
         for atoms, degrees in turns:
             hold(*atoms, False, degrees - 5.0, degrees + 5.0, 1.0)
+        for i, j, length in lengths:
+            ff.MMFFAddDistanceConstraint(i, j, False, length, length, 5000.0)
     else:
         ff = build_force_field(mol, method, between_molecules=between_molecules)
     settle(ff, steps)
     return float(ff.CalcEnergy())
 
 
-def polish(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = ()) -> float:
+def polish(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = (), lengths: Sequence[Length] = ()) -> float:
     """A short minimisation of a generated structure, in place; the energy, or infinity where a stereocentre turned over. MMFF94
     turns the N=N of crowded cis azo compounds over (its barrier is 12 kcal/mol): such a double bond is held flat."""
     before = _as_placed(mol)
-    energy = descend(mol, method, turns, between_molecules=False)
+    energy = descend(mol, method, turns, lengths=lengths, between_molecules=False)
     bonds, centres = turned_over(before, mol)
     if bonds:
         conf = mol.GetConformer()
         conf.SetPositions(before.GetConformer().GetPositions())
         flat = [(turn, 0.0 if abs(rdMolTransforms.GetDihedralDeg(conf, *turn)) < 90 else 180.0) for turn in bonds]
-        energy = descend(mol, method, [*turns, *flat], between_molecules=False)
+        energy = descend(mol, method, [*turns, *flat], lengths=lengths, between_molecules=False)
         centres = turned_over(before, mol)[1]
     return math.inf if centres else energy
 
 
 def shaper(mol: Chem.Mol, special: list[shapes.Shape]) -> conformers.Settle:
-    """The short minimisation that every generated form of ``mol`` gets: with the shapes of its ``special`` centres held, by
-    MMFF94s, or by UFF where that does not know an atom."""
-    if special:
-        return lambda turns: shapes.tidy(mol, special, turns)
-    for method in ("MMFF94s", "UFF"):
-        if covers(mol, method):
-            return partial(polish, mol, method)
-    return lambda turns: None
+    """The short minimisation that every generated form of ``mol`` gets: by MMFF94s, by MMFF94s for its lighter relative, or
+    where that is not known either by UFF, with the shapes of its ``special`` centres held (tin and lead with four bonds are
+    in that list, but as good as silicon)."""
+    known = next((method for method in ("MMFF94s", "UFF") if not special and covers(mol, method)), None)
+    relative = _relative(mol) if known != "MMFF94s" and all(mol.GetAtomWithIdx(s.atom).GetAtomicNum() in uff.LIGHTER for s in special) else None
+    if relative is not None:
+        return _as_relative(mol, relative)
+    charges = uff.coulomb(mol) if known != "MMFF94s" else None
+
+    def settle(turns: Sequence[conformers.Turn]) -> float | None:
+        energy = uff.tidy(mol, special, turns) if special else polish(mol, known, turns) if known else None
+        if energy is None:
+            return None
+        return energy + conformers.lone_pairs(mol) + (charges(mol.GetConformer().GetPositions()) if charges else 0.0)
+
+    return settle
+
+
+def _relative(mol: Chem.Mol) -> Chem.Mol | None:
+    """The molecule's lighter relative, if MMFF94 knows that."""
+    relative = uff.lighter_relative(mol)
+    try:
+        Chem.SanitizeMol(relative)
+    except ValueError:  # tin or lead with a valence that silicon has not
+        return None
+    if not covers(relative, "MMFF94s"):
+        return None
+    relative.RemoveAllConformers()
+    relative.AddConformer(Chem.Conformer(mol.GetNumAtoms()))
+    return relative
+
+
+def _as_relative(mol: Chem.Mol, relative: Chem.Mol) -> conformers.Settle:
+    """MMFF94s for the lighter relative, the bonds of the atoms it stands in for at their own lengths."""
+    heavy = [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() in uff.LIGHTER]
+    lengths = [(i, n.GetIdx(), shapes.bond_length(mol.GetAtomWithIdx(i), n.GetIdx())) for i in heavy for n in mol.GetAtomWithIdx(i).GetNeighbors()]
+
+    def settle(turns: Sequence[conformers.Turn]) -> float:
+        relative.GetConformer().SetPositions(mol.GetConformer().GetPositions())
+        energy = polish(relative, "MMFF94s", turns, lengths)
+        mol.GetConformer().SetPositions(relative.GetConformer().GetPositions())
+        return energy + conformers.lone_pairs(mol)
+
+    return settle
 
 
 def _start_over(mol: Chem.Mol, before: Chem.Mol) -> bool:

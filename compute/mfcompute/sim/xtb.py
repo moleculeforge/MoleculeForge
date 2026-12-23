@@ -59,6 +59,8 @@ class XtbResult:
     hessian: list[float] | None = None
     converged: bool = True
     cycles: int = 0
+    # Whether ``optimize`` came upon a saddle point first, the structure's own or one on its way, and went on from it.
+    from_saddle: bool = False
     version: str = ""
     raw_tail: str = ""
 
@@ -195,7 +197,7 @@ def optimize(
     if found:
         result = found[-1]
         place(mol, result.coordinates)
-    result.cycles = cycles
+    result.cycles, result.from_saddle = cycles, len(found) > 1
     return result
 
 

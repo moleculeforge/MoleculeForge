@@ -17,6 +17,7 @@ from ..chem import convert, isotopes
 from ..jobs import JobContext
 from ..models import MdParams
 from ..progress import say
+from ..rpc import CHEMISTRY_ERROR, TOO_LARGE, RpcError
 from . import forcefield, openmm_mmff
 from .notes import single
 
@@ -64,6 +65,18 @@ def _rg(pos: np.ndarray, masses: np.ndarray) -> float:
     return float(math.sqrt(((pos - com) ** 2 * masses[:, None]).sum() / masses.sum()))
 
 
+def _unstable(params: MdParams) -> RpcError:
+    return RpcError(CHEMISTRY_ERROR, "The simulation became unstable: the time step is too long at this temperature",
+                    {"code": "MD_UNSTABLE", "timestep": params.timestepFs, "temperature": params.temperatureK})
+
+
+def _check(params: MdParams, potential: float, kinetic: float, dof: int) -> None:
+    """Too long a time step feeds energy into the fastest vibration until the molecule flies apart. Heat alone never makes a
+    molecule this much hotter than its surroundings (once in 10¹⁹ reports)."""
+    if not (math.isfinite(potential) and kinetic < KB_KCAL * params.temperatureK * (dof + 50)):
+        raise _unstable(params)
+
+
 def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
     # The particles' masses are the atoms' (RDKit's, the labelled isotope's): one with no mass would be held still.
     isotopes.check(params.molecule)
@@ -81,8 +94,6 @@ def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
         ff = forcefield.choose_force_field(mol, "UFF")
         engine = "MoleculeForge BAOAB (RDKit UFF forces)"
         if n > 400:
-            from ..rpc import TOO_LARGE, RpcError
-
             raise RpcError(TOO_LARGE, "UFF dynamics is limited to 400 atoms; MMFF-typable systems run on OpenMM",
                            {"code": "MD_UFF_LIMIT", "atoms": n, "limit": 400})
         result = _run_uff(mol, params, ctx, masses, frame_stride, dof)
@@ -116,7 +127,8 @@ def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
 
 def _run_openmm(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.ndarray, stride: int, dof: int):  # type: ignore[no-untyped-def]
     system, _ = openmm_mmff.build_system(mol)
-    system.addForce(openmm.CMMotionRemover())
+    if mol.GetNumAtoms() > 1:
+        system.addForce(openmm.CMMotionRemover())
 
     def make_integrator() -> openmm.Integrator:
         integrator = openmm.LangevinMiddleIntegrator(params.temperatureK * unit.kelvin, params.frictionPerPs / unit.picosecond,
@@ -135,11 +147,17 @@ def _run_openmm(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.nda
     while done < params.steps:
         ctx.check()
         steps = min(params.reportEvery, params.steps - done)
-        integrator.step(steps)
+        try:
+            integrator.step(steps)
+            state = context.getState(getEnergy=True, getPositions=True)
+        except openmm.OpenMMException as exc:
+            if "NaN" in str(exc):
+                raise _unstable(params) from exc
+            raise
         done += steps
-        state = context.getState(getEnergy=True, getPositions=True)
         pe = state.getPotentialEnergy().value_in_unit(unit.kilocalorie_per_mole)
         ke = state.getKineticEnergy().value_in_unit(unit.kilocalorie_per_mole)
+        _check(params, pe, ke, dof)
         pos = np.asarray(state.getPositions(asNumpy=True).value_in_unit(unit.angstrom))
         times.append(done * params.timestepFs / 1000.0)
         epot.append(pe)
@@ -158,7 +176,9 @@ def _run_openmm(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.nda
 
 
 def _run_uff(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.ndarray, stride: int, dof: int):  # type: ignore[no-untyped-def]
-    """BAOAB Langevin integrator (Leimkuhler & Matthews 2013) on RDKit UFF forces; Å, fs, kcal/mol, amu."""
+    """BAOAB Langevin integrator (Leimkuhler & Matthews 2013) on RDKit UFF forces; Å, fs, kcal/mol, amu. The random kicks
+    move the molecule as a whole too, which ``dof`` does not count: that motion is taken out, as in OpenMM. The speeds that
+    give the temperature are those in the middle of a step, as there: at its end a C–H bond seems 8% too cool."""
     ff = forcefield.build_force_field(mol, "UFF")
     forcefield.settle(ff, 200)
     rng = np.random.default_rng(params.seed)
@@ -166,18 +186,22 @@ def _run_uff(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.ndarra
     m = masses[:, None]
     conv = 4.184e-4  # kcal/mol/Å per amu -> Å/fs²
     kt = KB_KCAL * params.temperatureK
-    v = rng.normal(0.0, 1.0, x.shape) * np.sqrt(kt * conv / m)
-    v -= (v * m).sum(axis=0) / m.sum()
     dt = params.timestepFs
     gamma = params.frictionPerPs / 1000.0  # 1/fs
     c1 = math.exp(-gamma * dt)
     c3 = np.sqrt((1 - c1**2) * kt * conv / m)
 
-    def forces(pos: np.ndarray) -> tuple[np.ndarray, float]:
-        flat = pos.ravel().tolist()
-        grad = np.asarray(ff.CalcGrad(flat), dtype=float).reshape(-1, 3)
-        return -grad, float(ff.CalcEnergy(flat))
+    def at_rest(velocities: np.ndarray) -> np.ndarray:
+        return velocities - (velocities * m).sum(axis=0) / m.sum() if len(x) > 1 else velocities
 
+    def forces(pos: np.ndarray) -> tuple[np.ndarray, float]:
+        # The energy first: RDKit makes a gradient from the distances that the last energy was made from, so the forces were
+        # one step late, and every molecule that came here flew apart within a picosecond.
+        flat = pos.ravel().tolist()
+        energy = float(ff.CalcEnergy(flat))
+        return -np.asarray(ff.CalcGrad(flat), dtype=float).reshape(-1, 3), energy
+
+    v = at_rest(rng.normal(0.0, 1.0, x.shape) * np.sqrt(kt * conv / m))
     f, pe = forces(x)
     frames: list[list[list[float]]] = []
     times, epot, ekin, temps, rgs = [], [], [], [], []
@@ -185,13 +209,14 @@ def _run_uff(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.ndarra
     for step in range(1, params.steps + 1):
         v += 0.5 * dt * conv * f / m
         x += 0.5 * dt * v
-        v = c1 * v + c3 * rng.normal(0.0, 1.0, x.shape)
+        v = middle = at_rest(c1 * v + c3 * rng.normal(0.0, 1.0, x.shape))
         x += 0.5 * dt * v
         f, pe = forces(x)
-        v += 0.5 * dt * conv * f / m
+        v = v + 0.5 * dt * conv * f / m
         if step % params.reportEvery == 0:
             ctx.check()
-            ke = 0.5 * float((m * v**2).sum()) / conv
+            ke = 0.5 * float((m * middle**2).sum()) / conv
+            _check(params, pe, ke, dof)
             times.append(step * dt / 1000.0)
             epot.append(pe)
             ekin.append(ke)

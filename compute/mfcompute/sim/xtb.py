@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from rdkit import Chem
 
 from .. import capabilities, paths
@@ -22,6 +23,16 @@ HARTREE_TO_KCAL = 627.509474
 AU_DIPOLE_TO_DEBYE = 2.541746473
 BOHR3_TO_ANG3 = 0.148184711
 MAX_Z = 86  # GFN parametrisations cover H–Rn
+#: Up to this size an optimised structure's vibrations take no longer than its optimisation.
+CHECKED_ATOMS = 60
+MAX_ROUNDS = 6
+#: Imaginary vibrations up to this (cm⁻¹) are taken for the noise of xtb's Hessian, as xtb takes them itself.
+NOISE = 20.0
+IMAGINARY = -10.0  # cm⁻¹; the search for a minimum follows weaker ones too, where the energy then tells which they are
+PUSH = 0.25  # Å, of the atom that moves most
+#: What a push past a saddle point has to gain (Eh, 0.01 kcal/mol): methyl groups that turn freely have vibrations that come
+#: out imaginary by the noise of the calculation.
+LEVEL = 1.6e-5
 
 
 @dataclass
@@ -142,6 +153,75 @@ def run(
         shutil.rmtree(work, ignore_errors=True)
 
 
+def optimize(
+    mol: Chem.Mol,
+    ctx: JobContext,
+    *,
+    gfn: str = "2",
+    checked: int = CHECKED_ATOMS,
+    percent_from: float = 0.0,
+    percent_to: float = 100.0,
+    stage: str = "xtb",
+) -> XtbResult:
+    """Optimise ``mol``, in place, until it is at a minimum. The forces vanish on a saddle point as well, where a structure
+    stays that symmetry holds there (biphenyl drawn flat, the flat NH₂ groups of urea), so one of up to ``checked`` atoms is
+    looked at by its vibrations: where one is imaginary, the next round starts a little further along it."""
+    task = "ohess" if 1 < mol.GetNumAtoms() <= checked else "opt"
+    found: list[XtbResult] = []  # where the forces vanish, each lower than the one before
+    ahead, reach = np.zeros(0), 1
+    cycles, start, width = 0, percent_from, (percent_to - percent_from) / 2
+    for left in reversed(range(MAX_ROUNDS)):
+        result = run(mol, ctx, task=task, gfn=gfn, opt_level="tight", percent_from=start, percent_to=start + width, stage=stage)
+        cycles, start, width = cycles + result.cycles, start + width, width / 2
+        place(mol, result.coordinates)
+        if not result.converged:
+            continue
+        gain = (found[-1].energy_hartree or 0.0) - (result.energy_hartree or 0.0) if found else np.inf
+        step = _downhill(result)
+        if gain > LEVEL or (step is None and gain > -LEVEL):
+            if step is None:
+                found.append(result)
+                break
+            if found and np.vdot(step, _displacement(found[-1], result)) < 0:
+                step = -step  # on along the way it came, not back over the top
+            found.append(result)
+            ahead, reach = step, 1
+        elif reach == 1:
+            reach = 2
+        else:
+            break  # nothing to gain: a methyl group that turns freely
+        if left:
+            place(mol, (np.array(found[-1].coordinates) + reach * ahead).tolist())
+    if found:
+        result = found[-1]
+        place(mol, result.coordinates)
+    result.cycles = cycles
+    return result
+
+
+def _downhill(result: XtbResult) -> np.ndarray | None:
+    """A step along the lowest vibration if that is imaginary, the same way on every computer."""
+    if not result.frequencies or min(result.frequencies) > IMAGINARY:
+        return None
+    mode = np.array(result.normal_modes[int(np.argmin(result.frequencies))])
+    mode *= PUSH / np.linalg.norm(mode, axis=1).max()
+    return mode if mode.flat[int(np.argmax(np.abs(mode)))] > 0 else -mode
+
+
+def _displacement(before: XtbResult, after: XtbResult) -> np.ndarray:
+    """How each atom has moved, but for a move of the whole molecule."""
+    a, b = (p - p.mean(axis=0) for p in (np.array(before.coordinates), np.array(after.coordinates)))
+    u, _, vt = np.linalg.svd(a.T @ b)
+    turn = u @ np.diag([1.0, 1.0, np.sign(np.linalg.det(u @ vt))]) @ vt
+    return np.asarray(b - a @ turn)
+
+
+def place(mol: Chem.Mol, coordinates: list[list[float]] | None) -> None:
+    conf = mol.GetConformer()
+    for idx, xyz in enumerate(coordinates or []):
+        conf.SetAtomPosition(idx, xyz)
+
+
 def load_xtb_json(path: Path) -> dict[str, Any]:
     """xtbout.json, which is not always valid JSON.
 
@@ -188,16 +268,19 @@ def _parse(work: Path, output: str, gfn: str, unpaired: int = 0) -> XtbResult:
     match = re.search(r"Mol\.\s+α\(0\)\s+/au\s+:\s+([-\d.Ee+]+)", output)
     if match:
         result.polarizability_au = float(match.group(1))
-    opt = work / "xtbopt.xyz"
-    if opt.exists():
-        rows = opt.read_text(encoding="utf-8").splitlines()[2:]
-        result.coordinates = [[float(v) for v in row.split()[1:4]] for row in rows if row.strip()]
+    result.coordinates = _read_xyz(work / "xtbopt.xyz")
     if (work / "g98.out").exists():
         _parse_g98(work / "g98.out", result)
     if (work / "hessian").exists():
         result.hessian = _parse_hessian(work / "hessian")
     result.raw_tail = "".join(output.splitlines(True)[-12:])
     return result
+
+
+def _read_xyz(path: Path) -> list[list[float]] | None:
+    if not path.exists():
+        return None
+    return [[float(v) for v in row.split()[1:4]] for row in path.read_text(encoding="utf-8").splitlines()[2:] if row.strip()]
 
 
 def _parse_hessian(path: Path) -> list[float] | None:
@@ -232,8 +315,10 @@ def _parse_g98(path: Path, result: XtbResult) -> None:
             # lines[j] is the "Atom AN X Y Z" header
             j += 1
             displacements: list[list[list[float]]] = [[] for _ in freqs]
-            while j < len(lines) and lines[j].strip() and lines[j].split()[0].isdigit():
+            while j < len(lines):
                 parts = lines[j].split()
+                if len(parts) != 2 + 3 * len(freqs) or not parts[0].isdigit():
+                    break  # the next block's mode numbers
                 vals = [float(x) for x in parts[2:]]
                 for k in range(len(freqs)):
                     displacements[k].append(vals[3 * k: 3 * k + 3])

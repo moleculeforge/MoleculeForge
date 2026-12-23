@@ -1,10 +1,13 @@
 """Kohn–Sham DFT with PySCF in an isolated worker process.
 
 * Single points (B3LYP/def2-SVPD): dipole, orbitals, Mulliken charges, finite-field polarisability.
-* Geometry optimisation (B3LYP/def2-SVP with density fitting, PyBerny optimiser) for hydrides
-  of a single heavy atom (H2O, NH3, CH4, H2S, HF, ...), where GFN2-xTB angles are not accurate
-  enough (it opens water to 107.2° and ammonia to 107.7°; B3LYP gives 103.1° and 105.1°, the
-  experimental values being 104.5° and 106.7°) and B3LYP is affordable (about 5–7 s). Larger
+* Geometry optimisation (the same level with density fitting, PyBerny optimiser) for hydrides of a
+  single heavy atom (H2O, NH3, CH4, H2S, HF, ...), where GFN2-xTB angles are not accurate enough
+  (it opens water to 107.2° and ammonia to 107.7°; B3LYP gives 105.4° and 107.4°, the experimental
+  values being 104.5° and 106.7°) and B3LYP is affordable (about 2–10 s), and for H2O2, which
+  GFN2-xTB makes flat (as it does CH3OOH, where B3LYP takes 40 s; B3LYP turns the two O–H of H2O2
+  by 113.5° about the O–O bond, experiment says 111.5 to 113°). The basis set's diffuse functions
+  matter most for anions: NH2- is 101.6° with them and 95.9° without (experiment 102°). Larger
   molecules keep GFN2-xTB, which meets the reference tolerances there at a fraction of the cost.
 
 Running PySCF in a spawned process gives hard cancellation (the process is terminated) and
@@ -30,13 +33,12 @@ from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 FUNCTIONAL = "b3lyp"
 BASIS = "def2-svpd"
-METHOD = "B3LYP/def2-SVPD (PySCF)"
+LEVEL = "B3LYP/def2-SVPD"
+METHOD = f"{LEVEL} (PySCF)"
 HARTREE_TO_EV = 27.211386245988
 AU_POL_TO_A3 = 0.148184711
 FIELD = 0.002  # au, finite-field step
-OPT_BASIS = "def2-svp"
-OPT_METHOD = "B3LYP/def2-SVP (PySCF, density fitting; PyBerny optimiser)"
-MAX_OPT_HEAVY_ATOMS = 1
+OPT_METHOD = f"{LEVEL} (PySCF, density fitting; PyBerny optimiser)"
 MAX_OPT_ATOMS = 8
 HARTREE_TO_KCAL = 627.509474
 
@@ -58,11 +60,11 @@ def supported(mol: Chem.Mol) -> bool:
 
 
 def tiny_hydride(mol: Chem.Mol) -> bool:
-    """One heavy atom, at most eight atoms, closed shell, H–Kr: where a B3LYP geometry is wanted."""
-    heavy = sum(1 for a in mol.GetAtoms() if a.GetAtomicNum() > 1)
-    return (1 < mol.GetNumAtoms() <= MAX_OPT_ATOMS and heavy <= MAX_OPT_HEAVY_ATOMS
-            and all(a.GetAtomicNum() <= 36 for a in mol.GetAtoms())
-            and sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms()) == 0)
+    """One heavy atom with its hydrogens, or hydrogen peroxide: at most eight atoms, closed shell, H–Kr, where a B3LYP
+    geometry is wanted."""
+    heavy = sorted(a.GetAtomicNum() for a in mol.GetAtoms() if a.GetAtomicNum() > 1)
+    return (1 < mol.GetNumAtoms() <= MAX_OPT_ATOMS and (len(heavy) <= 1 or (heavy == [8, 8] and mol.GetNumAtoms() == 4))
+            and all(z <= 36 for z in heavy) and sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms()) == 0)
 
 
 def can_optimize(mol: Chem.Mol) -> bool:
@@ -158,7 +160,7 @@ def _opt_worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover 
 
         lib.num_threads(payload["threads"])
         mol = gto.M(atom=[(el, (x, y, z)) for el, x, y, z in payload["atoms"]], unit="Angstrom",
-                    charge=payload["charge"], spin=0, basis=OPT_BASIS, verbose=0)
+                    charge=payload["charge"], spin=0, basis=BASIS, verbose=0)
 
         def method(m: Any) -> Any:
             mf = dft.RKS(m).density_fit()
@@ -227,13 +229,13 @@ def _run(target: Any, payload: dict[str, Any], ctx: JobContext, percent_from: fl
 
 def optimize(mol: Chem.Mol, ctx: JobContext, *, threads: int, percent_from: float, percent_to: float,
              stage: str = "refine", max_steps: int = 60, timeout: float = 1800.0) -> dict[str, Any]:
-    """B3LYP/def2-SVP geometry optimisation from the current conformer; coordinates in Å."""
+    """Geometry optimisation from the current conformer; coordinates in Å."""
     if not can_optimize(mol):
         raise RpcError(ENGINE_UNAVAILABLE, "DFT optimisation is limited to small closed-shell H–Kr molecules", {"engine": "pyscf"})
     conf = mol.GetConformer()
     payload = {"atoms": [(a.GetSymbol(), *map(float, conf.GetAtomPosition(a.GetIdx()))) for a in mol.GetAtoms()],
                "charge": Chem.GetFormalCharge(mol), "threads": threads, "maxSteps": max_steps}
-    return _run(_opt_worker, payload, ctx, percent_from, percent_to, stage, timeout, "B3LYP/def2-SVP")
+    return _run(_opt_worker, payload, ctx, percent_from, percent_to, stage, timeout, LEVEL)
 
 
 def single_point(mol: Chem.Mol, ctx: JobContext, *, polarizability: bool, threads: int,

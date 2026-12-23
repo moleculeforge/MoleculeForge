@@ -30,14 +30,14 @@ from ..models import Molecule
 from ..progress import say
 from ..rpc import RpcError
 from ..sim import dft, forcefield, xtb
-from . import convert, reference, shapes, validate
+from . import conformers, convert, reference, shapes, validate
 
 OPTIMAL_RMSD = 0.005  # Å: a fresh optimisation moves further; a re-run of a converged one does not
 # A force field knows only the structures it was fitted to, so "auto" refinement finishes small and medium systems with
 # GFN2-xTB.
 AUTO_XTB_MAX_ATOMS = 300
 OPTIMAL_DE = 0.05  # kcal/mol
-DFT_FINAL = "B3LYP/def2-SVP"
+DFT_FINAL = dft.LEVEL
 MAX_LISTED_CHANGES = 2000
 OVERLAPS = ("ATOMS_OVERLAP", "CLASH")
 HYBRID_STERIC = {
@@ -74,6 +74,8 @@ DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {
     # Steps are counted in whole chunks (forcefield.minimize), so a converged count is an upper bound.
     "steps": lambda p: f"converged within {_count(p['count'], 'step')}" if p["converged"] else f"not converged after {_count(p['count'], 'step')}",
     "cycles": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}",
+    "otherShape": lambda p: f"not used: it gives {p['atom']} a shape other than the one VSEPR predicts; the geometry from before it was kept",
+    "failed": lambda p: "not used: the calculation failed; the geometry from before it was kept",
     "skippedXtb": lambda p: "skipped: GFN2-xTB is unavailable or an element lies outside H–Rn",
     "skippedForceField": lambda p: "skipped: no MMFF94 or UFF atom types; GFN2-xTB used directly",
     "skippedDft": lambda p: f"skipped: PySCF is not available on this platform; the {p['forceField']} geometry was kept",
@@ -403,6 +405,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     if refine == "auto" and dft.tiny_hydride(rd_h):
         if dft.can_optimize_here():
             final_method = DFT_FINAL
+            usable = usable and not shapes.flat_peroxide(rd_h)
         elif ff_name is not None:
             final_method = str(ff_name)
             dft_unavailable = True
@@ -413,38 +416,63 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
 
     start_coords = rd_h.GetConformer().GetPositions().copy()
     embedded = False
-    if not (usable and not added) and (not usable or not rd_h.GetConformer().Is3D()):
+    ff_result = None
+
+    def rebuild() -> None:
+        """New coordinates, whatever the present ones are."""
+        nonlocal rd_h, embedded, added
         ctx.progress(15, "embed", say("embed", method="ETKDGv3"), force=True)
         rd_h = convert.embed_3d(rd_h, keep_existing=False)
         embedded = True
         added = list(range(n_before, rd_h.GetNumAtoms()))
         methods.append(_method("embed", name="etkdg", details=("seed", {"seed": convert.EMBED_SEED})))
-    candidate_optimal = chemically_clean and usable and not added and not embedded
-    total_cycles = 0
-    ff_result = None
-    if ff_name is not None and (final_method not in ("GFN2-xTB", DFT_FINAL) or embedded or added or not usable):
+
+    def by_force_field() -> None:
+        nonlocal ff_result
+        if ff_name is None:
+            return
         ff_result = forcefield.minimize(rd_h, ff_name, ctx, max_steps=5000, stage="minimize", percent_from=25, percent_to=70)
         methods.append(_method("minimize", method=ff_name, details=(
             "steps", {"count": int(ff_result.iterations), "converged": bool(ff_result.converged)})))
+
+    if not (usable and not added) and (not usable or not rd_h.GetConformer().Is3D()):
+        rebuild()
+    candidate_optimal = chemically_clean and usable and not added and not embedded
+    if final_method not in ("GFN2-xTB", DFT_FINAL) or embedded or added or not usable:
+        by_force_field()
     xtb_result = None
     xtb_start_energy: float | None = None
     if final_method == "GFN2-xTB" and rd_h.GetNumAtoms() > 1:
-        if candidate_optimal:
-            xtb_start_energy = xtb.run(rd_h, ctx, task="sp", gfn="2", percent_from=60, percent_to=70, stage="refine").energy_hartree
-        total_cycles = 0
-        for attempt in range(3):  # restart from the last geometry until the optimiser reports convergence
-            xtb_result = xtb.run(rd_h, ctx, task="opt", gfn="2", opt_level="tight", percent_from=70 + 8 * attempt,
-                                 percent_to=78 + 8 * attempt, stage="refine")
-            total_cycles += xtb_result.cycles
-            if xtb_result.coordinates:
-                conf = rd_h.GetConformer()
-                for idx, (x, y, z) in enumerate(xtb_result.coordinates):
-                    conf.SetAtomPosition(idx, (x, y, z))
-            if xtb_result.converged:
+        without_xtb = METHOD_NAMES["etkdg"] if ff_name is None else ff_name
+        start = Chem.Mol(rd_h), embedded, added, ff_result, candidate_optimal
+        steps_before = len(methods)
+        for last in (embedded, True):
+            before = Chem.Mol(rd_h)
+            try:
+                if candidate_optimal:
+                    xtb_start_energy = xtb.run(rd_h, ctx, task="sp", gfn="2", percent_from=60, percent_to=70, stage="refine").energy_hartree
+                xtb_result = xtb.optimize(rd_h, ctx, percent_from=70, percent_to=95, stage="refine")
                 break
-        assert xtb_result is not None  # the loop above runs at least once
-        methods.append(_method("refine", name="xtbOpt", details=(
-            "cycles", {"count": int(total_cycles), "converged": bool(xtb_result.converged)})))
+            except RpcError as exc:  # no solution for the electrons at these coordinates (XeF₂ bent to 100°)
+                nothing_else = ff_name is None and not start[1]
+                if (exc.data or {}).get("code") != "ENGINE_FAILED" or (last and nothing_else):
+                    raise
+                if not last:
+                    candidate_optimal, xtb_start_energy = False, None
+                    rebuild()
+                    by_force_field()
+        if xtb_result is None:
+            (rd_h, embedded, added, ff_result, candidate_optimal), final_method = start, without_xtb
+            del methods[steps_before:]
+            if ff_result is None:
+                by_force_field()
+            methods.append(_method("refine", name="xtbOpt", details=("failed", {})))
+        elif (strayed := shapes.strayed(rd_h)) and not shapes.strayed(before):
+            rd_h, xtb_result, final_method = before, None, without_xtb
+            methods.append(_method("refine", name="xtbOpt", details=("otherShape", {"atom": strayed[0]})))
+        else:
+            methods.append(_method("refine", name="xtbOpt", details=(
+                "cycles", {"count": int(xtb_result.cycles), "converged": bool(xtb_result.converged)})))
 
     if dft_unavailable:
         methods.append(_method("refine", name="dftOpt", details=("skippedDft", {"forceField": str(ff_name)})))
@@ -514,7 +542,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         "methods": methods,
         "convergence": {
             "forceField": ff_result.as_dict() if ff_result else None,
-            "xtb": {"method": "GFN2-xTB", "converged": xtb_result.converged, "cycles": total_cycles,
+            "xtb": {"method": "GFN2-xTB", "converged": xtb_result.converged, "cycles": xtb_result.cycles,
                     "energy": xtb_result.energy_hartree, "unit": "Eh"} if xtb_result else None,
             "dft": {"method": dft.OPT_METHOD, "converged": dft_result["converged"], "steps": dft_result["steps"],
                     "energy": dft_result["energy"], "unit": "Eh"} if dft_result else None,
@@ -529,20 +557,6 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     }
     ctx.progress(100, "done", say("repairDone"), force=True)
     return report
-
-
-def _break_symmetry(mol: Chem.Mol, amplitude: float = 0.02) -> None:
-    """Nudge every atom by a tiny, reproducible amount (seeded).
-
-    Sketched input is often exactly planar or linear (H-O-H drawn at 180 degrees); there the
-    bending gradient vanishes by symmetry and a minimiser would stay on the saddle point.
-    """
-    if mol.GetNumConformers() == 0:
-        return
-    conf = mol.GetConformer()
-    pos = conf.GetPositions() + np.random.default_rng(convert.EMBED_SEED).normal(scale=amplitude, size=(mol.GetNumAtoms(), 3))
-    for i, p in enumerate(pos):
-        conf.SetAtomPosition(i, p.tolist())
 
 
 def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_hydrogens: bool = False) -> Molecule:
@@ -561,7 +575,8 @@ def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_h
         ff: str | None = forcefield.choose_force_field(rd_h)
     except RpcError:
         ff = None
-    unshaped = ff != "MMFF94" and (shapes.is_drawing(rd) or shapes.misshapen(rd))  # UFF leaves a flat PF₅ in a tangle
+    # UFF leaves a flat PF₅ in a tangle, and MMFF94 a flat cubane
+    unshaped = (shapes.is_drawing(rd) and (ff != "MMFF94" or conformers.fused(rd))) or (ff != "MMFF94" and shapes.misshapen(rd))
     if has_coords and (unshaped or (ff is None and not _usable_geometry(molecule))):
         rd_h = convert.embed_3d(rd_h)
         rdMolAlign.AlignMol(rd_h, rd, atomMap=[(i, i) for i in range(n_original)])  # as near what is on screen as it can be
@@ -577,8 +592,9 @@ def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_h
         ctx_emit = ctx._emit
         stream_ctx = ctx.derive(forward)
     if ff is not None:
-        _break_symmetry(rd_h)
-        forcefield.minimize(rd_h, ff, stream_ctx, max_steps=max_steps, stream=True, stage="relax")
+        start = Chem.Mol(rd_h)
+        forcefield.nudge(rd_h)
+        forcefield.minimize(rd_h, ff, stream_ctx, max_steps=max_steps, stream=True, stage="relax", start=start)
     if not add_hydrogens:
         rw = Chem.RWMol(rd_h)
         for idx in sorted(range(n_original, rd_h.GetNumAtoms()), reverse=True):

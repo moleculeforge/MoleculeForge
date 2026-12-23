@@ -29,7 +29,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdFreeSASA, rdMolDescriptors
 
 from .. import __version__, capabilities, paths
-from ..chem import convert, descriptors, isotopes
+from ..chem import convert, descriptors, isotopes, shapes
 from ..data import elements
 from ..jobs import JobContext
 from ..models import MdParams, PropertiesParams
@@ -214,14 +214,11 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     xtb_res = None
     if use_xtb:
         try:
-            task = "ohess" if n_atoms <= limits["hess"] else "opt"
-            xtb_res = xtb.run(mol, ctx, task=task, gfn="2", opt_level="normal", percent_from=20, percent_to=60, stage="gfn2-xtb")
-            if xtb_res.coordinates:
-                conf = mol.GetConformer()
-                for idx, (x, y, z) in enumerate(xtb_res.coordinates):
-                    conf.SetAtomPosition(idx, (x, y, z))
-                geometry_method = "GFN2-xTB"
+            xtb_res = xtb.optimize(mol, ctx, checked=limits["hess"], percent_from=20, percent_to=60, stage="gfn2-xtb")
+            geometry_method = "GFN2-xTB"
             props.update(xtb.as_properties(xtb_res))
+            for atom in shapes.strayed(mol)[:1]:
+                notes.add("otherShape", method=geometry_method, atom=atom)
             methods_used.append("GFN2-xTB")
             data["orbitals"] = {"energiesEv": xtb_res.orbital_energies_ev, "occupations": xtb_res.occupations, "homo": xtb_res.homo,
                                 "method": "GFN2-xTB"}
@@ -239,9 +236,10 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
                 if intensities:
                     props["irIntensities"] = _pv([round(i, 3) for i in intensities], "km/mol", "GFN2-xTB dipole derivatives")
                 props["reducedMasses"] = _pv([round(m, 4) for m in reduced], "amu", harmonic_method)
-                props["imaginaryFrequencyCount"] = _pv(sum(1 for f in real if f < -10), "", "GFN2-xTB Hessian")
+                props["imaginaryFrequencyCount"] = _pv(sum(1 for f in real if f < -xtb.NOISE), "", "GFN2-xTB Hessian")
                 data["normalModes"] = {"frequencies": real, "intensities": intensities, "displacements": displacements}
-                thermochem = thermo.thermochemistry(mol, real, xtb_res.energy_hartree, multiplicity=multiplicity)
+                soft = [f if f < -xtb.NOISE else abs(f) for f in real]  # a methyl group that turns freely counts either way
+                thermochem = thermo.thermochemistry(mol, soft, xtb_res.energy_hartree, multiplicity=multiplicity)
                 data["thermochemistry"] = thermochem
                 method = "RRHO on GFN2-xTB frequencies, 298.15 K, 1 atm"
                 props["zeroPointEnergy"] = _pv(thermochem["zeroPointEnergy"]["value"], "kJ/mol", method)

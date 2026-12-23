@@ -9,7 +9,7 @@ import openmm
 from openmm import unit
 from rdkit import Chem
 
-from ..chem import convert
+from ..chem import convert, shapes
 from ..jobs import JobContext
 from ..models import MinimizeParams
 from ..progress import say
@@ -39,11 +39,7 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
         if not xtb.available():
             raise RpcError(ENGINE_UNAVAILABLE, "xtb is not available on this platform",
                            {"code": "ENGINE_NOT_BUNDLED", "engine": "xtb", "program": "GFN2-xTB"})
-        res = xtb.run(mol, ctx, task="opt", gfn="ff" if method == "GFN-FF" else "2", opt_level="normal", stage="minimize")
-        if res.coordinates:
-            conf = mol.GetConformer()
-            for idx, (x, y, z) in enumerate(res.coordinates):
-                conf.SetAtomPosition(idx, (x, y, z))
+        res = xtb.optimize(mol, ctx, gfn="ff" if method == "GFN-FF" else "2", stage="minimize")
         engine, converged = f"xtb {res.version}", res.converged
         if res.energy_hartree is not None:
             properties["potentialEnergy"] = {"value": round(res.energy_hartree, 8), "unit": "Eh", "method": method}
@@ -58,8 +54,12 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
         properties["initialEnergy"] = {"value": round(result.energy_initial, 5), "unit": "kcal/mol", "method": method}
         properties["gradientRms"] = {"value": round(result.gradient_rms, 6), "unit": "kcal/(mol·Å)", "method": method}
         properties["iterations"] = {"value": result.iterations, "unit": "", "method": "RDKit BFGS"}
-        if not converged:
+        if result.isomer_lost:
+            notes.add("isomerLost", method=method)
+        elif not converged:
             notes.add("minimizeStepLimit", steps=params.maxSteps)
+    for atom in shapes.strayed(mol)[:1]:
+        notes.add("otherShape", method=method, atom=atom)
     geometry = convert.from_rdkit(mol, mol_id=params.molecule.id, name=params.molecule.name,
                                   source=params.molecule.meta.source, props=params.molecule.props,
                                   category=params.molecule.meta.category)

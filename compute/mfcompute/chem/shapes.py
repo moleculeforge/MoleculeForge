@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -30,7 +31,7 @@ from rdkit import Chem, DistanceGeometry
 from rdkit.Chem import rdDistGeom, rdForceFieldHelpers
 
 from ..data import elements
-from . import reference
+from . import conformers, reference
 from .xyz import HALOGENS, METALS
 
 #: Electrons a main-group atom brings to its bonds and lone pairs (the zinc group's d electrons count for neither).
@@ -552,11 +553,102 @@ def _bounds(mol: Chem.Mol) -> np.ndarray:
     return np.array(rdDistGeom.GetMoleculeBoundsMatrix(mol, set15bounds=False, doTriangleSmoothing=False))
 
 
+def _labelled(atom: Chem.Atom) -> tuple[list[int], int]:
+    """An atom's neighbours in the order its label goes by, and 1 if the first three span a positive volume with the last,
+    -1 for the mirror image, 0 without a label."""
+    signs = {Chem.ChiralType.CHI_TETRAHEDRAL_CCW: 1, Chem.ChiralType.CHI_TETRAHEDRAL_CW: -1}
+    near = [int(b.GetOtherAtomIdx(atom.GetIdx())) for b in atom.GetBonds()]
+    return near, signs.get(atom.GetChiralTag(), 0) if len(near) == 4 else 0
+
+
+def _volume_of_four(points: np.ndarray) -> float:
+    return float(np.linalg.det(points[:3] - points[3]))
+
+
+def _across(mol: Chem.Mol, metal: int, a: int, b: int) -> tuple[int, int, bool] | None:
+    """A substituent of each end of a double bond held side on, and whether both are on one side of it, by the ends' labels:
+    2-butene is still cis or trans when a metal holds it."""
+    ends = []
+    for here, other, x in ((a, b, -1.0), (b, a, 1.0)):
+        near, sign = _labelled(mol.GetAtomWithIdx(here))
+        own = [n for n in near if n not in (metal, other)]
+        if not sign or len(own) != 2:
+            return None
+        place = {metal: (0.0, 0.0, -3.0), other: (-x, 0.0, 0.0), own[0]: (2 * x, 1.0, 0.3), own[1]: (2 * x, -1.0, 0.3)}
+        ends.append((own[0], _volume_of_four(np.array([place[n] for n in near])) * sign > 0))
+    return ends[0][0], ends[1][0], ends[0][1] == ends[1][1]
+
+
+def turned_over(mol: Chem.Mol, placed: Chem.Mol, found: list[Shape]) -> bool:
+    """Whether a ligand held side on is not what the labels of its atoms say in the coordinates of ``placed``: the metal on a
+    ring's other face, or a substituent on the other side of a double bond."""
+    position = placed.GetConformer().GetPositions()
+    labelled = [_labelled(mol.GetAtomWithIdx(a)) for shape in found for site in shape.side_on for a in site]
+    return any(sign and _volume_of_four(position[near]) * sign < 0 for near, sign in labelled)
+
+
+def holds_side_on(atom: Chem.Atom) -> bool:
+    """Whether an atom is a metal with a ligand side on."""
+    return atom.GetAtomicNum() in METALS and any(len(site) > 1 for site in _sites(atom) or [])
+
+
+def _tied_twice(mol: Chem.Mol, site: tuple[int, ...]) -> bool:
+    """Whether a substituent with a labelled atom is joined to a ring or chain in two places, as the CH(CH₃)–CH₂–CH(CH₃) of an
+    indane is: its groups then point to the metal or away from it."""
+    left = {n.GetIdx() for a in site for n in mol.GetAtomWithIdx(a).GetNeighbors()} - set(site)
+    while left:
+        part, joined, labelled = [left.pop()], 0, False
+        for i in part:
+            atom = mol.GetAtomWithIdx(i)
+            if atom.GetAtomicNum() in METALS:
+                continue
+            labelled |= atom.GetChiralTag() != Chem.ChiralType.CHI_UNSPECIFIED
+            for near in (n.GetIdx() for n in atom.GetNeighbors()):
+                joined += near in site
+                if near not in site and near not in part:
+                    part.append(near)
+        left -= set(part)
+        if joined > 1 and labelled:
+            return True
+    return False
+
+
+def alike_from_both_sides(mol: Chem.Mol) -> list[int]:
+    """The atoms of rings and chains held side on whose labels say nothing. A ring is the same seen from either face unless
+    its substituents tell the ways round it apart (1-ethyl-2-methylferrocene is chiral, ferrocene is not), and so is an
+    allyl or a diene whose ends carry two groups of one kind."""
+    chains = [site for atom in mol.GetAtoms() if atom.GetAtomicNum() in METALS for site in _sites(atom) or [] if len(site) > 2]
+    if not any(_labelled(mol.GetAtomWithIdx(a))[1] for site in chains for a in site):
+        return []
+    bare = Chem.Mol(mol)
+    for a in itertools.chain(*chains):
+        bare.GetAtomWithIdx(a).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+    kind = list(Chem.CanonicalRankAtoms(bare, breakTies=False))
+
+    def ends_in_two_of_a_kind(site: tuple[int, ...], end: int) -> bool:
+        atom = mol.GetAtomWithIdx(end)
+        groups = {kind[n.GetIdx()] for n in atom.GetNeighbors() if n.GetIdx() not in site and n.GetAtomicNum() not in METALS}
+        return len(groups | ({-1} if atom.GetTotalNumHs() else set())) <= 1
+
+    out: list[int] = []
+    for site in chains:
+        way = [kind[a] for a in site]
+        back = way[::-1]
+        if mol.GetBondBetweenAtoms(site[0], site[-1]) is not None:
+            alike = any(way == back[k:] + back[:k] for k in range(len(way)))
+        else:
+            alike = way == back and all(ends_in_two_of_a_kind(site, end) for end in (site[0], site[-1]))
+        if alike and not _tied_twice(bare, site):
+            out += site
+    return out
+
+
 def loosened(mol: Chem.Mol, found: list[Shape]) -> Chem.RWMol:
     """A copy in which the ligands held side on are flat molecules again, their bonds to the metal gone: with those RDKit
     takes each of their atoms for a corner of a small ring."""
     work = Chem.RWMol(mol)
     sites = [(shape.atom, site) for shape in found for site in shape.side_on]
+    sides: dict[tuple[int, ...], tuple[int, int, bool] | None] = {site: _across(mol, metal, *site) for metal, site in sites if len(site) == 2}
     for metal, site in sites:
         for a in site:
             work.RemoveBond(metal, a)
@@ -577,7 +669,11 @@ def loosened(mol: Chem.Mol, found: list[Shape]) -> Chem.RWMol:
             bond.SetIsAromatic(len(site) > 2)
             bond.SetIsConjugated(True)
             rings = [r for r in work.GetRingInfo().AtomRings() if a in r and b in r]
-            if len(site) == 2 and rings:  # 1,5-cyclooctadiene's double bonds are cis
+            side = sides.get(site)
+            if side is not None:
+                bond.SetStereoAtoms(*(side[:2] if bond.GetBeginAtomIdx() == site[0] else side[1::-1]))
+                bond.SetStereo(Chem.BondStereo.STEREOCIS if side[2] else Chem.BondStereo.STEREOTRANS)
+            elif len(site) == 2 and rings:  # 1,5-cyclooctadiene's double bonds are cis
                 ring = min(rings, key=len)
                 ends = [next(x for x in (ring[ring.index(i) - 1], ring[(ring.index(i) + 1) % len(ring)]) if x not in site)
                         for i in (bond.GetBeginAtomIdx(), bond.GetEndAtomIdx())]
@@ -679,6 +775,10 @@ def _in_plane(points: np.ndarray) -> bool:
     return len(points) > 3 and bool(np.linalg.svd(points - points.mean(axis=0), compute_uv=False)[2] < 0.01)
 
 
+def _in_line(points: np.ndarray) -> bool:
+    return len(points) > 2 and bool(np.linalg.svd(points - points.mean(axis=0), compute_uv=False)[1] < 0.01)
+
+
 def _has_depth(atom: Chem.Atom) -> bool:
     """Whether an atom's neighbours cannot all lie in one plane with it."""
     z, n = atom.GetAtomicNum(), atom.GetDegree()
@@ -691,36 +791,120 @@ def _has_depth(atom: Chem.Atom) -> bool:
     return z not in METALS and (n + atom.GetTotalNumHs() > 3 or pyramid(atom))
 
 
+#: What RDKit calls an atom whose two bonds are at an angle.
+BENT = {Chem.HybridizationType.SP2, Chem.HybridizationType.SP3}
+#: How far off its length some bond of a drawing is, as a share of it: a drawing's bonds are all alike, 1 or 1.5 Å. In real
+#: flat molecules a bond drawn single can be 14% short (the C–O of a phenoxyl radical or a cyanate, the N–O of a furoxan).
+DRAWN = 0.18
+
+
 def is_drawing(mol: Chem.Mol) -> bool:
-    """Whether the coordinates are a drawing's: every atom in one plane, though those around some atom (CF₄, SF₆) or in some
-    ring (cyclohexane) cannot be. No force leads out of a plane, so a minimiser would leave them in it."""
-    if not mol.GetNumConformers() or not _in_plane(mol.GetConformer().GetPositions()):
+    """Whether the coordinates are a drawing's: every atom in one plane, with bonds far from their lengths, or though those
+    around some atom (CF₄, SF₆) or in some ring (cyclohexane) cannot be in one. No force leads out of a plane, so a minimiser
+    would leave them in it."""
+    if not mol.GetNumConformers():
         return False
+    conf = mol.GetConformer()
+    position = conf.GetPositions()
+    if _in_line(position):  # water drawn straight
+        return any(a.GetDegree() == 2 and a.GetHybridization() in BENT and a.GetAtomicNum() not in METALS for a in mol.GetAtoms())
+    if not _in_plane(position):
+        return False
+    for bond in mol.GetBonds():
+        a, b = bond.GetBeginAtom(), bond.GetEndAtom()
+        length = (conf.GetAtomPosition(a.GetIdx()) - conf.GetAtomPosition(b.GetIdx())).Length()
+        if abs(length / bond_length(a, b.GetIdx()) - 1) > DRAWN:
+            return True
     sp3 = [a.GetHybridization() == Chem.HybridizationType.SP3 and a.GetAtomicNum() not in METALS for a in mol.GetAtoms()]
     folded = any(len(ring) > 3 and any(sp3[a] and sp3[b] for a, b in zip(ring, ring[1:] + ring[:1], strict=True)) for ring in mol.GetRingInfo().AtomRings())
     return folded or any(map(_has_depth, mol.GetAtoms()))
 
 
 def misshapen(mol: Chem.Mol) -> bool:
-    """Whether the neighbours of some atom are nowhere near its shape: a non-metal's four or more in one plane, or two at
-    less than half the angle they should have."""
+    """Whether the neighbours of some atom are nowhere near its shape: a non-metal's four or more in one plane, two at less
+    than half the angle they should have, or all of them far from every place it has for them (``_out_of_shape``)."""
     position = mol.GetConformer().GetPositions()
     many = [a for a in mol.GetAtoms() if a.GetDegree() > 3 and a.GetAtomicNum() not in METALS and _has_depth(a)]
     if any(_in_plane(position[[a.GetIdx(), *(b.GetIdx() for b in a.GetNeighbors())]]) for a in many):
         return True
     for shape in shapes(mol):
-        arms = position[list(shape.neighbours)] - position[shape.atom]
-        angle = _angles(arms / np.maximum(np.linalg.norm(arms, axis=1, keepdims=True), 1e-6))
+        angle, lengths = _seen(mol, shape)
         apart = [p for p in shape.held if mol.GetBondBetweenAtoms(shape.neighbours[p[0]], shape.neighbours[p[1]]) is None]
         if apart and min(angle[p] for p in apart) < min(shape.held[p] for p in apart) / 2:
             return True
+        if apart and not shape.side_on and _out_of_shape(mol, shape, angle, apart, lengths):
+            return True
     return False
+
+
+def _seen(mol: Chem.Mol, shape: Shape) -> tuple[np.ndarray, np.ndarray]:
+    """The angles between an atom's bonds, as the coordinates have them, and the bonds' lengths."""
+    position = mol.GetConformer().GetPositions()
+    arms = position[list(shape.neighbours)] - position[shape.atom]
+    lengths = np.linalg.norm(arms, axis=1)
+    return _angles(arms / np.maximum(lengths, 1e-6)[:, None]), lengths
+
+
+def _off(angle: np.ndarray, ideal: Shape, apart: list[tuple[int, int]]) -> float:
+    """How far an atom's angles are from its shape's, as their root mean square."""
+    return math.sqrt(sum((angle[p] - ideal.held[p]) ** 2 for p in apart) / len(apart))
+
+
+def _out_of_shape(mol: Chem.Mol, shape: Shape, angle: np.ndarray, apart: list[tuple[int, int]], lengths: np.ndarray) -> bool:
+    """Whether an atom's angles are, on average, further from its shape's than those of any known compound. Among non-metals a
+    phosphorane's square pyramid is 17° from the bipyramid, while the tetrahedral SF₄ and the prismatic SiF₆²⁻ that some
+    generators make are 33° and 29° away. Metals differ more (NiCl₂(PPh₃)₂ is a tetrahedron, W(CH₃)₆ a prism): except for the
+    square of palladium and platinum, only one whose bonds have wrong lengths as well is taken for a mistake."""
+    off = _off(angle, as_embedded(mol, shape), apart)
+    atom = mol.GetAtomWithIdx(shape.atom)
+    if atom.GetAtomicNum() not in METALS:
+        return off > (STRAYED if _hypervalent(atom) else 20.0) and not any(n.GetAtomicNum() in METALS for n in atom.GetNeighbors())
+    square = atom.GetAtomicNum() in PLATINUM_GROUP and len(shape.neighbours) == 4 and _in_plane(shape.directions)
+    return off > 30.0 and (square or float(np.mean(np.abs(lengths / np.array(shape.lengths) - 1))) > 0.1)
+
+
+#: GFN2-xTB's angles about an atom with more than four electron pairs are within 12° of VSEPR's (IF₅ 12.0, SF₄ 8.3), but for
+#: three molecules it folds into square pyramids: SOF₄ (17°), SeF₄ (21°) and TeF₄ (23°), all measured to have VSEPR's shape.
+STRAYED = 15.0
+
+
+def _hypervalent(atom: Chem.Atom) -> bool:
+    """More than four electron pairs, and no ring that has a say in the angles."""
+    return atom.GetAtomicNum() in MAIN_GROUP and atom.GetAtomicNum() not in METALS and not atom.IsInRing() and _electron_pairs(atom) > 4
+
+
+def strayed(mol: Chem.Mol) -> list[str]:
+    """The atoms with more than four electron pairs whose neighbours are not where VSEPR has them, as the app names them (Se1)."""
+    out = []
+    for atom in filter(_hypervalent, mol.GetAtoms()):
+        shape = shape_of(atom)
+        if shape is None or not shape.held or any(n.GetAtomicNum() in METALS for n in atom.GetNeighbors()):
+            continue
+        if _off(_seen(mol, shape)[0], as_embedded(mol, shape), list(shape.held)) > STRAYED:
+            out.append(f"{atom.GetSymbol()}{shape.atom + 1}")
+    return out
+
+
+def furthest_off(mol: Chem.Mol) -> float:
+    """How far (``_off``) the atom furthest from its shape is from it."""
+    held = [s for s in shapes(mol) if s.held and not s.side_on]
+    return max((_off(_seen(mol, s)[0], as_embedded(mol, s), list(s.held)) for s in held), default=0.0)
+
+
+def flat_peroxide(mol: Chem.Mol) -> bool:
+    """Hydrogen peroxide with its atoms in one plane, a saddle point that an optimisation does not leave."""
+    return [a.GetAtomicNum() for a in mol.GetAtoms() if a.GetDegree() == 2] == [8, 8] and _in_plane(mol.GetConformer().GetPositions())
 
 
 def lone_pair_shape(atom: Chem.Atom) -> bool:
     """A see-saw or a T (SF₄, PhICl₂): five pairs with one or two of them lone. No force field here knows these: MMFF94
     takes the sulfur of SF₄ for a sulfate's, UFF makes a tetrahedron of TeCl₄."""
     return atom.GetAtomicNum() in MAIN_GROUP and atom.GetDegree() in (3, 4) and _electron_pairs(atom) == 5
+
+
+def crowded(atom: Chem.Atom) -> bool:
+    """An atom with more neighbours than any MMFF94 has a type for: RDKit takes silicon with up to eight."""
+    return atom.GetDegree() > (1 if atom.GetAtomicNum() == 1 else 4)
 
 
 def trigonal(atom: Chem.Atom) -> bool:
@@ -752,29 +936,50 @@ def open_carbon(atom: Chem.Atom) -> bool:
 STRAIGHT_IN_UFF = {3, 11, 19, 37, 55, 87, 9, 17, 35, 53, 85, 47, 80}
 
 
+def _uff_angles(atom: Chem.Atom) -> tuple[float, ...]:
+    """The angles at which RDKit's UFF terms for an atom are lowest."""
+    hybrid = atom.GetHybridization()
+    periodic = {Chem.HybridizationType.SP: (180.0,), Chem.HybridizationType.SP2: (120.0,), Chem.HybridizationType.SP3D2: (90.0, 180.0)}
+    if hybrid in periodic:
+        return periodic[hybrid]
+    a, b = (n.GetIdx() for n in list(atom.GetNeighbors())[:2])
+    typed = rdForceFieldHelpers.GetUFFAngleBendParams(atom.GetOwningMol(), a, atom.GetIdx(), b)
+    rest = 180.0 if atom.GetAtomicNum() in STRAIGHT_IN_UFF else float(typed[1]) if typed else 109.47
+    if hybrid == Chem.HybridizationType.SP3D and atom.GetDegree() == 5 and rest < 179.0:
+        return 90.0, 120.0, 180.0
+    return (rest,)
+
+
 def uff_fits(atom: Chem.Atom) -> bool:
-    """Whether UFF, where it has a type for the atom, has one for its shape."""
-    if atom.GetDegree() < 2:
+    """Whether UFF, where it has a type for the atom, has one for its shape: the angles its terms prefer are the shape's. It
+    knows a metal as a tetrahedron (zinc) or by right angles (iron, the lanthanides), whatever its ligands are: it folds
+    FeCl₄⁻, buckles a zinc porphyrin and pulls the legs of (C₆H₆)Cr(CO)₃ out of place."""
+    z, n = atom.GetAtomicNum(), atom.GetDegree()
+    if n < 2:
         return True
-    if atom.GetAtomicNum() in STRAIGHT_IN_UFF:
-        hybrid, n = atom.GetHybridization(), atom.GetDegree()
-        if hybrid == Chem.HybridizationType.SP3D2 or (hybrid == Chem.HybridizationType.SP3D and n == 5):
-            return True  # RDKit has separate terms for an octahedron's and a bipyramid's angles
-        shape = shape_of(atom)
-        return n == 2 and shape is not None and shape.held.get((0, 1), 0.0) > 179.0
-    return not lone_pair_shape(atom) and not (trigonal(atom) and atom.GetAtomicNum() in (15, 33, 51))  # its phosphorus is a pyramid
+    if z not in STRAIGHT_IN_UFF and z in MAIN_GROUP and _electron_pairs(atom) <= 4 and (z not in METALS or _electron_pairs(atom) > n):
+        # An ordinary atom, or a heavy one under a lone pair (BiCl₃ has 97°, UFF 90° and VSEPR 109.5°). Phosphorus is a pyramid
+        # in UFF, whatever its type.
+        return not (z in (15, 33, 51) and trigonal(atom))
+    shape = shape_of(atom)
+    if shape is None or (not shape.held and z in STRAIGHT_IN_UFF):  # a small ring's angle is not straight: Al₂Cl₆
+        return False
+    rest = _uff_angles(atom)
+    off = [min(abs(angle - r) for r in rest) for angle in shape.held.values()]
+    return math.sqrt(sum(x * x for x in off) / max(1, len(off))) < STRAYED
 
 
 #: Stands in, while a structure is tidied, for an element UFF cannot do: UFF takes it with any number of bonds.
 STAND_IN = 12
 
 
-def tidy(mol: Chem.Mol, found: list[Shape]) -> None:
+def tidy(mol: Chem.Mol, found: list[Shape], turns: Sequence[conformers.Turn] = ()) -> float | None:
     """A short UFF minimisation in place with the shapes held, and their bonds at their lengths. An atom UFF cannot do
-    (platinum, xenon, the sulfur of SF₆) is stood in for."""
+    (platinum, xenon, the sulfur of SF₆) is stood in for. ``turns``: torsion angles held as well. Returns the energy, good
+    for comparing forms of the same molecule only; None where UFF knows an atom besides those not."""
     found = [as_embedded(mol, s) for s in found]
     work = loosened(mol, found)
-    unknown = [s for s in found if not uff_fits(mol.GetAtomWithIdx(s.atom))]
+    unknown = [s for s in found if mol.GetAtomWithIdx(s.atom).GetAtomicNum() in STRAIGHT_IN_UFF and not uff_fits(mol.GetAtomWithIdx(s.atom))]
     if not rdForceFieldHelpers.UFFHasAllMoleculeParams(work):
         unknown = [s for s in found if s in unknown or any(
             rdForceFieldHelpers.GetUFFBondStretchParams(mol, s.atom, n) is None for n in s.neighbours)]
@@ -782,7 +987,7 @@ def tidy(mol: Chem.Mol, found: list[Shape]) -> None:
         work.GetAtomWithIdx(shape.atom).SetAtomicNum(STAND_IN)
     work.UpdatePropertyCache(strict=False)
     if not rdForceFieldHelpers.UFFHasAllMoleculeParams(work):
-        return
+        return None
     ff = rdForceFieldHelpers.UFFGetMoleculeForceField(work, ignoreInterfragInteractions=False)
     ff.Initialize()
     for shape in found:
@@ -802,5 +1007,8 @@ def tidy(mol: Chem.Mol, found: list[Shape]) -> None:
                 if work.GetBondBetweenAtoms(a, b) is not None:
                     held = held_bond(mol.GetAtomWithIdx(a), mol.GetAtomWithIdx(b))
                     ff.UFFAddDistanceConstraint(a, b, False, held, held, 5000.0)
+    for atoms, degrees in turns:
+        ff.UFFAddTorsionConstraint(*atoms, False, degrees - 5.0, degrees + 5.0, 1.0)
     ff.Minimize(maxIts=500)
     mol.GetConformer().SetPositions(work.GetConformer().GetPositions())
+    return float(ff.CalcEnergy())

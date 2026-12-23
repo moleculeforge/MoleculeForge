@@ -180,7 +180,7 @@ export function openCarbon(g: Graph, i: number): boolean {
 }
 
 /** An atom's neighbours, those bonded to each other as one; null for a cluster, and for the small rings of non-metals. */
-function sitesOf(g: Graph, i: number): Site[] | null {
+export function sitesOf(g: Graph, i: number): Site[] | null {
   const left = new Set(g.near[i]!.map((b) => b.atom));
   const beside = new Map([...left].map((a) => [a, g.near[a]!.map((b) => b.atom).filter((b) => left.has(b))]));
   const sites: Site[] = [];

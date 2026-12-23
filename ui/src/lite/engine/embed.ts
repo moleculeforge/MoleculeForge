@@ -105,6 +105,10 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
     across.push([a, b, thirdSide(reachA * bond(a[0]!, middle), reachB * bond(middle, b[0]!), degrees), stiffness]);
     if (a.length * b.length === 1) met.add(key(a[0]!, b[0]!));
   };
+  // The groups on a ligand held side on lie in its plane, nearer to the metal than atoms that only touch.
+  for (const { atom, sideOn } of shapes) for (const i of sideOn) for (const { atom: k } of near[i]!) {
+    if (!sideOn.has(k)) contact[atom * n + k] = contact[k * n + atom] = Math.hypot(bond(atom, i), bond(i, k)) / 1.1;
+  }
   for (const shape of shapes) for (const { a, b, degrees, loose } of shape.angles) {
     const [p, q] = [shape.groups[a]!, shape.groups[b]!];
     opened(p.atoms, q.atoms, shape.atom, degrees, loose ? 15 : 120, p.reach, q.reach);
@@ -134,6 +138,7 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
   });
 
   const volumes: Volume[] = [];
+  const sign = (i: number) => (d.hand[i] === "cw" ? -1 : 1);
   near.forEach((list, i) => {
     const [a, b, c] = list.map((x) => x.atom) as [number, number, number];
     if (flat[i] && list.length === 3) volumes.push([a, b, c, i, 0]);
@@ -145,9 +150,12 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
         const volume = dot(p.towards, cross(q.towards, s.towards));
         if (Math.abs(volume) > 0.8) volumes.push([p.atoms[0]!, q.atoms[0]!, s.atoms[0]!, i, Math.sign(volume) * 2]);
       })));
-    } else if (d.hand[i] && list.length >= 3 && !held[i]) {
+    } else if (d.hand[i] && held[i]) { // beside the metal the atom is flat: the volume its four neighbours span
+      const [a, b, c, e] = list.map((x) => x.atom) as [number, number, number, number];
+      if (list.length === 4) volumes.push([a, b, c, e, sign(i) * 2]);
+    } else if (d.hand[i] && list.length >= 3) {
       const [a, b, c] = list.map((x) => x.atom) as [number, number, number];
-      volumes.push([a, b, c, i, (d.hand[i] === "cw" ? -1 : 1) * 0.4 * bond(a, i) * bond(b, i) * bond(c, i)]);
+      volumes.push([a, b, c, i, sign(i) * 0.4 * bond(a, i) * bond(b, i) * bond(c, i)]);
     }
   });
 
@@ -160,10 +168,12 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
     const right = near[b]!.filter((x) => x.atom !== a).map((x) => x.atom);
     if (!left.length || !right.length || d.hybrid[a] === "sp" || d.hybrid[b] === "sp") continue;
     const rigid = flat[a]! && flat[b]! && (aromatic || order === 2 || (held[a]! && held[b]!));
+    const metal = shapes.find((s) => s.sideOn.has(a) && s.sideOn.has(b))?.atom;
+    const first = metal !== undefined && firstTwoCis(d, metal, a, b, left, right, (i) => heldBy(metal, i));
     for (const p of left) for (const q of right) {
       if (p === q) continue;
       if (rigid) {
-        const cis = sameSide(d, a, b, p, q);
+        const cis = metal === undefined ? sameSide(d, a, b, p, q) : (p === left[0]) === (q === right[0]) === first;
         torsions.push([p, a, b, q, 1, cis ? 0 : 180, 8]);
         if (met.has(key(p, q))) continue;
         met.add(key(p, q));
@@ -193,6 +203,30 @@ function sameSide(d: Drawn, a: number, b: number, p: number, q: number): boolean
   }
   const side = (i: number) => (d.at[b]![0] - d.at[a]![0]) * (d.at[i]![1] - d.at[a]![1]) - (d.at[b]![1] - d.at[a]![1]) * (d.at[i]![0] - d.at[a]![0]);
   return side(p) * side(q) > 0;
+}
+
+/** Whether the first neighbour of `a` and the first of `b`, two atoms of one ligand held side on, lie on one side of a–b: the
+ * way round its ring or chain, then what the labels of both atoms say, then a ring they close elsewhere. */
+function firstTwoCis(d: Drawn, metal: number, a: number, b: number, left: number[], right: number[], inLigand: (i: number) => boolean): boolean {
+  const [p, q] = [left[0]!, right[0]!];
+  if (left.some(inLigand) && right.some(inLigand)) return inLigand(p) === inLigand(q);
+  /** 1 or -1 for the side of the plane through the metal and both atoms on which the first neighbour of `here` lies. */
+  const side = (here: number, other: number, x: number, [own, next]: number[]): number => {
+    const list = d.near[here]!.map((n) => n.atom);
+    if (!d.hand[here] || list.length !== 4 || next === undefined) return 0;
+    const at = new Map<number, Vec3>([[metal, [0, 0, -3]], [other, [-x, 0, 0]], [own!, [2 * x, 1, 0.3]], [next, [2 * x, -1, 0.3]]]);
+    const [u, v, w, last] = list.map((n) => at.get(n)!) as [Vec3, Vec3, Vec3, Vec3];
+    return Math.sign(dot(sub(u, last), cross(sub(v, last), sub(w, last)))) * (d.hand[here] === "cw" ? -1 : 1);
+  };
+  const [mine, yours] = [side(a, b, -1, left), side(b, a, 1, right)];
+  if (mine && yours) return mine === yours;
+  const joined = (from: number | undefined, to: number | undefined) => {
+    if (from === undefined || to === undefined) return false;
+    const seen = new Set([from]);
+    for (const i of seen) for (const n of d.near[i]!) if (n.atom !== metal && n.atom !== a && n.atom !== b) seen.add(n.atom);
+    return seen.has(to);
+  };
+  return !(joined(p, right[1]) || joined(left[1], q));
 }
 
 type Energy = (x: Float64Array, g: Float64Array) => number;
@@ -417,7 +451,8 @@ function sound(r: Rules, n: number, at: Vec3[]): boolean {
 /** Coordinates for one molecule, or null if none of the attempts gives a sound one. */
 export function embed(d: Drawn, seed: number): Vec3[] | null {
   const n = d.z.length;
-  const r = rules(d, shapesOf(d));
+  const shapes = shapesOf(d);
+  const r = rules(d, shapes);
   const random = rng(seed);
   const box = 1.6 * Math.cbrt(n) + 1;
   const wanted = n > 150 ? 1 : WANTED;
@@ -434,5 +469,7 @@ export function embed(d: Drawn, seed: number): Vec3[] | null {
     found += 1;
     if (energy < least) [best, least] = [at, energy];
   }
-  return best;
+  const sideOn = new Set(shapes.flatMap((s) => [...s.sideOn]));
+  if (best || !d.hand.some((hand, i) => hand && sideOn.has(i))) return best;
+  return embed({ ...d, hand: d.hand.map((hand, i) => (sideOn.has(i) ? "" : hand)) }, seed); // labels no such ligand can have
 }

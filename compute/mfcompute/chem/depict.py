@@ -6,6 +6,8 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdDepictor
 
+from . import convert
+
 
 def _depict(mol: Chem.Mol) -> Chem.Mol | None:
     """2D coordinates via CoordGen, then RDKit's own depictor; None if both give non-finite values."""
@@ -95,7 +97,7 @@ def wedges(mol3d: Chem.Mol, layout: list[list[float]], explicit_h: bool = False)
     if n == 0 or len(layout) != n or mol3d.GetNumConformers() == 0 or not mol3d.GetConformer().Is3D():
         return []
     tagged = Chem.Mol(mol3d)
-    Chem.AssignStereochemistryFrom3D(tagged)
+    convert.label_as_placed(tagged)
     if not _keep_stereogenic(tagged):
         return []
     for atom in tagged.GetAtoms():

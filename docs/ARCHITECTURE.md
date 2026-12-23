@@ -111,17 +111,25 @@ runs the chemistry and simulation work.
   atom numbers. The UI localises each code through `ui/src/locales/*/issues.json`. Fixes are
   applied as a separate undoable command and announced with "Bond connection fixed successfully.".
   Valid bonds are confirmed with "Bond connected correctly.". With live physics on, the user's own
-  edits are relaxed with MMFF94 (UFF where MMFF has no parameters) and the frames stream back into
+  edits are relaxed with MMFF94 (UFF where MMFF94 does not apply) and the frames stream back into
   the 3D view; structures over 500 atoms, opened files, library entries and repaired structures
   keep their coordinates until the user asks for a relaxation. A deterministic 0.02 Å nudge
   breaks the symmetry of exactly linear or planar sketches, so they are never left on a saddle point.
+* **3D coordinates.** `chem/convert.py` embeds with ETKDGv3 from a fixed seed; `chem/conformers.py` compares
+  forms built by chance and by turning bonds and keeps the lowest; `chem/shapes.py` knows the shapes around
+  hypervalent atoms, lone pairs and metals, bond lengths at metals, and which structures are drawings or
+  misshapen; `chem/packing.py` places separate molecules side by side. `sim/forcefield.py` chooses the
+  force field, minimises, leaves saddle points and compares the isomer before and after; `chem/uff.py`
+  corrects UFF. The measured lengths and angles the rules are checked against are in `tests/fixtures/`
+  (`shapes.json`, `measured-bonds.json`, `forms.json`), which the web edition's tests read too.
   Undo and redo check the structure they restore without fixing it (`undoEdit`, `redoEdit`), so its
   hydrogens, hybridisation and issues are its own, and an undone fix stays undone.
 * **One-click repair (§7.4, `mfcompute/chem/geometry.py`).** The stages are: detect, fix chemistry,
   perceive hybridisation and VSEPR, add hydrogens, choose a start geometry (keep a usable one,
-  otherwise ETKDGv3), minimise with MMFF94 (UFF as fallback), then refine. Hydrides of one heavy atom
-  are refined with B3LYP/def2-SVP; other molecules up to 300 atoms with GFN2-xTB. Every change goes
-  into the report: before and after values, the method for each stage, convergence, and the
+  otherwise build one), minimise with MMFF94 (UFF as fallback), then refine. Hydrides of one heavy atom
+  and H₂O₂ are refined with B3LYP/def2-SVPD; other molecules up to 300 atoms with GFN2-xTB. A GFN2-xTB
+  geometry with a shape VSEPR excludes, or with bonds the method is known to stretch, is refused, and one at
+  a saddle point is moved on. Every change goes into the report: before and after values, the method for each stage, convergence, and the
   reference-range geometry check. A structure within 0.005 Å RMSD or 0.05 kcal/mol of the refined
   minimum is "already optimal" and returned unchanged, which makes repair idempotent. Reports
   export to Markdown or PDF (`chem/report.py`), with labels supplied by the UI in the reader's
@@ -138,6 +146,7 @@ runs the chemistry and simulation work.
   another copy of the app holding it) is passed by, never failing the calculation.
 * **Dynamics and docking.** MD uses OpenMM with MMFF94 expressed as custom forces (energies
   identical to RDKit's to machine precision, `tests/unit/compute/test_openmm_mmff.py`), or MoleculeForge's own BAOAB integrator on UFF forces.
+  Both hold the centre of mass still and read the temperature from the speeds in the middle of a step.
   OpenMM runs on the fastest platform that opens a context on the machine (CUDA, HIP, OpenCL,
   Metal, then CPU), so a GPU platform whose driver is missing or broken falls back to the CPU.
   Docking runs Vina on Meeko-typed inputs with a blind search box covering the receptor.
@@ -146,6 +155,11 @@ runs the chemistry and simulation work.
   drawn only when the source specified the stereo. They are computed by `chem.wedges` from the 3D
   structure and the current 2D layout, only for genuinely stereogenic centres. Any structural edit
   clears the claim.
+
+* **Threads.** The engines get as many OpenMP threads as the computer has cores, less one. Their maths
+  library (OpenBLAS) starts threads of its own inside each of those, and the two kinds wait for one another:
+  xtb took 3 to 20 s instead of 0.05 s for three atoms. So `capabilities.engine_env` gives xtb's OpenBLAS one
+  thread, and `server.share_processors` does so for the sidecar and its PySCF workers before NumPy is loaded.
 
 ## Data
 
@@ -306,8 +320,11 @@ that import to a stub, so none of it is in the installers.
   does parsing, canonical SMILES, InChI, descriptors, substructure search and 2D depiction; RDKit's
   internal perceptions it does not expose (implicit hydrogens, Kekulé assignment, hybridisation,
   ring membership) are read back through its JSON output and SMARTS primitives. OpenChemLib
-  provides what MinimalLib lacks: 3D conformers and the MMFF94/MMFF94s force field. Validation,
-  fixes, repair, properties (descriptors, QED, Gasteiger charges, pKa estimates, shape, SASA), the
+  provides what MinimalLib lacks: 3D conformers and the MMFF94/MMFF94s force field. Its conformers are a
+  start only: the engine ports the sidecar's rules for shapes, metals, lengths, chairs, turned bonds and
+  separate molecules (`shapes.ts`, `conformers.ts`, `packing.ts`, `reference.ts`), places atoms with a small
+  force field of its own where MMFF94 has no parameters (`embed.ts`), and refuses a form that is another
+  isomer than the one stated (`generate.ts`). Validation, fixes, repair, properties (descriptors, QED, Gasteiger charges, pKa estimates, shape, SASA), the
   library (IndexedDB) and Markdown reports are ports of the Python modules. A browser that refuses
   IndexedDB (site data blocked) leaves the library in memory for the visit; the engine reports it
   (`system.capabilities`, `storage.persistent`) and the UI says so at the top of the page and in the

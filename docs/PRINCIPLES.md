@@ -31,7 +31,9 @@ connection.
 written in TypeScript and WebAssembly, inside the browser: RDKit and OpenChemLib for chemistry and the
 MMFF94 force field. Its results for checking, repair, descriptors and the library are tested to match
 the desktop engine's. Quantum chemistry, semi-empirical methods, molecular dynamics, docking, point
-groups and the assistant need the desktop engines, and Lite says so where they would appear.
+groups and the assistant need the desktop engines, and Lite says so where they would appear. So do
+minimising and repairing the geometry of molecules MMFF94 does not cover (metal complexes, SF₆): Lite
+opens and shows them, with coordinates built by the same rules.
 
 ## Molecules as data
 
@@ -53,15 +55,68 @@ aromatic when it has 4n + 2 π electrons (Hückel's rule, as RDKit applies it), 
 stored as aromatic. A drawing with Kekulé double bonds and one with aromatic bonds become the same
 molecule.
 
+**Radicals and complexes.** An atom with a stated number of hydrogens and too few bonds has an unpaired
+electron, as the carbon of CH₃ has. A coordinate bond, for which the ligand gives both electrons
+(NH₃ → Pt), is a single bond with a positive charge on the donor and a negative one on the metal, so that
+every atom's electrons add up; a carbonyl is M=C=O. A ligand held side on (a ring of ferrocene, the
+ethene of Zeise's salt) has a bond to the metal from each of its atoms.
+
 **Identifiers.** From the graph come the formula, the molecular weight (from IUPAC standard atomic
 weights), the canonical SMILES (one text string per molecule), and the InChI and InChIKey (the IUPAC
 identifiers, used to find a molecule in databases and to cache results).
 
 **Stereochemistry.** Stereocentres (R/S) and double-bond geometry (E/Z) are read from the 3D structure
 by the Cahn–Ingold–Prelog rules. MoleculeForge records where a structure's stereo came from: a 3D
-file states it, a SMILES string may state it fully, partly or not at all, and a drawing does not state
-it. Wedge and hash bonds appear in the sketch only for stereo that its source actually specified; when
-3D coordinates had to be generated for unspecified centres, the program does not pretend to know them.
+file states it, a SMILES string or a file's drawing may state it fully, partly or not at all, and a
+sketch made here does not state it. Wedge and hash bonds appear in the sketch only for stereo that its
+source actually specified; when 3D coordinates had to be generated for unspecified centres, the program
+does not pretend to know them.
+
+An isomer that is stated is kept. What the 3D generator, live physics, minimisation and repair return is
+compared with what they were given. A force field that cannot hold an isomer (MMFF94 turns some crowded
+cis azo compounds over) is reported, and the isomer is not changed. A stereoisomer that cannot exist,
+such as camphor with its bridge across the outside of the cage, is refused with that as the reason.
+
+## From a formula to a 3D structure
+
+A SMILES string, an InChI or a flat drawing says which atoms are bonded, not where they are. The engine
+finds coordinates in steps:
+
+1. **Distance geometry.** ETKDG (experimental-torsion distance geometry, from RDKit) places the atoms so
+   that bonds, angles and torsion angles are like those seen in crystal structures, with the
+   stereochemistry that is stated.
+2. **Shapes it has no angles for:** those around atoms with five or more neighbours, heavy atoms with
+   lone pairs, and metals. They follow the builder's rules (VSEPR, below), so SF₄ is a see-saw and XeF₄
+   flat, and for metals the number of ligands and of d electrons: four ligands lie flat around
+   platinum(II) and the other d⁸ metals (cisplatin) and in a tetrahedron around others (Ni(CO)₄), and
+   ferrocene's iron lies between its rings.
+3. **The lowest of many forms.** A flexible molecule has many conformers, and each attempt finds one of
+   them by chance. Up to 20 are built and relaxed with a force field, saturated six-membered rings are
+   tried as chairs, and then each bond of the best form is turned to its other minima, for up to 20 more.
+   The lowest is kept. How many are tried depends on the molecule's size alone (one form from 112 atoms
+   on), so a molecule opens with the same coordinates on every computer.
+4. **Separate molecules** of one text, such as the ions of a salt or a drug and its hydrochloride, are set
+   side by side where their charges and van der Waals contacts hold them best.
+
+For 23 drugs the form found was on average 0.12 kcal/mol above the lowest one known, by the same force
+field. The lowest form by a force field need not be the lowest in truth. For the library's molecules,
+where time did not matter, quantum chemistry decided: up to 60 forms were built of each, the lowest
+optimised with GFN2-xTB, and the one with the lowest SCS-MP2/def2-TZVP energy kept.
+
+**Bonds to metals.** No table lists a usual length for every metal and ligand, so the program works one
+out, in ångström, for a bond from a metal M to nitrogen, oxygen or a halogen X:
+
+```math
+d_\text{MX} = r_\text{M} + r_\text{X} - 0.09\, |\chi_\text{M} - \chi_\text{X}| + 0.37 \ln n, \qquad n = \min\left(3, \max\left(1, \frac{\text{ligands}}{\text{oxidation number}}\right)\right)
+```
+
+The radii $r$ are Pyykkö and Atsumi's for single bonds. The second term makes polar bonds shorter
+(Schomaker and Stevenson; $\chi$ is Pauling's electronegativity), and the last makes those longer that
+share out fewer electrons than there are ligands (Pauling's bond order). Platinum metals have no polar
+term and half of the last one; bonds beside a metal's lone pair (PbCl₂) are up to 0.17 Å longer;
+carbonyls lie between a single and a double bond; and a ligand held side on is as far off as the
+covalent radii of crystals say. Against 242 measured lengths this is 0.057 Å off on average, where the
+radii alone are 0.127 Å off.
 
 ## Checking and repairing structures
 
@@ -81,16 +136,21 @@ sensible correction (a hydrogen too many, a misplaced charge), it is applied as 
 1. Fix the chemistry: valences, charges, aromaticity.
 2. Find each atom's hybridisation and its ideal geometry (VSEPR, see below), and add the missing
    hydrogens.
-3. Keep the coordinates if they are usable; otherwise generate new ones with ETKDG (experimental-torsion
-   distance geometry, which samples conformations consistent with bond lengths, angles and the torsion
-   angles seen in crystal structures).
-4. Minimise the energy with the MMFF94 force field (UFF where MMFF94 has no parameters).
-5. Refine: molecules up to 300 atoms with the semi-empirical method GFN2-xTB, the hydrides of a single
-   heavy atom (water, ammonia, methane and the like) with density-functional theory, B3LYP/def2-SVP.
+3. Keep the coordinates if they are usable. Otherwise (a flat drawing, atoms on top of each other, a
+   sulfur of SF₄ squeezed flat) generate new ones, as described above.
+4. Minimise the energy with the MMFF94 force field, or with UFF where MMFF94 does not apply.
+5. Refine: molecules up to 300 atoms with the semi-empirical method GFN2-xTB; the hydrides of a single
+   heavy atom up to krypton (water, ammonia, methane and the like) and hydrogen peroxide with
+   density-functional theory, B3LYP/def2-SVPD.
+6. Check the result. It must be the same isomer. GFN2-xTB's is not used where the method is known to fail
+   (see [Semi-empirical quantum chemistry](#semi-empirical-quantum-chemistry)), and the list of methods
+   says so. For up to 60 atoms its vibrations are computed too: a structure at a saddle point is moved
+   on, downhill, until it is at a minimum.
 
 A structure already within 0.005 Å (RMSD) or 0.05 kcal/mol of the refined minimum is reported as
-already optimal and left unchanged, so repairing twice changes nothing. The report lists each change
-with its before and after values and the method that made it.
+already optimal and left unchanged, so repairing twice changes nothing. One at a saddle point is not,
+however little there is to gain. The report lists each change with its before and after values and the
+method that made it.
 
 ## Building in 3D
 
@@ -113,6 +173,8 @@ The number of lone pairs comes from the atom's valence electrons, its charge and
 lengths come from the additive covalent radii of Pyykkö and Atsumi for the bond order (C–C 1.50 Å,
 C=C 1.34 Å, C≡C 1.20 Å from radii alone). A new hydrogen is turned about its bond to the position
 farthest from the atoms around it, which gives, for example, the staggered conformation of ethane.
+
+A transition metal's d electrons do not count as lone pairs here, so the number of ligands alone decides.
 
 VSEPR gives a sound starting structure, not an optimised one. **Live physics** relaxes the structure
 with a force field after each edit; a quantum-chemistry optimisation gives an accurate one.
@@ -196,6 +258,38 @@ energies, and a molecule unlike those its parameters were fitted on can come out
 molecules, MMFF94 geometries are typically within a few hundredths of an ångström and a few degrees of
 experiment, and its conformational energies within about a kilocalorie per mole.
 
+### Where they do not apply
+
+RDKit gives an atom its parameters by its element and its neighbours, and some atoms get those of another
+kind of atom. MoleculeForge looks for these cases before it chooses a force field:
+
+* **MMFF94** is not used where an atom has five electron pairs with lone pairs among them (SF₄, PhICl₂) or
+  more than four neighbours (SF₆), for the flat sulfur of SO₃ and phosphorus of PO₃⁻, which it folds into
+  pyramids, or for carbanions such as CH₃⁻, carbenes, and vinyl and acyl radicals. Double and triple bonds
+  missing from its table (those of CO₂, N₂, SO₂, CS₂, cyanide and phosphazenes, to which RDKit gives a
+  single bond's length) have measured lengths here.
+* **UFF** covers what MMFF94 does not, with its largest faults corrected. As published it gives BF₃ bonds of
+  1.44 Å (measured 1.31 Å), turns the O–H groups of boronic acids out of the plane, and closes the angles at
+  heavier atoms with lone pairs to about 91° ((CH₃)₂Se has 96°). Here the bonds of boron, silicon,
+  phosphorus and the heavier elements have their usual lengths and those of metals follow the rule above,
+  the lone pairs of O, N and S next to boron lie flat with it, and the angles beside lone pairs are the
+  usual ones. UFF energies of such molecules therefore differ from those of other programs.
+* Around a metal, UFF is used only where the angles it prefers are those of the metal's shape. It would
+  fold a square or an octahedron of some metals.
+* **Where neither fits** (XeF₄, cisplatin), GFN2-xTB does the minimising. While you build, live physics
+  keeps the shape around such an atom and relaxes the rest.
+
+To choose among the forms of a molecule, UFF gets partial charges, which it lacks (without them, either
+position of a carboxylic acid's O–H is as good); a compound of selenium, tellurium, arsenic, antimony,
+bismuth, germanium, tin or lead is judged by MMFF94s as its sulfur, phosphorus or silicon relative, with
+the heavier atom's own bond lengths and angles; and a term for the repulsion of the lone pairs on two
+joined nitrogens is added, for want of which MMFF94 opens hydrazine in the wrong form.
+
+What remains is part of the force fields. MMFF94 turns the rings of azobenzene, N-benzylideneaniline and
+thioanisole further out of the plane than they are, and its order of the forms of acetals and aminals can
+be wrong by 2 to 3 kcal/mol. Refining with GFN2-xTB or density-functional theory corrects the first; for
+the second, compare the forms with a quantum method.
+
 ## Finding minimum-energy structures
 
 The energy of a molecule as a function of its atoms' positions is its **potential energy surface**.
@@ -211,6 +305,11 @@ learn the surface's curvature as they go, until the forces and steps fall below 
 Here $\mathbf{x}$ holds all the atoms' coordinates, $\mathbf{B}_k$ is the current estimate of the
 Hessian (the matrix of second derivatives, the surface's curvature) and $\alpha_k$ a step length chosen
 so that the energy falls.
+
+The forces also vanish on a **saddle point**, and a structure whose symmetry holds it there stays there:
+water drawn straight, biphenyl drawn flat, two methyl groups face to face. So a flat drawing is given
+depth first, and where a force-field minimisation ends, the atoms are moved by about 0.02 Å and it goes on
+if that leads lower.
 
 A minimisation finds the minimum **nearest** to where it starts. A flexible molecule has many minima
 (its conformers), and the global minimum is only found by trying several starting structures. Quantum
@@ -242,6 +341,26 @@ they describe electrons.
 * **PM7** (run by MOPAC) uses the neglect of diatomic differential overlap approximation, with
   parameters fitted to experimental heats of formation and structures. It reports the **heat of
   formation** of the molecule directly.
+
+GFN2-xTB is fitted to many molecules, and some come out wrong. What MoleculeForge does about those it knows:
+
+* **Two C=O groups side by side** (oxalic acid, methyl pyruvate, biacetyl) lie flat in truth, and GFN2-xTB
+  twists them, oxalic acid by 91°. Groups that start flat are held by a term
+  $k\,(1 - \cos\varphi)$ with $k$ = 0.0128 hartree, $\varphi$ being the angle from flat; those that end up
+  more than 15° from it all the same, as crowded ones do (benzil), are let go. The energy given is
+  GFN2-xTB's own, without the term; vibrations are computed with it. The results say which bond was held.
+* **Bonds to mercury, thallium and lead, and those of divalent tin and germanium,** come out 0.1 to 0.45 Å too
+  long, with their angles folded (PbCl₂ 59°, measured 98°). Repair does not use a result with such a bond
+  more than 0.12 Å longer than usual; Minimise and Properties say that the geometry cannot be trusted.
+* **SeF₄, TeF₄ and SOF₄** come out as square pyramids instead of see-saws and a trigonal bipyramid. Repair
+  does not use a result whose shape contradicts VSEPR.
+* **Hydrogen peroxide** comes out flat; repair optimises it with B3LYP, which turns its O–H bonds by 113.5°
+  (measured 111 to 113°). CH₃OOH, for which that would take too long, is left flat.
+* **Not corrected:** bonds between strongly ionic atoms and some metal–oxygen double bonds are 0.09 to
+  0.18 Å too short (NaF 1.75 Å, measured 1.93; OsO₄ 1.62 Å, measured 1.71). Methyl and hydroxyl groups that
+  turn almost freely can end up some 10 to 35° from where they belong, for a few hundredths of a kcal/mol.
+  And the order of a molecule's conformers is off by 1.2 kcal/mol on average, and by up to 3.5, against
+  SCS-MP2/def2-TZVP on 27 molecules.
 
 ## Quantum chemistry
 
@@ -424,7 +543,9 @@ second derivatives of the energy with respect to the atoms' positions), divided 
 and diagonalised, gives the **normal modes** and their **harmonic frequencies**: 3N − 6 of them for a
 molecule of N atoms (3N − 5 for a linear one), once translations and rotations are removed. An
 **imaginary frequency** (printed as negative) means the energy goes down along that mode: the
-structure is not a minimum. A transition state has exactly one.
+structure is not a minimum. A transition state has exactly one. GFN2-xTB's second derivatives are
+numerical, and one of its frequencies between −20 cm⁻¹ and zero may be noise, usually that of a methyl
+group that turns freely; it is not counted as imaginary.
 
 ```math
 H^\text{mw}_{ij} = \frac{1}{\sqrt{m_i m_j}}\, \frac{\partial^2 E}{\partial x_i\, \partial x_j}, \qquad \tilde{\nu}_k = \frac{\sqrt{\lambda_k}}{2\pi c}
@@ -571,10 +692,11 @@ enough for the fastest motions, X–H vibrations). MoleculeForge runs **Langevin
 also feels a small friction and random kicks, which together keep the temperature at the value you
 set (a thermostat), as a surrounding medium would. The desktop engine uses OpenMM, with MMFF94 written
 as OpenMM forces whose energies match RDKit's exactly, on the fastest processor available (graphics
-card or CPU).
+card or CPU). Molecules MMFF94 does not cover (boron, selenium, silicon with five neighbours) run with UFF,
+as corrected above, on the program's own integrator, up to 400 atoms.
 
 Each atom $i$, of mass $m_i$, follows the Langevin equation, with $\gamma$ the friction coefficient and
-$\boldsymbol{\eta}_i(t)$ uncorrelated random noise; OpenMM integrates it with the "middle" scheme of Leimkuhler and Matthews,
+$\boldsymbol{\eta}_i(t)$ uncorrelated random noise; both integrate it with the "middle" scheme of Leimkuhler and Matthews,
 which samples configurations accurately at the usual time steps:
 
 ```math
@@ -587,6 +709,11 @@ distance of the atoms from the centre of mass $\mathbf{r}_\text{c}$:
 ```math
 R_g = \sqrt{ \frac{\sum_i m_i\, |\mathbf{r}_i - \mathbf{r}_\text{c}|^2}{\sum_i m_i} }
 ```
+
+The centre of mass is held still, so a molecule of N atoms has 3N − 3 degrees of freedom, and the
+temperature is taken from the speeds in the middle of each step, where this scheme has them right. A time
+step too long for the temperature makes any such simulation fly apart; a run that does is stopped, and
+the message says why.
 
 A simulation shows how a molecule moves and which shapes it visits at that temperature, and gives
 averages such as the potential energy, the radius of gyration and, from energy fluctuations, the heat
@@ -689,6 +816,9 @@ What MoleculeForge itself was checked against:
 * Geometries, dipole moments, molecular weights and descriptors of reference molecules from one-click
   repair and the property battery, against experiment, with the tolerances bond lengths ±0.03 Å, angles
   ±2° and dipole moments ±0.3 D: all pass.
+* Structures as they open, before any calculation, against measured ones: 242 bond lengths at metals
+  (0.057 Å off on average), 117 other bonds of boron and the heavier main-group elements (0.02 Å), and 67
+  angles beside the lone pairs of heavier atoms (2°).
 * Quantum-chemistry energies against Gaussian 16 for 28 cases, each probing one convention: all within
   their tolerances, the largest difference 8.4 × 10⁻⁶ hartree. Optimised geometries, frequencies (to
   1 cm⁻¹), IR intensities and Raman activities for water against Gaussian's.

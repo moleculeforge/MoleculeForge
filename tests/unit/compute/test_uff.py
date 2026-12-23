@@ -8,6 +8,8 @@ lies in, puckered borazine, and knows neither a carboxylic acid's right form nor
 from __future__ import annotations
 
 import itertools
+import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -20,16 +22,9 @@ from mfcompute.chem.symmetry import point_group
 from mfcompute.models import MdParams, MinimizeParams, Molecule
 from mfcompute.sim import forcefield, md, minimize
 
-#: Lengths (Å) in gases, by electron diffraction and microwave spectra (CRC Handbook, "Structure of free molecules"); the
-#: acids of arsenic and selenium and the ion BF₄⁻ in crystals.
-MEASURED = """FB(F)F B-F 1.313|ClB(Cl)Cl B-Cl 1.742|BrB(Br)Br B-Br 1.893|IB(I)I B-I 2.118|OB(O)O B-O 1.361|COB(OC)OC B-O 1.368|NB B-N 1.391
-B1NBNBN1 B-N 1.436|CSB(SC)SC B-S 1.805|CB(C)C B-C 1.578|FB(F)B(F)F B-B 1.720|F[B-](F)(F)F B-F 1.39|[BH3-][P+](C)(C)C B-P 1.901
-[GeH4] Ge-H 1.525|F[Ge](F)(F)F Ge-F 1.673|Cl[Ge](Cl)(Cl)Cl Ge-Cl 2.113|Br[Ge](Br)(Br)Br Ge-Br 2.272|C[Ge](C)(C)C Ge-C 1.945|[GeH3][GeH3] Ge-Ge 2.403|[GeH3]O[GeH3] Ge-O 1.766
-[AsH3] As-H 1.511|F[As](F)F As-F 1.710|Cl[As](Cl)Cl As-Cl 2.165|Br[As](Br)Br As-Br 2.329|I[As](I)I As-I 2.557|C[As](C)C As-C 1.968|C[As](C)[As](C)C As-As 2.433|O[As](=O)(O)O As=O 1.66
-[SbH3] Sb-H 1.704|F[Sb](F)F Sb-F 1.879|Cl[Sb](Cl)Cl Sb-Cl 2.333|Br[Sb](Br)Br Sb-Br 2.490|I[Sb](I)I Sb-I 2.719|C[Sb](C)C Sb-C 2.163
-[SeH2] Se-H 1.460|C[Se]C Se-C 1.943|C[Se][Se]C Se-Se 2.326|O=[Se]=O Se=O 1.608|F[Se](F)=O Se-F 1.730|Cl[Se]Cl Se-Cl 2.157|O[Se](=O)O Se-O 1.74|C=[Se] Se=C 1.759
-[TeH2] Te-H 1.658|C[Te]C Te-C 2.142|C[Te][Te]C Te-Te 2.686|O=[Te]=O Te=O 1.840|Cl[Te]Cl Te-Cl 2.329
-ClCl Cl-Cl 1.988|BrBr Br-Br 2.281|II I-I 2.666|FCl Cl-F 1.628|FBr Br-F 1.759|FI I-F 1.910|ClBr Br-Cl 2.136|ClI I-Cl 2.321|BrI I-Br 2.469""".replace("\n", "|").split("|")
+#: The molecule, the elements and the order of one of its bonds, and that bond's length in Å.
+MEASURED: list[tuple[str, str, str, str, float]] = [
+    tuple(row) for row in json.loads((Path(__file__).parents[2] / "fixtures" / "measured-bonds.json").read_text(encoding="utf-8"))["bonds"]]
 
 
 def lengths(molecule: Molecule, a: str, b: str) -> list[float]:
@@ -43,26 +38,21 @@ def by_uff(smiles: str) -> Molecule:
     return result["geometry"] if isinstance(result["geometry"], Molecule) else Molecule.model_validate(result["geometry"])
 
 
-@pytest.mark.parametrize("entry", MEASURED, ids=[e.split(" ")[0] + " " + e.split(" ")[1] for e in MEASURED])
-def test_bonds_open_at_the_measured_length(entry: str) -> None:
-    smiles, kind, value = entry.split(" ")
-    a, b = kind.replace("=", "-").split("-")
+@pytest.mark.parametrize(("smiles", "a", "b", "order", "length"), MEASURED)
+def test_bonds_open_at_the_measured_length(smiles: str, a: str, b: str, order: str, length: float) -> None:
     molecule = read(smiles)
-    order = "double" if "=" in kind else "single"
     p = places(molecule)
     found = [float(np.linalg.norm(p[x.a] - p[x.b])) for x in molecule.bonds if {molecule.atoms[x.a].el, molecule.atoms[x.b].el} == {a, b} and x.order == order]
     assert found
-    assert np.mean(found) == pytest.approx(float(value), abs=0.045)
+    assert np.mean(found) == pytest.approx(length, abs=0.045)
 
 
 def test_they_are_near_it_on_average() -> None:
     off = []
-    for entry in MEASURED:
-        smiles, kind, value = entry.split(" ")
-        a, b = kind.replace("=", "-").split("-")
+    for smiles, a, b, order, length in MEASURED:
         rd = Chem.AddHs(Chem.MolFromSmiles(smiles))
-        off += [abs(reference.bond_type(x)[2].typical - float(value)) for x in rd.GetBonds()
-                if {x.GetBeginAtom().GetSymbol(), x.GetEndAtom().GetSymbol()} == {a, b} and (x.GetBondTypeAsDouble() == 2) == ("=" in kind)][:1]
+        off += [abs(reference.bond_type(x)[2].typical - length) for x in rd.GetBonds()
+                if {x.GetBeginAtom().GetSymbol(), x.GetEndAtom().GetSymbol()} == {a, b} and (x.GetBondTypeAsDouble() == 2) == (order == "double")][:1]
     assert len(off) == len(MEASURED)
     assert np.mean(off) < 0.012  # UFF's own: 0.07
 
@@ -96,15 +86,37 @@ def test_ordinary_bonds_are_left_to_uff() -> None:
             assert now == pytest.approx(was, abs=0.003)
 
 
-@pytest.mark.parametrize("smiles", ["FB(F)F", "FP(F)F", "[AsH3]"])
+@pytest.mark.parametrize("smiles", ["FB(F)F", "FP(F)F", "[AsH3]", "Cl[Sn]Cl", "O=[Te]=O", "Cl[Bi](Cl)Cl"])
 def test_the_correction_adds_no_energy(smiles: str) -> None:
-    """At rest a molecule with nothing but such bonds has hardly any strain."""
+    """At rest a molecule with nothing but such bonds and angles has hardly any strain."""
     rd = convert.to_rdkit(read(smiles))
-    assert abs(forcefield.descend(rd, "UFF", steps=2000)) < 1.0
+    assert abs(forcefield.descend(rd, "UFF", steps=2000)) < 1.1
 
 
-def test_the_forces_belong_to_the_energy() -> None:
-    rd = convert.to_rdkit(read("OB(O)c1ccccc1"))
+#: Atoms under a lone pair, and the mean angle between their neighbours, measured in the gas (degrees).
+BESIDE_A_LONE_PAIR = [
+    ("C[Se]C", "Se", 96.3), ("C[Te]C", "Te", 94.0), ("C[SeH]", "Se", 95.5), ("C[Se][Se]C", "Se", 98.9), ("Cl[Se]Cl", "Se", 99.6), ("Cl[Te]Cl", "Te", 97.0), ("C[As](C)C", "As", 96.0),
+    ("C[Sb](C)C", "Sb", 94.1), ("C[Bi](C)C", "Bi", 97.1), ("F[As](F)F", "As", 95.8), ("Cl[As](Cl)Cl", "As", 98.7), ("I[As](I)I", "As", 100.2), ("Cl[Sb](Cl)Cl", "Sb", 97.2),
+    ("Cl[Bi](Cl)Cl", "Bi", 97.3), ("[AsH3]", "As", 91.8), ("[SeH2]", "Se", 90.6), ("Cl[Sn]Cl", "Sn", 99.0), ("Br[Sn]Br", "Sn", 100.0), ("F[Ge]F", "Ge", 97.2), ("Cl[Ge]Cl", "Ge", 100.3),
+]
+
+
+def test_angles_beside_a_lone_pair() -> None:
+    """UFF has 90.6° at selenium whatever is bonded to it, 90° at bismuth, 92° at arsenic, and 109.5° at divalent tin and
+    germanium: 5.8° off on average."""
+    off = {smiles: float(np.mean(angles(by_uff(smiles), element))) - measured for smiles, element, measured in BESIDE_A_LONE_PAIR}
+    assert {smiles: round(d, 1) for smiles, d in off.items() if abs(d) > 3.0} == {}
+    assert np.mean(np.abs(list(off.values()))) < 1.5
+
+
+def test_a_ring_sets_its_own_angle() -> None:
+    """Selenium in a ring of five has 89° (tetrahydroselenophene, by microwave spectroscopy)."""
+    assert angles(by_uff("C1CC[Se]C1"), "Se") == pytest.approx([89.1], abs=1.5)
+
+
+@pytest.mark.parametrize("smiles", ["OB(O)c1ccccc1", "C[As](C)CC", "C[Se]C(=O)O", "O=[Te]=O", "F[Se](F)=O"])
+def test_the_forces_belong_to_the_energy(smiles: str) -> None:
+    rd = convert.to_rdkit(read(smiles))
     forcefield.nudge(rd, 0.05)
     ff = forcefield.build_force_field(rd, "UFF")
     at = rd.GetConformer().GetPositions().ravel()

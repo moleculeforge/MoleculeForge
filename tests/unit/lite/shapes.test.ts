@@ -1,0 +1,268 @@
+// @vitest-environment node
+/**
+ * Audit loop 57, the web edition: the shape around atoms that OpenChemLib's generator and MMFF94 do not know
+ * (ui/src/lite/engine/shapes.ts, embed.ts). The molecules and their shapes are those of the desktop's test_shapes.py.
+ */
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { Molecule } from "@/ipc/schema";
+import { annotate, drawingOf, parse, withHydrogens } from "@/lite/engine/convert";
+import { quickRelax, repair } from "@/lite/engine/geometry";
+import { crowded, isDrawing, misshapen, openCarbon, pyramid, trigonal } from "@/lite/engine/shapes";
+import { geometryIssues } from "@/lite/engine/validate";
+import { centroid, cross, distance, dot, eigen, norm, sub, unit, type Vec3 } from "@/lite/engine/vectors";
+import { angle, anglesAt, atomsOf, centreOf, job, lengths, loadEngine, mean, near, open, places, readJson, sketch } from "./helpers";
+
+vi.setConfig({ testTimeout: 60_000 });
+beforeAll(loadEngine);
+
+type Rows<T> = { rows: T[] };
+const SHAPES = readJson<{
+  angles: Rows<[smiles: string, el: string, expected: number[], tolerance: number]>;
+  middles: Rows<[smiles: string, el: string, low: number, high: number]>;
+  chelates: Rows<[name: string, smiles: string, el: string, lengths: [number, number]]>;
+  sideOn: Rows<[name: string, smiles: string, el: string, sizes: number[], expected: number[]]>;
+  metalBonds: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
+  arrangements: Rows<[smiles: string, chlorides: number]>;
+  drawings: Rows<[name: string, text: string, opposite: [number, number][]]>;
+}>("tests/fixtures/shapes.json");
+const COMPLEXES = Object.fromEntries([...SHAPES.chelates.rows, ...SHAPES.sideOn.rows].map(([name, smiles]) => [name, smiles]));
+const OCTAHEDRON = [...Array<number>(12).fill(90), 180, 180, 180];
+const TETRAHEDRON = Array<number>(6).fill(109.5);
+const BIPYRAMID = [...Array<number>(6).fill(90), 120, 120, 120, 180];
+
+const furthest = (found: number[], expected: number[]) => (found.length === expected.length ? Math.max(...found.map((a, k) => Math.abs(a - expected[k]!))) : Infinity);
+const faults = (m: Molecule) => geometryIssues(m).map((i) => i.code);
+const pairsOf = (list: number[]) => list.flatMap((a, k) => list.slice(k + 1).map((b) => [a, b] as [number, number]));
+
+describe("around one atom", () => {
+  it.each(SHAPES.angles.rows)("%s: the angles at %s", (smiles, el, expected, tolerance) => {
+    const m = open(smiles);
+    const found = anglesAt(m, el);
+    expect(furthest(found, expected), found.map(Math.round).join()).toBeLessThanOrEqual(tolerance);
+    expect(faults(m)).toEqual([]);
+  });
+  it.each(SHAPES.middles.rows)("%s: %s between two neighbours", (smiles, el, low, high) => {
+    const m = open(smiles);
+    const at = places(m);
+    const middles = atomsOf(m, el).filter((i) => near(m, i).length === (smiles === "C[CH2]" ? 3 : 2));
+    expect(middles.length).toBeGreaterThan(0);
+    for (const i of middles) {
+      const found = angle(at[near(m, i)[0]!]!, at[i]!, at[near(m, i)[1]!]!);
+      expect(found).toBeGreaterThanOrEqual(low - 0.01);
+      expect(found).toBeLessThanOrEqual(high + 0.01);
+    }
+  });
+  it("the most electronegative neighbours take the poles", () => {
+    for (const [smiles, el] of [["CP(F)(F)(F)F", "P"], ["O=S(F)(F)(F)F", "S"]] as const) {
+      const m = open(smiles);
+      const at = places(m);
+      const i = centreOf(m, el);
+      const poles = pairsOf(near(m, i)).filter(([a, b]) => angle(at[a]!, at[i]!, at[b]!) > 170);
+      expect(poles.map((pair) => pair.map((k) => m.atoms[k]!.el)), smiles).toEqual([["F", "F"]]);
+    }
+  });
+});
+
+/** The neighbours of an atom, those bonded to each other together. */
+function groupsAt(m: Molecule, i: number): number[][] {
+  const left = new Set(near(m, i));
+  const out: number[][] = [];
+  for (const first of near(m, i)) {
+    if (!left.delete(first)) continue;
+    const group = [first];
+    for (const a of group) for (const b of near(m, a)) if (left.delete(b)) group.push(b);
+    out.push(group);
+  }
+  return out;
+}
+
+describe("complexes", () => {
+  it.each(SHAPES.chelates.rows)("%s", (_, smiles, el, [low, high]) => {
+    const m = open(smiles);
+    const at = places(m);
+    const i = centreOf(m, el);
+    for (const a of near(m, i)) {
+      expect(distance(at[a]!, at[i]!)).toBeGreaterThanOrEqual(low);
+      expect(distance(at[a]!, at[i]!)).toBeLessThanOrEqual(high);
+    }
+    expect(anglesAt(m, el)[0]).toBeGreaterThan(55);
+    expect(faults(m)).toEqual([]);
+  });
+  it("macrocycles and pincers hold their metal in a plane, a crown its potassium in the middle", () => {
+    for (const [name, el] of [["zinc porphine", "Zn"], ["nickel salen", "Ni"], ["chloro(terpyridine)palladium", "Pd"]] as const) {
+      const found = anglesAt(open(COMPLEXES[name]!), el);
+      expect(found.at(-2), name).toBeGreaterThan(155);
+      expect(Math.abs(found.reduce((s, x) => s + x, 0) - 720), name).toBeLessThan(12);
+    }
+    const crown = anglesAt(open(COMPLEXES["potassium in 18-crown-6"]!), "K");
+    expect([crown.filter((a) => a < 75).length, crown.filter((a) => a > 150).length]).toEqual([6, 3]);
+  });
+  it.each(SHAPES.sideOn.rows)("%s", (_, smiles, el, sizes, expected) => {
+    const m = open(smiles);
+    const at = places(m);
+    const i = centreOf(m, el);
+    const groups = groupsAt(m, i);
+    expect(groups.map((g) => g.length).sort((a, b) => a - b)).toEqual(sizes);
+    for (const group of groups.filter((g) => g.length > 1)) {
+      const away = group.map((a) => distance(at[a]!, at[i]!));
+      expect(Math.max(...away) - Math.min(...away)).toBeLessThan(0.06);
+      expect(Math.min(...away)).toBeGreaterThan(1.95);
+      expect(Math.min(...away)).toBeLessThan(2.55);
+      if (group.length < 4) continue;
+      const middle = centroid(group.map((a) => at[a]!));
+      const spread = [0, 1, 2].map((x) => [0, 1, 2].map((y) => group.reduce((s, a) => s + (at[a]![x]! - middle[x]!) * (at[a]![y]! - middle[y]!), 0)));
+      expect(Math.sqrt(Math.max(0, Math.min(...eigen(spread).map((e) => e.value))))).toBeLessThan(0.1); // a flat ring
+    }
+    const middles = groups.map((g) => centroid(g.map((a) => at[a]!)));
+    const between = pairsOf(groups.map((_g, k) => k)).map(([a, b]) => angle(middles[a]!, at[i]!, middles[b]!)).sort((x, y) => x - y);
+    expect(furthest(between, expected), between.map(Math.round).join()).toBeLessThan(12);
+    expect(faults(m)).toEqual([]);
+  });
+  it("the ethene of Zeise's salt lies across the plane of the square", () => {
+    const m = open(COMPLEXES["Zeise's salt"]!);
+    const at = places(m);
+    const i = centreOf(m, "Pt");
+    const [a, b, c] = near(m, i).filter((k) => m.atoms[k]!.el === "Cl").map((k) => sub(at[k]!, at[i]!)) as [Vec3, Vec3, Vec3];
+    const normal = unit(norm(cross(a, b)) > 1 ? cross(a, b) : cross(a, c));
+    const [p, q] = near(m, i).filter((k) => m.atoms[k]!.el === "C").map((k) => at[k]!) as [Vec3, Vec3];
+    expect(Math.abs(dot(unit(sub(p, q)), normal))).toBeGreaterThan(Math.cos((15 * Math.PI) / 180));
+  });
+  it("metals have their bonds near the measured lengths", () => {
+    const off = SHAPES.metalBonds.rows.map(([smiles, metal, ligand, measured]) => {
+      const m = open(smiles);
+      const i = centreOf(m, metal);
+      const found = near(m, i).filter((a) => m.atoms[a]!.el === ligand).map((a) => distance(places(m)[a]!, places(m)[i]!));
+      expect(Math.max(...found) - Math.min(...found), smiles).toBeLessThan(0.05);
+      expect(Math.abs(mean(found) - measured), smiles).toBeLessThan(0.17);
+      return Math.abs(mean(found) - measured);
+    });
+    expect(mean(off)).toBeLessThan(0.06);
+  });
+});
+
+/** Six ligands as chemists draw them: one up, one down, two in front and two behind; elements and formal charges. */
+function octahedron(ends: [el: string, charge: number][], centre: [string, number], mirror: boolean, v3000: boolean): string {
+  const where = [[90, 0], [-90, 0], [210, 1], [330, 1], [150, 6], [30, 6]].map(([a, w]) => [(a! * Math.PI) / 180, mirror && w ? 7 - w : w!] as const);
+  const atoms: [string, number, number, number][] = [[centre[0], 0, 0, centre[1]], ...ends.map(([el, q], k): [string, number, number, number] => [el, 1.5 * Math.cos(where[k]![0]), 1.5 * Math.sin(where[k]![0]), q])];
+  if (v3000) {
+    return ["x", "     TEST            2D", "", "  0  0  0     0  0            999 V3000", "M  V30 BEGIN CTAB", "M  V30 COUNTS 7 6 0 0 0", "M  V30 BEGIN ATOM",
+      ...atoms.map(([el, x, y, q], k) => `M  V30 ${k + 1} ${el} ${x.toFixed(4)} ${y.toFixed(4)} 0 0${q ? ` CHG=${q}` : ""}`), "M  V30 END ATOM", "M  V30 BEGIN BOND",
+      ...where.map(([, w], k) => `M  V30 ${k + 1} 1 1 ${k + 2}${w ? ` CFG=${w === 1 ? 1 : 3}` : ""}`), "M  V30 END BOND", "M  V30 END CTAB", "M  END", ""].join("\n");
+  }
+  const pad = (x: number) => x.toFixed(4).padStart(10);
+  return ["x", "     TEST            2D", "", "  7  6  0  0  0  0  0  0  0  0999 V2000", ...atoms.map(([el, x, y]) => `${pad(x)}${pad(y)}${pad(0)} ${el.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`),
+    ...where.map(([, w], k) => `  1${String(k + 2).padStart(3)}  1${String(w).padStart(3)}`), ...atoms.flatMap(([, , , q], k) => (q ? [`M  CHG  1${String(k + 1).padStart(4)}${String(q).padStart(4)}`] : [])), "M  END", ""].join("\n");
+}
+
+describe("which ligand is where", () => {
+  it.each(SHAPES.arrangements.rows)("%s is built as stated", (smiles, chlorides) => {
+    const m = open(smiles);
+    const at = places(m);
+    const [a, b] = atomsOf(m, "Cl") as [number, number];
+    const i = m.atoms.findIndex((x) => ["Pt", "Co"].includes(x.el));
+    expect(Math.abs(angle(at[a]!, at[i]!, at[b]!) - chlorides)).toBeLessThan(6);
+    expect(open(m.meta.smiles).meta.smiles).toBe(m.meta.smiles);
+    expect(annotate(m).meta.smiles).toBe(m.meta.smiles);
+  });
+  it.each(SHAPES.drawings.rows)("the drawing of %s says which are opposite", (_, text, opposite) => {
+    const m = parse("mol", text)[0]!;
+    const at = places(m);
+    expect(pairsOf(near(m, 0).sort((a, b) => a - b)).filter(([a, b]) => angle(at[a]!, at[0]!, at[b]!) > 150)).toEqual(opposite);
+  });
+  it.each([false, true])("wedges give the handedness (V3000: %s)", (v3000) => {
+    const [one, other] = [false, true].map((mirror) => parse("mol", octahedron([["F", 0], ["Cl", 0], ["Br", 0], ["I", 0], ["N", 1], ["P", 1]], ["Co", -2], mirror, v3000))[0]!) as [Molecule, Molecule];
+    const [first, second] = [one, other].map((m) => {
+      const at = places(m);
+      return dot(cross(sub(at[1]!, at[0]!), sub(at[3]!, at[0]!)), sub(at[4]!, at[0]!));
+    }) as [number, number];
+    expect(first).toBeGreaterThan(1);
+    expect(second).toBeLessThan(-1);
+    expect(annotate(one).meta.smiles).not.toBe(annotate(other).meta.smiles);
+  });
+  it("a tetrahedron drawn with right angles is one all the same, and carries no label of a square", () => {
+    const cross4 = (centre: string, charge: number, ends: [string, number][]) =>
+      ["x", "     TEST            2D", "", "  5  4  0  0  0  0  0  0  0  0999 V2000", ...[[centre, 0, 0] as const, ...ends.map(([el], k) => [el, 1.5 * Math.cos((k * Math.PI) / 2), 1.5 * Math.sin((k * Math.PI) / 2)] as const)]
+        .map(([el, x, y]) => `${x.toFixed(4).padStart(10)}${y.toFixed(4).padStart(10)}    0.0000 ${el.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`), ...ends.map((_e, k) => `  1  ${k + 2}  1  0`),
+        `M  CHG  1   1${String(charge).padStart(4)}`, ...ends.flatMap(([, q], k) => (q ? [`M  CHG  1   ${k + 2}${String(q).padStart(4)}`] : [])), "M  END", ""].join("\n");
+    const sulfone = parse("mol", cross4("S", 2, [["O", -1], ["O", -1], ["C", 0], ["C", 0]]))[0]!;
+    expect(sulfone.meta.smiles).not.toContain("@");
+    expect(Math.max(...anglesAt(sulfone, "S"))).toBeLessThan(130);
+    expect(Math.max(...anglesAt(parse("mol", cross4("Zn", -2, [["Cl", 0], ["Cl", 0], ["Cl", 0], ["Cl", 0]]))[0]!, "Zn"))).toBeLessThan(113);
+  });
+});
+
+/** What the 2D canvas holds after drawing: a centre with its ligands around it, every atom at z = 0. */
+function flat(centre: string, ligand: string, n: number, charge = 0, length = 1.5): Molecule {
+  const atom = (i: number, el: string, x: number, y: number, q = 0) => ({ i, el, x, y, z: 0, charge: q, isotope: null, hCount: null });
+  return annotate({
+    id: "sketch", name: "", formula: "", props: {}, meta: { smiles: "", inchi: "", inchikey: "", category: "", source: "user", created: "2026-01-01T00:00:00+00:00", stereo: "" },
+    atoms: [atom(0, centre, 0, 0, charge), ...Array.from({ length: n }, (_, k) => atom(k + 1, ligand, length * Math.cos((2 * Math.PI * k) / n + 0.2), length * Math.sin((2 * Math.PI * k) / n + 0.2)))],
+    bonds: Array.from({ length: n }, (_, k) => ({ a: 0, b: k + 1, order: "single" as const, stereo: "none" as const })),
+  });
+}
+
+const verdict = (m: Molecule) => {
+  const { drawing: d } = drawingOf(m);
+  return { drawing: isDrawing(d, places(m), d.hybrid, d.bonds.slice(0, m.bonds.length)), misshapen: misshapen(d, places(m)) }; // hydrogens that are no atoms yet have no place
+};
+
+describe("flat sketches of molecules that are not flat", () => {
+  it.each([
+    ["C", "F", 4, 0, TETRAHEDRON, 1.36], ["P", "Cl", 4, 1, TETRAHEDRON, 1.95], ["Ti", "Cl", 4, 0, TETRAHEDRON, 2.17], ["S", "F", 6, 0, OCTAHEDRON, 1.56], ["P", "F", 5, 0, BIPYRAMID, 1.55],
+  ] as const)("%s%s%i gets its shape in live physics and before a calculation", async (centre, ligand, n, charge, expected, length) => {
+    const drawn = flat(centre, ligand, n, charge);
+    expect(verdict(drawn).drawing).toBe(true);
+    for (const m of [await quickRelax(drawn, job()), withHydrogens(drawn)]) {
+      expect(furthest(anglesAt(m, centre), [...expected])).toBeLessThan(6);
+      expect(Math.abs(mean(lengths(m, centre, ligand)) - length)).toBeLessThan(0.1);
+    }
+  });
+  it("Repair makes it too, where MMFF94 knows the elements", async () => {
+    const report = await repair(flat("C", "F", 4), "auto", "auto", job());
+    expect(report["status"]).toBe("repaired");
+    expect(furthest(anglesAt(report["molecule"] as Molecule, "C"), TETRAHEDRON)).toBeLessThan(1);
+  });
+  it("a relaxed sketch stays where it was drawn", async () => {
+    const drawn = flat("S", "F", 6);
+    const middle = centroid(places(await quickRelax({ ...drawn, atoms: drawn.atoms.map((a) => ({ ...a, x: a.x + 20, y: a.y - 7 })) }, job())));
+    expect(distance(middle, [20, -7, 0])).toBeLessThan(0.5);
+  });
+  it("squares, triangles and flat molecules are no sketches", () => {
+    for (const m of [flat("Pt", "Cl", 4, -2, 2.3), flat("Xe", "F", 4, 0, 1.95), flat("B", "F", 3, 0, 1.3), flat("Fe", "Cl", 3, 0, 2.1)]) expect(verdict(m), m.formula).toEqual({ drawing: false, misshapen: false });
+    for (const smiles of ["c1ccccc1", "NC(N)=O", "C=C", "O=C=O", "O"]) expect(verdict(open(smiles)).drawing, smiles).toBe(false);
+    expect(verdict(sketch("C1CCCCC1")).drawing).toBe(true);
+  });
+  it("hydrogens are added where no force field can place them", async () => {
+    const done = await quickRelax(sketch("[NH3+][Pt-2]([NH3+])(Cl)Cl"), job(), 300, true);
+    expect(atomsOf(done, "H")).toHaveLength(6);
+    expect(faults(done)).toEqual([]);
+  });
+  it("no library molecule passes for one", () => {
+    const library = readJson<{ molecules: { molecule: Molecule }[] }>("data/molecules/library.json").molecules.map((x) => x.molecule);
+    expect(library.filter((m) => Object.values(verdict(m)).some(Boolean)).map((m) => m.name)).toEqual([]);
+  });
+  it("ligands lying on each other are put apart", async () => {
+    // The uranium hexafluoride of earlier releases' library: two fluorines 30° apart, called "already optimal".
+    const old: Vec3[] = [[0.079796, -0.000262, 0.276681], [0.959697, -0.866726, -1.430573], [1.807187, -1.389841, 0.200778], [-1.239232, 1.508646, -0.320765], [-1.642762, 1.032738, 0.545644], [-1.45974, -1.64302, 0.696294], [1.495056, 1.358464, 0.031942]];
+    const drawn = flat("U", "F", 6);
+    const heap = { ...drawn, atoms: drawn.atoms.map((a, i) => ({ ...a, x: old[i]![0], y: old[i]![1], z: old[i]![2] })) };
+    expect(faults(heap)).toContain("CLASH");
+    expect(furthest(anglesAt(await quickRelax(heap, job()), "U"), OCTAHEDRON)).toBeLessThan(3);
+  });
+});
+
+describe("what kind of centre an atom is", () => {
+  it.each([
+    ["O=S(=O)=O", "S", true, false, false], ["O=P(=O)[O-]", "P", true, false, false], ["C[Si+](C)C", "Si", true, false, false], ["CS(C)=O", "S", false, true, false], ["CP(C)C", "P", false, true, false],
+    ["N", "N", false, true, false], ["NC=O", "N", false, false, false], ["NB", "N", false, false, false], ["[CH3-]", "C", false, true, true], ["[CH3+]", "C", false, false, false], ["[CH3]", "C", false, false, false],
+  ] as const)("%s: %s", (smiles, el, planar, underPair, open_) => {
+    const m = open(smiles);
+    const { drawing: d } = drawingOf(m);
+    const i = centreOf(m, el);
+    expect([trigonal(d, i), pyramid(d, i), openCarbon(d, i)]).toEqual([planar, underPair, open_]);
+  });
+  it("more than four neighbours are a crowd, more than one for hydrogen", () => {
+    const { drawing: d } = drawingOf(open("FP(F)(F)(F)F"));
+    expect(d.z.map((_, i) => crowded(d, i))).toEqual(d.z.map((z) => z === 15));
+  });
+});

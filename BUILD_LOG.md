@@ -108,8 +108,14 @@ it holds the licences of the code CPython itself includes.
 * **3D level of detail.** Up to 300 atoms the viewer keeps smooth spheres; above 300 and 1,500 atoms
   it switches to coarser spheres and cap-less bond cylinders (about 7× fewer triangles at the top
   tier). When WebGL runs on a CPU rasteriser (SwiftShader, llvmpipe) it also turns off
-  multisampling and renders at pixel ratio 1. Measured here without a GPU: 5,001 atoms went from
-  1.1 to 4 fps, 501 atoms from 8.6 to 20 fps.
+  multisampling, renders at pixel ratio 1 and takes a coarser step from 100 atoms up: without a GPU the
+  number of triangles sets the frame rate, not the shading. Measured here without a GPU, median frame while
+  orbiting: 501 atoms 60 fps, 5,001 atoms 10–12 fps (before loop 57, 30 and 5.5).
+* **The engines' maths library gets no threads of its own where OpenMP has them.** Every bundled engine, NumPy
+  and SciPy use OpenBLAS with its own threads. Inside xtb's OpenMP threads these wait for one another: three
+  atoms took 2.7 s with 3 × 3 threads (20 s on a busy machine) and 0.05 s with 3 × 1, penicillin G 26.6 and
+  3.7 s, 253 atoms 1.79 and 1.17 s; in PySCF, CCSD(T) of formaldehyde 4.0 and 1.0 s, HF of naphthalene 13.0
+  and 9.7 s, B3LYP of formaldehyde 6.8 and 6.6 s. MOPAC, which has no OpenMP threads to nest in, keeps them.
 * **Toggle-button groups, not ARIA grids.** The periodic table and the library's family grid have no
   grid keyboard model, so they are groups of `aria-pressed` buttons; the ARIA grid roles they had
   were invalid without rows.
@@ -432,7 +438,7 @@ requests*.
 | Budget | Result | Status |
 |---|---|---|
 | Cold start < 5 s to interactive | `.deb` 1.33–1.92 s (the slowest is the first launch after installation, with a cold disk cache), AppImage 1.88–1.98 s; three launches each of the final build under Xvfb, measured by the shell from start-up until the UI's first request after the engine is ready. Windows, v1.0.0 on the owner's laptop, timed by hand: under 1 s until the window appeared and under 1 s until *Starting the compute engine…* cleared, on the first and the second launch (*Windows hardware test*) | VERIFIED |
-| 3D ~60 fps up to ~5,000 atoms | 501 atoms: 15–20 fps; 5,001 atoms: 4 fps (software rendering, median frame while orbiting) | NOT VERIFIED HERE: needs a GPU. The renderer draws atoms and bonds as two instanced meshes with level of detail |
+| 3D ~60 fps up to ~5,000 atoms | 501 atoms: 60 fps; 5,001 atoms: 10–12 fps (software rendering, median frame while orbiting) | NOT VERIFIED HERE: needs a GPU. The renderer draws atoms and bonds as two instanced meshes with level of detail |
 | Bond validation < 100 ms | median 2.3 ms (aspirin, 21 atoms) to 4.7 ms (cholesterol, 74 atoms), JSON-RPC round trip included; 5,001 atoms: 0.5 s | VERIFIED |
 | Small-molecule MMFF minimisation < 2 s | 0.02–0.10 s from randomly distorted geometries (aspirin, caffeine, cholesterol) | VERIFIED |
 | UI never blocks | median frame 16.7 ms while a Standard property job ran; worst frame 17–67 ms across runs (67 ms when other test processes shared the CPU); all computation runs in the sidecar | VERIFIED |

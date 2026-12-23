@@ -11,6 +11,7 @@ import itertools
 import json
 import math
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -21,6 +22,16 @@ from mfcompute.jobs import JobContext
 from mfcompute.models import Atom, Bond, Molecule
 
 ROOT = Path(__file__).resolve().parents[3]
+#: Molecules and their shapes, read by the web edition's tests too (tests/unit/lite/shapes.test.ts).
+SHAPES: dict[str, dict[str, list[list[Any]]]] = json.loads((ROOT / "tests" / "fixtures" / "shapes.json").read_text(encoding="utf-8"))
+
+
+def rows(table: str) -> list[list[Any]]:
+    return SHAPES[table]["rows"]
+
+
+#: The complexes with chelate rings or ligands held side on, by name.
+COMPLEXES: dict[str, str] = {row[0]: row[1] for table in ("chelates", "sideOn") for row in rows(table)}
 
 
 def read(smiles: str) -> Molecule:
@@ -64,47 +75,7 @@ TETRAHEDRON = [109.5] * 6
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("smiles", "element", "expected", "tolerance"), [
-    ("FS(F)(F)(F)(F)F", "S", OCTAHEDRON, 2),
-    ("F[P-](F)(F)(F)(F)F", "P", OCTAHEDRON, 2),
-    ("F[U](F)(F)(F)(F)F", "U", OCTAHEDRON, 2),
-    ("FP(F)(F)(F)F", "P", BIPYRAMID, 2),
-    ("ClP(Cl)(Cl)(Cl)Cl", "P", BIPYRAMID, 2),
-    ("O=C=[Fe](=C=O)(=C=O)(=C=O)=C=O", "Fe", BIPYRAMID, 3),
-    ("FI(F)(F)(F)F", "I", [90.0] * 8 + [180.0] * 2, 3),
-    ("F[Xe](F)(F)F", "Xe", SQUARE, 2),
-    ("F[Xe]F", "Xe", [180.0], 2),
-    ("I[I-]I", "I", [180.0], 2),
-    ("FS(F)(F)F", "S", [90.0] * 4 + [120.0, 180.0], 3),
-    ("Cl[Te](Cl)(Cl)Cl", "Te", [90.0] * 4 + [120.0, 180.0], 3),
-    ("ClI(Cl)c1ccccc1", "I", [90.0, 90.0, 180.0], 3),
-    ("[O-]I(=O)=O", "I", [109.5] * 3, 12),
-    ("O=[Xe](=O)=O", "Xe", [109.5] * 3, 12),
-    ("O=[Cl+]=O", "Cl", [120.0], 4),
-    ("[O][Cl]=O", "Cl", [117.6], 9),
-    ("Cl[Sn]Cl", "Sn", [120.0], 25),
-    ("Cl[Pt-2](Cl)(Cl)Cl", "Pt", SQUARE, 2),
-    ("N#C[Ni-2](C#N)(C#N)C#N", "Ni", SQUARE, 3),
-    ("[NH3+][Cu-2]([NH3+])([NH3+])[NH3+]", "Cu", SQUARE, 3),
-    ("Cl[Ni-2](Cl)(Cl)Cl", "Ni", TETRAHEDRON, 3),
-    ("Cl[Zn-2](Cl)(Cl)Cl", "Zn", TETRAHEDRON, 3),
-    ("Cl[Ti](Cl)(Cl)Cl", "Ti", TETRAHEDRON, 3),
-    ("O=[Mn](=O)(=O)[O-]", "Mn", TETRAHEDRON, 3),
-    ("O=[Os](=O)(=O)=O", "Os", TETRAHEDRON, 3),
-    ("Cl[Au-]Cl", "Au", [180.0], 3),
-    ("C[Hg]C", "Hg", [180.0], 4),
-    ("[OH2+][Ni-4]([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "Ni", OCTAHEDRON, 5),
-    ("Cl[Pt-2](Cl)(Cl)(Cl)(Cl)Cl", "Pt", OCTAHEDRON, 3),
-    # Three neighbours and no electrons left: in one plane, where MMFF94 makes a pyramid.
-    ("O=S(=O)=O", "S", [120.0] * 3, 3),
-    ("O=P(=O)[O-]", "P", [120.0] * 3, 3),
-    ("O=P(=O)Cl", "P", [120.0] * 3, 8),
-    ("C[Si+](C)C", "Si", [120.0] * 3, 4),
-    ("C=[Si](C)C", "Si", [120.0] * 3, 8),
-    # And under a lone pair a pyramid, where MMFF94 puts them in a plane.
-    ("[CH3-]", "C", [109.5] * 3, 8),
-    ("F[C-](F)F", "C", [109.5] * 3, 12),
-])
+@pytest.mark.parametrize(("smiles", "element", "expected", "tolerance"), rows("angles"))
 def test_angles_around_an_atom(smiles: str, element: str, expected: list[float], tolerance: float) -> None:
     molecule = read(smiles)
     found = angles(molecule, element)
@@ -113,14 +84,10 @@ def test_angles_around_an_atom(smiles: str, element: str, expected: list[float],
     assert not [i.code for i in validate.geometry_issues(molecule)]
 
 
-@pytest.mark.parametrize(("smiles", "low", "high"), [
-    ("C[CH2]", 105, 125), ("CN1C=CN(C)[C]1", 95, 125), ("C[C]=O", 115, 140), ("C=[CH]", 115, 145), ("CO[O]", 95, 120), ("[CH2]", 100, 140),
-    ("CC#N", 175, 180), ("O=C=O", 178, 180), ("C=C=C", 178, 180), ("O=S=O", 112, 122), ("CN=S=NC", 95, 125), ("O=S=Nc1ccccc1", 95, 125),
-])
-def test_which_middle_atoms_are_bent(smiles: str, low: float, high: float) -> None:
+@pytest.mark.parametrize(("smiles", "middle", "low", "high"), rows("middles"))
+def test_which_middle_atoms_are_bent(smiles: str, middle: str, low: float, high: float) -> None:
     """Carbenes, vinyl and acyl radicals were drawn straight, sulfur diimides had no structure at all; CO₂ and nitriles are straight."""
     molecule = read(smiles)
-    middle = {"CN1C=CN(C)[C]1": "C", "O=S=O": "S", "CN=S=NC": "S", "O=S=Nc1ccccc1": "S", "CO[O]": "O"}.get(smiles, "C")
     p = places(molecule)
     two = [i for i, a in enumerate(molecule.atoms) if a.el == middle and len(neighbours(molecule, i)) == (3 if smiles == "C[CH2]" else 2)]
     found = [angle(p[n[0]] - p[i], p[n[1]] - p[i]) for i in two for n in [neighbours(molecule, i)]]
@@ -142,20 +109,8 @@ def test_most_electronegative_neighbours_take_the_poles() -> None:
 # Complexes with chelate rings, and ligands held side on
 # ---------------------------------------------------------------------------
 
-BIPYRIDINES = "c1cc[n+]2c(c1)-c1cccc[n+]1[Ru-4]213([n+]2ccccc2-c2cccc[n+]21)[n+]1ccccc1-c1cccc[n+]13"
-SALEN = "C1=[N+]2CC[N+]3=Cc4ccccc4[O][Ni-2]23[O]c2ccccc21"
-PORPHINE = "C1=CC2=CC3=CC=C4N3[Zn-2]35[N+]2=C1C=C1C=CC(=[N+]13)C=C1C=CC(=C4)N15"
-CROWN = "C1C[O+]2CC[O+]3CC[O+]4CC[O+]5CC[O+]6CC[O+]1[K-5]26354"
-TERPY = "[Cl][Pd-2]12[n+]3ccccc3-c3cccc([n+]31)-c1cccc[n+]12"
-
-
-@pytest.mark.parametrize(("smiles", "element", "lengths"), [
-    (BIPYRIDINES, "Ru", (1.95, 2.20)), (SALEN, "Ni", (1.78, 2.02)), (PORPHINE, "Zn", (1.95, 2.12)), (CROWN, "K", (2.6, 3.0)), (TERPY, "Pd", (1.9, 2.4)),
-    ("C1C[NH2+][Co-3]23([NH2+]1)([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3", "Co", (1.9, 2.1)),
-    ("O=C1C[N+]23CC[N+]45CC(=O)[O][Fe-3]24([O]1)([O]C(=O)C3)[O]C(=O)C5", "Fe", (1.85, 2.3)),
-    ("[Cl][Pd-2]([Cl])([P+](c1ccccc1)(c1ccccc1)c1ccccc1)[P+](c1ccccc1)(c1ccccc1)c1ccccc1", "Pd", (2.2, 2.4)),
-])
-def test_chelates_and_bulky_ligands(smiles: str, element: str, lengths: tuple[float, float]) -> None:
+@pytest.mark.parametrize(("name", "smiles", "element", "lengths"), rows("chelates"))
+def test_chelates_and_bulky_ligands(name: str, smiles: str, element: str, lengths: list[float]) -> None:
     """Every donor at its distance, none on another, and no two atoms of the ligands in each other."""
     molecule = read(smiles)
     p, i = places(molecule), centre_of(molecule, element)
@@ -166,11 +121,11 @@ def test_chelates_and_bulky_ligands(smiles: str, element: str, lengths: tuple[fl
 
 
 def test_planar_macrocycles_and_opposite_donors() -> None:
-    for smiles, element in ((PORPHINE, "Zn"), (SALEN, "Ni"), (TERPY, "Pd")):
-        found = angles(read(smiles), element)
+    for name, element in (("zinc porphine", "Zn"), ("nickel salen", "Ni"), ("chloro(terpyridine)palladium", "Pd")):
+        found = angles(read(COMPLEXES[name]), element)
         assert found[-2] > 155, (element, [round(a) for a in found])  # four in a plane: two pairs opposite each other
         assert sum(found) == pytest.approx(720, abs=12)
-    crown = angles(read(CROWN), "K")
+    crown = angles(read(COMPLEXES["potassium in 18-crown-6"]), "K")
     assert sum(a < 75 for a in crown) == 6 and sum(a > 150 for a in crown) == 3
 
 
@@ -187,19 +142,8 @@ def groups(molecule: Molecule, i: int) -> list[list[int]]:
     return out
 
 
-FERROCENE = "[CH]12[CH]3[CH]4[CH]5[CH]1[Fe]23451678[CH]2[CH]1[CH]6[CH]7[CH]28"
-TITANOCENE = "[Cl][Ti]12345678([Cl])([CH]9[CH]1[CH]2[CH]3[CH]94)[CH]1[CH]5[CH]6[CH]7[CH]18"
-STOOL = "O=[C]=[Mn]1234(=[C]=O)(=[C]=O)[CH]5[CH]1[CH]2[CH]3[CH]54"
-ARENE = "O=[C]=[Cr]12345(=[C]=O)(=[C]=O)[CH]6[CH]1[CH]2[CH]3[CH]4[CH]65"
-ZEISE = "[Cl][Pt-]1([Cl])([Cl])[CH2][CH2]1"
-
-
-@pytest.mark.parametrize(("smiles", "element", "sizes", "expected"), [
-    (FERROCENE, "Fe", [5, 5], [180]), (TITANOCENE, "Ti", [1, 1, 5, 5], [94, 107, 107, 107, 107, 131]), (STOOL, "Mn", [1, 1, 1, 5], [90, 90, 90, 125, 125, 125]),
-    (ARENE, "Cr", [1, 1, 1, 6], [90, 90, 90, 125, 125, 125]), (ZEISE, "Pt", [1, 1, 1, 2], SQUARE),
-    ("[CH2]1[CH2][Ni]123([CH2][CH2]2)[CH2][CH2]3", "Ni", [2, 2, 2], [120, 120, 120]),
-])
-def test_ligands_held_side_on(smiles: str, element: str, sizes: list[int], expected: list[float]) -> None:
+@pytest.mark.parametrize(("name", "smiles", "element", "sizes", "expected"), rows("sideOn"))
+def test_ligands_held_side_on(name: str, smiles: str, element: str, sizes: list[int], expected: list[float]) -> None:
     """All atoms of a ring or a double bond as far from the metal, their middle at a corner of the shape, the ring flat."""
     molecule = read(smiles)
     p, i = places(molecule), centre_of(molecule, element)
@@ -220,7 +164,7 @@ def test_ligands_held_side_on(smiles: str, element: str, sizes: list[int], expec
 
 
 def test_ethene_lies_across_the_plane_of_a_square() -> None:
-    molecule = read(ZEISE)
+    molecule = read(COMPLEXES["Zeise's salt"])
     p, i = places(molecule), centre_of(molecule, "Pt")
     carbons = [a for a in neighbours(molecule, i) if molecule.atoms[a].el == "C"]
     chlorides = [a for a in neighbours(molecule, i) if molecule.atoms[a].el == "Cl"]
@@ -234,25 +178,10 @@ def test_ethene_lies_across_the_plane_of_a_square() -> None:
 # Lengths of metals' bonds
 # ---------------------------------------------------------------------------
 
-#: Measured (gas electron diffraction, or the middle of crystals' range), Å.
-MEASURED = [
-    ("Cl[Ti](Cl)(Cl)Cl", "Ti", "Cl", 2.170), ("F[W](F)(F)(F)(F)F", "W", "F", 1.832), ("F[U](F)(F)(F)(F)F", "U", "F", 1.996), ("Cl[Al](Cl)Cl", "Al", "Cl", 2.063),
-    ("F[Al](F)F", "Al", "F", 1.630), ("Cl[Sn](Cl)(Cl)Cl", "Sn", "Cl", 2.280), ("Cl[Zn]Cl", "Zn", "Cl", 2.072), ("Cl[Hg]Cl", "Hg", "Cl", 2.252), ("Cl[Mg]Cl", "Mg", "Cl", 2.179),
-    ("[Na]Cl", "Na", "Cl", 2.361), ("[Li]F", "Li", "F", 1.564), ("Cl[Fe](Cl)Cl", "Fe", "Cl", 2.136), ("C[Hg]C", "Hg", "C", 2.083), ("C[Al](C)C", "Al", "C", 1.957),
-    ("C[Sn](C)(C)C", "Sn", "C", 2.144), ("C[Li]", "Li", "C", 1.959), ("Cl[Pt-2](Cl)(Cl)Cl", "Pt", "Cl", 2.316), ("Cl[Pd-2](Cl)(Cl)Cl", "Pd", "Cl", 2.31),
-    ("Cl[Ni-2](Cl)(Cl)Cl", "Ni", "Cl", 2.27), ("Cl[Zn-2](Cl)(Cl)Cl", "Zn", "Cl", 2.28), ("F[Al-3](F)(F)(F)(F)F", "Al", "F", 1.80),
-    ("[OH2+][Ni-4]([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "Ni", "O", 2.05), ("[OH2+][Mg-4]([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "Mg", "O", 2.07),
-    ("[OH2+][Al-3]([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "Al", "O", 1.88), ("[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]", "Co", "N", 1.96),
-    ("[NH3+][Pt-2]([NH3+])(Cl)Cl", "Pt", "N", 2.04), ("[NH3+][Ag-][NH3+]", "Ag", "N", 2.12), ("[Cl][Au-][P+](C)(C)C", "Au", "P", 2.23),
-    ("O=C=[Ni](=C=O)(=C=O)=C=O", "Ni", "C", 1.838), ("O=C=[Cr](=C=O)(=C=O)(=C=O)(=C=O)=C=O", "Cr", "C", 1.915), ("O=C=[W](=C=O)(=C=O)(=C=O)(=C=O)=C=O", "W", "C", 2.058),
-    ("O=[Mn](=O)(=O)[O-]", "Mn", "O", 1.629), ("O=[Os](=O)(=O)=O", "Os", "O", 1.711), (FERROCENE, "Fe", "C", 2.064), (TITANOCENE, "Ti", "Cl", 2.364),
-]
-
-
 def test_metal_bond_lengths_are_near_the_measured_ones() -> None:
     """They were 0.13 Å off on average: the sum of two radii, whatever the metal's charge and number of ligands."""
     off = {}
-    for smiles, metal, ligand, measured in MEASURED:
+    for smiles, metal, ligand, measured in rows("metalBonds"):
         molecule = read(smiles)
         p, i = places(molecule), centre_of(molecule, metal)
         found = [float(np.linalg.norm(p[a] - p[i])) for a in neighbours(molecule, i) if molecule.atoms[a].el == ligand]
@@ -267,9 +196,7 @@ def test_metal_bond_lengths_are_near_the_measured_ones() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("smiles", "chlorides"), [
-    ("Cl[Pt@SP1-2](Cl)([NH3+])[NH3+]", 90), ("Cl[Pt@SP2-2](Cl)([NH3+])[NH3+]", 180), ("Cl[Co@OH1-3](Cl)([NH3+])([NH3+])([NH3+])[NH3+]", 90),
-])
+@pytest.mark.parametrize(("smiles", "chlorides"), rows("arrangements"))
 def test_a_stated_arrangement_is_built(smiles: str, chlorides: float) -> None:
     molecule = read(smiles)
     p, i = places(molecule), next(k for k, a in enumerate(molecule.atoms) if a.el in ("Pt", "Co"))
@@ -302,29 +229,11 @@ def octahedron(elements: str, wedges: bool = True, mirror: bool = False) -> list
     return [(el, a, 0 if not wedges else {1: 6, 6: 1, 0: 0}[w] if mirror else w) for el, (a, w) in zip(elements.split(), where, strict=True)]
 
 
-AMMINES = {0: -2, 2: 1, 4: 1}
-DRAWINGS: list[tuple[str, str, list[tuple[int, int]]]] = [
-    ("cisplatin", drawing("Pt", [("Cl", 0, 0), ("N", 180, 0), ("Cl", 90, 0), ("N", 270, 0)], AMMINES), [(1, 2), (3, 4)]),
-    ("transplatin", drawing("Pt", [("Cl", 0, 0), ("N", 90, 0), ("Cl", 180, 0), ("N", 270, 0)], AMMINES), [(1, 3), (2, 4)]),
-    ("cisplatin in perspective", drawing("Pt", [("Cl", 30, 6), ("N", 210, 1), ("Cl", 330, 1), ("N", 150, 6)], AMMINES), [(1, 2), (3, 4)]),
-    ("cisplatin, V3000", drawing("Pt", [("Cl", 30, 6), ("N", 210, 1), ("Cl", 330, 1), ("N", 150, 6)], AMMINES, v3000=True), [(1, 2), (3, 4)]),
-    ("PtCl2(en)", drawing("Pt", [("Cl", 45, 0), ("Cl", 135, 0), ("N", 225, 0), ("N", 315, 0)], {0: -2, 3: 1, 4: 1}, [("C", -0.7, -2.4), ("C", 0.7, -2.4)],
-                          [(4, 6), (6, 7), (7, 5)]), [(1, 3), (2, 4)]),
-    ("mer, no wedges", drawing("Co", octahedron("Cl Cl Cl N N N", wedges=False), {0: -3, 4: 1, 5: 1, 6: 1}), [(1, 2), (3, 6), (4, 5)]),
-    ("fac", drawing("Co", octahedron("Cl N Cl Cl N N"), {0: -3, 2: 1, 5: 1, 6: 1}), [(1, 2), (3, 6), (4, 5)]),
-    ("trans-CoCl2(NH3)4", drawing("Co", octahedron("Cl Cl N N N N"), {0: -3, 3: 1, 4: 1, 5: 1, 6: 1}), [(1, 2), (3, 6), (4, 5)]),
-    ("cis-SF4Cl2", drawing("S", octahedron("F Cl Cl F F F")), [(1, 2), (3, 6), (4, 5)]),
-    ("trans-SF4Cl2", drawing("S", octahedron("Cl Cl F F F F")), [(1, 2), (3, 6), (4, 5)]),
-    ("XeF2Cl2", drawing("Xe", [("F", 0, 0), ("F", 90, 0), ("Cl", 180, 0), ("Cl", 270, 0)]), [(1, 3), (2, 4)]),
-    ("Fe(CO)4-like, axial P", drawing("Fe", [("P", 90, 0), ("Cl", 270, 0), ("Cl", 180, 0), ("Cl", 330, 1), ("Cl", 30, 6)], {0: -1, 1: 1}), [(1, 2)]),
-]
-
-
-@pytest.mark.parametrize(("name", "text", "opposite"), DRAWINGS, ids=[name for name, _, _ in DRAWINGS])
-def test_a_flat_drawing_says_which_ligands_are_opposite(name: str, text: str, opposite: list[tuple[int, int]]) -> None:
+@pytest.mark.parametrize(("name", "text", "opposite"), rows("drawings"), ids=[row[0] for row in rows("drawings")])
+def test_a_flat_drawing_says_which_ligands_are_opposite(name: str, text: str, opposite: list[list[int]]) -> None:
     molecule = convert.parse("mol", text)[0]
     p = places(molecule)
-    found = [(a, b) for a, b in itertools.combinations(neighbours(molecule, 0), 2) if angle(p[a] - p[0], p[b] - p[0]) > 150]
+    found = [[a, b] for a, b in itertools.combinations(neighbours(molecule, 0), 2) if angle(p[a] - p[0], p[b] - p[0]) > 150]
     assert found == opposite
     assert np.ptp(p[:, 2]) > 0.3 or len(neighbours(molecule, 0)) == 4
 

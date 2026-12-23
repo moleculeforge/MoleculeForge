@@ -135,6 +135,8 @@ def render() -> str:
         "From compute/mfcompute/chem/reference.py, as are the angles. */",
         f"export const BOND_REFERENCES: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.BOND_REFS.items()})};",
         f"export const CUMULATED_BONDS: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.CUMULATED.items()})};",
+        "/** Those of a boron with four neighbours. */",
+        f"export const FOUR_ON_BORON: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.FOUR_ON_BORON.items()})};",
         "/** VSEPR class: ideal angle, and the usual range up to fluorine and for heavier atoms (degrees). */",
         f"export const VSEPR_ANGLES: Record<string, [number, [number, number], [number, number]]> = {json.dumps(reference.VSEPR_ANGLES)};",
         "/** RDKit's covalent radii (Å), by atomic number. */",

@@ -162,7 +162,8 @@ def to_chairs(mol: Chem.Mol, rings: list[tuple[int, ...]], settle: Settle, energ
             low, limit, kept = energy, energy + favour, start
             for sign in (55.0, -55.0):
                 conf.SetPositions(start)
-                settle([(four, sign if k % 2 else -sign) for k, four in enumerate(_around(ring))])
+                if settle([(four, sign if k % 2 else -sign) for k, four in enumerate(_around(ring))]) in (None, math.inf):
+                    continue  # another isomer: a chair turns a ring fused trans to a cyclopropane over
                 now = settle(())
                 if now is not None and now < (limit if is_chair(mol, ring) else low) - 0.01:
                     low, limit, kept, turned = now, now, conf.GetPositions(), True

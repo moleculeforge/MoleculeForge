@@ -46,6 +46,9 @@ const MAIN_GROUP = new Map<number, number>(
 /** Ligand atoms whose bonds to a metal are mostly ionic; those of carbon, phosphorus, sulfur and hydrogen are covalent. */
 const IONIC = new Set([7, 8, 9, 17, 35, 53]);
 const PLATINUM_GROUP = new Set([44, 45, 46, 76, 77, 78, 79]);
+/** How much longer (Å) the bonds of these metals are when a lone pair stays on them (UNDER_PAIR_LONGER in
+ * compute/mfcompute/chem/shapes.py). */
+const UNDER_PAIR_LONGER = new Map([[31, 0.09], [49, 0.1], [81, 0.17], [50, 0.07], [82, 0.13]]);
 /** The first element of each transition series and its group. */
 const SERIES: [number, number][] = [[21, 3], [39, 3], [72, 4]];
 
@@ -74,6 +77,15 @@ const inPlane = (degrees: number, x: number, y: number, z: number): Vec3 => [x *
 const JAW = [[0], [-47, 47], [-65, 0, 65]].map((legs): Vec3[] => [inPlane(65.5, 1, 0, 1), inPlane(-65.5, 1, 0, 1), ...legs.map((degrees) => inPlane(degrees, 0, 1, -1))]);
 const BY_COUNT: Record<number, Vec3[]> = { 2: LINE, 3: TRIANGLE, 4: TETRAHEDRON, 5: BIPYRAMID, 6: OCTAHEDRON, 7: PENTAGONAL, 8: ANTIPRISM };
 const STATED: Record<string, Vec3[]> = { SP: SQUARE, TB: BIPYRAMID, OH: OCTAHEDRON };
+
+/** `n` corners round an axis, each at the same angle from the next. */
+function spread(n: number, degrees: number): Vec3[] {
+  const out = Math.sqrt((1 - Math.cos((degrees * Math.PI) / 180)) / (1 - Math.cos((2 * Math.PI) / n)));
+  return around(n, Math.sqrt(1 - out * out));
+}
+
+/** Two or three ligands of a heavy metal under a lone pair, which takes no part in the bonds (SnCl₂ 99°, BiCl₃ 97°). */
+const UNDER_PAIR: Record<number, Vec3[]> = { 2: spread(2, 98.5), 3: spread(3, 97) };
 
 /** Chelate rings up to this size hold their two donors side by side. */
 const CHELATE = 8;
@@ -146,6 +158,18 @@ function dElectrons(g: Graph, i: number, sites: Site[]): number | null {
   const z = g.z[i]!;
   const series = SERIES.find(([first, group]) => first <= z && z < first + 12 - group);
   return series ? series[1] + z - series[0] - g.charge[i]! - electronsUsed(g, i, sites) : null;
+}
+
+const HEAVIER = new Set([32, 33, 34, 50, 51, 52, 82, 83]);
+
+/** The usual angle (degrees) between two neighbours of a heavier atom under a lone pair, by what they are (beside_pair in
+ * compute/mfcompute/chem/uff.py): (CH₃)₂Se has 96.3, CH₃SeH 95.5, AsCl₃ 98.7, SeO₂ 113.8. Null at any other atom. */
+export function besidePair(g: Graph, i: number, a: number, b: number): number | null {
+  const near = g.near[i]!;
+  const count = HEAVIER.has(g.z[i]!) && near.length > 1 ? electronPairs(g, i) : 0;
+  if (count <= near.length || count > 4) return null;
+  const room = (end: number) => (near.find((bond) => bond.atom === end)!.order > 1 ? 112 : g.z[end] === 1 ? 91 : g.z[end] === 6 || g.z[end] === 9 ? 96 : 99);
+  return (room(a) + room(b)) / 2;
 }
 
 /** A see-saw or a T (SF₄, PhICl₂): five pairs with one or two of them lone. MMFF94 takes the sulfur of SF₄ for a sulfate's. */
@@ -267,6 +291,7 @@ function cornersOf(g: Graph, i: number, sites: Site[], chelation: Chelation): Ve
     const count = electronPairs(g, i, sites);
     if ((HALOGENS.has(z) || [36, 54, 86].includes(z)) && count <= 4) return z === 17 && n === 4 ? null : BY_COUNT[count]!.slice(0, n); // MMFF94 has perchlorate
     if (count <= 4 && !METALS.has(z)) return trigonal(g, i) ? TRIANGLE : null; // any other is an ordinary atom
+    if (count <= 4 && count > n && n > 1) return UNDER_PAIR[n]!;
     if (n === 4 && count === 6) return SQUARE;
     return n === 6 ? OCTAHEDRON : (BY_COUNT[count]?.slice(0, n) ?? null);
   }
@@ -389,11 +414,15 @@ export function metalBond(g: Graph, metal: number, other: number): number {
     const multiple = radii(order === 2 ? "double" : "triple");
     return givesAPair(g, metal, other) ? (radii("single") + multiple) / 2 : multiple;
   }
-  if (!IONIC.has(x)) return radii("single");
-  const valence = g.charge[metal]! + electronsUsed(g, metal, sites ?? single(g, metal));
   const bonds = sites?.length ?? g.near[metal]!.length;
+  const count = MAIN_GROUP.has(m) ? electronPairs(g, metal, sites ?? undefined) : 0;
+  const usual = radii("single") + (bonds < count && count <= 4 ? (UNDER_PAIR_LONGER.get(m) ?? 0) : 0);
+  if (!IONIC.has(x)) return usual;
+  const valence = g.charge[metal]! + electronsUsed(g, metal, sites ?? single(g, metal));
   const longer = 0.37 * Math.log(Math.min(3, Math.max(1, valence > 0 ? bonds / valence : 3)));
-  return PLATINUM_GROUP.has(m) ? radii("single") + longer / 2 : radii("single") + longer - 0.09 * Math.abs(electronegativity(m) - electronegativity(x));
+  if (PLATINUM_GROUP.has(m)) return usual + longer / 2;
+  if (m === 80 && x === 8) return usual + longer; // 2.0 to 2.1 Å, in no way shortened
+  return usual + longer - 0.09 * Math.abs(electronegativity(m) - electronegativity(x));
 }
 
 /** The expected length of each bond (Å). */
@@ -539,6 +568,12 @@ function off(shape: Shape, ways: Vec3[], apart: Shape["angles"]): number {
   }, 0) / apart.length);
 }
 
+/** Whether a ligand can hold a metal by a second atom as well, as a carboxylate does. */
+function holdsTwice(g: Graph, donor: number, metal: number): boolean {
+  const gives = (a: number) => [7, 8, 16].includes(g.z[a]!);
+  return gives(donor) && g.near[donor]!.some((b) => b.atom !== metal && g.near[b.atom]!.some((next) => next.atom !== donor && gives(next.atom)));
+}
+
 /** Whether an atom's neighbours are, on average, further from every place its shape has for them than those of any known
  * compound (_out_of_shape in compute/mfcompute/chem/shapes.py): the tetrahedral SF₄ and the prismatic SiF₆²⁻ of older versions. */
 function outOfShape(g: Graph, at: Vec3[], shape: Shape, ways: Vec3[], apart: Shape["angles"]): boolean {
@@ -550,6 +585,7 @@ function outOfShape(g: Graph, at: Vec3[], shape: Shape, ways: Vec3[], apart: Sha
     const hypervalent = electronPairs(g, i) > 4 && !g.rings.some((ring) => ring.includes(i));
     return off(shape, ways, apart) > (hypervalent ? 15 : 20);
   }
+  if (z !== 80 && near.some((a) => holdsTwice(g, a, i))) return false; // copper acetate, drawn with two bonds, is held by four oxygens
   if (off(shape, ways, apart) <= 30) return false;
   const square = PLATINUM_GROUP.has(z) && near.length === 4 && coplanar(shape.groups.map((group) => group.towards));
   const lengths = near.map((a) => Math.abs(distance(at[a]!, at[i]!) / metalBond(g, i, a) - 1));

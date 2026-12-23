@@ -219,6 +219,10 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
             props.update(xtb.as_properties(xtb_res))
             for atom in shapes.strayed(mol)[:1]:
                 notes.add("otherShape", method=geometry_method, atom=atom)
+            for bond in xtb_res.held[:1]:
+                notes.add("heldFlat", bond=bond)
+            if long := xtb.stretched(mol):
+                notes.add("stretched", bond=long.bond, length=long.length, usual=long.usual)
             methods_used.append("GFN2-xTB")
             data["orbitals"] = {"energiesEv": xtb_res.orbital_energies_ev, "occupations": xtb_res.occupations, "homo": xtb_res.homo,
                                 "method": "GFN2-xTB"}

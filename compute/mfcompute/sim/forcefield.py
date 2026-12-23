@@ -80,11 +80,15 @@ def choose_force_field(mol: Chem.Mol, preference: str = "auto") -> str:
     raise RpcError(CHEMISTRY_ERROR, "No classical force field describes every atom in this structure", {"code": "NO_FF_PARAMS"})
 
 
-def _rdkit_field(mol: Chem.Mol, method: str, *, between_molecules: bool = True) -> rdForceField.ForceField:
+def _rdkit_field(mol: Chem.Mol, method: str, *, between_molecules: bool = True, stands_in: bool = False) -> rdForceField.ForceField:
+    """``stands_in``: some bonds of the molecule are to be held at those of a heavier element. MMFF94's coupling of bonds and
+    angles would take them for strained ones and close every angle beside them (H–C–Bi to 99°)."""
     large = mol.GetNumAtoms() > LARGE_SYSTEM
     if method == "UFF":
         return cast(rdForceField.ForceField, uff.Field(mol, between_molecules=between_molecules, reach=4.0 if large else 10.0))
     props = AllChem.MMFFGetMoleculeProperties(mol, mmffVariant=method)
+    if stands_in:
+        props.SetMMFFStretchBendTerm(False)
     ff = AllChem.MMFFGetMoleculeForceField(mol, props, nonBondedThresh=9.0 if large else 100.0, ignoreInterfragInteractions=not between_molecules)
     if ff is None:
         raise RpcError(CHEMISTRY_ERROR, f"Could not set up {method}", {"code": "NO_FF_PARAMS"})
@@ -166,38 +170,45 @@ def turned_over(before: Chem.Mol, after: Chem.Mol) -> tuple[list[Turn], bool]:
     return bonds, centres
 
 
-#: Two atoms and the length (Å) their bond is held at.
-Length = tuple[int, int, float]
+@dataclass(frozen=True)
+class Heavy:
+    """What sets the heavier atoms of a molecule apart from those that stand in for them in MMFF94: the lengths of their bonds
+    (Å; two atoms each) and the angles beside a lone pair (degrees; three atoms, the heavy one in the middle)."""
+
+    lengths: list[tuple[int, int, float]]
+    angles: list[tuple[int, int, int, float]]
 
 
-def descend(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = (), *, lengths: Sequence[Length] = (), steps: int = 500,
+def descend(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = (), *, heavy: Heavy | None = None, steps: int = 500,
             between_molecules: bool = True) -> float:
-    """Downhill in place, without frames, the given torsion angles held within 5°, and bonds (by MMFF94) at their lengths;
-    returns the energy in kcal/mol."""
-    if turns or lengths:
-        ff = _rdkit_field(mol, method, between_molecules=between_molecules)
+    """Downhill in place, without frames, the given torsion angles held within 5°; returns the energy in kcal/mol. ``heavy``:
+    by MMFF94, for a relative of the molecule."""
+    if turns or heavy:
+        ff = _rdkit_field(mol, method, between_molecules=between_molecules, stands_in=heavy is not None)
         hold = ff.UFFAddTorsionConstraint if method == "UFF" else ff.MMFFAddTorsionConstraint
         for atoms, degrees in turns:
             hold(*atoms, False, degrees - 5.0, degrees + 5.0, 1.0)
-        for i, j, length in lengths:
+        for i, j, length in heavy.lengths if heavy else ():
             ff.MMFFAddDistanceConstraint(i, j, False, length, length, 5000.0)
+        for i, j, k, degrees in heavy.angles if heavy else ():
+            ff.MMFFAddAngleConstraint(i, j, k, False, degrees, degrees, 0.07)  # as stiff as three of its own angles
     else:
         ff = build_force_field(mol, method, between_molecules=between_molecules)
     settle(ff, steps)
     return float(ff.CalcEnergy())
 
 
-def polish(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = (), lengths: Sequence[Length] = ()) -> float:
+def polish(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = (), heavy: Heavy | None = None) -> float:
     """A short minimisation of a generated structure, in place; the energy, or infinity where a stereocentre turned over. MMFF94
     turns the N=N of crowded cis azo compounds over (its barrier is 12 kcal/mol): such a double bond is held flat."""
     before = _as_placed(mol)
-    energy = descend(mol, method, turns, lengths=lengths, between_molecules=False)
+    energy = descend(mol, method, turns, heavy=heavy, between_molecules=False)
     bonds, centres = turned_over(before, mol)
     if bonds:
         conf = mol.GetConformer()
         conf.SetPositions(before.GetConformer().GetPositions())
         flat = [(turn, 0.0 if abs(rdMolTransforms.GetDihedralDeg(conf, *turn)) < 90 else 180.0) for turn in bonds]
-        energy = descend(mol, method, [*turns, *flat], lengths=lengths, between_molecules=False)
+        energy = descend(mol, method, [*turns, *flat], heavy=heavy, between_molecules=False)
         centres = turned_over(before, mol)[1]
     return math.inf if centres else energy
 
@@ -237,12 +248,13 @@ def _relative(mol: Chem.Mol) -> Chem.Mol | None:
 
 def _as_relative(mol: Chem.Mol, relative: Chem.Mol) -> conformers.Settle:
     """MMFF94s for the lighter relative, the bonds of the atoms it stands in for at their own lengths."""
-    heavy = [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() in uff.LIGHTER]
-    lengths = [(i, n.GetIdx(), shapes.bond_length(mol.GetAtomWithIdx(i), n.GetIdx())) for i in heavy for n in mol.GetAtomWithIdx(i).GetNeighbors()]
+    atoms = [a for a in mol.GetAtoms() if a.GetAtomicNum() in uff.LIGHTER]
+    heavy = Heavy([(a.GetIdx(), n.GetIdx(), shapes.bond_length(a, n.GetIdx())) for a in atoms for n in a.GetNeighbors()],
+                  [(i, a.GetIdx(), k, degrees) for a in atoms for i, k, degrees in uff.beside_pair(a)])
 
     def settle(turns: Sequence[conformers.Turn]) -> float:
         relative.GetConformer().SetPositions(mol.GetConformer().GetPositions())
-        energy = polish(relative, "MMFF94s", turns, lengths)
+        energy = polish(relative, "MMFF94s", turns, heavy)
         mol.GetConformer().SetPositions(relative.GetConformer().GetPositions())
         return energy + conformers.lone_pairs(mol)
 

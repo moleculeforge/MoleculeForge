@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import itertools
 import math
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolTransforms
+from test_conformers import table
 from test_shapes import (
-    BIPYRAMID,
     OCTAHEDRON,
     SQUARE,
     TETRAHEDRON,
@@ -30,9 +31,9 @@ from test_shapes import (
 )
 
 from mfcompute.chem import convert, geometry, shapes, validate
-from mfcompute.models import Atom, Bond, MinimizeParams, Molecule
+from mfcompute.models import Atom, Bond, MinimizeParams, Molecule, PropertiesParams
 from mfcompute.rpc import CHEMISTRY_ERROR, INTERNAL_ERROR, RpcError
-from mfcompute.sim import forcefield, minimize, xtb
+from mfcompute.sim import forcefield, minimize, properties, xtb
 
 
 def name_of(molecule: Molecule) -> str:
@@ -80,10 +81,7 @@ def test_a_molecule_at_its_minimum_stays_there() -> None:
 # The isomer that came in
 # ---------------------------------------------------------------------------
 
-CROWDED = {
-    "cis-azobenzene": "c1ccccc1/N=N\\c1ccccc1", "cis-azo-tert-butane": "CC(C)(C)/N=N\\C(C)(C)C", "tert-butyl phenyl diazene": "CC(C)(C)/N=N\\c1ccccc1",
-    "cis-stilbene": "c1ccccc1/C=C\\c1ccccc1", "cis-di-tert-butylethene": "CC(C)(C)/C=C\\C(C)(C)C", "Z-imine": "CC(C)(C)/C=N\\c1ccccc1", "tamoxifen core": "CC/C(c1ccccc1)=C(/C)c1ccccc1",
-}
+CROWDED: dict[str, str] = {name: smiles for name, smiles in table("cis")}
 
 
 @pytest.mark.parametrize("name", CROWDED)
@@ -98,6 +96,36 @@ def test_a_crowded_cis_compound_stays_cis(name: str) -> None:
     for start in (opened, sketch):
         assert name_of(minimize.run(MinimizeParams(molecule=start), job())["geometry"]) == wanted
         assert name_of(geometry.repair(start, refine="fast", force_field="auto", ctx=job())["molecule"]) == wanted
+
+
+@pytest.mark.parametrize(("name", "smiles"), table("isomers"), ids=[name for name, _ in table("isomers")])
+def test_a_strained_isomer_stays_what_it_is(name: str, smiles: str) -> None:
+    """trans-Bicyclo[4.1.0]heptane opened as the cis compound under the trans one's name: a chair, tried for its larger ring,
+    turned the atom where the rings join over. A drawing with a wedge lost the arrangement of its double bonds, and got one by
+    chance. The web edition opened trans-cyclooctene as cis."""
+    wanted = Chem.CanonSmiles(smiles)
+    opened, drawn = read(smiles), drawn_with_wedges(smiles)
+    assert name_of(opened) == name_of(drawn) == opened.meta.smiles == wanted
+    assert not [i.code for i in validate.geometry_issues(opened)]
+    for start in (opened, drawn):
+        assert name_of(geometry.quick_relax(start, job(), add_hydrogens=True)) == wanted
+        assert name_of(minimize.run(MinimizeParams(molecule=start), job())["geometry"]) == wanted
+        assert name_of(geometry.repair(start, refine="fast", force_field="auto", ctx=job())["molecule"]) == wanted
+
+
+@pytest.mark.parametrize("smiles", [smiles for _, smiles in table("impossible")])
+def test_an_impossible_isomer_is_refused(smiles: str) -> None:
+    with pytest.raises(RpcError) as refused:
+        read(smiles)
+    assert refused.value.data == {"code": "EMBED_STEREO_FAILED"}
+
+
+def test_what_cannot_be_built_at_all_is_not_blamed_on_its_labels(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(convert._Embedding, "_found", lambda *_, **__: False)
+    for smiles in ("C[C@H](N)C(=O)O", "CCO"):
+        with pytest.raises(RpcError) as refused:
+            read(smiles)
+        assert refused.value.data == {"code": "EMBED_FAILED"}
 
 
 def test_an_isomer_the_force_field_cannot_hold_is_reported() -> None:
@@ -155,18 +183,11 @@ def test_starting_over_needs_a_structure_to_start_from(monkeypatch: pytest.Monke
 # Structures as 1.0.x built them
 # ---------------------------------------------------------------------------
 
-#: Element, x, y, z, the first atom of each with the bonds in a star around the second.
-OLD: dict[str, tuple[list[tuple[Any, ...]], str, list[float]]] = {
-    "PF5": ([("F", -0.19, 1.05, -0.17), ("P", 0.15, -0.57, -0.02), ("F", 1.79, -0.48, 0.19), ("F", -0.24, 0.73, -0.97), ("F", -1.19, -1.51, 0.06), ("F", -0.33, 0.78, 0.9)], "P", BIPYRAMID),
-    "PCl5": ([("Cl", -0.24, -1.27, 0.05), ("P", 0.24, 0.74, -0.05), ("Cl", 2.38, 0.57, 0.1), ("Cl", -0.4, -0.99, -0.97), ("Cl", -1.53, 1.82, -0.16), ("Cl", -0.44, -0.87, 1.02)], "P", BIPYRAMID),
-    "SF4": ([("F", 0.22, 1.17, -1.04), ("S", 0.0, 0.0, 0.0), ("F", 1.36, -0.76, 0.24), ("F", -0.51, 0.6, 1.37), ("F", -1.08, -1.01, -0.56)], "S", [90.0] * 4 + [120.0, 180.0]),
-    "XeF4": ([("F", 1.77, -0.3, -1.07), ("Xe", -0.05, 0.07, -0.02), ("F", -0.02, -1.51, 1.38), ("F", 0.03, 1.95, 0.79), ("F", -1.73, -0.21, -1.09)], "Xe", SQUARE),
-    "XeF2": ([("F", 1.53, -0.41, 0.0), ("Xe", -0.02, 0.84, 0.0), ("F", -1.51, -0.43, 0.0)], "Xe", [180.0]),
-    "IF5": ([("F", -0.22, 1.21, -0.03), ("I", 0.26, -0.8, -0.3), ("F", 2.16, -0.1, -0.24), ("F", -0.22, 0.1, 1.51), ("F", -1.67, -1.41, 0.13), ("F", -0.31, 1.0, -1.08)], "I", [90.0] * 8 + [180.0] * 2),
-}
+#: Each atom's element and place, bonded in a star around the second; that atom's element; the angles it should have.
+OLD: dict[str, tuple[list[list[Any]], str, list[float]]] = {name: (atoms, centre, expected) for name, atoms, centre, expected in table("old")}
 
 
-def star(atoms: list[tuple[Any, ...]]) -> Molecule:
+def star(atoms: list[Any]) -> Molecule:
     return convert.annotate(Molecule(id="old", atoms=[Atom(i=i, el=el, x=x, y=y, z=z) for i, (el, x, y, z) in enumerate(atoms)],
                                      bonds=[Bond(a=1, b=i, order="single") for i in range(len(atoms)) if i != 1]))
 
@@ -302,6 +323,102 @@ def test_a_shape_that_is_not_so_is_not_taken_from_xtb(monkeypatch: pytest.Monkey
     assert [(note["code"], note["params"]["atom"]) for note in minimised["warningCodes"]] == [("otherShape", "Se2")]
 
 
+def folded(smiles: str, degrees: float, stretch: float = 1.0) -> Molecule:
+    """A molecule X–M–X with its angle at the metal and its bonds' lengths changed, as GFN2-xTB has PbCl₂ (59°, 2.69 Å)."""
+    molecule = read(smiles)
+    p, metal = places(molecule), next(a.i for a in molecule.atoms if a.el in ("Hg", "Pb", "Sn", "Cd", "Zn"))
+    a, b = neighbours(molecule, metal)
+    half = math.radians(degrees / 2)
+    for end, side in ((a, 1), (b, -1)):
+        way = np.array([side * math.sin(half), math.cos(half), 0.0])
+        beyond = [end, *(i for i in neighbours(molecule, end) if i != metal)]
+        shift = way * float(np.linalg.norm(p[end] - p[metal])) * stretch - (p[end] - p[metal])
+        for i in beyond:
+            p[i] = p[i] + shift
+    p = p - p[metal]
+    return molecule.model_copy(update={"atoms": [x.model_copy(update={"x": float(u), "y": float(v), "z": float(w)}) for x, (u, v, w) in zip(molecule.atoms, p, strict=True)]})
+
+
+@pytest.mark.parametrize(("smiles", "atom", "degrees", "found"), [
+    ("Cl[Pb]Cl", "Pb2", 59, True), ("Br[Sn]Br", "Sn2", 74, True), ("Br[Sn]Br", "Sn2", 100, False), ("Br[Sn]Br", "Sn2", 118, False), ("C[Hg]C", "Hg2", 150, True), ("C[Hg]C", "Hg2", 172, False),
+    ("Cl[Cd]Cl", "Cd2", 140, True), ("Cl[Zn]Cl", "Zn2", 180, False),
+])
+def test_metals_folded_together(smiles: str, atom: str, degrees: float, found: bool) -> None:
+    """GFN2-xTB brings the ligands of lead(II) and tin(II) together and bends mercury, zinc and cadmium with two ligands,
+    which are straight. Bulky ligands may be further apart than usual."""
+    assert shapes.strayed(convert.to_rdkit(folded(smiles, degrees))) == ([atom] if found else [])
+
+
+@pytest.mark.parametrize(("smiles", "stretch", "bond"), [
+    ("C[Hg]C", 1.13, "Hg2–C1"), ("C[Hg]C", 1.03, None), ("Cl[Pb]Cl", 1.1, "Pb2–Cl1"), ("Cl[Cd]Cl", 1.1, None),
+])
+def test_bonds_far_too_long(smiles: str, stretch: float, bond: str | None) -> None:
+    rd = convert.to_rdkit(folded(smiles, 180 if "Hg" in smiles or "Cd" in smiles else 98, stretch))
+    found = xtb.stretched(rd)
+    assert (found.bond if found else None) in ((bond, bond.replace("C1", "C3").replace("Cl1", "Cl3")) if bond else (None,))
+    if found:
+        assert found.length == pytest.approx(found.usual * stretch, abs=0.03)
+
+
+def test_carboxylates_may_hold_a_metal_by_both_oxygens() -> None:
+    """The bonds of such a chelate are longer than the rule for one bond has them, and its angles are its own."""
+    for smiles in ("CC(=O)O[Pb]OC(C)=O", "CC(=O)O[Zn]OC(C)=O", "CC(=O)O[Cu]OC(C)=O"):
+        rd = convert.to_rdkit(read(smiles))
+        metal = next(a for a in rd.GetAtoms() if a.GetAtomicNum() > 20)
+        assert all(shapes.holds_twice(n, metal) for n in metal.GetNeighbors())
+        conf = rd.GetConformer()
+        for n in metal.GetNeighbors():  # 0.3 Å further out
+            away = np.array(conf.GetAtomPosition(n.GetIdx())) - np.array(conf.GetAtomPosition(metal.GetIdx()))
+            conf.SetAtomPosition(n.GetIdx(), (np.array(conf.GetAtomPosition(n.GetIdx())) + 0.3 * away / np.linalg.norm(away)).tolist())
+        assert xtb.stretched(rd) is None
+    phenoxide = convert.to_rdkit(read("C[Hg]Oc1ccccc1"))
+    mercury = next(a for a in phenoxide.GetAtoms() if a.GetSymbol() == "Hg")
+    assert not any(shapes.holds_twice(n, mercury) for n in mercury.GetNeighbors())
+
+
+def spoiled(smiles: str, degrees: float, stretch: float) -> Any:
+    """Instead of xtb: gives any structure the lengths and the angle GFN2-xTB gives this one."""
+    there = places(folded(smiles, degrees, stretch))
+
+    def optimise(mol: Chem.Mol, *_: Any, **__: Any) -> xtb.XtbResult:
+        mol.GetConformer().SetPositions(there)
+        return xtb.XtbResult(method="GFN2-xTB", version="6.8.0", converged=True, energy_hartree=-20.0)
+
+    return optimise
+
+
+@pytest.mark.parametrize(("smiles", "element", "bad", "key", "length", "degrees"), [
+    ("C[Hg]C", "Hg", (180, 1.13), "stretched", 2.083, 180), ("Cl[Pb]Cl", "Pb", (59, 1.1), "otherShape", 2.444, 98), ("Cl[Sn]Cl", "Sn", (108, 1.06), "stretched", 2.345, 99),
+])
+def test_repair_does_not_take_what_xtb_makes_of_heavy_metals(
+    monkeypatch: pytest.MonkeyPatch, smiles: str, element: str, bad: tuple[float, float], key: str, length: float, degrees: float) -> None:
+    """GFN2-xTB makes the bonds of dimethylmercury 2.35 Å long instead of 2.08 and folds PbCl₂ to 59°. Repair gave those,
+    from a right structure too. Now it stays at the right one, comes back to it from a distorted one and from what an
+    earlier version had made, and says that there is nothing left to do."""
+    monkeypatch.setattr(xtb, "available", lambda: True)
+    monkeypatch.setattr(xtb, "optimize", spoiled(smiles, *bad))
+    right = read(smiles)
+    shaken = right.model_copy(update={"atoms": [a.model_copy(update={"x": a.x * 1.06 + 0.05 * (a.i % 2), "y": a.y * 1.06, "z": a.z * 0.95}) for a in right.atoms]})
+    for start in (right, shaken, folded(smiles, *bad)):
+        result = geometry.repair(start, refine="auto", force_field="auto", ctx=job())
+        entry = next(m for m in result["methods"] if m["method"].startswith("GFN2"))
+        assert entry["detailsKey"] == key and entry["details"].startswith("not used")
+        p, i = places(result["molecule"]), next(a.i for a in result["molecule"].atoms if a.el == element)
+        assert [float(np.linalg.norm(p[n] - p[i])) for n in neighbours(result["molecule"], i)] == pytest.approx([length] * 2, abs=0.05)
+        assert angles(result["molecule"], element) == pytest.approx([degrees], abs=4)
+        assert geometry.repair(result["molecule"], refine="auto", force_field="auto", ctx=job())["status"] == "already-optimal"
+    minimised = minimize.run(MinimizeParams(molecule=right, method="GFN2-xTB"), job())
+    assert key in [note["code"] for note in minimised["warningCodes"]]
+
+
+def test_the_stretched_bond_is_named_with_its_lengths(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(xtb, "available", lambda: True)
+    monkeypatch.setattr(xtb, "optimize", spoiled("C[Hg]C", 180, 1.13))
+    entry = next(m for m in geometry.repair(read("C[Hg]C"), refine="auto", force_field="auto", ctx=job())["methods"] if m["method"].startswith("GFN2"))
+    assert entry["detailsParams"]["bond"] in ("Hg2–C1", "Hg2–C3")
+    assert entry["detailsParams"]["length"] == pytest.approx(2.35, abs=0.02) and entry["detailsParams"]["usual"] == pytest.approx(2.08, abs=0.02)
+
+
 def test_which_atoms_have_strayed_from_their_shape() -> None:
     """Only atoms with more than four electron pairs, outside rings and away from metals: VSEPR is sure of no others."""
     for smiles in ("FS(F)(F)F", "FP(F)(F)(F)F", "F[Xe](F)(F)F", "FCl", "Cl[Fe-](Cl)(Cl)Cl", "O=S(F)(F)(F)F"):
@@ -377,6 +494,106 @@ def test_a_structure_on_a_saddle_point_is_not_optimal(monkeypatch: pytest.Monkey
     for from_saddle, status in ((False, "already-optimal"), (True, "repaired")):
         monkeypatch.setattr(xtb, "optimize", optimised(from_saddle))
         assert geometry.repair(acetone, refine="gfn2-xtb", force_field="auto", ctx=job())["status"] == status
+
+
+# ---------------------------------------------------------------------------
+# Two C=O groups side by side, which GFN2-xTB twists too easily
+# ---------------------------------------------------------------------------
+
+
+class Diones:
+    """Instead of xtb: turns the O=C–C=O groups of a molecule to the given angle, one while it holds them and another
+    when not."""
+
+    def __init__(self, held: float, free: float) -> None:
+        self.degrees = {True: held, False: free}
+        self.asked: list[list[tuple[int, ...]]] = []
+
+    def run(self, mol: Chem.Mol, *_: Any, held: list[tuple[int, ...]], **__: Any) -> xtb.XtbResult:
+        self.asked.append(held)
+        there = Chem.Mol(mol)
+        for four in mol.GetSubstructMatches(xtb.DIONE):
+            rdMolTransforms.SetDihedralDeg(there.GetConformer(), *four, self.degrees[bool(held)])
+        result = xtb.XtbResult(method="GFN2-xTB", version="6.8.0", converged=True, cycles=4, energy_hartree=-20.0)
+        result.coordinates = there.GetConformer().GetPositions().tolist()
+        return result
+
+
+def dione(mol: Chem.Mol) -> float:
+    return abs(rdMolTransforms.GetDihedralDeg(mol.GetConformer(), *mol.GetSubstructMatches(xtb.DIONE)[0]))
+
+
+@pytest.mark.parametrize(("smiles", "bonds"), [
+    ("OC(=O)C(=O)O", ["C2–C4"]), ("COC(=O)C(=O)OC", ["C3–C5"]), ("CC(=O)C(C)=O", ["C2–C4"]), ("NC(=O)C(N)=O", ["C2–C4"]),
+    ("OC(=O)C(=O)CCC(=O)C(=O)O", ["C2–C4", "C8–C10"]),
+    ("O=C(c1ccccc1)C(=O)c1ccccc1", []),  # benzil opens turned, as it is
+    ("O=C1CCCCC1=O", []), ("O=C([O-])C(=O)[O-]", []), ("CC(=O)CC(C)=O", []), ("C=CC=O", []),
+])
+def test_flat_diones_are_held(monkeypatch: pytest.MonkeyPatch, smiles: str, bonds: list[str]) -> None:
+    surface = Diones(held=178.0, free=91.0)
+    monkeypatch.setattr(xtb, "run", surface.run)
+    rd = convert.to_rdkit(read(smiles))
+    assert len(xtb.flat_diones(rd)) == len(bonds)
+    result = xtb.optimize(rd, job())
+    assert sorted(result.held) == bonds and len(surface.asked[0]) == len(bonds)
+    assert len(surface.asked) == 1 and not result.from_saddle
+
+
+def test_the_hold_is_not_in_the_energy(monkeypatch: pytest.MonkeyPatch) -> None:
+    surface = Diones(held=170.0, free=91.0)
+    monkeypatch.setattr(xtb, "run", surface.run)
+    rd = convert.to_rdkit(read("OC(=O)C(=O)O"))
+    result = xtb.optimize(rd, job())
+    assert dione(rd) == pytest.approx(170.0, abs=0.01)
+    assert result.energy_hartree == pytest.approx(-20.0 - xtb.HOLD * (1 - math.cos(math.radians(10))), abs=1e-9)
+
+
+def test_crowded_diones_are_let_go(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Benzil made flat by hand: held, it stays 25° from flat, so GFN2-xTB is left to itself."""
+    surface = Diones(held=155.0, free=100.0)
+    monkeypatch.setattr(xtb, "run", surface.run)
+    rd = convert.to_rdkit(read("O=C(c1ccccc1)C(=O)c1ccccc1"))
+    rdMolTransforms.SetDihedralDeg(rd.GetConformer(), *rd.GetSubstructMatches(xtb.DIONE)[0], 175.0)
+    result = xtb.optimize(rd, job())
+    assert [len(held) for held in surface.asked] == [1, 0]
+    assert dione(rd) == pytest.approx(100.0, abs=0.01) and result.held == [] and result.energy_hartree == -20.0 and result.cycles == 8
+
+
+def test_gfn_ff_is_left_to_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    surface = Diones(held=178.0, free=178.0)
+    monkeypatch.setattr(xtb, "run", surface.run)
+    assert xtb.optimize(convert.to_rdkit(read("CC(=O)C(C)=O")), job(), gfn="ff").held == [] and surface.asked == [[]]
+
+
+def test_what_xtb_is_told_to_hold(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    """The angles go into a file of xtb's own form; without any, there is none."""
+    seen: list[str | None] = []
+
+    def program(ctx: Any, args: list[str], *, cwd: str, **_: Any) -> tuple[int, str]:
+        seen.append((Path(cwd) / args[args.index("--input") + 1]).read_text(encoding="utf-8") if "--input" in args else None)
+        return 1, "stopped here"
+
+    monkeypatch.setattr(xtb, "run_process", program)
+    monkeypatch.setattr(xtb.paths, "executable", lambda *_: tmp_path / "xtb")
+    rd = convert.to_rdkit(read("CC(=O)C(C)=O"))
+    for held in (xtb.flat_diones(rd), []):
+        with pytest.raises(RpcError):
+            xtb.run(rd, job(), task="opt", held=held)
+    assert seen == ["$constrain\n   force constant=0.0128\n   dihedral: 3,2,4,6,180.0\n$end\n", None]
+
+
+def test_a_held_dione_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    surface = Diones(held=179.0, free=91.0)
+    monkeypatch.setattr(xtb, "available", lambda: True)
+    monkeypatch.setattr(xtb, "run", lambda *args, **kwargs: surface.run(*args, **{"held": [], **kwargs}))
+    oxalic = read("OC(=O)C(=O)O")
+    entry = next(m for m in geometry.repair(oxalic, refine="gfn2-xtb", force_field="auto", ctx=job())["methods"] if m["method"].startswith("GFN2"))
+    assert entry["detailsKey"] == "heldFlat" and entry["detailsParams"] == {"count": 4, "converged": True, "bond": "C2–C4"}
+    assert entry["details"].startswith("4 cycles, converged; the C=O groups on either side of C2–C4 were held in one plane")
+    minimised = minimize.run(MinimizeParams(molecule=oxalic, method="GFN2-xTB"), job())
+    assert minimised["warningCodes"] == [{"code": "heldFlat", "params": {"bond": "C2–C4"}}]
+    computed = properties.run(PropertiesParams(molecule=oxalic, level="fast", include=["nocache"]), job())
+    assert {"code": "heldFlat", "params": {"bond": "C2–C4"}} in computed["warningCodes"]
 
 
 G98 = """ Harmonic frequencies (cm**-1), IR intensities (km*mol⁻¹),

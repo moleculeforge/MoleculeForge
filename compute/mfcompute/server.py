@@ -261,11 +261,19 @@ def _protocol_streams() -> tuple[TextIO, TextIO]:
             os.fdopen(responses, "w", encoding="utf-8", buffering=1, newline="\n"))
 
 
+def share_processors() -> None:
+    """Set how many threads the libraries start, here and in the worker processes, before any of them is loaded."""
+    os.environ.setdefault("OMP_NUM_THREADS", str(max(1, (os.cpu_count() or 2) - 1)))
+    # NumPy's and SciPy's linear algebra: PySCF's own threads do the work, and more of these only keep them waiting (quantum
+    # jobs took 1.3 to 4 times as long).
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
+
 def main() -> None:
     multiprocessing.freeze_support()  # PySCF runs in a spawned child process (frozen builds)
     requests, out = _protocol_streams()
     _configure_logging()
-    os.environ.setdefault("OMP_NUM_THREADS", str(max(1, (os.cpu_count() or 2) - 1)))
+    share_processors()
 
     from . import handlers  # noqa: F401 - registers all RPC methods
 

@@ -3,7 +3,7 @@
 
 For every catalogue entry:
 1. parse SMILES, assert identity (InChIKey) and stereochemistry (CIP labels) when declared;
-2. build many conformers and take the one that GFN2-xTB finds lowest;
+2. build many conformers, optimise the lowest by GFN2-xTB and take the one that SCS-MP2 finds lowest;
 3. run the same one-click repair pipeline users get on it (GFN2-xTB, or B3LYP for the small hydrides);
 4. assert that the result is a minimum, still the same stereoisomer, validates with zero corrections,
    that every bond and angle is usual for its kind and that a second repair is a no-op;
@@ -12,7 +12,8 @@ For every catalogue entry:
 An entry with "measured" (uranium hexafluoride: no method in the app is good enough for uranium) is
 scaled to the experimental bond length after step 3.
 
-Outputs data/molecules/library.json and data/molecules/library.sdf. All of it takes some ten minutes on four processors.
+Outputs data/molecules/library.json and data/molecules/library.sdf. All of it takes about an hour on four processors and up
+to 8 GB of memory.
 Run from compute/:  uv run python ../scripts/build_library.py [--only NAME …] [--layout-only]
 """
 
@@ -28,7 +29,10 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # read as NumPy loads; every process here has its own share of the processors
+
 import numpy as np
+from pyscf import gto, lib, mp, scf
 from rdkit import Chem
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,9 +50,15 @@ from mfcompute.sim import dft, forcefield, xtb  # noqa: E402
 CATALOG = ROOT / "data" / "molecules" / "catalog.json"
 OUT_JSON = ROOT / "data" / "molecules" / "library.json"
 OUT_SDF = ROOT / "data" / "molecules" / "library.sdf"
-#: Conformers built of each molecule, and how many of them GFN2-xTB compares: the lowest by the force field, within NEAR
+#: Conformers built of each molecule, and how many of them GFN2-xTB optimises: the lowest by the force field, within NEAR
 #: kcal/mol. Two are the same form when no distance between two atoms differs by more than ALIKE (Å).
-BUILT, COMPARED, NEAR, ALIKE = 60, 12, 6.0, 0.1
+BUILT, COMPARED, NEAR, ALIKE = 60, 20, 6.0, 0.1
+#: How far (kcal/mol) above the lowest form another may be to be looked at by the next better method: by GFN2-xTB, which is
+#: up to 3.5 off for two forms of one molecule, and by SCS-MP2 with the small basis set, up to 1.0 off.
+BY_XTB, BY_SMALL = 4.0, 1.0
+#: Basis functions above which the small basis set decides (cholesterol), and above which a molecule is computed alone.
+TOO_MANY, ALONE = 1000, 550
+KCAL = 627.5094740631
 
 
 def slug(name: str) -> str:
@@ -139,20 +149,61 @@ def forms(rd: Chem.Mol) -> list[Chem.Mol]:
     return [form for energy, _, form in found if energy < found[0][0] + NEAR][:COMPARED]
 
 
+def in_basis(atoms: list[tuple[str, tuple[float, float, float]]], basis: str, **options: Any) -> gto.Mole:
+    """The molecule for PySCF; def2 basis sets replace the inner electrons of what comes after krypton."""
+    number = Chem.GetPeriodicTable().GetAtomicNumber
+    return gto.M(atom=atoms, basis=basis, ecp={symbol: basis for symbol, _ in atoms if number(symbol) > 36}, verbose=0, **options)
+
+
+def functions(symbols: list[str]) -> int:
+    """How many the larger basis set has for a molecule."""
+    return sum(in_basis([(symbol, (0.0, 0.0, 0.0))], "def2-tzvp", spin=None).nao for symbol in symbols)
+
+
+def scs_mp2(form: Chem.Mol, basis: str) -> float:
+    """The spin-component-scaled MP2 energy (Grimme 2003) in kcal/mol, without the inner electrons, with density fitting."""
+    atoms = [(a.GetSymbol(), p) for a, p in zip(form.GetAtoms(), form.GetConformer().GetPositions().tolist(), strict=True)]
+    mol = in_basis(atoms, basis, charge=Chem.GetFormalCharge(form), max_memory=8000)
+    hartree_fock = scf.RHF(mol).density_fit()
+    hartree_fock.conv_tol = 1e-9
+    hartree_fock.kernel()
+    pairs = mp.dfmp2.DFMP2(hartree_fock)
+    pairs.set_frozen()
+    pairs.kernel(with_t2=False)
+    return float(hartree_fock.e_tot + 1.2 * pairs.e_corr_os + pairs.e_corr_ss / 3) * KCAL
+
+
+def near_the_lowest(found: list[Chem.Mol], energies: list[float], within: float) -> list[Chem.Mol]:
+    order = sorted(range(len(found)), key=energies.__getitem__)
+    return [found[k] for k in order if energies[k] < energies[order[0]] + within]
+
+
 def lowest_form(molecule: Molecule, ctx: JobContext) -> Molecule:
-    """The conformer that GFN2-xTB finds lowest. Its gas-phase order of conformers is good to about 1 kcal/mol; that of
-    MMFF94s, which does not know a hydrogen bond in the molecule from one outside, is not."""
+    """The conformer that SCS-MP2/def2-TZVP finds lowest of those GFN2-xTB has optimised.
+
+    That gives the order known from experiment (ethanol, 2-propanol, diethyl ether, hydrazine, butane) within 0.4 kcal/mol.
+    GFN2-xTB has hydrazine in the anti form, 3 kcal/mol above the gauche one, and most alcohols with the O–H the wrong way."""
     rd = convert.to_rdkit(molecule)
-    best: tuple[float, Chem.Mol] | None = None
+    found: list[Chem.Mol] = []
+    energies: list[float] = []
+    known: list[tuple[float, np.ndarray]] = []
     for form in forms(rd):
         result = xtb.run(form, ctx, task="opt", gfn="2", opt_level="tight")
         xtb.place(form, result.coordinates)
-        energy = result.energy_hartree
-        if result.converged and energy is not None and not shapes.strayed(form) and (best is None or energy < best[0]):
-            best = energy, form
-    if best is None:
+        if not result.converged or result.energy_hartree is None or shapes.strayed(form):
+            continue
+        energy, shape = result.energy_hartree * KCAL, distances(form)
+        if not any(abs(energy - e) < 0.1 and np.abs(shape - s).max() < ALIKE for e, s in known):
+            known.append((energy, shape))
+            found.append(form)
+            energies.append(energy)
+    if not found:
         return molecule
-    return convert.from_rdkit(best[1], mol_id=molecule.id, name=molecule.name, source=molecule.meta.source, category=molecule.meta.category)
+    found = near_the_lowest(found, energies, BY_XTB)
+    for basis, within in (("def2-svp", BY_SMALL), ("def2-tzvp", 0.0)):
+        if len(found) > 1 and (basis == "def2-svp" or functions([a.GetSymbol() for a in rd.GetAtoms()]) < TOO_MANY):
+            found = near_the_lowest(found, [scs_mp2(form, basis) for form in found], within) or found[:1]
+    return convert.from_rdkit(found[0], mol_id=molecule.id, name=molecule.name, source=molecule.meta.source, category=molecule.meta.category)
 
 
 def at_minimum(molecule: Molecule, ctx: JobContext) -> bool:
@@ -219,8 +270,9 @@ def build(spec: dict[str, Any], released: str, ctx: JobContext) -> dict[str, Any
             "tags": spec.get("tags", []), "descriptors": summary}
 
 
-def one_thread() -> None:
-    capabilities.recommended_threads = lambda: 1
+def threads(each: int) -> None:
+    capabilities.recommended_threads = lambda: each
+    lib.num_threads(each)
 
 
 def attempt(job: tuple[dict[str, Any], str]) -> tuple[str, dict[str, Any] | None, str]:
@@ -242,14 +294,20 @@ def main(only: list[str]) -> int:
     entries, failures = [], []
     seen_keys: dict[str, str] = {}
     started = time.time()
-    jobs = [(spec, catalog["released"]) for spec in catalog["molecules"] if not only or spec["name"] in only]
-    with ProcessPoolExecutor(max_workers=os.cpu_count(), initializer=one_thread) as pool:
-        built = {}
-        for name, entry, error in pool.map(attempt, jobs):
-            built[name] = entry
-            if entry is None:
-                failures.append({"name": name, "error": error})
-            print(f"  FAIL {name}: {error}" if entry is None else f"  ok  {name:32} {entry['molecule']['formula']:12} {entry['molecule']['meta']['category']}", flush=True)
+    processors = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    jobs: dict[bool, list[tuple[dict[str, Any], str]]] = {False: [], True: []}
+    for spec in catalog["molecules"]:
+        if not only or spec["name"] in only:
+            symbols = [a.GetSymbol() for a in Chem.AddHs(Chem.MolFromSmiles(spec["smiles"])).GetAtoms()]
+            jobs["measured" not in spec and functions(symbols) > ALONE].append((spec, catalog["released"]))
+    built = {}
+    for large, workers in ((False, processors), (True, 1)):
+        with ProcessPoolExecutor(max_workers=workers, initializer=threads, initargs=(processors // workers,)) as pool:
+            for name, entry, error in pool.map(attempt, jobs[large]):
+                built[name] = entry
+                if entry is None:
+                    failures.append({"name": name, "error": error})
+                print(f"  FAIL {name}: {error}" if entry is None else f"  ok  {name:32} {entry['molecule']['formula']:12} {entry['molecule']['meta']['category']}", flush=True)
     for spec in catalog["molecules"]:
         entry = built.get(spec["name"], kept.get(spec["name"]))
         if entry is None:

@@ -110,7 +110,7 @@ def to_rdkit(molecule: Molecule, *, sanitize: bool = True) -> Chem.Mol:
             Chem.SanitizeMol(mol)
         except Exception as exc:
             raise RpcError(CHEMISTRY_ERROR, f"Structure is not chemically valid: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
-        assign_stereo(mol, molecule)
+        assign_stereo(mol)
     return mol
 
 
@@ -139,14 +139,15 @@ def label_as_placed(mol: Chem.Mol) -> None:
     Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
 
 
-def assign_stereo(mol: Chem.Mol, molecule: Molecule | None = None) -> None:
-    """Stereochemistry from the 3D coordinates; without them from a sketch's wedges and its cis and trans bonds."""
+def assign_stereo(mol: Chem.Mol) -> None:
+    """Stereochemistry from the 3D coordinates; without them from a sketch's wedges and the way its double bonds are drawn."""
     if mol.GetNumConformers() and mol.GetConformer().Is3D():
         label_as_placed(mol)
     else:
         Chem.AssignChiralTypesFromBondDirs(mol)
-        if molecule is not None:
-            _apply_double_bond_flags(mol, molecule)
+        if mol.GetNumConformers():
+            shapes.keep_wedges(mol)
+            Chem.DetectBondStereochemistry(mol)
         Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
     _clear_idle_tags(mol)
 
@@ -185,25 +186,9 @@ def _clear_idle_tags(mol: Chem.Mol) -> None:
             atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
 
 
-def _apply_double_bond_flags(mol: Chem.Mol, molecule: Molecule) -> None:
-    for bond, spec in zip(mol.GetBonds(), molecule.bonds, strict=True):
-        if spec.stereo not in ("cis", "trans") or bond.GetBondType() != Chem.BondType.DOUBLE:
-            continue
-        begin, end = bond.GetBeginAtom(), bond.GetEndAtom()
-        left = [n.GetIdx() for n in begin.GetNeighbors() if n.GetIdx() != end.GetIdx()]
-        right = [n.GetIdx() for n in end.GetNeighbors() if n.GetIdx() != begin.GetIdx()]
-        if not left or not right:
-            continue
-        bond.SetStereoAtoms(min(left), min(right))
-        bond.SetStereo(Chem.BondStereo.STEREOCIS if spec.stereo == "cis" else Chem.BondStereo.STEREOTRANS)
-
-
-def _bond_stereo(bond: Chem.Bond) -> str:
-    direction = bond.GetBondDir()
-    if direction == Chem.BondDir.BEGINWEDGE:
-        return "wedge"
-    if direction == Chem.BondDir.BEGINDASH:
-        return "hash"
+def _bond_stereo(bond: Chem.Bond, drawn: bool) -> str:
+    if drawn and (wedge := shapes.wedge(bond)):
+        return "wedge" if wedge > 0 else "hash"
     stereo = bond.GetStereo()
     if stereo in (Chem.BondStereo.STEREOE, Chem.BondStereo.STEREOTRANS):
         return "trans"
@@ -264,7 +249,7 @@ def from_rdkit(
             )
         )
     bonds = [
-        Bond(a=b.GetBeginAtomIdx(), b=b.GetEndAtomIdx(), order=_bond_order(b), stereo=_bond_stereo(b))
+        Bond(a=b.GetBeginAtomIdx(), b=b.GetEndAtomIdx(), order=_bond_order(b), stereo=_bond_stereo(b, conf is not None and not conf.Is3D()))
         for b in mol.GetBonds()
     ]
     molecule = Molecule(
@@ -406,6 +391,15 @@ def _plain(mol: Chem.Mol, seed: int, forms: int) -> Callable[[int], bool]:
     return build
 
 
+def _no_form(mol: Chem.Mol) -> RpcError:
+    """Why a molecule has no 3D form: often its labels ask for what cannot be, such as a bridge across the outside of a cage."""
+    said = Chem.MolToSmiles(mol)
+    Chem.RemoveStereochemistry(mol)
+    if said != Chem.MolToSmiles(mol) and _Embedding(mol).first(EMBED_SEED):
+        return RpcError(CHEMISTRY_ERROR, "No 3D structure with the stated stereochemistry could be built", {"code": "EMBED_STEREO_FAILED"})
+    return RpcError(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", {"code": "EMBED_FAILED"})
+
+
 def embed_3d(mol: Chem.Mol, *, seed: int = EMBED_SEED, keep_existing: bool = False, most: int = conformers.MOST_FORMS) -> Chem.Mol:
     """Return a hydrogen-complete molecule in the lowest of several 3D forms (ETKDGv3 and a short force-field minimisation of
     each; ``most``: how many at most)."""
@@ -419,7 +413,7 @@ def embed_3d(mol: Chem.Mol, *, seed: int = EMBED_SEED, keep_existing: bool = Fal
     forms = conformers.count(mol_h.GetNumAtoms(), most)
     build = _with_shapes(mol_h, special, seed) if special else _plain(mol_h, seed, forms)
     if not conformers.lowest(mol_h, build, forcefield.shaper(mol_h, special), forms):
-        raise RpcError(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", {"code": "EMBED_FAILED"})
+        raise _no_form(mol_h)
     for bond in mol_h.GetBonds():
         a, b = bond.GetBeginAtom(), bond.GetEndAtom()
         if a.GetDegree() == b.GetDegree() == 1:  # H₂, HCl: the table's length is the measured one

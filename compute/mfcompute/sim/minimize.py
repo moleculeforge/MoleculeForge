@@ -45,6 +45,10 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
             properties["potentialEnergy"] = {"value": round(res.energy_hartree, 8), "unit": "Eh", "method": method}
         properties.update({k: v for k, v in xtb.as_properties(res).items() if k not in ("totalEnergy",)})
         properties["optimizationCycles"] = {"value": res.cycles, "unit": "", "method": f"{method} ANC optimiser"}
+        for bond in res.held[:1]:
+            notes.add("heldFlat", bond=bond)
+        if method == "GFN2-xTB" and (long := xtb.stretched(mol)):
+            notes.add("stretched", bond=long.bond, length=long.length, usual=long.usual)
     elif method in ("MMFF94", "MMFF94s") and mol.GetNumAtoms() > OPENMM_THRESHOLD:
         engine, converged = _openmm_minimize(mol, method, params.maxSteps, ctx, properties)
     else:

@@ -70,6 +70,17 @@ HEXAGONAL = np.array([*_ring(6), (0, 0, 1), (0, 0, -1)], dtype=float)
 #: 59.3° between a corner and the axis: the arrangement with the least repulsion.
 ANTIPRISM = np.array([*_ring(4, math.cos(math.radians(59.3))), *_ring(4, -math.cos(math.radians(59.3)), 0.5)])
 BY_COUNT = {2: LINE, 3: TRIANGLE, 4: TETRAHEDRON, 5: BIPYRAMID, 6: OCTAHEDRON, 7: PENTAGONAL, 8: ANTIPRISM}
+
+
+def _spread(n: int, degrees: float) -> np.ndarray:
+    """``n`` corners round an axis, each at the same angle from the next."""
+    out = math.sqrt((1 - math.cos(math.radians(degrees))) / (1 - math.cos(2 * math.pi / n)))
+    return np.array([(out * x, out * y, math.sqrt(1 - out * out)) for x, y, _ in _ring(n)])
+
+
+#: Two or three ligands of a heavy metal under a lone pair, which takes no part in the bonds: SnCl₂ has 99°, PbCl₂ 98°,
+#: BiCl₃ and Bi(CH₃)₃ 97°.
+UNDER_PAIR = {2: _spread(2, 98.5), 3: _spread(3, 97.0)}
 #: One to five legs under a ring, the ring first: those of CpMn(CO)₃ are at right angles, 125° from the ring.
 STOOL = [np.array([(0, 0, 1), *_ring(k + 1, math.cos(math.radians(degrees)))]) for k, degrees in enumerate((180, 133, 125.3, 117, 112))]
 
@@ -267,6 +278,8 @@ def _corners(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> np.nda
             return None if (z, n) == (17, 4) else BY_COUNT[pairs][:n]  # MMFF94 has perchlorate
         if pairs <= 4 and z not in METALS:
             return TRIANGLE if trigonal(atom) else None  # any other is an ordinary atom
+        if pairs <= 4 and pairs > n > 1:
+            return UNDER_PAIR[n]
         if n == 4 and pairs == 6:
             return SQUARE
         return OCTAHEDRON if n == 6 else BY_COUNT[pairs][:n] if pairs in BY_COUNT else None  # BrF₆⁻ too is an octahedron
@@ -313,11 +326,18 @@ def arrangement_shown(atom: Chem.Atom) -> bool:
 WEDGES = {"_MolFileBondStereo": {1: 1.0, 6: -1.0}, "_MolFileBondCfg": {1: 1.0, 3: -1.0}}
 
 
-def _wedge(bond: Chem.Bond) -> float:
+def keep_wedges(mol: Chem.Mol) -> None:
+    """Move the wedges and hashes of a drawing's bonds to where RDKit keeps a file's. A bond has one direction, and beside a
+    double bond it says on which side a group lies."""
+    for bond in mol.GetBonds():
+        direction = bond.GetBondDir()
+        if direction in (Chem.BondDir.BEGINWEDGE, Chem.BondDir.BEGINDASH):
+            bond.SetIntProp("_MolFileBondStereo", 1 if direction == Chem.BondDir.BEGINWEDGE else 6)
+            bond.SetBondDir(Chem.BondDir.NONE)
+
+
+def wedge(bond: Chem.Bond) -> float:
     """1 for a bond drawn towards the reader, -1 for one drawn away, 0 for others."""
-    direction = bond.GetBondDir()
-    if direction in (Chem.BondDir.BEGINWEDGE, Chem.BondDir.BEGINDASH):
-        return 1.0 if direction == Chem.BondDir.BEGINWEDGE else -1.0
     return next((values.get(bond.GetIntProp(name), 0.0) for name, values in WEDGES.items() if bond.HasProp(name)), 0.0)
 
 
@@ -337,7 +357,7 @@ def _drawn(atom: Chem.Atom, sites: list[Site]) -> np.ndarray | None:
     for k, site in enumerate(sites):
         bond = mol.GetBondBetweenAtoms(centre, site[0])
         if len(site) == 1 and bond.GetBeginAtomIdx() == centre:  # a wedge's narrow end is at the centre it is about
-            arms[k, 2] = _wedge(bond)
+            arms[k, 2] = wedge(bond)
     return np.asarray(arms / np.linalg.norm(arms, axis=1, keepdims=True))
 
 
@@ -488,6 +508,15 @@ def bent(atom: Chem.Atom) -> bool:
 #: Ligand atoms whose bonds to a metal are mostly ionic; those of carbon, phosphorus, sulfur and hydrogen are covalent.
 IONIC = {7, 8, 9, 17, 35, 53}
 PLATINUM_GROUP = {44, 45, 46, 76, 77, 78, 79}
+#: How much longer (Å) the bonds of these metals are when a lone pair stays on them (TlCl, SnCl₂, PbCl₂), as the mean over 30
+#: gaseous molecules; bismuth's radius is already that of such an atom.
+UNDER_PAIR_LONGER = {31: 0.09, 49: 0.10, 81: 0.17, 50: 0.07, 82: 0.13}
+
+
+def under_pair(atom: Chem.Atom, sites: list[Site] | None = None) -> bool:
+    """Whether an atom is a heavy metal of the main groups that keeps a lone pair (Sn in SnCl₂)."""
+    n = atom.GetDegree() if sites is None else len(sites)
+    return atom.GetAtomicNum() in METALS and atom.GetAtomicNum() in MAIN_GROUP and n < electron_pairs(atom, sites) <= 4
 
 
 def metal_bond(metal: Chem.Atom, other: Chem.Atom) -> float:
@@ -496,6 +525,7 @@ def metal_bond(metal: Chem.Atom, other: Chem.Atom) -> float:
     Pyykkö's radii add up to a single bond of one electron each. The more polar a bond, the shorter (Schomaker and
     Stevenson): Ti–Cl in TiCl₄ is 2.17, 0.18 below the radii. And a metal that has more bonds than electrons for them
     shares these out, and every bond is longer (Pauling; the 0.37 is Brown's): Ni–O in Ni(H₂O)₆²⁺ is 2.05 instead of 1.59.
+    So is each beside a lone pair (``UNDER_PAIR_LONGER``).
     Carbonyls lie between single and double bonds, and ligands held side on as far off as crystals' radii say.
     """
     table = Chem.GetPeriodicTable()
@@ -515,6 +545,8 @@ def metal_bond(metal: Chem.Atom, other: Chem.Atom) -> float:
     if order != "single":
         length = elements.expected_bond_length(*ends, order)
         return (single + length) / 2 if _gives_a_pair(metal, other) else length
+    if under_pair(metal, sites):
+        single += UNDER_PAIR_LONGER.get(metal.GetAtomicNum(), 0.0)
     if other.GetAtomicNum() not in IONIC:
         return single
     valence = metal.GetFormalCharge() + _electrons_used(metal, sites)
@@ -522,6 +554,8 @@ def metal_bond(metal: Chem.Atom, other: Chem.Atom) -> float:
     longer = 0.37 * math.log(min(3.0, max(1.0, bonds / valence if valence > 0 else 3.0)))
     if metal.GetAtomicNum() in PLATINUM_GROUP:
         return single + longer / 2
+    if ends == ("Hg", "O"):  # 2.0 to 2.1 Å, in no way shortened
+        return single + longer
     return single + longer - 0.09 * abs(_electronegativity(metal.GetAtomicNum()) - _electronegativity(other.GetAtomicNum()))
 
 
@@ -858,6 +892,8 @@ def _out_of_shape(mol: Chem.Mol, shape: Shape, angle: np.ndarray, apart: list[tu
     atom = mol.GetAtomWithIdx(shape.atom)
     if atom.GetAtomicNum() not in METALS:
         return off > (STRAYED if _hypervalent(atom) else 20.0) and not any(n.GetAtomicNum() in METALS for n in atom.GetNeighbors())
+    if atom.GetAtomicNum() != 80 and any(holds_twice(n, atom) for n in atom.GetNeighbors()):
+        return False  # copper acetate, drawn with two bonds, is held by four oxygens
     square = atom.GetAtomicNum() in PLATINUM_GROUP and len(shape.neighbours) == 4 and _in_plane(shape.directions)
     return off > 30.0 and (square or float(np.mean(np.abs(lengths / np.array(shape.lengths) - 1))) > 0.1)
 
@@ -872,14 +908,38 @@ def _hypervalent(atom: Chem.Atom) -> bool:
     return atom.GetAtomicNum() in MAIN_GROUP and atom.GetAtomicNum() not in METALS and not atom.IsInRing() and electron_pairs(atom) > 4
 
 
+def holds_twice(donor: Chem.Atom, metal: Chem.Atom) -> bool:
+    """Whether a ligand can hold the metal by a second atom as well, as a carboxylate does. Its bonds are longer then."""
+    beyond = [n for n in donor.GetNeighbors() if n.GetIdx() != metal.GetIdx()]
+    return donor.GetAtomicNum() in (7, 8, 16) and any(
+        second.GetAtomicNum() in (7, 8, 16) and second.GetIdx() != donor.GetIdx() for n in beyond for second in n.GetNeighbors())
+
+
+def _can_fold(atom: Chem.Atom) -> bool:
+    """A metal whose ligands GFN2-xTB folds together: under a lone pair (PbCl₂ to 59°, SnBr₂ to 74°), or two of zinc, cadmium
+    and mercury (C₆H₅HgO₂CCH₃ to 120°, Cd(C₂H₅)₂ to 140°), which are measured straight. Zinc and cadmium take a carboxylate by
+    both its oxygens."""
+    z, n = atom.GetAtomicNum(), atom.GetDegree()
+    if atom.IsInRing() or n < 2:
+        return False
+    return under_pair(atom) or (n == 2 and (z == 80 or (z in (30, 48) and not any(holds_twice(a, atom) for a in atom.GetNeighbors()))))
+
+
 def strayed(mol: Chem.Mol) -> list[str]:
-    """The atoms with more than four electron pairs whose neighbours are not where VSEPR has them, as the app names them (Se1)."""
+    """The atoms whose neighbours are not where VSEPR has them, as the app names them (Se1): of those with more than four
+    electron pairs, and of the metals that ``_can_fold`` those whose ligands are too near to each other. Bulky ones may well
+    be further apart than usual."""
     out = []
-    for atom in filter(_hypervalent, mol.GetAtoms()):
+    for atom in mol.GetAtoms():
+        folded = _can_fold(atom)
+        if not folded and not _hypervalent(atom):
+            continue
         shape = shape_of(atom)
         if shape is None or not shape.held or any(n.GetAtomicNum() in METALS for n in atom.GetNeighbors()):
             continue
-        if _off(_seen(mol, shape)[0], as_embedded(mol, shape), list(shape.held)) > STRAYED:
+        ideal, seen = as_embedded(mol, shape), _seen(mol, shape)[0]
+        off = max(ideal.held[p] - seen[p] for p in shape.held) if folded else _off(seen, ideal, list(shape.held))
+        if off > STRAYED:
             out.append(f"{atom.GetSymbol()}{shape.atom + 1}")
     return out
 

@@ -210,6 +210,52 @@ describe("checks of the structure", () => {
   });
 });
 
+describe("the family of a library entry or file", () => {
+  const alcohol: Molecule = { ...propan1ol, meta: { ...propan1ol.meta, category: "alcohol" } };
+  const family = () => useEditor.getState().doc.molecule.meta.category;
+  const edited = (change: (m: Molecule) => Molecule): Doc => docOf(change(alcohol));
+
+  beforeEach(() => {
+    vi.mocked(api.validateBonds).mockImplementation(async (m: Molecule) => valid(m));
+    useEditor.getState().load(docOf(alcohol));
+  });
+
+  it("goes with an edit that makes another compound, and comes back with its undo", async () => {
+    // Loop 57: propan-1-ol from the library, made an amine, was saved under the alcohols again.
+    commit("edit", edited((m) => ({ ...m, atoms: m.atoms.map((a, i) => (i === 3 ? { ...a, el: "N" } : a)) })), { atoms: [3], bonds: [] });
+    await flush();
+    expect(family()).toBe("");
+    undoEdit();
+    await flush();
+    expect(family()).toBe("alcohol");
+  });
+
+  it("stays while only the geometry changes, or the hydrogens it had are written out", async () => {
+    commit("move", edited((m) => ({ ...m, atoms: m.atoms.map((a) => ({ ...a, x: a.x + 0.2 })) })), { atoms: [], bonds: [] }, false, { relax: false });
+    await flush();
+    expect(family()).toBe("alcohol");
+    const withHydrogen = edited((m) => ({
+      ...m,
+      atoms: [...m.atoms, { ...m.atoms[3]!, i: 4, el: "H", x: m.atoms[3]!.x + 0.96 }],
+      bonds: [...m.bonds, { a: 3, b: 4, order: "single" as const, stereo: "none" as const }],
+    }));
+    commit("hydrogens", withHydrogen, { atoms: [], bonds: [] }, false, { sameCompound: true });
+    await flush();
+    expect(family()).toBe("alcohol");
+  });
+
+  it("goes with what a check corrects", async () => {
+    const fixed: Molecule = { ...alcohol, bonds: alcohol.bonds.map((b, k) => (k === 0 ? { ...b, order: "double" as const } : b)) };
+    vi.mocked(api.validateBonds).mockResolvedValueOnce({
+      ...valid(fixed), status: "fixed", fixes: [{ fix: { op: "setBondOrder", params: { a: 0, b: 1 }, description: "x" }, reason: "x", reasonParams: {}, before: {}, after: {} }],
+    } as unknown as ValidationResult);
+    commit("move", edited((m) => m), { atoms: [], bonds: [] });
+    await flush();
+    expect(useEditor.getState().doc.molecule.bonds[0]!.order).toBe("double");
+    expect(family()).toBe("");
+  });
+});
+
 describe("hydrogens added while the structure is edited", () => {
   it("are computed again for the edited structure, and the edit is kept", async () => {
     const first = later<{ molecule: Molecule }>();

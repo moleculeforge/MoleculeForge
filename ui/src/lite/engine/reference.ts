@@ -3,7 +3,7 @@
  * (Allen et al. 1987 / CRC Handbook bond lengths; Gillespie & Hargittai VSEPR angles) are generated.
  */
 import { expectedBondLength, isMetal, record } from "./elements";
-import { BOND_REFERENCES, CUMULATED_BONDS, VSEPR_ANGLES } from "./tables.generated";
+import { BOND_REFERENCES, CUMULATED_BONDS, FOUR_ON_BORON, VSEPR_ANGLES } from "./tables.generated";
 
 export interface BondRef {
   typical: number;
@@ -31,12 +31,12 @@ const cumulates = (elA: string, elB: string) => sortedPair(elA, elB).join("|") i
 
 /**
  * The expected length of a bond. `anion`: a bond drawn single to an anion whose charge is shared, as in a carboxylate, a
- * nitro group or perchlorate; it lies between a double and a single one.
+ * nitro group or perchlorate; it lies between a double and a single one. `four`: a bond of a boron with four neighbours.
  */
-export function bondReference(elA: string, elB: string, order: string, { cumulated = false, anion = false } = {}): BondRef {
+export function bondReference(elA: string, elB: string, order: string, { cumulated = false, anion = false, four = false } = {}): BondRef {
   const [a, b] = sortedPair(elA, elB);
-  const short = cumulated && order === "double" ? CUMULATED_BONDS[`${a}|${b}`] : undefined;
-  if (short) return ref(short);
+  const special = four ? FOUR_ON_BORON[`${a}|${b}`] : cumulated && order === "double" ? CUMULATED_BONDS[`${a}|${b}`] : undefined;
+  if (special) return ref(special);
   if (anion) {
     const [double, single] = [bondReference(a, b, "double"), bondReference(a, b, "single")];
     return { typical: r3((double.typical + single.typical) / 2), low: double.low, high: single.high, source: single.source };
@@ -78,7 +78,8 @@ export function typeOfBond(atoms: { el: string; charge: number }[], around: Neig
       return { type: `${atoms[centre]!.el}–${atoms[anions[0]!]!.el}⁻`, aromatic: false, reference: bondReference(a, b, order, { anion: true }) };
     }
   }
-  return { type: `${a}${BOND_SIGN[order]}${b}`, aromatic: order === "aromatic", reference: bondReference(a, b, order) };
+  const four = order === "single" && ends.some((k) => atoms[k]!.el === "B" && around[k]!.length === 4);
+  return { type: `${a}${BOND_SIGN[order]}${b}`, aromatic: order === "aromatic", reference: bondReference(a, b, order, { four }) };
 }
 
 export function vseprClass(stericBonds: number, lonePairs: number): string {

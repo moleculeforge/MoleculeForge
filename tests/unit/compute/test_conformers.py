@@ -8,18 +8,27 @@ in a tangle; and helicenes, cyclophanes and C₆₀ took a minute or more to ope
 from __future__ import annotations
 
 import itertools
+import json
 import math
 import time
+from typing import Any
 
 import numpy as np
 import pytest
 from rdkit import Chem
 from rdkit.Chem import AllChem
-from test_shapes import OCTAHEDRON, TETRAHEDRON, angle, angles, job, neighbours, places, read
+from test_shapes import OCTAHEDRON, ROOT, TETRAHEDRON, angle, angles, job, neighbours, places, read
 
 from mfcompute.chem import conformers, convert, geometry, shapes, validate
 from mfcompute.models import MinimizeParams, Molecule
 from mfcompute.sim import forcefield, minimize
+
+#: Molecules and the form they must have, read by the web edition's tests too (tests/unit/lite/rings.test.ts).
+FORMS: dict[str, dict[str, list[list[Any]]]] = json.loads((ROOT / "tests" / "fixtures" / "forms.json").read_text(encoding="utf-8"))
+
+
+def table(name: str) -> list[list[Any]]:
+    return FORMS[name]["rows"]
 
 
 def sketch(smiles: str) -> Molecule:
@@ -61,14 +70,8 @@ def is_chair(molecule: Molecule, ring: tuple[int, ...]) -> bool:
     return all(30 < abs(t) < 80 for t in turns) and all(turns[k - 1] * turns[k] < 0 for k in range(6))
 
 
-GLUCOSE = "OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O"  # β-D-glucopyranose
-CHAIRS = {
-    "cyclohexane": "C1CCCCC1", "piperidine": "C1CCNCC1", "morpholine": "C1COCCN1", "dioxane": "C1COCCO1", "cyclohexanol": "OC1CCCCC1",
-    "trans-decalin": "C1CC[C@@H]2CCCC[C@H]2C1", "cis-decalin": "C1CC[C@H]2CCCC[C@H]2C1", "menthol": "C[C@@H]1CC[C@H]([C@@H](C1)O)C(C)C", "beta-D-glucose": GLUCOSE,
-    "trehalose": "OC[C@H]1O[C@H](O[C@H]2O[C@H](CO)[C@@H](O)[C@H](O)[C@H]2O)[C@H](O)[C@@H](O)[C@@H]1O", "adamantane": "C1C2CC3CC1CC(C2)C3",
-    "tricyclohexylphosphine": "C1CCC(CC1)P(C1CCCCC1)C1CCCCC1", "gold chloride with it": "[Cl][Au-][P+](C1CCCCC1)(C1CCCCC1)C1CCCCC1",
-    "testosterone": "C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=CC(=O)CC[C@]34C",
-}
+CHAIRS: dict[str, str] = {name: smiles for name, smiles in table("chairs")}
+GLUCOSE = CHAIRS["beta-D-glucose"]
 
 
 @pytest.mark.parametrize("name", CHAIRS)
@@ -140,24 +143,15 @@ def sits(molecule: Molecule, substituent: int, ring: tuple[int, ...]) -> str:
     return "equatorial" if min(away) > 150 else "axial" if max(away) < 100 else f"neither {away}"
 
 
-@pytest.mark.parametrize(("name", "smiles", "expected"), [
-    ("methylcyclohexane", "CC1CCCCC1", {0: "equatorial"}), ("tert-butylcyclohexane", "CC(C)(C)C1CCCCC1", {1: "equatorial"}),
-    ("trans-1,2-dimethylcyclohexane", "C[C@@H]1CCCC[C@H]1C", {0: "equatorial", 7: "equatorial"}),
-    ("cis-1,3-dimethylcyclohexane", "C[C@H]1CCC[C@@H](C)C1", {0: "equatorial", 6: "equatorial"}),
-    ("cis-4-tert-butylcyclohexanol", "CC(C)(C)[C@H]1CC[C@@H](O)CC1", {1: "equatorial", 8: "axial"}),
-    ("trans-4-tert-butylcyclohexanol", "CC(C)(C)[C@H]1CC[C@H](O)CC1", {1: "equatorial", 8: "equatorial"}),
-    ("beta-D-glucose", GLUCOSE, {1: "equatorial", 5: "equatorial", 7: "equatorial", 9: "equatorial", 11: "equatorial"}),
-])
-def test_where_the_groups_on_a_ring_sit(name: str, smiles: str, expected: dict[int, str]) -> None:
+@pytest.mark.parametrize(("name", "smiles", "expected"), table("sites"))
+def test_where_the_groups_on_a_ring_sit(name: str, smiles: str, expected: dict[str, str]) -> None:
     molecule = read(smiles)
     ring = rings(molecule)[0]
-    assert {a: sits(molecule, a, ring) for a in expected} == expected
+    assert {a: sits(molecule, int(a), ring) for a in expected} == expected
 
 
-@pytest.mark.parametrize(("smiles", "four", "expected"), [
-    ("CCCC", (0, 1, 2, 3), 180), ("CCCCCC", (1, 2, 3, 4), 180), ("COC(C)=O", (0, 1, 2, 4), 0), ("CNC(C)=O", (0, 1, 2, 4), 0), ("CC(=O)OC(C)=O", (0, 1, 3, 4), 180),
-])
-def test_the_best_known_forms_of_chains(smiles: str, four: tuple[int, int, int, int], expected: float) -> None:
+@pytest.mark.parametrize(("smiles", "four", "expected"), table("turns"))
+def test_the_best_known_forms_of_chains(smiles: str, four: list[int], expected: float) -> None:
     """Butane is anti, esters and amides have their alkyl group on the side of the C=O."""
     assert abs(turn(places(read(smiles)), *four)) == pytest.approx(expected, abs=20)
 
@@ -260,10 +254,7 @@ def test_a_rigid_molecule_is_not_built_twenty_times() -> None:
 # Sketches of fused rings
 # ---------------------------------------------------------------------------
 
-FUSED = {
-    "cyclohexene oxide": "C1CCC2OC2C1", "norbornane": "C1CC2CCC1C2", "penicillin core": "CC1(C)SC2CC(=O)N2C1C(=O)O", "alpha-pinene": "CC1=CCC2CC1C2(C)C", "tropane": "CN1C2CCC1CCC2",
-    "camphor": "CC1(C)C2CCC1(C)C(=O)C2", "quinuclidine": "C1CN2CCC1CC2", "morphinan": "C1CCC23CCNC(C2C1)CC1=C3C=CC=C1", "bicyclobutane": "C1C2C1C2",
-}
+FUSED: dict[str, str] = {name: smiles for name, smiles in table("fused")}
 
 
 @pytest.mark.parametrize("name", FUSED)
@@ -312,11 +303,8 @@ def test_a_fused_sketch_stays_where_it_was_drawn() -> None:
 # Molecules that few tries, or none, could build
 # ---------------------------------------------------------------------------
 
-HELICENE = "c1ccc2c(c1)ccc1ccc3ccc4ccc5ccccc5c4c3c12"
-C60 = "c12c3c4c5c1c1c6c7c2c2c8c3c3c9c4c4c%10c5c5c1c1c6c6c%11c7c2c2c7c8c3c3c8c9c4c4c9c%10c5c5c1c1c6c6c%11c2c2c7c3c3c8c4c4c9c5c1c1c6c2c3c41"
 
-
-@pytest.mark.parametrize("smiles", [HELICENE, C60, "C1Cc2ccc(CCc3ccc1cc3)cc2", "CC(C)(C#N)/N=N\\C(C)(C)C#N"], ids=["hexahelicene", "C60", "paracyclophane", "cis-AIBN"])
+@pytest.mark.parametrize("smiles", [smiles for _, smiles in table("strained")], ids=[name for name, _ in table("strained")])
 def test_strained_molecules_open_in_seconds(smiles: str) -> None:
     started = time.perf_counter()
     molecule = read(smiles)

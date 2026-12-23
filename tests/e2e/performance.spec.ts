@@ -14,7 +14,12 @@ const RESULTS = join("test-results", "performance.json");
 
 // Merged into the file after every test: Playwright starts a new worker after a failure, and the
 // measurements of earlier tests must survive that. (Playwright empties test-results/ per run.)
+const printed = new Set<string>();
 test.afterEach(() => {
+  for (const [name, measured] of Object.entries(results)) {
+    if (!printed.has(name)) console.log(`${name}: ${JSON.stringify(measured)}`); // so that a CI log says how far from the floor it was
+    printed.add(name);
+  }
   mkdirSync("test-results", { recursive: true });
   const previous = existsSync(RESULTS) ? (JSON.parse(readFileSync(RESULTS, "utf8")) as Record<string, unknown>) : {};
   writeFileSync(RESULTS, JSON.stringify({ ...previous, ...results }, null, 2) + "\n");

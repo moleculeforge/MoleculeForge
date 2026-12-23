@@ -239,6 +239,75 @@ entry for its version (`scripts/release_assets.py`).
   from its other end: ethanol's O3–C2–C1–H6 read H3–C2–C1–O6, in the repair dialog and in the exported report.
 * Exporting a molecule with isotope labels as XYZ or PDB, which have no place for them, now says the file has
   each element's most abundant isotope.
+* In the 3D builder, atoms more than about 1 Å from where the first structure had been drawn could not be
+  clicked. Bonds stood still while a vibration played, the rings around chosen atoms kept their size after a
+  change of style, the pulse that marks a problem never stopped, and a lost graphics context left the view
+  blank. Space-filling atoms now have their own element's radius; all but ten elements had the same one.
+* Without a graphics processor the 3D view draws about twice as fast from 100 atoms up, with simpler atoms and
+  bonds.
+* Charts left out part of the results: IR and Raman spectra ended at 4000 cm⁻¹, below the stretch of H₂ and HF,
+  and UV-Vis at 80 and 1000 nm. The energy profile of a scan had only zeros on its axis, narrow lines lost part
+  of their height, the Raman and NMR axes read too low by π times the line width, imaginary modes were missing
+  from Simulate's table, and some numbers ignored the interface's language.
+* For a radical, only the α electrons' HOMO, LUMO and gap were shown, and Simulate's level diagram drew them as
+  pairs. α and β are now shown apart. Levels of the same energy no longer lie over one another, and the singly
+  occupied orbitals of an imported ROHF output are no longer shown as doubly occupied.
+* The surfaces of diffuse orbitals were cut flat at the edge of the grid, which now grows until the orbital fits,
+  and the colour bar of the electrostatic potential did not match the colours on the surface.
+* A radical in a MOL or SDF file was computed as a closed-shell molecule, or "corrected" with a hydrogen on
+  opening. Radicals now keep their unpaired electrons in every file format that can hold them, and the web
+  edition opens them, as well as H, H₂ and H⁺, which it refused.
+* An XYZ file, which has no bonds, could open as another molecule without a word, an ion could fail to open, and
+  a wrong charge could occupy the engine for hours. The bonds and charges are now worked out molecule by
+  molecule and metal by metal; the charge can be written on the file's second line (`charge=-1`), as exports
+  now do.
+* Some MOL and SDF files could not be opened: those with an empty title line in the web edition (1.0.x's too),
+  those that end with a blank line in the desktop app. Old Macintosh line ends, a header with a line too few or
+  too many, and the bond types for coordinate and "any" bonds are read now as well.
+* Checking a molecule returned its SMILES and InChIKey without the stereochemistry, and an exported SDF file named
+  the molecule as it was opened, not as it had been edited since. An edited library molecule kept its old family.
+* A few stereoisomers changed on opening: *trans*-cyclooctene became *cis* in the web edition and
+  *trans*-bicyclo[4.1.0]heptane *cis* in the desktop app; flat drawings of cisplatin and transplatin opened as each
+  other; ring phosphines and arsines lost their labels in the web edition; and an isomer that cannot exist was
+  swapped for one that can. Both editions now keep each of about 800 stereoisomers tested, and refuse an impossible
+  one with that as the reason. A force field that turns an isomer over (*cis* azo compounds became *trans*) is
+  reported, and the isomer kept.
+* Separate molecules in one text or drawing, such as the ions of a salt or a drug and its hydrochloride, lay on top
+  of each other in 3D. They are now set side by side, where their charges hold them. The web edition could not
+  open many salts at all.
+* Molecules opened from SMILES took a form by chance: about half of all saturated six-membered rings were
+  twist-boats, hydrazine had its lone pairs opposed, chains were folded at random. Up to 40 forms are now compared
+  and the lowest is kept, the same one every time. Fused rings drawn flat no longer relax into tangles, and
+  helicenes, cages and fullerenes open in seconds instead of a minute or not at all.
+* Molecules with unusual centres were built wrong: SF₄, XeF₄, PhICl₂, SO₃ (a pyramid), carbenes and vinyl radicals
+  (straight), and most metal complexes, whose bonds were 0.13 Å off on average (now 0.06 Å against 242 measured
+  lengths), whose ligands could lie in one another, and whose side-on rings (ferrocene) came out broken. Their
+  shapes now follow VSEPR and the metal's d electrons. The web edition opens complexes too.
+* A flat sketch of CF₄, SF₆, PF₅ and the like stayed flat in Repair, Minimise, dynamics, docking and Properties,
+  and one of a twisted molecule such as biphenyl stayed flat in Minimise; live physics and **Add hydrogens** did
+  nothing for molecules no force field covers. All of them now get their depth.
+* Minimise and Properties failed for Cl₂, Br₂, I₂, N₂, H₂ and F₂ at their normal length, and refused SF₆, XeF₄ and
+  cisplatin, which GFN2-xTB now does. The web edition gave CO₂, N₂, SO₂ and other
+  molecules with double bonds missing from MMFF94's table single-bond lengths (CO₂ 1.41 Å instead of 1.16).
+  (The first dates from 1.0.0.)
+* The UFF force field, used where MMFF94 has no parameters, turned the O–H groups of boronic acids out of their
+  plane, puckered borazine, gave bonds of boron, silicon, phosphorus and heavier elements 0.05 to 0.15 Å off and
+  angles beside heavy atoms' lone pairs 6° too narrow, and folded square and octahedral metals. It now has
+  measured lengths and angles there, and is not used for metals whose shape it does not know.
+* Molecular dynamics of any molecule outside MMFF94 (boron, selenium, arsenic, germanium, tin; also H₂ and HF)
+  flew apart within a picosecond and was reported as a success. Such runs are now stable at the set temperature; a
+  run whose time step is too long is stopped, with the reason, instead of ending in "not a number" results.
+  (This dates from 1.0.0.)
+* Repair refused every structure with atoms on top of each other, crashed for IF₅, called a structure resting on a
+  saddle point "already optimal", and its check of bond lengths and angles marked correct ones (nitro groups,
+  carboxylates, five-membered rings, H₂S, PF₅) and was in English in every language.
+* GFN2-xTB is wrong for some molecules, and Repair, Minimise and Properties took its word. Bonds to mercury,
+  thallium, lead and divalent tin and germanium come out up to 0.45 Å too long (PbCl₂ folded to 59°, measured 98°),
+  oxalic acid and similar molecules twisted, SeF₄ and SOF₄ in the wrong shape. Repair no longer uses such a
+  geometry, Minimise and Properties say that it cannot be trusted, and flat oxalic acid is held flat. Water,
+  ammonia and other small hydrides now get B3LYP/def2-SVPD geometries, whose diffuse functions anions need.
+* Every GFN2-xTB calculation is 3 to 100 times faster and quantum-chemistry jobs up to 4 times (measured with four
+  cores): the engines' threads and those of their maths library no longer wait for one another.
 
 ### Known limits
 

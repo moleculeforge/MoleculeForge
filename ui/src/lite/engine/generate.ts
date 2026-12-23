@@ -1,11 +1,11 @@
 /**
  * 3D coordinates for a structure drawn flat: the lowest of several forms by OpenChemLib's conformer generator, polished with
- * MMFF94s, for what MMFF94 covers; the distance geometry of embed.ts for the rest. Separate molecules are generated one by
- * one and set beside each other.
+ * MMFF94s, for what MMFF94 covers, by itself or with a lighter element of the same group (sulfur for selenium); the distance
+ * geometry of embed.ts for the rest. Separate molecules are generated one by one and set beside each other.
  */
 import * as OCL from "openchemlib";
-import { formsOf, saturatedRings, toChairs, placeHydrogens, type Form, type Settle } from "./conformers";
-import { asDrawn, downhill, embed, rules, shapesOf, withTurns, type Drawn } from "./embed";
+import { formsOf, lonePairs, placeHydrogens, rotors, saturatedRings, toChairs, turnBonds, turnsOf, type Form, type Settle } from "./conformers";
+import { asDrawn, asItself, embed, rules, shapesOf, withTurns, type Drawn } from "./embed";
 import { breakSymmetry, build, closeValences, ForceField, mmffCovers, minimiseFully, positions, type Variant } from "./ocl";
 import { setApart } from "./packing";
 import { bondReference } from "./reference";
@@ -35,7 +35,9 @@ function only(d: Drawn, atoms: number[]): Drawn {
     z: pick(d.z), charge: pick(d.charge), isotope: pick(d.isotope), hybrid: pick(d.hybrid), hand: pick(d.hand), at: pick(d.at),
     near: pick(d.near).map((list) => list.map((b) => ({ ...b, atom: place.get(b.atom)! }))),
     rings: d.rings.filter((r) => place.has(r[0]!)).map((r) => r.map((i) => place.get(i)!)),
-    bonds: d.bonds.filter((b) => place.has(b.a)).map((b) => ({ ...b, a: place.get(b.a)!, b: place.get(b.b)! })),
+    bonds: d.bonds.filter((b) => place.has(b.a)).map((b) => ({
+      ...b, a: place.get(b.a)!, b: place.get(b.b)!, cis: b.cis && [place.get(b.cis[0])!, place.get(b.cis[1])!, b.cis[2]],
+    })),
     stated: new Map([...d.stated].filter(([i]) => place.has(i)).map(([i, s]) => [place.get(i)!, { ...s, neighbours: s.neighbours.map((a) => place.get(a)!) }])),
     shown: new Map([...d.shown].filter(([i]) => place.has(i)).map(([i, near]) => [place.get(i)!, new Map([...near].map(([a, way]) => [place.get(a)!, way]))])),
   };
@@ -91,40 +93,55 @@ function* conformers(d: Drawn, seed: number, most: number): Generator<Vec3[]> {
 const field = (d: Drawn, at: Vec3[], variant: Variant = "MMFF94s") =>
   new ForceField(build(d.z.map((z, i) => ({ z, charge: d.charge[i]!, isotope: d.isotope[i]!, pos: at[i]! })), d.bonds), variant);
 
-/** A minimisation as far as it takes to tell forms apart, in half the time of a full one. */
+/** A minimisation as far as it takes to tell forms apart, in less time than a full one. The tolerance is relative to the
+ * energy, so a molecule with a large one needs it tight: at 0.1 sucrose's forms were left up to 14 kcal/mol too high. A form
+ * that MMFF94 makes another isomer of (the N=N of crowded cis azo compounds turns over) stays as it was. */
 export function settleBy(d: Drawn, variant: Variant): Settle {
   const r = rules(d, []);
   return (from, turns = []) => {
     const start = breakSymmetry(withTurns(r, from, turns), 1e-3);
     const ff = field(d, start, variant);
     const before = ff.energy();
-    const [at, energy] = ff.minimise(500, 0.1) === 0 ? [positions(ff.built), ff.energy()] : [start, before];
-    return { at, energy: asDrawn(d, r, at) ? energy : Infinity };
+    const [at, energy] = ff.minimise(500, 0.01) === 0 ? [positions(ff.built), ff.energy()] : [start, before];
+    return asDrawn(d, r, at) ? { at, energy } : { at: start, energy: Infinity };
   };
 }
 
 const FINALISTS = 3;
 
-/** The lowest form of a molecule that MMFF94 covers. */
+/** The lowest form of a molecule that MMFF94 covers, or null where nothing gives the isomer that is stated: a cage's bridge
+ * across its outside, a five-membered ring fused trans to a cyclopropane. */
 function lowest(d: Drawn, seed: number): Vec3[] | null {
-  const settle = settleBy(d, "MMFF94s");
+  const downTo = settleBy(d, "MMFF94s");
+  const settle: Settle = (from, turns) => {
+    const { at, energy } = downTo(from, turns);
+    return { at, energy: energy + lonePairs(d, at) };
+  };
   const byEnergy = (p: Form, q: Form) => p.energy - q.energy;
   let forms = [...conformers(d, seed, formsOf(d.z.length))].map((at) => settle(at));
   if (!forms.some((form) => form.energy < Infinity)) forms = [embed(d, seed)].flatMap((at) => (at ? [settle(at)] : forms.slice(0, 1)));
   const finalists = forms.sort(byEnergy).slice(0, FINALISTS).map((form) => {
-    const at = placeHydrogens(d, form.at, (p) => field(d, p).energy());
+    const at = placeHydrogens(d, form.at, (p) => field(d, p).energy() + lonePairs(d, p));
     return [form, ...(at === form.at ? [] : [settle(at)])].sort(byEnergy)[0]!;
   });
   if (!finalists.length) return null;
-  const best = toChairs(saturatedRings(d), finalists.sort(byEnergy)[0]!, settle);
+  const chairs = toChairs(saturatedRings(d), finalists.sort(byEnergy)[0]!, settle);
+  const best = turnBonds(rotors(d, d.hybrid), chairs, settle, turnsOf(d.z.length));
   const ff = field(d, breakSymmetry(best.at, 1e-3, seed));
   minimiseFully(ff, 500); // at most 500 iterations a run; the desktop uses MMFFOptimizeMolecule(maxIters=500)
   const at = positions(ff.built);
   const r = rules(d, []);
-  return asDrawn(d, r, at) ? at : downhill(r, best.at).at; // MMFF94 turns the N=N of crowded cis azo compounds over
+  return [at, best.at].find((form) => asDrawn(d, r, form)) ?? null;
 }
 
-function generateOne(d: Drawn, seed: number): Vec3[] | null {
+/** The element above in the periodic table, or the one above that. */
+const LIGHTER = new Map([[34, 16], [52, 16], [33, 15], [51, 15], [83, 15], [32, 14], [50, 14], [82, 14], [31, 13], [49, 13]]);
+
+/** Whether MMFF94 covers a molecule. */
+const covered = (d: Drawn) =>
+  !shapesOf(d).length && mmffCovers(build(d.z.map((z, i) => ({ z, charge: d.charge[i]!, isotope: 0, pos: [...d.at[i]!, 0] })), d.bonds), "MMFF94s");
+
+function generateOne(d: Drawn, partial: number[], seed: number): Vec3[] | null {
   const n = d.z.length;
   if (n === 1) return [[0, 0, 0]];
   if (n === 2) {
@@ -132,12 +149,17 @@ function generateOne(d: Drawn, seed: number): Vec3[] | null {
     const order = ["", "single", "double", "triple"][d.bonds[0]!.order]!;
     return [[0, 0, 0], [metal >= 0 ? metalBond(d, metal, 1 - metal) : bondReference(SYMBOLS[d.z[0]!]!, SYMBOLS[d.z[1]!]!, order).typical, 0, 0]];
   }
-  const known = !shapesOf(d).length && mmffCovers(build(d.z.map((z, i) => ({ z, charge: d.charge[i]!, isotope: 0, pos: [...d.at[i]!, 0] })), d.bonds), "MMFF94s");
-  return known ? lowest(d, seed) : (embed(d, seed) ?? conformers(d, seed, 1).next().value ?? null);
+  if (covered(d)) return lowest(d, seed);
+  const standIns = new Set(d.z.flatMap((z, i) => (LIGHTER.has(z) ? [i] : [])));
+  const relative = { ...d, z: d.z.map((z) => LIGHTER.get(z) ?? z) };
+  const like = standIns.size && covered(relative) ? lowest(relative, seed) : null;
+  const at = like && asItself(d, like, standIns);
+  if (at && asDrawn(d, rules(d, []), at)) return at;
+  return embed(d, seed, d.z.some((z) => METALS.has(z)) ? undefined : partial) ?? conformers(d, seed, 1).next().value ?? null;
 }
 
 /** Of how many forms, at most, the lowest is taken. */
-export const formsCompared = (d: Drawn): number => Math.max(...moleculesOf(d.near).map(({ length }) => (length > 2 ? formsOf(length) : 1)));
+export const formsCompared = (d: Drawn): number => Math.max(...moleculesOf(d.near).map(({ length }) => (length > 2 ? formsOf(length) + turnsOf(length) : 1)));
 
 /** Coordinates for every atom of a drawing, or null if a molecule of it has none. `partial`: the atoms' partial charges,
  * by which separate molecules find their places. */
@@ -145,7 +167,7 @@ export function generate(d: Drawn, partial: number[], seed: number): Vec3[] | nu
   const parts = moleculesOf(d.near);
   const out = new Array<Vec3>(d.z.length);
   for (const part of parts) {
-    const at = generateOne(parts.length > 1 ? only(d, part) : d, seed);
+    const at = generateOne(parts.length > 1 ? only(d, part) : d, part.map((i) => partial[i]!), seed);
     if (!at) return null;
     part.forEach((i, k) => (out[i] = at[k]!));
   }

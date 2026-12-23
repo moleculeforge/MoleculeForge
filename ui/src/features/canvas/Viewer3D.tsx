@@ -17,7 +17,7 @@ import { formulaOf } from "@/lib/molecule";
 import { keepCtrlWheel } from "@/lib/wheel";
 import { useApp } from "@/state/app";
 import {
-  atomRadii, bondLines, type BondLine, displacedPositions, type Mark, placeAtoms, placeBonds, placeMarks, type RenderStyle, restPositions, swingOf, withRoom,
+  atomRadii, bondLines, type BondLine, detailFor, displacedPositions, FACETS, type Mark, placeAtoms, placeBonds, placeMarks, type RenderStyle, restPositions, swingOf, withRoom,
 } from "./structureMeshes";
 import { viewKey } from "./viewKeys";
 
@@ -189,6 +189,8 @@ function View({
     /** Forget what the pointer is over (the molecule changed under it, or the tool did). */
     resetHover: () => void;
     requestRender: () => void;
+    /** The processor draws the view, not a GPU. */
+    software: boolean;
     /** `pulseUntil`: when the marks stop pulsing (the clock of requestAnimationFrame); `swing`: see swingOf. */
     animating: { halos: boolean; pulseUntil: number; vibration: boolean; swing: number };
     /** What is drawn round the atoms' positions; see structureMeshes.ts. */
@@ -504,7 +506,7 @@ function View({
     }
 
     three.current = {
-      renderer, scene, camera, controls, atoms, bonds, halos, selection, hover, ghost, resetHover, requestRender, animating,
+      renderer, scene, camera, controls, atoms, bonds, halos, selection, hover, ghost, resetHover, requestRender, software, animating,
       drawn: { radii: [], lines: [], halos: [], selection: [] },
       dispose: () => {
         cancelAnimationFrame(frame);
@@ -582,21 +584,19 @@ function View({
     const atoms = molecule.atoms;
     const lines = bondLines(molecule, style);
     state.drawn = { ...state.drawn, radii, lines };
-    // Level of detail: typical molecules keep smooth spheres; large systems trade facets for
-    // frame rate (about 7× fewer triangles above 1,500 atoms). Bond ends are hidden inside the
-    // atom spheres, so the cheaper tiers drop the cylinder caps.
-    const tier = atoms.length > 1500 ? 2 : atoms.length > 300 ? 1 : 0;
+    // Level of detail (`detailFor`). Bond ends are hidden inside the atom spheres, so the coarser sticks have no caps.
+    const detail = detailFor(atoms.length, state.software);
     const atomMesh = (state.atoms = withRoom(state.atoms, atoms.length));
-    if (atomMesh.userData.tier !== tier) {
+    if (atomMesh.userData.detail !== detail) {
       atomMesh.geometry.dispose();
-      atomMesh.geometry = new THREE.SphereGeometry(1, [32, 16, 10][tier], [20, 12, 7][tier]);
-      atomMesh.userData.tier = tier;
+      atomMesh.geometry = new THREE.SphereGeometry(1, ...FACETS[detail]!.ball);
+      atomMesh.userData.detail = detail;
     }
     const bondMesh = (state.bonds = withRoom(state.bonds, lines.length * 2));
-    if (bondMesh.userData.tier !== tier) {
+    if (bondMesh.userData.detail !== detail) {
       bondMesh.geometry.dispose();
-      bondMesh.geometry = new THREE.CylinderGeometry(1, 1, 1, [18, 10, 6][tier], 1, tier > 0);
-      bondMesh.userData.tier = tier;
+      bondMesh.geometry = new THREE.CylinderGeometry(1, 1, 1, FACETS[detail]!.stick, 1, detail > 0);
+      bondMesh.userData.detail = detail;
     }
     const at = restPositions(molecule);
     placeAtoms(atomMesh, radii, at);

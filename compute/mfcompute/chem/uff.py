@@ -6,6 +6,8 @@
   ``shapes.metal_bond``.
 * The oxygen of a boronic acid is an ether's to UFF, which turns the O–H at right angles to the plane around boron: the top
   of the barrier. The lone pairs of O, N and S fill the empty orbital of a boron with three neighbours, and lie flat with it.
+* At selenium, arsenic, bismuth and their like every angle is the hydride's (90.6° at Se), at divalent tin a tetrahedron's.
+  Between other ligands than hydrogen they are 94 to 100° (``beside_pair``).
 * It has no charges: a carboxylic acid with its O–H turned away from the C=O, 6 kcal/mol higher, is as good as any other.
   Where forms are compared, ``coulomb`` adds them.
 * A metal is a tetrahedron (zinc) or all right angles (iron, the lanthanides), whatever its ligands are, and an element may
@@ -63,10 +65,37 @@ def _length(bond: Chem.Bond, by_uff: float) -> float:
 SPRING = 0.25
 
 
+def beside_pair(atom: Chem.Atom) -> Iterator[tuple[int, int, float]]:
+    """The usual angles (degrees) at a heavier atom under a lone pair, each by its two ends: (CH₃)₂Se has 96.3, CH₃SeH 95.5,
+    AsF₃ 95.8, AsCl₃ 98.7, SnCl₂ 99, OSeF₂ 104.8 beside the oxygen, SeO₂ 113.8 and TeO₂ 110. A ring sets its own."""
+    z, n = atom.GetAtomicNum(), atom.GetDegree()
+    if z not in (32, 33, 34, 50, 51, 52, 82, 83) or not 2 <= n <= 3 or not n < shapes.electron_pairs(atom) <= 4:
+        return
+    rings = atom.GetOwningMol().GetRingInfo()
+    for one, other in itertools.combinations(atom.GetBonds(), 2):
+        ends = [bond.GetOtherAtom(atom) for bond in (one, other)]
+        if not any({atom.GetIdx(), *(end.GetIdx() for end in ends)} <= set(ring) for ring in rings.AtomRings()):
+            room = [112.0 if bond.GetBondType() != Chem.BondType.SINGLE else {1: 91.0, 6: 96.0, 9: 96.0}.get(end.GetAtomicNum(), 99.0)
+                    for bond, end in zip((one, other), ends, strict=True)]
+            yield ends[0].GetIdx(), ends[1].GetIdx(), sum(room) / 2
+
+
+def _bend(by_uff: float, degrees: float, flat: bool) -> tuple[float, float]:
+    """UFF's energy for an angle that would be ``by_uff``, or 120° at a ``flat`` atom, and its slope (per radian), for a
+    strength of 1."""
+    rest, angle = math.radians(by_uff), math.radians(degrees)
+    if flat:
+        return (1 - math.cos(3 * angle)) / 9, math.sin(3 * angle) / 3
+    two = 1 / (4 * math.sin(rest) ** 2)
+    one = -4 * two * math.cos(rest)
+    none = two * (2 * math.cos(rest) ** 2 + 1)
+    return none + one * math.cos(angle) + two * math.cos(2 * angle), -one * math.sin(angle) - 2 * two * math.sin(2 * angle)
+
+
 class Field:
     """RDKit's force field on the molecule's own coordinates, with its calls. A bond's length is put right by a second,
-    weaker spring that sets out from beyond it, so that the two of them rest at the right one; what energy they hold there is
-    taken off."""
+    weaker spring that sets out from beyond it, so that the two of them rest at the right one, and so is an angle; what
+    energy they hold there is taken off."""
 
     def __init__(self, mol: Chem.Mol, *, between_molecules: bool = True, reach: float = 10.0, original: Chem.Mol | None = None, done: Sequence[int] = ()) -> None:
         """``original``: the molecule as it is, where some atoms of ``mol`` stand in for others; ``done``: atoms whose bonds
@@ -88,6 +117,20 @@ class Field:
                     start = right + off / SPRING
                     self._ff.UFFAddDistanceConstraint(i, j, False, start, start, SPRING * strength)
                     self._at_rest += 0.5 * strength * off**2 * (1 + 1 / SPRING)
+            for atom in like.GetAtoms():
+                i = atom.GetIdx()
+                for a, b, usual in beside_pair(atom) if i not in done else ():
+                    known = rdForceFieldHelpers.GetUFFAngleBendParams(mol, a, i, b)
+                    if known is None:
+                        continue
+                    strength, by_uff = known
+                    held, slope = _bend(by_uff, usual, mol.GetAtomWithIdx(i).GetHybridization() == Chem.HybridizationType.SP2)
+                    spring = max(SPRING, slope / math.radians(180.0 - usual), -slope / math.radians(usual))  # it may set out from 0 to 180°
+                    beyond = math.degrees(slope / spring)
+                    second = 0.5 * spring * strength * math.radians(1) ** 2  # its energy goes by the degrees off, squared
+                    start = min(180.0, max(0.0, usual + beyond))
+                    self._ff.UFFAddAngleConstraint(a, i, b, False, start, start, second)
+                    self._at_rest += strength * held + second * beyond**2
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._ff, name)
@@ -149,8 +192,7 @@ def fits(atom: Chem.Atom) -> bool:
     if n < 2:
         return True
     if z not in STRAIGHT and z in shapes.MAIN_GROUP and shapes.electron_pairs(atom) <= 4 and (z not in METALS or shapes.electron_pairs(atom) > n):
-        # An ordinary atom, or a heavy one under a lone pair (BiCl₃ has 97°, UFF 90° and VSEPR 109.5°). Phosphorus is a pyramid
-        # in UFF, whatever its type.
+        # An ordinary atom, or a heavy one under a lone pair. Phosphorus is a pyramid in UFF, whatever its type.
         return not (z in (15, 33, 51) and shapes.trigonal(atom))
     shape = shapes.shape_of(atom)
     if shape is None or (not shape.held and z in STRAIGHT):  # a small ring's angle is not straight: Al₂Cl₆

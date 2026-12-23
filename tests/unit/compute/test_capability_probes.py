@@ -1,4 +1,6 @@
-"""The capability probes never give their child processes the sidecar's standard input.
+"""What the sidecar's child processes are given: no standard input, and threads that do not wait for one another.
+
+The capability probes never give their child processes the sidecar's standard input.
 
 Between requests the sidecar's standard input is an idle pipe. On Windows a child that inherited it
 could block on it until the next request arrived (server._protocol_streams), so the probes give
@@ -9,14 +11,16 @@ let its child inherit it would wait for its timeout and report nothing.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from mfcompute import capabilities, paths
+from mfcompute import capabilities, paths, server
 
 # Prints a version and what it read from its standard input: '' from the null device.
 READS_STDIN = "import sys; print('probe 1.2.3', repr(sys.stdin.read()))"
@@ -49,3 +53,33 @@ def test_engine_version_gives_its_child_the_null_device(tmp_path: Path, monkeypa
     with stdin_is_an_idle_pipe():
         found = capabilities._engine_version("probe", "probe", ["-c", READS_STDIN], r"probe (\S+) ''")
     assert found == {"available": True, "version": "1.2.3", "path": sys.executable}
+
+
+@pytest.mark.parametrize(("engine", "library"), [("xtb", "1"), ("mopac", "7")])
+def test_threads_of_the_engines(monkeypatch: pytest.MonkeyPatch, engine: str, library: str) -> None:
+    """xtb calls the linear algebra library from each of its own threads: with as many threads there, tin(II) bromide (three
+    atoms) took 3 to 20 s on four processors and not 0.05. MOPAC has no threads but the library's."""
+    monkeypatch.setattr(capabilities, "recommended_threads", lambda: 7)
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "4")  # the sidecar's own, or the user's
+    env = capabilities.engine_env(engine)
+    assert (env["OMP_NUM_THREADS"], env["OPENBLAS_NUM_THREADS"], env["MKL_NUM_THREADS"]) == ("7", library, library)
+
+
+def test_threads_of_the_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A worker process takes its environment from the sidecar, and NumPy reads the number as it loads. What the user has set
+    stays."""
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    server.share_processors()
+    assert (os.environ["OMP_NUM_THREADS"], os.environ["OPENBLAS_NUM_THREADS"]) == ("7", "1")
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "2")
+    server.share_processors()
+    assert os.environ["OPENBLAS_NUM_THREADS"] == "2"
+
+
+def test_numpy_is_not_loaded_before_the_threads_are_set() -> None:
+    """The library starts its threads as it is loaded, so the server's module must not bring it in."""
+    code = "import json, sys, mfcompute.server; print(json.dumps([m for m in ('numpy', 'scipy', 'pyscf') if m in sys.modules]))"
+    assert json.loads(subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60).stdout) == []

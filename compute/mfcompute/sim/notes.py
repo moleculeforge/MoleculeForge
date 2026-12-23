@@ -16,6 +16,8 @@ TEXT: dict[str, str] = {
     "minimizeStepLimit": "Stopped after {steps} steps before reaching the gradient tolerance.",
     "isomerLost": "{method} cannot hold this isomer: its forces turn a double bond over. The structure is a newly generated 3D form of the isomer, not an energy minimum.",
     "otherShape": "{method} gives {atom} a shape other than the one VSEPR predicts; values computed at this geometry may be far off.",
+    "heldFlat": "The C=O groups on either side of the bond {bond} were held in one plane, as experiments find them. GFN2-xTB alone twists such groups too easily.",
+    "stretched": "GFN2-xTB makes the bond {bond} {length:.2f} Å long, where {usual:.2f} Å is usual. The method is not reliable for such bonds: check values that matter with DFT on the Quantum screen.",
     "imaginaryFrequencies": "Imaginary frequencies found: the structure is not a true minimum at the GFN2-xTB level.",
     "isotopeIntensities": "Frequencies and thermochemistry use the labelled isotopes' masses; IR intensities are left out, since GFN2-xTB gives no dipole derivatives to recompute them with. The Quantum workspace computes both.",
     "hessianSizeLimit": "Vibrational analysis skipped: {atoms} atoms exceed the {level} limit of {limit}.",

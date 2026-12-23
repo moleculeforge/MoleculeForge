@@ -1,7 +1,8 @@
 /**
  * Which 3D form (conformer) of a molecule a calculation starts from, by the rules of compute/mfcompute/chem/conformers.py,
- * which gives the reasons: the lowest of several forms, and a saturated six-membered ring of it that is no chair tried as
- * both. OpenChemLib's generator leaves the hydrogens of hydroxyl and amino groups as they come, so these are turned here.
+ * which gives the reasons: the lowest of several forms, a saturated six-membered ring of it that is no chair tried as both,
+ * and each of its bonds turned to where its other minima are. OpenChemLib's generator leaves the hydrogens of hydroxyl and
+ * amino groups as they come, so these are turned here.
  */
 import type { Graph } from "./shapes";
 import { add, cross, dihedral, dot, scale, sub, unit, type Vec3 } from "./vectors";
@@ -18,10 +19,90 @@ export type Settle = (at: Vec3[], turns?: Turn[]) => Form;
 
 const MOST_FORMS = 20;
 const WORK = 12_000; // forms × atoms²: most of a second
+const SAME = 0.1; // kcal/mol; closer than this, two forms count as one
 
-/** How many forms of a molecule with so many atoms are built. It depends on the size alone and not on the time they take, so
- * that a molecule gets the same coordinates on every computer. */
+/** How many forms of a molecule with so many atoms are built by chance. It depends on the size alone and not on the time they
+ * take, so that a molecule gets the same coordinates on every computer. */
 export const formsOf = (atoms: number): number => Math.max(1, Math.min(MOST_FORMS, Math.floor(WORK / atoms ** 2)));
+
+/** How many are made of the best of them by turning its bonds, at most. */
+export const turnsOf = (atoms: number): number => (formsOf(atoms) > 1 ? formsOf(atoms) : 0);
+
+/** The oxygen, nitrogen and sulfur atoms whose lone pair fills the empty orbital of a boron (or aluminium) with three
+ * neighbours: they lie flat with it, though RDKit has them as in an ether or an amine. */
+export function flatLonePairs(g: Graph, hybrid: string[]): Set<number> {
+  const open = (i: number) => [5, 13, 31, 49].includes(g.z[i]!) && g.near[i]!.length === 3 && g.charge[i] === 0;
+  return new Set(g.z.flatMap((z, i) => ([7, 8, 16].includes(z) && g.charge[i] === 0 && hybrid[i] === "sp3" && g.near[i]!.some((b) => open(b.atom)) ? [i] : [])));
+}
+
+/** A bond to turn about: the atoms at its ends, those beyond the second, and the angles (degrees) from one of its minima to
+ * the others. */
+export interface Rotor {
+  ends: [number, number];
+  beyond: number[];
+  degrees: number[];
+}
+
+/** The same number for atoms that nothing tells apart, such as the hydrogens of a methyl group. */
+function kindsOf(g: Graph): number[] {
+  let kinds = g.z;
+  for (let many = 0; ;) {
+    const names = kinds.map((kind, i) => `${kind} ${g.charge[i]} ${g.near[i]!.map((b) => `${b.order}:${kinds[b.atom]}`).sort().join()}`);
+    const numbers = new Map([...new Set(names)].map((name, k) => [name, k]));
+    if (numbers.size === many) return kinds;
+    many = numbers.size;
+    kinds = names.map((name) => numbers.get(name)!);
+  }
+}
+
+/** The single bonds that make another form of the molecule when turned: not those in rings, and not those of a methyl group
+ * and the like, whose three ends are the same. */
+export function rotors(g: Graph, hybrid: string[]): Rotor[] {
+  const kinds = kindsOf(g);
+  const flat = flatLonePairs(g, hybrid);
+  const inRing = (a: number, b: number) => g.rings.some((ring) => ring.includes(a) && ring.includes(b));
+  const others = (a: number, b: number) => g.near[a]!.map((n) => n.atom).filter((i) => i !== b);
+  const alike = (side: number[]) => side.length === 3 && new Set(side.map((i) => kinds[i])).size === 1;
+  const out: Rotor[] = [];
+  g.near.forEach((near, a) => near.forEach(({ atom: b, order }) => {
+    const [mine, yours] = [others(a, b), others(b, a)];
+    if (b < a || order !== 1 || !mine.length || !yours.length || hybrid[a] === "sp" || hybrid[b] === "sp" || alike(mine) || alike(yours) || inRing(a, b)) return;
+    const beyond = new Set(yours);
+    for (const i of beyond) for (const n of g.near[i]!) if (n.atom !== b) beyond.add(n.atom);
+    const saturated = [a, b].some((i) => hybrid[i] === "sp3" && !flat.has(i));
+    out.push({ ends: [a, b], beyond: [...beyond], degrees: saturated ? [120, 240] : [180] });
+  }));
+  return out;
+}
+
+const CROSSED = 2;
+const FACING = 5;
+
+/** What a force field does not know about lone pairs (lone_pairs on the desktop, which gives the reasons), in kcal/mol: those
+ * of two nitrogen atoms in a row are at right angles, and the O–H groups of a boric or boronic acid do not point at each
+ * other. */
+export function lonePairs(g: Graph, at: Vec3[]): number {
+  let sum = 0;
+  const pair = (i: number, axis: Vec3) => {
+    const [p, q, r] = g.near[i]!.map((n) => unit(sub(at[n.atom]!, at[i]!))) as [Vec3, Vec3, Vec3];
+    const up = cross(sub(q, p), sub(r, p)); // at right angles to a flat nitrogen, the lone pair's direction at a pyramid
+    return unit(sub(up, scale(axis, dot(up, axis))));
+  };
+  const amine = (i: number) => g.z[i] === 7 && g.near[i]!.length === 3 && g.charge[i] === 0;
+  g.near.forEach((near, a) => {
+    for (const { atom: b } of near) if (a < b && amine(a) && amine(b)) {
+      const axis = unit(sub(at[b]!, at[a]!));
+      sum += CROSSED * 2 * dot(pair(a, axis), pair(b, axis)) ** 2;
+    }
+    if (g.z[a] !== 5 || near.length !== 3) return;
+    const arms = near.flatMap(({ atom: o }) => (g.z[o] === 8 && g.near[o]!.length === 2 && !g.rings.some((ring) => ring.includes(o)) ? [[o, g.near[o]!.find((n) => n.atom !== a)!.atom] as const] : []));
+    arms.forEach(([o, end], k) => arms.slice(k + 1).forEach(([other, its]) => {
+      const inside = [dihedral(at[end]!, at[o]!, at[a]!, at[other]!), dihedral(at[its]!, at[other]!, at[a]!, at[o]!)].map((turn) => Math.max(0, Math.cos((turn * Math.PI) / 180)));
+      sum += FACING * inside[0]! * inside[1]!;
+    }));
+  });
+  return sum;
+}
 
 /** The six-membered rings of single bonds, which are chairs unless something keeps them from it. */
 export function saturatedRings(g: Graph): number[][] {
@@ -70,14 +151,14 @@ export function toChairs(rings: number[][], form: Form, settle: Settle, favour =
 /** Another place for the hydrogens of a group: the structure with them there. */
 type Move = (at: Vec3[]) => Vec3[];
 
-/** Turns hydrogens by an angle (degrees) about the axis from one atom to the one they are on. */
-const turned = (from: number, on: number, hydrogens: number[], degrees: number): Move => (at) => {
+/** Turns atoms by an angle (degrees) about the axis from one atom to the next, which they are on. */
+const turned = (from: number, on: number, atoms: number[], degrees: number): Move => (at) => {
   const [origin, axis] = [at[on]!, unit(sub(at[on]!, at[from]!))];
   const [c, s] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
   const out = [...at];
-  for (const h of hydrogens) {
-    const p = sub(at[h]!, origin);
-    out[h] = add(origin, add(add(scale(p, c), scale(cross(axis, p), s)), scale(axis, dot(axis, p) * (1 - c))));
+  for (const i of atoms) {
+    const p = sub(at[i]!, origin);
+    out[i] = add(origin, add(add(scale(p, c), scale(cross(axis, p), s)), scale(axis, dot(axis, p) * (1 - c))));
   }
   return out;
 };
@@ -125,6 +206,24 @@ export function placeHydrogens(g: Graph, at: Vec3[], energy: (at: Vec3[]) => num
       }
     }
     if (best === before) break;
+  }
+  return best;
+}
+
+/** The form with each of the bonds turned to its other minima, and what is lower kept, until no turn leads lower or there have
+ * been so many `tries`. */
+export function turnBonds(bonds: Rotor[], form: Form, settle: Settle, tries: number): Form {
+  let best = form;
+  let waiting = bonds;
+  while (waiting.length && tries > 0) {
+    const [bond, ...rest] = waiting as [Rotor, ...Rotor[]];
+    waiting = rest;
+    const start = best.at;
+    for (const degrees of bond.degrees.slice(0, tries)) {
+      tries -= 1;
+      const now = settle(turned(...bond.ends, bond.beyond, degrees)(start));
+      if (now.energy < best.energy - SAME) [best, waiting] = [now, bonds.filter((other) => other !== bond)];
+    }
   }
   return best;
 }

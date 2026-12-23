@@ -16,7 +16,7 @@ export interface PackedAtom {
   neighbours: number[];
 }
 
-const COULOMB = 332.06; // kcal/mol·Å per squared elementary charge
+export const COULOMB = 332.06; // kcal/mol·Å per squared elementary charge
 const DEPTH = 0.1; // kcal/mol: the van der Waals attraction of two atoms in contact
 const DIRECTIONS = 120;
 const PAIRS = 1_000_000; // pairs of atoms compared for one molecule, about a tenth of a second

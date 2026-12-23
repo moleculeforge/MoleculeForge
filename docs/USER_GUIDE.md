@@ -69,7 +69,8 @@ drug-likeness rules, pKa estimates, an MMFF94 geometry, shape and surface areas)
 MMFF94 or MMFF94s, the periodic table, and the molecule library. Molecular dynamics, docking,
 quantum chemistry (GFN2-xTB, PM7, B3LYP: energies, orbitals, IR spectra, thermochemistry), the AI
 assistant, PDF reports and opening InChI, XYZ or PDB files are in the desktop app; the trial marks
-each of them and links to the download. **About** (the ⓘ button in the top bar) lists the
+each of them and links to the download. It opens and shows molecules that MMFF94 does not cover, such as
+metal complexes, but minimising or repairing them needs the desktop app too. **About** (the ⓘ button in the top bar) lists the
 open-source components and their licences.
 
 **On a phone** the navigation moves to the bottom of the screen, and the drawing area shows 2D or 3D
@@ -141,6 +142,12 @@ geometry, not an optimised one: with **Live physics** on, the force field relaxe
 after every edit; for accurate geometries, optimise with a quantum-chemistry method (see
 [QUANTUM.md](QUANTUM.md)).
 
+A molecule built from a SMILES string is placed differently: of many possible forms (chairs, boats,
+stretched and folded chains) the app keeps the lowest it finds, and always the same one. How that works,
+and what it can miss, is explained in
+[From a formula to a 3D structure](PRINCIPLES.md#from-a-formula-to-a-3d-structure). A stereoisomer that
+cannot exist is refused with that as the reason, rather than changed to one that can.
+
 Values you set by hand (a distance, angle or dihedral, a dragged molecule) are not relaxed away
 straight after you set them. Live physics relaxes the whole structure again after your next edit,
 so turn it off to keep exact values while you go on building.
@@ -203,17 +210,21 @@ problems); a fix you undid is not made again.
 ## One-click repair
 
 Click **Repair** (or press **Shift R**). MoleculeForge fixes valence, charge and aromaticity
-problems, adds missing hydrogens, builds 3D coordinates if needed, and optimises the geometry. Small
-hydrides are optimised with B3LYP density-functional theory; other molecules with the GFN2-xTB
-quantum method. You can watch the molecule move while it is optimised. The report lists:
+problems, adds missing hydrogens, builds 3D coordinates if needed (for a flat sketch, or atoms on top of
+each other), and optimises the geometry. Small hydrides and hydrogen peroxide are optimised with B3LYP
+density-functional theory; other molecules with the GFN2-xTB quantum method, whose result is checked and
+not used where that method is known to be wrong (long bonds to mercury or lead, for example). You can
+watch the molecule move while it is optimised. The report lists:
 
 * every connectivity fix and the reason for it;
 * every bond length, angle and dihedral that changed (before and after, with units);
 * a check of bond lengths and angles against reference ranges;
-* the method used at each stage, convergence, and the final energy.
+* the method used at each stage, convergence, and the final energy, with a note where a result was not
+  used.
 
 Run repair again on a repaired structure and the report says **Already optimal**: repair never
-moves a structure that is already at the minimum. Use **Export PDF** or **Export Markdown** to keep
+moves a structure that is already at the minimum. Your stereoisomer is kept; if a force field cannot
+hold it, a warning says so. Use **Export PDF** or **Export Markdown** to keep
 the report; it is written in the language the app is using.
 
 ## Elements
@@ -253,7 +264,7 @@ Choose a job, then press **Run**:
 |---|---|
 | **Properties** | Formula, masses, charge, logP, polar surface area, drug-likeness (QED, Lipinski, Veber), estimated pKa; GFN2-xTB energies, orbitals and charges; dipole moment; surface area and volume. **Standard** and **Thorough** add vibrational frequencies and the IR spectrum, thermochemistry (ZPE, H, S, G at 298 K), the PM7 heat of formation and B3LYP dipole and polarisability for small molecules. Atoms labelled with an isotope (deuterium, carbon-13) have that isotope's mass in the frequencies and thermochemistry; the IR intensities are then left out, since GFN2-xTB gives nothing to recompute them with (the Quantum screen computes both). |
 | **Minimise** | Force-field or quantum geometry optimisation, with live frames. |
-| **Dynamics** | Molecular dynamics at a chosen temperature: energies, temperature and radius-of-gyration traces. |
+| **Dynamics** | Molecular dynamics at a chosen temperature: energies, temperature and radius-of-gyration traces. With MMFF94 on the fastest processor in the computer, or with UFF, for up to 400 atoms, where MMFF94 does not cover the molecule. A run that flies apart is stopped and says why. |
 | **Dock** | AutoDock Vina docking of the current molecule into a receptor, with binding modes, affinities and contacts. |
 
 Every number shows its unit and the method that produced it (hover for details), and uncertainties
@@ -299,8 +310,8 @@ Press **Run**. The calculation log streams in as it runs (each SCF cycle and opt
 structure in the viewer follows an optimisation step by step, and **Cancel** stops the job at once,
 also after you have worked in another view meanwhile. Results appear in tabs:
 
-* **Summary**: level of theory, total energy and its parts, SCF convergence, HOMO–LUMO gap, dipole
-  moment, point group, ⟨S²⟩ for open shells, and time taken. Warnings (an optimisation that did not
+* **Summary**: level of theory, total energy and its parts, SCF convergence, HOMO–LUMO gap (for a radical,
+  those of the α and of the β electrons), dipole moment, point group, ⟨S²⟩ for open shells, and time taken. Warnings (an optimisation that did not
   converge, spin contamination, a transition state without exactly one imaginary frequency) are
   listed above the tabs. A calculation whose SCF cannot converge stops with an explanation instead.
 * **Vibrations**: every mode with its frequency, IR intensity, Raman activity, reduced mass and force
@@ -386,9 +397,15 @@ scrolls on its own, so nothing is pushed out of reach.
 
 **Open** (Ctrl O, or from the command palette) reads MOL, SDF, SMILES, InChI, XYZ and PDB files of
 up to 64 MB (MoleculeForge Lite opens MOL, SDF and SMILES). Opened files are treated as untrusted and checked before use. **Export** writes the
-same formats. MOL and SDF keep everything the molecule holds: connectivity, charges, isotopes, stereochemistry and
+same formats. MOL and SDF keep everything the molecule holds: connectivity, charges, isotopes, radicals, stereochemistry and
 coordinates. SMILES and InChI keep the structure but not the coordinates. XYZ and PDB keep the coordinates but have
 no place for isotope labels (the app says so when an export leaves them out), and PDB none for radicals.
+
+An XYZ file lists elements and positions, no bonds. The app works these out from the distances, and takes
+each molecule in the file as neutral unless it holds a group that always carries a charge (an ammonium, a
+carboxylate, a perchlorate). For an ion that this cannot tell, write the charge on the file's second line, as in
+`charge=-1`; the app writes it there too. Several molecules in one file or text (a salt, a drug and its
+hydrochloride) open side by side.
 
 **Your work is kept.** The molecule on the canvas is kept on your computer or phone as you work (a
 moment after each change, and at once when you switch to another app), and it opens again the next
@@ -468,6 +485,11 @@ or opens a search result.
   `~/Library/Application Support/org.moleculeforge.desktop` on macOS and
   `~/.local/share/org.moleculeforge.desktop` on Linux.
 * **The 3D view is empty**: your graphics driver does not provide WebGL. Everything else still works.
+* **The 3D view is slow**: without a graphics processor the program draws the view on the main processor,
+  with simpler atoms and bonds from 100 atoms up.
+* **"No 3D structure with the stated stereochemistry could be built"**: the stereocentres or double bonds
+  of the text or drawing describe an isomer that cannot exist, such as a bridge across the outside of a small
+  cage. Check the @ signs and slashes of the SMILES string.
 * **"This part of the app hit an error"**: press **Try again**. Where the open molecule is shown
   (Build, Simulate, Quantum), the panel also offers **New molecule**, for a molecule that this part
   cannot show: the molecule is put away, one **Undo** away, rather than opened again at every start.

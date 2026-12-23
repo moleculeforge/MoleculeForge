@@ -266,6 +266,20 @@ def test_the_end_of_an_sdf_file(end: str) -> None:
     assert [(m.name, m.formula) for m in molecules] == [("a", "CH4O"), ("", "CH4O")]
 
 
+@pytest.mark.parametrize("smiles", ["C/C=C\\[C@H](C)O", "CC/C(C)=C/[C@@H](N)C(=O)O", "O[C@@H]1CC/C=C/CCC1", "C/C=C1/CCC[C@H](C)C1", "CC=C[C@H](C)O"])
+def test_a_drawing_keeps_its_wedges_and_double_bonds(smiles: str) -> None:
+    """A bond has one direction in RDKit. A wedge beside a double bond took the place of what says cis or trans there."""
+    drawn = Chem.MolFromSmiles(smiles)
+    AllChem.Compute2DCoords(drawn)
+    block = Chem.MolToMolBlock(drawn)
+    flat, built = convert.parse("mol", block, embed3d=False)[0], convert.parse("mol", block)[0]
+    assert flat.meta.smiles == built.meta.smiles == Chem.CanonSmiles(smiles)
+    assert sum(b.stereo in ("wedge", "hash") for b in flat.bonds) == 1
+    assert all(b.stereo not in ("wedge", "hash") for b in built.bonds)
+    if "/" in smiles:
+        assert Chem.MolToSmiles(Chem.RemoveHs(convert.to_rdkit(flat))) == Chem.CanonSmiles(smiles)
+
+
 def test_a_broken_record_is_still_an_error() -> None:
     with pytest.raises(RpcError):
         convert.parse("sdf", "a\n     TEST\n\n" + BODY + "$$$$\nb\n     TEST\n\n  9  9  0\n$$$$\n", embed3d=False)

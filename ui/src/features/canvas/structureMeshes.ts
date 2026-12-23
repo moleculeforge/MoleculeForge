@@ -31,6 +31,24 @@ export interface Mark {
 const STICK = 0.16;
 const LINE_SPREAD = 0.17;
 
+/** Facets of a ball (round and from pole to pole) and of a stick, from the finest to the coarsest. */
+export const FACETS = [
+  { ball: [32, 20], stick: 18 },
+  { ball: [16, 12], stick: 10 },
+  { ball: [10, 7], stick: 6 },
+  { ball: [8, 5], stick: 5 },
+] as const;
+
+/**
+ * Which of `FACETS` a structure is drawn with. The more atoms, the smaller each is on screen and the less its facets
+ * show. A GPU keeps balls smooth up to 300 atoms; a view drawn by the processor, where the number of triangles sets the
+ * frame rate, up to 100.
+ */
+export function detailFor(atoms: number, software: boolean): number {
+  const steps = software ? [100, 300, 1500] : [300, 1500];
+  return steps.filter((n) => atoms > n).length;
+}
+
 export function restPositions(molecule: Molecule): Positions {
   const at = new Float64Array(molecule.atoms.length * 3);
   molecule.atoms.forEach((a, i) => at.set([a.x, a.y, a.z], i * 3));

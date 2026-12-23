@@ -30,7 +30,7 @@ from ..models import Molecule
 from ..progress import say
 from ..rpc import RpcError
 from ..sim import dft, forcefield, xtb
-from . import conformers, convert, reference, shapes, validate
+from . import conformers, convert, reference, shapes, uff, validate
 
 OPTIMAL_RMSD = 0.005  # Å: a fresh optimisation moves further; a re-run of a converged one does not
 # A force field knows only the structures it was fitted to, so "auto" refinement finishes small and medium systems with
@@ -75,7 +75,9 @@ DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {
     # Steps are counted in whole chunks (forcefield.minimize), so a converged count is an upper bound.
     "steps": lambda p: f"converged within {_count(p['count'], 'step')}" if p["converged"] else f"not converged after {_count(p['count'], 'step')}",
     "cycles": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}",
-    "otherShape": lambda p: f"not used: it gives {p['atom']} a shape other than the one VSEPR predicts; the geometry from before it was kept",
+    "heldFlat": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}; the C=O groups on either side of {p['bond']} were held in one plane, because GFN2-xTB alone twists such groups too easily",
+    "otherShape": lambda p: f"not used: it gives {p['atom']} a shape other than the one VSEPR predicts",
+    "stretched": lambda p: f"not used: it makes the bond {p['bond']} {p['length']:.2f} Å long, where {p['usual']:.2f} Å is usual",
     "failed": lambda p: "not used: the calculation failed; the geometry from before it was kept",
     "skippedXtb": lambda p: "skipped: GFN2-xTB is unavailable or an element lies outside H–Rn",
     "skippedForceField": lambda p: "skipped: no MMFF94 or UFF atom types; GFN2-xTB used directly",
@@ -416,7 +418,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         methods.append(_method("minimize", name="classicalForceField", details=("skippedForceField", {})))
 
     start_coords = rd_h.GetConformer().GetPositions().copy()
-    embedded = False
+    embedded = tidied = False
     ff_result = None
 
     def rebuild() -> None:
@@ -469,13 +471,26 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
             if ff_result is None:
                 by_force_field()
             methods.append(_method("refine", name="xtbOpt", details=("failed", {})))
-        elif (strayed := shapes.strayed(rd_h)) and not shapes.strayed(before):
+        elif (strayed := shapes.strayed(rd_h)) or xtb.stretched(rd_h):
+            if strayed:
+                methods.append(_method("refine", name="xtbOpt", details=("otherShape", {"atom": strayed[0]})))
+            elif long := xtb.stretched(rd_h):
+                methods.append(_method("refine", name="xtbOpt", details=("stretched", {"bond": long.bond, "length": long.length, "usual": long.usual})))
             rd_h, xtb_result, final_method = before, None, without_xtb
-            methods.append(_method("refine", name="xtbOpt", details=("otherShape", {"atom": strayed[0]})))
+            if not embedded and (shapes.strayed(before) or xtb.stretched(before)):  # as an earlier run of it may have left them
+                rebuild()
+                ff_result = None
+            if ff_name is None:
+                tidied = uff.tidy(rd_h, shapes.shapes(rd_h)) is not None
+            elif ff_result is None:
+                by_force_field()
         else:
             candidate_optimal = candidate_optimal and not xtb_result.from_saddle  # however little lower the minimum is
-            methods.append(_method("refine", name="xtbOpt", details=(
-                "cycles", {"count": int(xtb_result.cycles), "converged": bool(xtb_result.converged)})))
+            count, converged = int(xtb_result.cycles), bool(xtb_result.converged)
+            if xtb_result.held:
+                methods.append(_method("refine", name="xtbOpt", details=("heldFlat", {"count": count, "converged": converged, "bond": xtb_result.held[0]})))
+            else:
+                methods.append(_method("refine", name="xtbOpt", details=("cycles", {"count": count, "converged": converged})))
 
     if dft_unavailable:
         methods.append(_method("refine", name="dftOpt", details=("skippedDft", {"forceField": str(ff_name)})))
@@ -491,6 +506,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     final_coords = rd_h.GetConformer().GetPositions()
     common = min(len(start_coords), len(final_coords))
     rmsd = kabsch_rmsd(np.asarray(start_coords[:common]), np.asarray(final_coords[:common])) if not embedded else None
+    energy_change: float | None
     if dft_result is not None:
         energy_change = abs(dft_result["initialEnergy"] - dft_result["energy"]) * dft.HARTREE_TO_KCAL
     elif xtb_result is not None and xtb_start_energy is not None and xtb_result.energy_hartree is not None:
@@ -498,10 +514,10 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     elif ff_result is not None:
         energy_change = abs(ff_result.energy_final - ff_result.energy_initial)
     else:
-        energy_change = 0.0
+        energy_change = None if tidied else 0.0
     # "Already optimal" = nothing material changes: either the atoms barely move, or they drift along a
     # flat coordinate (e.g. a free benzyl rotation) with a negligible energy change.
-    already_optimal = candidate_optimal and rmsd is not None and (rmsd < OPTIMAL_RMSD or energy_change < OPTIMAL_DE)
+    already_optimal = candidate_optimal and rmsd is not None and (rmsd < OPTIMAL_RMSD or (energy_change is not None and energy_change < OPTIMAL_DE))
     if already_optimal:
         final_molecule = molecule
         rd_report = convert.to_rdkit(molecule)

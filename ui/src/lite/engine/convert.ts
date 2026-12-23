@@ -69,6 +69,8 @@ export const REMOVE_HS = JSON.stringify({
  * of a phosphine, the arsenic of an arsine, the nitrogen of an aziridine or oxaziridine. That of a phosphole, which RDKit takes
  * for aromatic, turns over freely. InChI sees them all. */
 const PYRAMIDS = ["[#15,#33;A;D3;X3]", "[#7;A;D3;X3;H0;r3]"];
+/** Atoms whose own label may rest on that of one of those: the carbon across the ring from a phosphorus. */
+const RESTING = "[#6,#7,#14,#32;A;X4;H0,H1]";
 /** Below this volume of the directions of an atom's three bonds it is flat (a phosphine's is 0.95, an aziridine's 0.6). */
 const FLAT_VOLUME = 0.1;
 
@@ -80,13 +82,19 @@ function labelledAsPlaced(mol: RDMol): RDMol | null {
   const block = mol.get_molblock();
   const at = molfileAtoms(block).atoms.map((a): Vec3 => [a.x, a.y, a.z]);
   const near = (bonds: { a: number; b: number }[], i: number) => bonds.flatMap(({ a, b }) => (a === i ? [b] : b === i ? [a] : []));
+  /** The volume that the directions of three bonds span; with four, that of each three, in the orders that agree. */
   const volume = (points: Vec3[], i: number, others: number[]) => {
-    const [p, q, r] = others.map((k) => unit(sub(points[k]!, points[i]!))) as [Vec3, Vec3, Vec3];
-    return dot(p, cross(q, r));
+    const [p, q, r, s] = others.map((k) => unit(sub(points[k]!, points[i]!))) as [Vec3, Vec3, Vec3, Vec3?];
+    const three = dot(p, cross(q, r));
+    return s ? three + dot(p, cross(s, q)) + dot(p, cross(r, s)) + dot(q, cross(s, r)) : three;
   };
-  const placed = new Map(centres.map((i) => [i, volume(at, i, near(molfileBonds(block), i))]).filter(([, v]) => Math.abs(v!) > FLAT_VOLUME) as [number, number][]);
+  const inSpace = molfileBonds(block);
+  const shown = (atoms: number[]) => atoms.map((i) => [i, volume(at, i, near(inSpace, i))] as const).filter(([, v]) => Math.abs(v) > FLAT_VOLUME);
+  const placed = new Map(shown(centres));
   const copy = placed.size ? mol.copy() : null;
   if (!copy) return null;
+  const { atoms: known } = readJson(mol);
+  for (const [i, v] of shown(matchAtoms(mol, RESTING).filter((i) => !known[i]!.chirality))) placed.set(i, v);
   const lines = withMol(copy, (c) => {
     c.set_new_coords(true);
     return c.get_molblock();
@@ -394,9 +402,15 @@ export function drawn(mol: RDMol, { stated = new Map(), shown = new Map(), hands
     c.set_new_coords(true);
     return { block: c.get_num_atoms() > 999 ? c.get_v3Kmolblock() : c.get_molblock(), perception: perceive(c) };
   });
-  const bonds = molfileBonds(block).map((b, i) => ({
-    a: b.a, b: b.b, order: Math.max(1, Math.min(3, b.type)), aromatic: perception.aromaticBonds.has(i), wedge: b.stereo, either: perception.cisTrans[i] !== "",
-  }));
+  const bonds = molfileBonds(block).map((b, i): Drawn["bonds"][number] => {
+    const [x, y] = perception.labelled[i] ?? [];
+    const label = perception.cisTrans[i];
+    const [p, q] = b.a === perception.ends[i]![0] ? [x, y] : [y, x];
+    return {
+      a: b.a, b: b.b, order: Math.max(1, Math.min(3, b.type)), aromatic: perception.aromaticBonds.has(i), wedge: b.stereo,
+      cis: label && p !== undefined && q !== undefined ? [p, q, label === "cis"] : null,
+    };
+  });
   const { atoms } = perception;
   const charges = gasteigerCharges({ atoms: atoms.map(() => ({ hCount: 0 })), bonds }, perception);
   return {
@@ -410,10 +424,18 @@ export function drawn(mol: RDMol, { stated = new Map(), shown = new Map(), hands
 
 const embedFailure = () => new RpcFailure(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", { code: "EMBED_FAILED" });
 
+/** Why a drawing has no 3D form: often its labels ask for what cannot be, such as a bridge across the outside of a cage. */
+function noForm(d: Drawn, partial: number[], seed: number): RpcFailure {
+  const labelled = d.hand.some(Boolean) || d.bonds.some((b) => b.cis);
+  const bare = { ...d, hand: d.hand.map(() => "" as const), bonds: d.bonds.map((b) => ({ ...b, wedge: 0, cis: null })), stated: new Map(), shown: new Map() };
+  if (!labelled || !generate(bare, partial, seed)) return embedFailure();
+  return new RpcFailure(CHEMISTRY_ERROR, "No 3D structure with the stated stereochemistry could be built", { code: "EMBED_STEREO_FAILED" });
+}
+
 /** 3D coordinates for every atom of a drawing (the role of ETKDGv3 and a force-field polish in the desktop engine). */
 export function embedDrawing({ drawing, partial }: Sketch, seed = EMBED_SEED): Vec3[] {
   const coords = generate(drawing, partial, seed);
-  if (!coords) throw embedFailure();
+  if (!coords) throw noForm(drawing, partial, seed);
   return coords;
 }
 

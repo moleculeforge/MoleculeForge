@@ -12,8 +12,10 @@ from typing import Any
 
 import numpy as np
 from rdkit import Chem
+from rdkit.Chem import rdMolTransforms
 
 from .. import capabilities, paths
+from ..chem import shapes
 from ..jobs import JobContext, run_process
 from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
@@ -33,6 +35,18 @@ PUSH = 0.25  # Å, of the atom that moves most
 #: What a push past a saddle point has to gain (Eh, 0.01 kcal/mol): methyl groups that turn freely have vibrations that come
 #: out imaginary by the noise of the calculation.
 LEVEL = 1.6e-5
+#: Two C=O groups side by side in an open chain lie flat, their oxygens on opposite sides, as measured and by SCS-MP2/
+#: def2-TZVP. GFN2-xTB is 1 to 5.6 kcal/mol too low when they are at right angles, so it turns oxalic acid by 91°, dimethyl
+#: oxalate by 73° and biacetyl by 29°. A term k(1 − cos φ), nil where they are flat, holds those that start within 45° of it;
+#: what it adds at 30° (1.1 kcal/mol) is what GFN2-xTB lacks there (0.1 to 1.2). Crowded ones (benzil) are turned in truth, so
+#: one that still ends up more than ``LET_GO`` from flat is let go; carboxylates may be turned too.
+HOLD = 0.0128  # Eh
+LET_GO = 15.0  # degrees
+DIONE = Chem.MolFromSmarts("[OX1]=[CX3;!$(C[O-])]-&!@[CX3;!$(C[O-])]=[OX1]")
+#: GFN2-xTB's bonds to mercury, thallium and lead, and those of divalent tin and germanium, are 0.1 to 0.4 Å too long: Hg(CH₃)₂
+#: 2.35 Å (measured 2.08), PbF₂ 2.48 (2.04). The app's rule is within 0.05 of 45 measured ones, so a bond this much (Å)
+#: longer than the rule has it is the method's error.
+STRETCHED = 0.12
 
 
 @dataclass
@@ -61,6 +75,8 @@ class XtbResult:
     cycles: int = 0
     # Whether ``optimize`` came upon a saddle point first, the structure's own or one on its way, and went on from it.
     from_saddle: bool = False
+    # The bonds held flat (``HOLD``), as the app names them (C2–C4).
+    held: list[str] = field(default_factory=list)
     version: str = ""
     raw_tail: str = ""
 
@@ -86,6 +102,51 @@ def _unpaired(mol: Chem.Mol) -> int:
     return sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms())
 
 
+def _folded(mol: Chem.Mol, four: tuple[int, ...]) -> float:
+    """How far (degrees) an O=C–C=O group is from flat with its oxygens on opposite sides."""
+    return float(180.0 - abs(rdMolTransforms.GetDihedralDeg(mol.GetConformer(), *four)))
+
+
+def flat_diones(mol: Chem.Mol) -> list[tuple[int, ...]]:
+    """The O=C–C=O groups to be held flat, each by its four atoms."""
+    return [four for four in mol.GetSubstructMatches(DIONE) if _folded(mol, four) < 45]
+
+
+def _holding(mol: Chem.Mol, held: list[tuple[int, ...]]) -> float:
+    """What ``HOLD`` adds to the energy (Eh)."""
+    return float(sum(HOLD * (1 - np.cos(np.radians(_folded(mol, four)))) for four in held))
+
+
+@dataclass
+class Stretched:
+    """A bond that GFN2-xTB makes far longer (Å) than it is, as the app names it (Hg2–C1)."""
+
+    bond: str
+    length: float
+    usual: float
+
+
+def _weakly_bound(atom: Chem.Atom) -> bool:
+    z = atom.GetAtomicNum()
+    return z in (80, 81, 82) or (z in (32, 50) and shapes.electron_pairs(atom) > atom.GetDegree())
+
+
+def stretched(mol: Chem.Mol) -> Stretched | None:
+    """The bond that is furthest beyond ``STRETCHED``, if any is."""
+    position = mol.GetConformer().GetPositions()
+    worst: Stretched | None = None
+    for bond in mol.GetBonds():
+        ends = bond.GetBeginAtom(), bond.GetEndAtom()
+        for metal, other in (ends, ends[::-1]):
+            if not _weakly_bound(metal) or metal.GetDegree() > 4 or metal.GetFormalCharge() < 0 or bond.IsInRing() or shapes.holds_twice(other, metal):
+                continue
+            length = float(np.linalg.norm(position[metal.GetIdx()] - position[other.GetIdx()]))
+            usual = shapes.bond_length(metal, other.GetIdx())
+            if length - usual > max(STRETCHED, worst.length - worst.usual if worst else 0.0):
+                worst = Stretched(f"{metal.GetSymbol()}{metal.GetIdx() + 1}–{other.GetSymbol()}{other.GetIdx() + 1}", round(length, 2), round(usual, 2))
+    return worst
+
+
 def run(
     mol: Chem.Mol,
     ctx: JobContext,
@@ -99,6 +160,7 @@ def run(
     solvent: str | None = None,
     timeout: float = 3600.0,
     max_cycles: int | None = None,
+    held: list[tuple[int, ...]] | None = None,
 ) -> XtbResult:
     exe = paths.executable("xtb", "xtb")
     if exe is None:
@@ -120,6 +182,10 @@ def run(
             args += ["--hess"]
         if solvent:
             args += ["--alpb", solvent]
+        if held:
+            angles = [f"   dihedral: {','.join(str(i + 1) for i in four)},180.0" for four in held]
+            (work / "held.inp").write_text("\n".join(["$constrain", f"   force constant={HOLD}", *angles, "$end", ""]), encoding="utf-8")
+            args += ["--input", "held.inp"]
         if task in ("opt", "ohess"):
             # xtb's default cycle budget can stop floppy molecules short of the minimum.
             args += ["--cycles", str(max_cycles or max(500, 12 * mol.GetNumAtoms()))]
@@ -167,16 +233,22 @@ def optimize(
 ) -> XtbResult:
     """Optimise ``mol``, in place, until it is at a minimum. The forces vanish on a saddle point as well, where a structure
     stays that symmetry holds there (biphenyl drawn flat, the flat NH₂ groups of urea), so one of up to ``checked`` atoms is
-    looked at by its vibrations: where one is imaginary, the next round starts a little further along it."""
+    looked at by its vibrations: where one is imaginary, the next round starts a little further along it. An O=C–C=O group
+    that is flat is held so (``HOLD``)."""
     task = "ohess" if 1 < mol.GetNumAtoms() <= checked else "opt"
+    held = flat_diones(mol) if gfn == "2" else []
     found: list[XtbResult] = []  # where the forces vanish, each lower than the one before
     ahead, reach = np.zeros(0), 1
     cycles, start, width = 0, percent_from, (percent_to - percent_from) / 2
     for left in reversed(range(MAX_ROUNDS)):
-        result = run(mol, ctx, task=task, gfn=gfn, opt_level="tight", percent_from=start, percent_to=start + width, stage=stage)
+        result = run(mol, ctx, task=task, gfn=gfn, opt_level="tight", percent_from=start, percent_to=start + width, stage=stage, held=held)
         cycles, start, width = cycles + result.cycles, start + width, width / 2
         place(mol, result.coordinates)
         if not result.converged:
+            continue
+        flat = [four for four in held if _folded(mol, four) < LET_GO]
+        if len(flat) < len(held) and left:
+            held, found = flat, []
             continue
         gain = (found[-1].energy_hartree or 0.0) - (result.energy_hartree or 0.0) if found else np.inf
         step = _downhill(result)
@@ -198,6 +270,9 @@ def optimize(
         result = found[-1]
         place(mol, result.coordinates)
     result.cycles, result.from_saddle = cycles, len(found) > 1
+    if held and result.energy_hartree is not None:
+        result.energy_hartree -= _holding(mol, held)  # GFN2-xTB's own
+    result.held = ["–".join(f"{mol.GetAtomWithIdx(i).GetSymbol()}{i + 1}" for i in sorted(four[1:3])) for four in held]
     return result
 
 

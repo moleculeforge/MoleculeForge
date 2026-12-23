@@ -3,8 +3,9 @@
 
 For every catalogue entry:
 1. parse SMILES, assert identity (InChIKey) and stereochemistry (CIP labels) when declared;
-2. build many conformers, optimise the lowest by GFN2-xTB and take the one that SCS-MP2 finds lowest;
-3. run the same one-click repair pipeline users get on it (GFN2-xTB, or B3LYP for the small hydrides);
+2. build many conformers, optimise the lowest by GFN2-xTB and take the one that SCS-MP2 finds lowest; the small hydrides,
+   which have one form, are optimised by B3LYP;
+3. run the same one-click repair pipeline users get on it, which has to agree;
 4. assert that the result is a minimum, still the same stereoisomer, validates with zero corrections,
    that every bond and angle is usual for its kind and that a second repair is a no-op;
 5. store canonical JSON (spec 6.1), a CoordGen 2D layout and summary descriptors.
@@ -12,8 +13,8 @@ For every catalogue entry:
 The bonds of an entry with "measured" get the experimental length after step 3: those of uranium hexafluoride, as no method
 in the app knows uranium, and of a few metal halides and osmium tetroxide, which GFN2-xTB has 0.03 to 0.09 Å off.
 
-Outputs data/molecules/library.json and data/molecules/library.sdf. All of it takes about an hour on four processors and up
-to 8 GB of memory.
+Outputs data/molecules/library.json and data/molecules/library.sdf. An entry that fails keeps its former version, and the exit
+status is 1: mend it and run this again with --only. All of it takes about an hour on four processors and up to 8 GB of memory.
 Run from compute/:  uv run python ../scripts/build_library.py [--only NAME …] [--layout-only]
 """
 
@@ -24,7 +25,7 @@ import os
 import re
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +58,8 @@ BUILT, COMPARED, NEAR, ALIKE = 60, 20, 6.0, 0.1
 BY_XTB, BY_SMALL = 4.0, 1.0
 #: Basis functions above which the small basis set decides (cholesterol), and above which a molecule is computed alone.
 TOO_MANY, ALONE = 1000, 550
+#: The library is written each time this many molecules are done, so that a build cut short loses no more.
+SAVED_EVERY = 20
 KCAL = 627.5094740631
 
 
@@ -191,7 +194,7 @@ def lowest_form(molecule: Molecule, ctx: JobContext) -> Molecule:
     energies: list[float] = []
     known: list[tuple[float, np.ndarray]] = []
     for form in forms(rd):
-        result = xtb.run(form, ctx, task="opt", gfn="2", opt_level="tight")
+        result = xtb.run(form, ctx, task="opt", gfn="2", opt_level="tight", held=xtb.flat_diones(form))
         xtb.place(form, result.coordinates)
         if not result.converged or result.energy_hartree is None or shapes.strayed(form):
             continue
@@ -209,9 +212,17 @@ def lowest_form(molecule: Molecule, ctx: JobContext) -> Molecule:
     return convert.from_rdkit(found[0], mol_id=molecule.id, name=molecule.name, source=molecule.meta.source, category=molecule.meta.category)
 
 
+def by_dft(molecule: Molecule, ctx: JobContext) -> Molecule:
+    """A small hydride at the very minimum: Repair leaves one alone that is within 0.05 kcal/mol of it."""
+    rd = convert.to_rdkit(molecule)
+    xtb.place(rd, dft.optimize(rd, ctx, threads=capabilities.recommended_threads(), percent_from=0, percent_to=100)["coordinates"])
+    return convert.from_rdkit(rd, mol_id=molecule.id, name=molecule.name, source=molecule.meta.source, category=molecule.meta.category)
+
+
 def at_minimum(molecule: Molecule, ctx: JobContext) -> bool:
     """Whether no vibration is imaginary, beyond the noise of GFN2-xTB's second derivatives."""
-    result = xtb.run(convert.to_rdkit(molecule), ctx, task="hess", gfn="2")
+    rd = convert.to_rdkit(molecule)
+    result = xtb.run(rd, ctx, task="hess", gfn="2", held=xtb.flat_diones(rd))
     return min(result.frequencies) > -xtb.NOISE
 
 
@@ -236,9 +247,11 @@ def build(spec: dict[str, Any], released: str, ctx: JobContext) -> dict[str, Any
         raise ValueError(f"InChIKey {key} lacks prefix {spec['inchikeyPrefix']}")
     if len(molecule.atoms) > 1:
         rd = convert.to_rdkit(molecule)
-        by_xtb = xtb.supports(rd) and not dft.tiny_hydride(rd)  # B3LYP does the small hydrides
+        by_xtb = xtb.supports(rd) and not dft.tiny_hydride(rd)
         if by_xtb:
             molecule = lowest_form(molecule, ctx)
+        elif dft.can_optimize(rd):
+            molecule = by_dft(molecule, ctx)
         report = geometry.repair(molecule, refine="auto", force_field="auto", ctx=ctx)
         if report["status"] == "failed":
             raise ValueError(f"repair failed: {report.get('reason')}")
@@ -288,14 +301,12 @@ def attempt(job: tuple[dict[str, Any], str]) -> tuple[str, dict[str, Any] | None
 
 
 def main(only: list[str]) -> int:
-    """Build every entry, or rebuild those named and keep the rest."""
+    """Build every entry, or those named; the others, and any that fails, stay as they were."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    kept = {e["molecule"]["name"]: e for e in json.loads(OUT_JSON.read_text(encoding="utf-8"))["molecules"]} if only else {}
+    kept = {e["molecule"]["name"]: e for e in json.loads(OUT_JSON.read_text(encoding="utf-8"))["molecules"]} if OUT_JSON.exists() else {}
     if unknown := set(only) - {spec["name"] for spec in catalog["molecules"]}:
         print(f"not in {CATALOG.name}: {', '.join(sorted(unknown))}")
         return 1
-    entries, failures = [], []
-    seen_keys: dict[str, str] = {}
     started = time.time()
     processors = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
     jobs: dict[bool, list[tuple[dict[str, Any], str]]] = {False: [], True: []}
@@ -303,14 +314,32 @@ def main(only: list[str]) -> int:
         if not only or spec["name"] in only:
             symbols = [a.GetSymbol() for a in Chem.AddHs(Chem.MolFromSmiles(spec["smiles"])).GetAtoms()]
             jobs["measured" not in spec and functions(symbols) > ALONE].append((spec, catalog["released"]))
-    built = {}
+    built: dict[str, dict[str, Any]] = {}
+    failures: list[dict[str, str]] = []
     for large, workers in ((False, processors), (True, 1)):
         with ProcessPoolExecutor(max_workers=workers, initializer=threads, initargs=(processors // workers,)) as pool:
-            for name, entry, error in pool.map(attempt, jobs[large]):
-                built[name] = entry
+            for done in as_completed([pool.submit(attempt, job) for job in jobs[large]]):
+                name, entry, error = done.result()
                 if entry is None:
                     failures.append({"name": name, "error": error})
+                else:
+                    built[name] = entry
                 print(f"  FAIL {name}: {error}" if entry is None else f"  ok  {name:32} {entry['molecule']['formula']:12} {entry['molecule']['meta']['category']}", flush=True)
+                if large or len(built) % SAVED_EVERY == 0:
+                    save(catalog, built, kept)
+    count, twice = save(catalog, built, kept)
+    failures += twice
+    print(f"\n{len(built)} molecules built in {time.time() - started:.0f}s, {count} written")
+    for failure in failures:
+        print("  as it was, if it was there at all:", failure)
+    return 1 if failures else 0
+
+
+def save(catalog: dict[str, Any], built: dict[str, dict[str, Any]], kept: dict[str, dict[str, Any]]) -> tuple[int, list[dict[str, str]]]:
+    """Write the library: what is built and, of the rest, what there was. Gives the number of entries and those left out as the
+    double of another."""
+    entries, failures = [], []
+    seen_keys: dict[str, str] = {}
     for spec in catalog["molecules"]:
         entry = built.get(spec["name"], kept.get(spec["name"]))
         if entry is None:
@@ -318,18 +347,13 @@ def main(only: list[str]) -> int:
         key = entry["molecule"]["meta"]["inchikey"]
         if key in seen_keys:
             failures.append({"name": spec["name"], "error": f"duplicate of {seen_keys[key]}"})
+            continue
         seen_keys[key] = spec["name"]
         entries.append(entry)
-    if failures or len(entries) < 100:
-        print(f"\n{len(failures)} of {len(catalog['molecules'])} failed; {OUT_JSON.name} and {OUT_SDF.name} are left as they were")
-        for failure in failures:
-            print("   ", failure)
-        return 1
     payload = {"version": catalog["version"], "count": len(entries), "molecules": entries}
     OUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     OUT_SDF.write_text(convert.write("sdf", [Molecule.model_validate(e["molecule"]) for e in entries]), encoding="utf-8")
-    print(f"\n{len(entries)} molecules written in {time.time() - started:.0f}s")
-    return 0
+    return len(entries), failures
 
 
 if __name__ == "__main__":

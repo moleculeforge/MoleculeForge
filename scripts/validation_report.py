@@ -376,7 +376,7 @@ def main() -> int:
         "",
         "* **Geometry.** SMILES input arrives in the lowest of up to 40 forms (RDKit ETKDGv3, seed 0x5EED, and MMFF94s).",
         "  Repair minimises it with MMFF94, then refines it: hydrides of a single heavy atom (H₂O, NH₃, CH₄) with",
-        "  B3LYP/def2-SVPD (PySCF, PyBerny optimiser), larger molecules with GFN2-xTB (xtb 6.8.0, tight convergence).",
+        "  B3LYP/def2-TZVPD (PySCF, PyBerny optimiser), larger molecules with GFN2-xTB (xtb 6.8.0, tight convergence).",
         "  A structure already within 0.005 Å RMSD or 0.05 kcal/mol of the refined minimum is reported as already",
         "  optimal and returned unchanged; the table says where the force field's geometry was kept.",
         "* **Dipole moments.** B3LYP/def2-SVPD single point (PySCF) at the GFN2-xTB geometry of the property battery.",

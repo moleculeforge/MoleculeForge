@@ -111,6 +111,20 @@ describe("the same structure", () => {
 });
 
 describe("checks of the structure", () => {
+  it("count the unpaired electrons, which are unknown until the check has ended", async () => {
+    vi.mocked(api.validateBonds).mockImplementation(async (m: Molecule) => valid(m));
+    vi.mocked(api.sanitize).mockImplementation(async (m: Molecule) => ({ ...sanitized(m.atoms.map(() => 0)), unpaired: m.atoms[0]!.charge === 1 ? 2 : 0 }) as never);
+    useEditor.getState().load(docOf(ammonia));
+    commit("charge", docOf(ammonium), { atoms: [0], bonds: [] });
+    expect(useValidation.getState().unpaired).toBeNull();
+    await flush();
+    expect(useValidation.getState().unpaired).toBe(2);
+    vi.mocked(api.validateBonds).mockRejectedValueOnce(new RpcError(-32603, "no engine"));
+    commit("charge", docOf(ammonia), { atoms: [0], bonds: [] });
+    await flush();
+    expect(useValidation.getState()).toMatchObject({ status: "invalid", unpaired: null });
+  });
+
   it("undo and redo show the hydrogens of the structure they bring back, and fix nothing", async () => {
     vi.mocked(api.validateBonds).mockImplementation(async (m: Molecule) => valid(m));
     useEditor.getState().load(docOf(ammonia));

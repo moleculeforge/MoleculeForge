@@ -11,6 +11,7 @@
     "FRAGMENTS": "Cấu trúc có {count} mảnh rời nhau.",
     "HYPERVALENT": "Nguyên tử {element} số {atom} dùng hóa trị mở rộng ({valence}); điều này được phép với các nguyên tố từ chu kỳ 3 trở đi.",
     "ISOTOPE_UNKNOWN": "Số khối {isotope} không ứng với đồng vị nào đã biết của {element}.",
+    "LONE_PAIR": "Nguyên tử {element} số {atom} có một cặp electron tự do thay cho hai liên kết, giống như carbon của một carbene.",
     "RADICAL": "Nguyên tử {element} số {atom} có {radicals, plural, other {# electron độc thân}}.",
     "SELF_BOND": "Nguyên tử {atom} liên kết với chính nó.",
     "UNDERSATURATED": "Nguyên tử {element} số {atom} có một electron độc thân (gốc tự do); số nguyên tử hydrogen quá ít.",

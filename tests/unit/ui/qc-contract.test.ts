@@ -80,8 +80,12 @@ describe("qc.* answers fit the interface's schemas", () => {
   });
 
   it("the Gaussian input states its route", () => {
-    expect(recorded.export.text.split("\n")).toContain(recorded.export.route);
-    expect(recorded.export.route.startsWith("#P B3LYP/STO-3G")).toBe(true);
+    // The route of a job of several steps holds a line for each (handlers.py joins the input's "#" lines).
+    const lines = recorded.export.text.split("\n");
+    const route = recorded.export.route.split("\n");
+    expect(route.length).toBeGreaterThan(0);
+    for (const line of route) expect(lines).toContain(line);
+    expect(route[0].startsWith("#P B3LYP/STO-3G")).toBe(true);
   });
 
   it("results read from a Gaussian output file arrive as printed there", () => {

@@ -14,6 +14,7 @@ export const CODES: Record<string, [Issue["severity"], string]> = {
   AROMATIC_INVALID: ["error", "The ring containing atoms {atomList} cannot be aromatic as drawn (no valid Kekulé structure)."],
   UNDERSATURATED: ["error", "{element} atom {atom} has an unpaired electron (radical); hydrogen count is too low."],
   RADICAL: ["warning", "{element} atom {atom} carries {radicals} unpaired electron(s)."],
+  LONE_PAIR: ["warning", "{element} atom {atom} holds a lone pair in place of two bonds, as the carbon of a carbene does."],
   HYPERVALENT: ["info", "{element} atom {atom} uses an expanded valence ({valence}); this is allowed for period-3+ elements."],
   CHARGE_UNUSUAL: ["warning", "{element} atom {atom} has an unusual formal charge of {charge}."],
   FRAGMENTS: ["info", "The structure has {count} disconnected fragments."],

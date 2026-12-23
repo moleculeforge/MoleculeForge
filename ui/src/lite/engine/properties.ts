@@ -12,7 +12,7 @@ import { computeRDKit } from "./descriptors";
 import { ENGINE_UNAVAILABLE, RpcFailure } from "./errors";
 import { chooseForceField, kabschRmsd, minimize as runMinimize } from "./geometry";
 import type { JobContext } from "./jobs";
-import { perceive, pyRound, rdkit, withMol } from "./rdkit";
+import { perceive, pyRound, rdkit, unlessCrashed, withMol } from "./rdkit";
 import { ATOMIC_WEIGHTS, ISOTOPE_MASSES } from "./tables.generated";
 import { say } from "./progress";
 import { eigen, type Vec3 } from "./vectors";
@@ -91,7 +91,8 @@ function symmetryNumber(m: Molecule, tol = 0.15): number {
     try {
       const raw = JSON.parse(mol.get_substruct_matches(mol, JSON.stringify({ uniquify: false, maxMatches: 5000, useChirality: false })) || "[]") as { atoms: number[] }[] | Record<string, never>;
       perms = Array.isArray(raw) ? raw.map((r) => r.atoms) : [];
-    } catch {
+    } catch (error) {
+      unlessCrashed(error);
       return 1;
     }
     const pos: Vec3[] = m.atoms.map((a) => [a.x, a.y, a.z]);

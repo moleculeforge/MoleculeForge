@@ -18,6 +18,7 @@ import openmm
 from openmm import unit
 from rdkit import Chem
 
+from ..chem import large
 from ..rpc import CHEMISTRY_ERROR, RpcError
 from . import mmff
 from .mmff import LINEAR_TYPES, MDYNE_A_TO_KCAL, RAD_TO_DEG, STRETCH_BEND_K
@@ -46,7 +47,7 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94", *, between_molecules: b
     bond_force.addPerBondParameter("kb")
     bond_force.addPerBondParameter("r0")
     r0_of: dict[tuple[int, int], float] = {}
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
         params = mmff.stretch(mol, props, i, j)
         if params is None:
@@ -75,7 +76,7 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94", *, between_molecules: b
         nbrs = sorted(n_.GetIdx() for n_ in atom.GetNeighbors())
         linear = props.GetMMFFAtomType(j) in LINEAR_TYPES
         for i, kk in itertools.combinations(nbrs, 2):
-            params = props.GetMMFFAngleBendParams(mol, i, j, kk)
+            params = mmff.bend(mol, props, i, j, kk)
             if params is None:
                 continue
             _, ka, theta0 = params
@@ -115,7 +116,7 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94", *, between_molecules: b
     for name in ("v1", "v2", "v3"):
         torsion_force.addPerTorsionParameter(name)
     seen: set[tuple[int, int, int, int]] = set()
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         j, kk = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
         for ni in mol.GetAtomWithIdx(j).GetNeighbors():
             i = ni.GetIdx()

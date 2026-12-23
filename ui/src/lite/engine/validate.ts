@@ -11,6 +11,8 @@ import * as elements from "./elements";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import { describeFix, displayParams, makeIssue, type Params } from "./issues";
 import { atomicNumber, captureLog, defaultValence, implicitHydrogens, isThreeD, parseWithLog, perceive, pyRound, rdkit, roundHalfEven, toMolfile, valenceInfo, type Perception, type RDMol } from "./rdkit";
+import { MAIN_GROUP } from "./shapes";
+import { unpaired, unpairedByAtom } from "./spin";
 import { KNOWN_ISOTOPES, OUTER_ELECTRONS, VALENCE_LISTS } from "./tables.generated";
 import { closePairs } from "./vectors";
 
@@ -354,8 +356,9 @@ function nonRingAromaticAtom(m: Molecule): number | null {
 }
 
 /**
- * RDKit-level issues. An atom with a fixed hydrogen count and a valence left open has unpaired electrons. That is what its
- * source says of the atoms in `stated` (all of them, by default), a radical; on the others an edit has left the count out of date.
+ * RDKit-level issues. An atom with a fixed hydrogen count and a valence left open has unpaired electrons, or a lone pair as in
+ * a carbene. That is what its source says of the atoms in `stated` (all of them, by default); on the others an edit has left the
+ * count out of date.
  */
 export function chemistryIssues(m: Molecule, stated?: Set<number>): ChemistryResult {
   const issues: Issue[] = [];
@@ -409,13 +412,17 @@ export function chemistryIssues(m: Molecule, stated?: Set<number>): ChemistryRes
     return { issues, mol: null, perception: null };
   }
   const perception = perceive(parsed.mol);
+  const leftOpen = perception.atoms.map((rd) => rd.radicals > 0 && MAIN_GROUP.has(rd.z));
+  const radicals = leftOpen.some(Boolean) ? unpairedByAtom(perception) : [];
   perception.atoms.forEach((rd, idx) => {
     const atom = m.atoms[idx]!;
-    if (rd.radicals) {
+    if (leftOpen[idx]) {
       if (stated && !stated.has(idx) && atom.hCount !== null && atom.hCount !== undefined && rd.z > 1) {
         issues.push(makeIssue("UNDERSATURATED", { atoms: [idx] }, { element: atom.el, atom: idx }));
+      } else if (radicals[idx]) {
+        issues.push(makeIssue("RADICAL", { atoms: [idx] }, { element: atom.el, atom: idx, radicals: radicals[idx]! }));
       } else {
-        issues.push(makeIssue("RADICAL", { atoms: [idx] }, { element: atom.el, atom: idx, radicals: rd.radicals }));
+        issues.push(makeIssue("LONE_PAIR", { atoms: [idx] }, { element: atom.el, atom: idx }));
       }
     }
     const dv = defaultValence(rd.z);
@@ -948,12 +955,14 @@ export function validate(molecule: Molecule, focusAtoms: number[], focusBonds: n
 
 const HYBRID_LABEL: Record<string, string> = { s: "S", sp: "SP", sp2: "SP2", sp3: "SP3", sp3d: "SP3D", sp3d2: "SP3D2", "": "UNSPECIFIED" };
 
-/** Report every issue and return the sanitised molecule (aromaticity perceived, metadata filled). */
+/** Report every issue and return the sanitised molecule (aromaticity perceived, metadata filled), and how many unpaired
+ * electrons it has in its ground state (null if it is no valid structure). */
 export function sanitize(molecule: Molecule) {
   const d = detect(molecule);
   const valid = !d.issues.some((i) => i.severity === "error");
   let sanitized = molecule;
   let atoms: { atom: number; implicitH: number; hybridization: string }[] = [];
+  let radicals: number | null = null;
   if (d.mol && d.perception) {
     const perception = d.perception;
     const bonds = molecule.bonds.map((bond, i) => ({
@@ -961,8 +970,9 @@ export function sanitize(molecule: Molecule) {
       order: perception.aromaticBonds.has(i) ? ("aromatic" as const) : bond.order !== "aromatic" ? bond.order : ("single" as const),
     }));
     sanitized = annotate({ ...molecule, bonds });
+    radicals = unpaired(perception);
     atoms = perception.atoms.map((a, i) => ({ atom: i, implicitH: molecule.atoms[i]!.hCount === null || molecule.atoms[i]!.hCount === undefined ? a.hs : 0, hybridization: HYBRID_LABEL[a.hybridization] ?? "UNSPECIFIED" }));
     d.mol.delete();
   }
-  return { valid, issues: d.issues, molecule: sanitized, atoms };
+  return { valid, issues: d.issues, molecule: sanitized, atoms, unpaired: radicals };
 }

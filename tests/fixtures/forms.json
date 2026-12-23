@@ -1,5 +1,5 @@
 {
-  "$comment": "Molecules and the 3D form they must open in or relax to. The tests of both editions read them (tests/unit/compute/test_conformers.py and test_minima.py, tests/unit/lite/rings, minima, cis and stereo.test.ts).",
+  "$comment": "Molecules and the 3D form they must open in or relax to. The tests of both editions read them (tests/unit/compute/test_conformers.py, test_minima.py and test_reading_files.py, tests/unit/lite/rings, minima, cis, stereo and salts.test.ts).",
   "chairs": {
     "$comment": "Molecules whose saturated six-membered rings are all chairs in their lowest form.",
     "rows": [
@@ -103,6 +103,18 @@
       ["norbornane with a bridge across its outside", "C1C[C@H]2C[C@H]1CC2"],
       ["camphor with a bridge across its outside", "CC1(C)[C@H]2CC[C@@]1(C)C(=O)C2"],
       ["a small tricycle, one of whose centres would be flat", "C1C[C@@H]2C[C@H]3CC[C@]23C1"]
+    ]
+  },
+  "separate": {
+    "$comment": "Several molecules in one text, and how near (Å) the closest atoms of each and of the others are: they must touch and not lie in each other.",
+    "rows": [
+      ["[Na+].[Cl-]", 2.4, 2.9],
+      ["O.O", 1.7, 2.4],
+      ["[K+].[K+].[O-]S(=O)(=O)[O-]", 2.4, 3.1],
+      ["CC(=O)Oc1ccccc1C(=O)[O-].[Na+]", 2.1, 2.7],
+      ["c1ccccc1.c1ccccc1", 2.4, 3.8],
+      ["CN(C)CCC=C1c2ccccc2CCc2ccccc21.Cl", 1.7, 3.2],
+      ["[Fe+2].[Cl-].[Cl-]", 2.1, 2.9]
     ]
   },
   "old": {

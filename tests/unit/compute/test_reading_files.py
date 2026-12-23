@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 from rdkit import Chem
 from rdkit.Chem import AllChem
+from test_conformers import table
 
 from mfcompute.chem import convert, packing, validate
 from mfcompute.chem.xyz import stated_charge, title_line
@@ -337,10 +338,7 @@ def parts(molecule: Molecule) -> list[tuple[list[int], np.ndarray]]:
     return [(list(p), points[list(p)]) for p in Chem.GetMolFrags(rd)]
 
 
-@pytest.mark.parametrize(("smiles", "near", "far"), [
-    ("[Na+].[Cl-]", 2.4, 2.9), ("O.O", 1.7, 2.4), ("[K+].[K+].[O-]S(=O)(=O)[O-]", 2.4, 3.1), ("CC(=O)Oc1ccccc1C(=O)[O-].[Na+]", 2.1, 2.7),
-    ("c1ccccc1.c1ccccc1", 2.4, 3.8), ("CN(C)CCC=C1c2ccccc2CCc2ccccc21.Cl", 1.7, 3.2), ("[Fe+2].[Cl-].[Cl-]", 2.1, 2.9),
-])
+@pytest.mark.parametrize(("smiles", "near", "far"), table("separate"))
 def test_separate_molecules_lie_side_by_side(smiles: str, near: float, far: float) -> None:
     """All lay around the same point: sodium chloride opened from its SMILES had both ions in one place."""
     molecule = read("smiles", smiles)

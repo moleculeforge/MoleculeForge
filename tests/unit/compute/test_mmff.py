@@ -15,8 +15,8 @@ from typing import Any
 import numpy as np
 import pytest
 from rdkit import Chem
-from rdkit.Chem import rdForceFieldHelpers
-from test_conformers import sketch
+from rdkit.Chem import AllChem, rdForceFieldHelpers
+from test_conformers import sketch, turn
 from test_shapes import ROOT, job, places, read
 
 from mfcompute.chem import convert, geometry
@@ -139,6 +139,62 @@ def test_how_often_a_shared_bond_is_double(smiles: str, expected: list[float]) -
 
 
 # ---------------------------------------------------------------------------
+# Rings of three with a double bond
+# ---------------------------------------------------------------------------
+
+
+def folded(molecule: Molecule) -> float:
+    """How far (°) what is bound to the double bonds between carbon atoms lies out of their planes, at the worst of them."""
+    at = places(molecule)
+    near = [[b.b if b.a == i else b.a for b in molecule.bonds if i in (b.a, b.b)] for i in range(len(molecule.atoms))]
+    worst = 0.0
+    for bond in molecule.bonds:
+        if bond.order != "double" or {molecule.atoms[bond.a].el, molecule.atoms[bond.b].el} != {"C"}:
+            continue
+        for x, y in itertools.product(near[bond.a], near[bond.b]):
+            if x != bond.b and y != bond.a and x != y:
+                angle = abs(turn(at, x, bond.a, bond.b, y))
+                worst = max(worst, min(angle, 180 - angle))
+    return worst
+
+
+@pytest.mark.parametrize(("name", "smiles"), TABLES["threes"]["rows"])
+def test_what_is_bound_to_an_unsaturated_ring_of_three_lies_in_its_plane(name: str, smiles: str) -> None:
+    """MMFF94 has the angles of a chain there, 120°, and folded fluorine and carbon atoms out by 60° to get them."""
+    molecule = read(smiles)
+    assert folded(molecule) < 6
+    assert folded(minimised(molecule)) < 6
+
+
+@pytest.mark.parametrize("smiles", ["FC1=CC1", "FC1=C(F)C1(F)F", "COC1=CC1", "CCCCC1=C(CCCC)C1"])
+def test_a_folded_one_is_flattened(smiles: str) -> None:
+    """The form earlier versions made, and saved: RDKit's own MMFF94 keeps it, the app's does not."""
+    mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    AllChem.EmbedMultipleConfs(mol, 30, randomSeed=7)
+    AllChem.MMFFOptimizeMoleculeConfs(mol, maxIters=2000)
+    forms = [Chem.Mol(mol, confId=c.GetId()) for c in mol.GetConformers()]
+    worst = max(forms, key=lambda form: folded(convert.from_rdkit(form)))
+    before = convert.from_rdkit(worst)
+    assert folded(before) > 40
+    assert folded(minimised(before)) < 6
+
+
+@pytest.mark.parametrize(("name", "smiles", "expected"), TABLES["threeRings"]["rows"])
+def test_the_bonds_of_an_unsaturated_ring_of_three(name: str, smiles: str, expected: list[list[float]]) -> None:
+    for molecule in (read(smiles), minimised(read(smiles))):
+        for i, j, measured in expected:
+            assert length(molecule, int(i), int(j)) == pytest.approx(measured, abs=0.015), (i, j)
+
+
+@pytest.mark.parametrize("smiles", ["C1CC1", "C=C1CC1", "O=C1CC1", "C1CO1", "C1CN1", "C1=CCC1", "O=C1C=C1", "C1=CO1", "C=CC"])
+def test_other_rings_of_three_keep_mmff94s_lengths(smiles: str) -> None:
+    seen, properties = mmff.typed(Chem.AddHs(Chem.MolFromSmiles(smiles)))
+    for bond in seen.GetBonds():
+        i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        assert mmff.stretch(seen, properties, i, j) == properties.GetMMFFBondStretchParams(seen, i, j)
+
+
+# ---------------------------------------------------------------------------
 # Bonds MMFF94 lacks
 # ---------------------------------------------------------------------------
 
@@ -172,7 +228,7 @@ def test_ordinary_bonds_are_rdkits(smiles: str) -> None:
 # The corrected field
 # ---------------------------------------------------------------------------
 
-CORRECTED = ["O=C=O", "C#CC#C", "CN(N=O)C(N)=O", "CC=NNS(C)(=O)=O", "CS(=O)(=O)Nc1nccs1", "CS(C)(=O)=NC#N", "c1cc[o+]cc1", AZULENE, TROPYLIUM, PORPHIN]
+CORRECTED = ["O=C=O", "C#CC#C", "CN(N=O)C(N)=O", "CC=NNS(C)(=O)=O", "CS(=O)(=O)Nc1nccs1", "CS(C)(=O)=NC#N", "c1cc[o+]cc1", AZULENE, TROPYLIUM, PORPHIN, "FC1=C(F)C1(F)F", "CC1=CC1", "O=C1C=C1", "C=C1CC1"]
 
 
 @pytest.mark.parametrize("smiles", CORRECTED)
@@ -190,7 +246,7 @@ def test_it_is_mmff94_with_those_bonds(smiles: str) -> None:
     assert mol.GetConformer().GetPositions() - at == pytest.approx(0, abs=0.05)
 
 
-@pytest.mark.parametrize("smiles", ["C#CC#C", "CN(N=O)C(N)=O", AZULENE])
+@pytest.mark.parametrize("smiles", ["C#CC#C", "CN(N=O)C(N)=O", AZULENE, "COC1=CC1"])
 def test_its_gradient_is_that_of_its_energy(smiles: str) -> None:
     mol = convert.embed_3d(Chem.MolFromSmiles(smiles), most=1)
     at = mol.GetConformer().GetPositions() + np.random.default_rng(2).normal(scale=0.03, size=(mol.GetNumAtoms(), 3))

@@ -14,6 +14,7 @@ import {
   withinLimit,
 } from "@/ipc/qc";
 import type { Molecule } from "@/ipc/schema";
+import { electronsKey } from "@/lib/molecule";
 import { readPreference, writePreference } from "@/lib/preferences";
 import type { RunningJob } from "@/lib/progress";
 
@@ -65,7 +66,7 @@ function restore(): { settings: QcSettings; task: QcTask } {
     if (!isRecord(saved)) return { settings: DEFAULT_SETTINGS, task: DEFAULT_TASK };
     const task = pick(DEFAULT_TASK, saved.task);
     const excited: unknown = isRecord(saved.task) ? saved.task.excitedStates : null;
-    // A saved scan refers to atoms of another molecule; charge and spin belong to the molecule too.
+    // A saved scan refers to atoms of another molecule; charge and spin belong to the molecule too (see follow).
     return {
       settings: { ...pick(DEFAULT_SETTINGS, saved.settings), charge: 0, multiplicity: 1 },
       task: { ...task, excitedStates: isRecord(excited) ? pick(EXCITED_STATES, excited) : null, scan: null, optimization: { ...task.optimization, frozen: [] } },
@@ -102,9 +103,14 @@ function reconcile(settings: QcSettings, catalog: QcCatalog): QcSettings {
 
 export type Running = RunningJob;
 
+const within = (limit: QcLimit, v: number) => Math.min(limit.max, Math.max(limit.min, v));
+
 interface QuantumState {
   catalog: QcCatalog | null;
+  /** The set-up. Its charge and multiplicity are the open structure's own unless the user has set others for it. */
   settings: QcSettings;
+  /** The structure that charge and multiplicity are for (see electronsKey), and whether they were set for it. */
+  spinOf: { key: string; chosen: boolean } | null;
   task: QcTask;
   running: Running | null;
   /**
@@ -122,6 +128,13 @@ interface QuantumState {
   resultMolecule: Molecule | null;
   setCatalog: (catalog: QcCatalog) => void;
   setSettings: (patch: Partial<QcSettings>) => void;
+  /**
+   * Take charge and multiplicity from the open structure: the sum of its atoms' charges, and its unpaired electrons
+   * (null while the engine has not counted them). What the user sets for a structure stays until another is open.
+   */
+  follow: (molecule: Molecule, unpaired: number | null) => void;
+  /** Set charge and multiplicity for a structure that comes with its own, as a calculation's output does. */
+  adopt: (molecule: Molecule, charge: number, multiplicity: number) => void;
   setTask: (patch: Partial<QcTask>) => void;
   start: (molecule: Molecule, controller: AbortController) => void;
   /** Cancel the running calculation (it then finishes as cancelled). */
@@ -140,6 +153,7 @@ function persist(settings: QcSettings, task: QcTask) {
 export const useQuantum = create<QuantumState>((set, get) => ({
   catalog: null,
   settings: initial.settings,
+  spinOf: null,
   task: initial.task,
   running: null,
   runningMolecule: null,
@@ -157,8 +171,23 @@ export const useQuantum = create<QuantumState>((set, get) => ({
   setSettings: (patch) => {
     const settings = { ...get().settings, ...patch };
     persist(settings, get().task);
-    set({ settings });
+    const { spinOf } = get();
+    set({ settings, spinOf: spinOf && ("charge" in patch || "multiplicity" in patch) ? { ...spinOf, chosen: true } : spinOf });
   },
+  follow: (molecule, unpaired) => {
+    const { settings, spinOf } = get();
+    const key = electronsKey(molecule);
+    if (spinOf?.key === key && (spinOf.chosen || unpaired === null)) return;
+    let multiplicity = (unpaired ?? 0) + 1;
+    while (multiplicity > QC_LIMITS.multiplicity.max) multiplicity -= 2; // the same parity: a cluster of high-spin metals
+    const charge = within(QC_LIMITS.charge, molecule.atoms.reduce((sum, a) => sum + a.charge, 0));
+    set({ spinOf: { key, chosen: false }, settings: { ...settings, charge, multiplicity } });
+  },
+  adopt: (molecule, charge, multiplicity) =>
+    set((s) => ({
+      spinOf: { key: electronsKey(molecule), chosen: true },
+      settings: { ...s.settings, charge: within(QC_LIMITS.charge, charge), multiplicity: within(QC_LIMITS.multiplicity, multiplicity) },
+    })),
   setTask: (patch) => {
     const task = { ...get().task, ...patch };
     persist(get().settings, task);

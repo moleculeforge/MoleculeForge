@@ -18,18 +18,48 @@ export type RDMol = Mol;
 let modulePromise: Promise<RDKit> | null = null;
 let instance: RDKit | null = null;
 let errorLog: { get_buffer(): string; clear_buffer(): void } | null = null;
-let wasmLocation: string | undefined;
+let wasm: string | BufferSource = "RDKit_minimal.wasm";
 
-/** Where the browser finds RDKit_minimal.wasm (Node finds it next to the package). */
-export function setRDKitWasmUrl(url: string): void {
-  wasmLocation = url;
+/** RDKit_minimal.wasm, or where it is. */
+export function setRDKitWasm(from: string | BufferSource): void {
+  wasm = from;
 }
 
+async function compiled(imports: WebAssembly.Imports): Promise<WebAssembly.WebAssemblyInstantiatedSource> {
+  if (typeof wasm !== "string") return WebAssembly.instantiate(wasm, imports);
+  const response = await fetch(wasm, { credentials: "same-origin" });
+  if (!response.ok) throw new Error(`could not load ${wasm} (${response.status})`);
+  const known = response.headers.get("Content-Type")?.toLowerCase() === "application/wasm"; // else it is not compiled as it arrives
+  return known && "instantiateStreaming" in WebAssembly ? WebAssembly.instantiateStreaming(response, imports) : WebAssembly.instantiate(await response.arrayBuffer(), imports);
+}
+
+/** What RDKit's build calls its functions that take memory and that say where its stack is (large.test.ts fails where another
+ * release of it calls them otherwise). */
+interface Own {
+  $(bytes: number): number;
+  fa(top: number): void;
+}
+/** Bytes. The stack of RDKit's build holds 64 KB, which it needs for the SMILES of a chain of some 500 atoms, such as a protein's
+ * of 170 residues. What does not fit there it writes over its own data. */
+const STACK = 2 * 1024 * 1024;
+
 export function loadRDKit(): Promise<RDKit> {
-  modulePromise ??= initRDKitModule(wasmLocation ? { locateFile: () => wasmLocation } : {}).then((mod) => {
-    instance = mod as RDKit;
-    errorLog = instance.set_log_capture("rdApp.*") as unknown as typeof errorLog;
-    return instance;
+  modulePromise ??= new Promise<RDKit>((resolve, reject) => {
+    let own: Own | undefined;
+    initRDKitModule({
+      instantiateWasm: (imports: WebAssembly.Imports, use: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) => {
+        compiled(imports).then(({ instance, module }) => {
+          own = instance.exports as unknown as Own;
+          use(instance, module);
+        }).catch(reject);
+        return {};
+      },
+    }).then((mod) => {
+      own!.fa(own!.$(STACK) + STACK);
+      instance = mod;
+      errorLog = instance.set_log_capture("rdApp.*") as unknown as typeof errorLog;
+      resolve(instance);
+    }).catch(reject);
   });
   return modulePromise;
 }
@@ -44,12 +74,19 @@ export function rdkit(): RDKit {
   return instance;
 }
 
-/**
- * A WebAssembly trap (RuntimeError) can leave the RDKit module unusable; drop it so the next
- * loadRDKit() starts a fresh instance. Returns true when the error was such a trap.
- */
+/** Whether an error says that RDKit's build crashed, which leaves it unusable: a WebAssembly trap, or the browser's own stack was
+ * full (a chain of 5,000 atoms), which is a RangeError, in Firefox an InternalError ("too much recursion"). */
+const crashed = (error: unknown): boolean =>
+  (typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError) || (error instanceof Error && /call stack|recursion/i.test(error.message));
+
+/** For whoever does without what RDKit could not tell: after a crash there is no going on, and it is the server's to deal with. */
+export function unlessCrashed(error: unknown): void {
+  if (crashed(error)) throw error;
+}
+
+/** Drop the RDKit module if it crashed, so that the next loadRDKit() starts a fresh one. Returns whether it did. */
 export function recoverFromTrap(error: unknown): boolean {
-  const trap = typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError;
+  const trap = crashed(error);
   if (trap) {
     instance = null;
     modulePromise = null;
@@ -313,7 +350,8 @@ export function parseWithLog(input: string, options: string = MOL_OPTIONS): Pars
   let mol: RDMol | null = null;
   try {
     mol = R.get_mol(input, options);
-  } catch {
+  } catch (error) {
+    unlessCrashed(error);
     mol = null;
   }
   if (mol && mol.is_valid()) return { ok: true, mol };
@@ -332,11 +370,15 @@ export function toRDKit(m: Molecule): RDMol | null {
 }
 
 export function withMol<T>(mol: RDMol, fn: (mol: RDMol) => T): T {
+  let result: T;
   try {
-    return fn(mol);
-  } finally {
-    mol.delete();
+    result = fn(mol);
+  } catch (error) {
+    if (!crashed(error)) mol.delete(); // else that may crash as well, with another error
+    throw error;
   }
+  mol.delete();
+  return result;
 }
 
 export interface AtomPerception {

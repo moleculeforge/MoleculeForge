@@ -1,0 +1,55 @@
+"""What RDKit takes seconds over for a structure of many thousand atoms, such as an entry of the Protein Data Bank: the same
+results in a time that grows with the number of atoms, not with its square."""
+
+from __future__ import annotations
+
+from rdkit import Chem
+
+#: InChI names no molecule with more atoms than this, those hydrogens among them that are atoms, and takes seconds to say so.
+INCHI_LIMIT = 1024
+#: From here on a SMILES is put together piece by piece.
+MANY = 1000
+
+
+def bonds(mol: Chem.Mol) -> list[Chem.Bond]:
+    """The bonds of a molecule in their order. RDKit's own iterator counts its way to each of them from the first one on."""
+    if mol.GetNumBonds() < MANY:
+        return list(mol.GetBonds())
+    found = (bond for atom in mol.GetAtoms() for bond in atom.GetBonds() if bond.GetBeginAtomIdx() == atom.GetIdx())
+    return sorted(found, key=Chem.Bond.GetIdx)
+
+
+def inchi(mol: Chem.Mol, options: str = "") -> str:
+    """The standard InChI, or no text for a structure with too many atoms. Those of the hydrogens say nothing it does not know."""
+    named = mol if mol.GetNumAtoms() <= INCHI_LIMIT else Chem.RemoveHs(mol)
+    if named.GetNumAtoms() > INCHI_LIMIT:
+        return ""
+    return str(Chem.MolToInchi(named, options=options) or "")  # type: ignore[no-untyped-call]
+
+
+def smiles(mol: Chem.Mol) -> str:
+    """RDKit's canonical SMILES; of a large structure put together from those of its pieces, which gives the same text: RDKit
+    copies all the atoms for each piece, which takes 10 s for a protein of six chains in its crystal water."""
+    if mol.GetNumAtoms() < MANY:
+        return str(Chem.MolToSmiles(mol))
+    pieces: list[Chem.RWMol] = []
+    place: dict[int, tuple[int, int]] = {}  # of each atom: its piece, and its number there
+    for number, atoms in enumerate(Chem.GetMolFrags(mol)):
+        pieces.append(Chem.RWMol())
+        for i in atoms:
+            place[i] = number, pieces[number].AddAtom(mol.GetAtomWithIdx(i))
+    labelled: list[tuple[Chem.Bond, Chem.Bond]] = []
+    for bond in bonds(mol):  # in their order, which the labels of the atoms' stereochemistry refer to
+        (number, begin), (_, end) = place[bond.GetBeginAtomIdx()], place[bond.GetEndAtomIdx()]
+        pieces[number].AddBond(begin, end, bond.GetBondType())
+        copied = pieces[number].GetBondBetweenAtoms(begin, end)
+        copied.SetIsAromatic(bond.GetIsAromatic())
+        if len(bond.GetStereoAtoms()) == 2:
+            labelled.append((bond, copied))
+    for bond, copied in labelled:
+        copied.SetStereoAtoms(*(place[i][1] for i in bond.GetStereoAtoms()))
+        copied.SetStereo(bond.GetStereo())
+    for piece in pieces:
+        piece.UpdatePropertyCache(strict=False)
+        piece.SetIntProp("_StereochemDone", 1)  # else RDKit looks for the labels in the drawing, and there is none
+    return ".".join(sorted(Chem.MolToSmiles(piece) for piece in pieces))

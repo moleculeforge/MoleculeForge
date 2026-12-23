@@ -15,7 +15,7 @@ from rdkit import Chem
 from rdkit.Chem import rdMolTransforms
 
 from .. import capabilities, paths
-from ..chem import shapes
+from ..chem import shapes, spin
 from ..jobs import JobContext, run_process
 from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
@@ -35,6 +35,9 @@ PUSH = 0.25  # Å, of the atom that moves most
 #: What a push past a saddle point has to gain (Eh, 0.01 kcal/mol): methyl groups that turn freely have vibrations that come
 #: out imaginary by the noise of the calculation.
 LEVEL = 1.6e-5
+#: Along a vibration as slow as this (cm⁻¹) the forces are too weak to tell where the energy is lowest: the acetyl group of
+#: ethyl acetate came to rest 15° short of its place.
+SLOW = 40.0
 #: Two C=O groups side by side in an open chain lie flat, their oxygens on opposite sides, as measured and by SCS-MP2/
 #: def2-TZVP. GFN2-xTB is 1 to 5.6 kcal/mol too low when they are at right angles, so it turns oxalic acid by 91°, dimethyl
 #: oxalate by 73° and biacetyl by 29°. A term k(1 − cos φ), nil where they are flat, holds those that start within 45° of it;
@@ -96,10 +99,6 @@ def _write_xyz(mol: Chem.Mol, path: Path) -> None:
         p = conf.GetAtomPosition(atom.GetIdx())
         lines.append(f"{atom.GetSymbol():<3}{p.x:16.10f}{p.y:16.10f}{p.z:16.10f}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
-def _unpaired(mol: Chem.Mol) -> int:
-    return sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms())
 
 
 def _folded(mol: Chem.Mol, four: tuple[int, ...]) -> float:
@@ -171,8 +170,8 @@ def run(
     work.mkdir(parents=True)
     try:
         _write_xyz(mol, work / "input.xyz")
-        charge = Chem.GetFormalCharge(mol)
-        args = [str(exe), "input.xyz", "--chrg", str(charge), "--uhf", str(_unpaired(mol)), "--json"]
+        charge, unpaired = Chem.GetFormalCharge(mol), spin.unpaired(mol, f_shell=False)
+        args = [str(exe), "input.xyz", "--chrg", str(charge), "--uhf", str(unpaired), "--json"]
         args += ["--gfnff"] if gfn == "ff" else ["--gfn", gfn]
         if task == "opt":
             args += ["--opt", opt_level]
@@ -213,7 +212,7 @@ def run(
             tail = "".join(output.splitlines(True)[-25:])
             raise RpcError(ENGINE_UNAVAILABLE, "xtb calculation failed",
                            {"code": "ENGINE_FAILED", "engine": "xtb", "exitCode": code, "log": tail, "program": "GFN2-xTB"})
-        result = _parse(work, output, gfn, _unpaired(mol))
+        result = _parse(work, output, gfn, unpaired)
         result.cycles = cycles
         result.converged = "FAILED TO CONVERGE" not in output.upper() and "NOT CONVERGED" not in output.upper()
         return result
@@ -233,12 +232,12 @@ def optimize(
 ) -> XtbResult:
     """Optimise ``mol``, in place, until it is at a minimum. The forces vanish on a saddle point as well, where a structure
     stays that symmetry holds there (biphenyl drawn flat, the flat NH₂ groups of urea), so one of up to ``checked`` atoms is
-    looked at by its vibrations: where one is imaginary, the next round starts a little further along it. An O=C–C=O group
-    that is flat is held so (``HOLD``)."""
+    looked at by its vibrations: where one is imaginary, the next round starts a little further along it, and where that ends on
+    a slope too gentle to feel, a little further still. An O=C–C=O group that is flat is held so (``HOLD``)."""
     task = "ohess" if 1 < mol.GetNumAtoms() <= checked else "opt"
     held = flat_diones(mol) if gfn == "2" else []
     found: list[XtbResult] = []  # where the forces vanish, each lower than the one before
-    ahead, reach = np.zeros(0), 1
+    ahead, reach, resting = np.zeros(0), 1, False
     cycles, start, width = 0, percent_from, (percent_to - percent_from) / 2
     for left in reversed(range(MAX_ROUNDS)):
         result = run(mol, ctx, task=task, gfn=gfn, opt_level="tight", percent_from=start, percent_to=start + width, stage=stage, held=held)
@@ -252,14 +251,19 @@ def optimize(
             continue
         gain = (found[-1].energy_hartree or 0.0) - (result.energy_hartree or 0.0) if found else np.inf
         step = _downhill(result)
-        if gain > LEVEL or (step is None and gain > -LEVEL):
-            if step is None:
+        if gain > LEVEL or (step is None and gain > -LEVEL and not resting):
+            resting = step is None
+            if resting and (not found or min(result.frequencies, default=np.inf) > SLOW):
                 found.append(result)
                 break
-            if found and np.vdot(step, _displacement(found[-1], result)) < 0:
+            if step is None:
+                step = ahead
+            elif found and np.vdot(step, _displacement(found[-1], result)) < 0:
                 step = -step  # on along the way it came, not back over the top
             found.append(result)
             ahead, reach = step, 1
+        elif resting:
+            break
         elif reach == 1:
             reach = 2
         else:

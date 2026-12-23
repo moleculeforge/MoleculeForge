@@ -5,7 +5,7 @@
  * code DESKTOP_ONLY, which the UI turns into a "desktop app" notice.
  */
 import { MoleculeSchema, type Molecule } from "@/ipc/schema";
-import { annotate, parse, write } from "./convert";
+import { annotate, MAX_ATOMS, parse, write } from "./convert";
 import { compute as computeDescriptors } from "./descriptors";
 import { layout2d, wedges } from "./depict";
 import * as elements from "./elements";
@@ -21,7 +21,6 @@ import { sanitize, validate } from "./validate";
 type Kind = "control" | "interactive" | "job";
 type Handler = (params: Record<string, unknown>, ctx: JobContext) => unknown;
 
-const MAX_ATOMS = 20_000;
 const MAX_LINE_BYTES = 64 * 1024 * 1024;
 
 function desktopOnly(what: string, engine: string, feature: string): never {
@@ -56,6 +55,8 @@ export class LiteServer {
   readonly methods = new Map<string, { kind: Kind; handler: Handler }>();
   private active = new Map<string, JobContext>();
   private counter = 0;
+  /** While RDKit is started anew after a crash, requests wait for it. */
+  private restarted: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly send: (line: string) => void,
@@ -209,13 +210,15 @@ export class LiteServer {
     const ctx = new JobContext(ownId, (method, p) => this.notify(method, p));
     if (spec.kind !== "control") this.active.set(ownId, ctx);
     try {
+      await this.restarted;
       const result = await spec.handler(params, ctx);
       this.respond(id, result);
     } catch (err) {
       if (err instanceof RpcFailure) this.error(id, err);
       else if (recoverFromTrap(err)) {
+        this.restarted = reload();
         this.error(id, new RpcFailure(INTERNAL_ERROR, "The chemistry engine hit an internal error and restarted; please try again", { code: "ENGINE_RESTARTED", method: name }));
-        await reload();
+        await this.restarted;
       } else this.error(id, new RpcFailure(INTERNAL_ERROR, `${(err as Error)?.name ?? "Error"}: ${(err as Error)?.message ?? String(err)}`, { method: name }));
     } finally {
       if (this.active.get(ownId) === ctx) this.active.delete(ownId);

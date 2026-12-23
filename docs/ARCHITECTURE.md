@@ -112,8 +112,8 @@ runs the chemistry and simulation work.
   applied as a separate undoable command and announced with "Bond connection fixed successfully.".
   Valid bonds are confirmed with "Bond connected correctly.". With live physics on, the user's own
   edits are relaxed with MMFF94 (UFF where MMFF94 does not apply) and the frames stream back into
-  the 3D view; structures over 500 atoms, opened files, library entries and repaired structures
-  keep their coordinates until the user asks for a relaxation. A deterministic 0.02 Å nudge
+  the 3D view; structures over 500 atoms (200 in the web edition), opened files, library entries and
+  repaired structures keep their coordinates until the user asks for a relaxation. A deterministic 0.02 Å nudge
   breaks the symmetry of exactly linear or planar sketches, so they are never left on a saddle point.
 * **3D coordinates.** `chem/convert.py` embeds with ETKDGv3 from a fixed seed; `chem/conformers.py` compares
   forms built by chance and by turning bonds and keeps the lowest; `chem/shapes.py` knows the shapes around
@@ -124,10 +124,31 @@ runs the chemistry and simulation work.
   (`shapes.json`, `measured-bonds.json`, `forms.json`), which the web edition's tests read too.
   Undo and redo check the structure they restore without fixing it (`undoEdit`, `redoEdit`), so its
   hydrogens, hybridisation and issues are its own, and an undone fix stays undone.
+* **Structures that arrive without bonds** (XYZ, quantum-output and PDB files, `chem/xyz.py`,
+  `chem/lewis.py`, `chem/pdb.py`). Bonds come from the distances; their orders from a Lewis-structure
+  solver that scores every place a further bond or a lone pair could take (short bonds, flat atoms, flat
+  rings, groups that are always charged) and picks the cheapest complete assignment, a vertex-weighted
+  maximum matching. It is checked against exhaustive search on random graphs and against 986 real
+  molecules with and without their hydrogens (`tests/unit/compute/test_reading_files.py`). A PDB file's
+  standard residues are bonded from their atoms' names (`RESIDUES` in `chem/pdb.py`), its other groups
+  from `CONECT` records or distances, its ions and cofactors from tables; of alternative positions the
+  best-occupied set is kept and of several models the first.
+* **How many electrons are unpaired** (`chem/spin.py`). Open valences are not unpaired electrons: free
+  atoms follow Hund's rule, O₂, S₂, SO and NH are triplets, carbenes and nitrenes are singlets where a
+  neighbour lends a lone pair or an aromatic ring, and a complex's d electrons are counted high or low
+  spin by its ligand field. Every engine that needs a multiplicity (xtb's `--uhf`, PySCF's UKS/RKS, PM7,
+  thermochemistry, the Quantum workspace's preset) reads this one count, and the fixture
+  `tests/fixtures/spins.json` (434 cases) holds both editions to it.
+* **Large structures** (`chem/large.py`, `chem/depict.py`). RDKit walks its bond list from the start for
+  every bond and copies every atom per fragment, which is quadratic in size, so bonds are iterated
+  through the atoms and SMILES and InChI are assembled piece by piece. A structure of more than 500
+  atoms is "drawn" as its 3D shape seen from its widest side rather than laid out; 3D structures are
+  built from text up to 1,000 atoms, InChI is written up to 1,024, and a file may hold 20,000. Each
+  limit is refused with its own message and the number.
 * **One-click repair (§7.4, `mfcompute/chem/geometry.py`).** The stages are: detect, fix chemistry,
   perceive hybridisation and VSEPR, add hydrogens, choose a start geometry (keep a usable one,
   otherwise build one), minimise with MMFF94 (UFF as fallback), then refine. Hydrides of one heavy atom
-  and H₂O₂ are refined with B3LYP/def2-SVPD; other molecules up to 300 atoms with GFN2-xTB. A GFN2-xTB
+  and H₂O₂ are refined with B3LYP/def2-TZVPD; other molecules up to 300 atoms with GFN2-xTB. A GFN2-xTB
   geometry with a shape VSEPR excludes, or with bonds the method is known to stretch, is refused, and one at
   a saddle point is moved on. Every change goes into the report: before and after values, the method for each stage, convergence, and the
   reference-range geometry check. A structure within 0.005 Å RMSD or 0.05 kcal/mol of the refined
@@ -335,7 +356,12 @@ that import to a stub, so none of it is in the installers.
   runs it to a ladder of gradient tolerances instead (1, 10⁻², then RDKit's default 10⁻⁴, the
   sidecar's), each run starting where the last converged one ended and sending one frame. A run
   that fails is retraced to a looser tolerance, which converges on the same path and keeps its
-  progress. OpenChemLib does not count iterations, so the web edition reports convergence without
+  progress. A structure of more than 150 atoms is only settled to where no atom feels more than 30,
+  then 6 kcal/mol/Å (`ForceField.settle`), which leaves its bonds within 0.015 Å and its angles about
+  1° from the minimum but takes seconds instead of minutes, since a step of OpenChemLib's minimiser
+  costs time ∝ N² and the number of steps grows as well. OpenChemLib's own tolerance is on the force
+  times the atom's coordinate over the energy, so the structure is moved away from the origin first,
+  where that ratio means the same for every atom. OpenChemLib does not count iterations, so the web edition reports convergence without
   a step count. Its angle energy takes the arccosine of an unclamped cosine, NaN for an exactly
   linear angle in some orientations, so atoms are moved by about 0.001 Å before minimising, and
   whether MMFF covers a structure is decided by atom typing alone.

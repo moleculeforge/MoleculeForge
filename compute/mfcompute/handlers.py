@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 from . import capabilities
@@ -445,12 +446,19 @@ def qc_export_input(params: QcExportParams, ctx: JobContext) -> dict[str, Any]:
 @method("qc.importOutput", QcImportParams, kind="job")
 def qc_import_output(params: QcImportParams, ctx: JobContext) -> dict[str, Any]:
     """Read the results in a Gaussian (or ORCA, Q-Chem, NWChem, Psi4, ...) output file."""
+    from .chem import convert
     from .qc import gaussian_io
     from .qc.errors import QcError
 
     try:
-        return gaussian_io.read_output(params.text, params.name)
+        result = gaussian_io.read_output(params.text, params.name)
     except QcError as exc:
         raise RpcError(CHEMISTRY_ERROR, str(exc), exc.data()) from None
     except ValueError as exc:
         raise RpcError(CHEMISTRY_ERROR, str(exc)) from None
+    # The results stand without the bonds, which the output does not state: a structure they cannot be read off is shown by its
+    # atoms' distances alone.
+    with contextlib.suppress(RpcError):
+        result["molecule"] = convert.from_coordinates(result["symbols"], result["coordinates"], result["charge"],
+                                                      isotopes=result.get("isotopes"))
+    return result

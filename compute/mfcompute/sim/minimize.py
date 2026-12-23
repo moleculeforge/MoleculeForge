@@ -9,7 +9,7 @@ import openmm
 from openmm import unit
 from rdkit import Chem
 
-from ..chem import convert, shapes
+from ..chem import convert, shapes, spin
 from ..jobs import JobContext
 from ..models import MinimizeParams
 from ..progress import say
@@ -18,15 +18,22 @@ from . import forcefield, openmm_mmff, xtb
 from .notes import Notes
 
 OPENMM_THRESHOLD = 1500  # atoms; larger MMFF systems minimise on OpenMM (cutoffs, multithreaded/GPU)
+XTB_OPEN_SHELL_MAX_ATOMS = 300  # as geometry.AUTO_XTB_MAX_ATOMS: where a radical is refined instead of left to a force field
 
 
 def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
     started = time.perf_counter()
     mol = convert.with_hydrogens(convert.to_rdkit(params.molecule))
     method: str = params.method
+    open_shell = [f"{a.GetSymbol()}{a.GetIdx() + 1}" for a in mol.GetAtoms() if shapes.open_shell(a)]
     if method == "auto":
         try:
             method = forcefield.choose_force_field(mol)
+            # No force field has parameters for an unpaired electron on nitrogen, oxygen or a halogen (shapes.open_shell):
+            # GFN2-xTB does these, as it does the molecules no force field covers at all.
+            if (open_shell and mol.GetNumAtoms() <= XTB_OPEN_SHELL_MAX_ATOMS
+                    and xtb.available() and xtb.supports(mol)):
+                method = "GFN2-xTB"
         except RpcError:
             if not (xtb.available() and xtb.supports(mol)):
                 raise
@@ -45,6 +52,8 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
             properties["potentialEnergy"] = {"value": round(res.energy_hartree, 8), "unit": "Eh", "method": method}
         properties.update({k: v for k, v in xtb.as_properties(res).items() if k not in ("totalEnergy",)})
         properties["optimizationCycles"] = {"value": res.cycles, "unit": "", "method": f"{method} ANC optimiser"}
+        if method == "GFN2-xTB" and spin.uncertain(mol):
+            notes.add("metalSpin", unpaired=spin.unpaired(mol))
         for bond in res.held[:1]:
             notes.add("heldFlat", bond=bond)
         if method == "GFN2-xTB" and (long := xtb.stretched(mol)):
@@ -62,6 +71,8 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
             notes.add("isomerLost", method=method)
         elif not converged:
             notes.add("minimizeStepLimit", steps=params.maxSteps)
+    if open_shell and method not in ("GFN2-xTB", "GFN-FF"):
+        notes.add("openShell", method=method, atom=open_shell[0])
     for atom in shapes.strayed(mol)[:1]:
         notes.add("otherShape", method=method, atom=atom)
     geometry = convert.from_rdkit(mol, mol_id=params.molecule.id, name=params.molecule.name,

@@ -30,8 +30,9 @@ from rdkit import Chem, DistanceGeometry
 from rdkit.Chem import rdDistGeom
 
 from ..data import elements
-from . import reference
-from .xyz import HALOGENS, METALS
+from . import large, reference
+from .lewis import HALOGENS
+from .xyz import METALS
 
 #: Electrons a main-group atom brings to its bonds and lone pairs (the zinc group's d electrons count for neither).
 MAIN_GROUP = {
@@ -128,7 +129,7 @@ class Shape:
 
     def rings(self) -> list[list[int]]:
         """The places of each ring held side on, which may turn about its axis."""
-        return [[self.neighbours.index(a) for a in site] for site in self.side_on if _is_ring(site)]
+        return [[self.neighbours.index(a) for a in site] for site in self.side_on if is_ring(site)]
 
     def moved(self, order: np.ndarray) -> Shape:
         """The shape with each neighbour at the corner of the one at place ``order[k]``."""
@@ -146,14 +147,14 @@ def _electronegativity(z: int) -> float:
     return float(value) if value is not None else 2.0
 
 
-def _gives_a_pair(metal: Chem.Atom, carbon: Chem.Atom) -> bool:
+def gives_a_pair(metal: Chem.Atom, carbon: Chem.Atom) -> bool:
     """The carbon of M=C=O, M=C=S or M=C=NR, whose pair of electrons is its own however the bonds are drawn."""
     return (carbon.GetAtomicNum() == 6 and carbon.GetDegree() == 2 and carbon.GetFormalCharge() == 0
             and all(b.GetBondType() == Chem.BondType.DOUBLE for b in carbon.GetBonds())
             and any(n.GetIdx() != metal.GetIdx() for n in carbon.GetNeighbors()))
 
 
-def _sites(atom: Chem.Atom) -> list[Site] | None:
+def sites_of(atom: Chem.Atom) -> list[Site] | None:
     """An atom's neighbours, those bonded to each other as one; None for a cluster, and for the small rings of non-metals."""
     mol, near = atom.GetOwningMol(), [int(a.GetIdx()) for a in atom.GetNeighbors()]
     beside = {a: [int(b.GetIdx()) for b in mol.GetAtomWithIdx(a).GetNeighbors() if b.GetIdx() in near] for a in near}
@@ -180,11 +181,11 @@ def _feet(site: Site) -> int:
     return 2 if len(site) in (3, 4) else 1
 
 
-def _is_ring(site: Site) -> bool:
+def is_ring(site: Site) -> bool:
     return len(site) > 4
 
 
-def _electrons_used(atom: Chem.Atom, sites: list[Site] | None = None) -> float:
+def electrons_used(atom: Chem.Atom, sites: list[Site] | None = None) -> float:
     """How many of its own electrons an atom has in its bonds. A ligand held side on brings pairs, and an odd electron if it
     has an odd number of atoms (one of a cyclopentadienyl's five)."""
     held = {a for site in sites or () if len(site) > 1 for a in site}
@@ -194,30 +195,30 @@ def _electrons_used(atom: Chem.Atom, sites: list[Site] | None = None) -> float:
             continue
         if bond.GetBondType() == Chem.BondType.DATIVE:
             used += 0.0 if bond.GetEndAtomIdx() == atom.GetIdx() else 2.0
-        elif not (atom.GetAtomicNum() in METALS and _gives_a_pair(atom, bond.GetOtherAtom(atom))):
+        elif not (atom.GetAtomicNum() in METALS and gives_a_pair(atom, bond.GetOtherAtom(atom))):
             used += bond.GetBondTypeAsDouble()
     return used
 
 
 def electron_pairs(atom: Chem.Atom, sites: list[Site] | None = None) -> int:
     """Ligands and lone pairs of a main-group atom (an odd electron counts as no pair)."""
-    left = MAIN_GROUP[atom.GetAtomicNum()] - atom.GetFormalCharge() - _electrons_used(atom, sites)
+    left = MAIN_GROUP[atom.GetAtomicNum()] - atom.GetFormalCharge() - electrons_used(atom, sites)
     return (int(atom.GetDegree()) if sites is None else len(sites)) + max(0, math.floor(left / 2 + 1e-9))
 
 
-def _d_electrons(atom: Chem.Atom, sites: list[Site] | None) -> float | None:
+def d_electrons(atom: Chem.Atom, sites: list[Site] | None) -> float | None:
     """The d electrons a transition metal keeps; None for the f elements."""
     z = atom.GetAtomicNum()
     for first, group in SERIES.items():
         if first <= z < first + 12 - group:
-            return group + z - first - atom.GetFormalCharge() - _electrons_used(atom, sites)
+            return group + z - first - atom.GetFormalCharge() - electrons_used(atom, sites)
     return None
 
 
-def _multiple(atom: Chem.Atom, other: Chem.Atom) -> bool:
+def multiple_bond(atom: Chem.Atom, other: Chem.Atom) -> bool:
     """A double or triple bond between them, such as an oxo ligand's (a carbonyl's is not one)."""
     bond = atom.GetOwningMol().GetBondBetweenAtoms(atom.GetIdx(), other.GetIdx())
-    return bond.GetBondType() in (Chem.BondType.DOUBLE, Chem.BondType.TRIPLE) and not _gives_a_pair(atom, other)
+    return bond.GetBondType() in (Chem.BondType.DOUBLE, Chem.BondType.TRIPLE) and not gives_a_pair(atom, other)
 
 
 @dataclass(frozen=True)
@@ -283,13 +284,13 @@ def _corners(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> np.nda
         if n == 4 and pairs == 6:
             return SQUARE
         return OCTAHEDRON if n == 6 else BY_COUNT[pairs][:n] if pairs in BY_COUNT else None  # BrF₆⁻ too is an octahedron
-    rings = sum(map(_is_ring, sites))
+    rings = sum(map(is_ring, sites))
     n = sum(map(_feet, sites))
     if rings == 1:
         return LINE[:1] if n == 1 else STOOL[n - 2] if n - 2 < len(STOOL) else None
     if rings == 2 and n > 2:
         return JAW[n - 3] if n - 3 < len(JAW) else None
-    d = _d_electrons(atom, sites)
+    d = d_electrons(atom, sites)
     multiple = sum(_multiply(atom, site) for site in sites)
     if d is not None:
         if n <= 3 and d <= 0 and multiple:
@@ -302,6 +303,11 @@ def _corners(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> np.nda
     if n == 5 and multiple == 1:
         return OCTAHEDRON[:5]
     return LINE[:1] if n == 1 else BY_COUNT.get(n)
+
+
+def is_square(atom: Chem.Atom, sites: list[Site]) -> bool:
+    """Whether a metal's ligands lie in a square about it, as those of platinum(II) do."""
+    return _corners(atom, sites, Chelation.of(atom, sites)) is SQUARE
 
 
 def is_flat(mol: Chem.Mol) -> bool:
@@ -318,7 +324,7 @@ def _shown_flat(atom: Chem.Atom, sites: list[Site], corners: np.ndarray | None) 
 
 def arrangement_shown(atom: Chem.Atom) -> bool:
     """The same, for an atom of a molecule."""
-    sites = _sites(atom) if atom.GetAtomicNum() in METALS or atom.GetAtomicNum() in MAIN_GROUP else None
+    sites = sites_of(atom) if atom.GetAtomicNum() in METALS or atom.GetAtomicNum() in MAIN_GROUP else None
     return sites is not None and 4 <= len(sites) <= 6 and _shown_flat(atom, sites, _corners(atom, sites, Chelation.of(atom, sites)))
 
 
@@ -329,7 +335,7 @@ WEDGES = {"_MolFileBondStereo": {1: 1.0, 6: -1.0}, "_MolFileBondCfg": {1: 1.0, 3
 def keep_wedges(mol: Chem.Mol) -> None:
     """Move the wedges and hashes of a drawing's bonds to where RDKit keeps a file's. A bond has one direction, and beside a
     double bond it says on which side a group lies."""
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         direction = bond.GetBondDir()
         if direction in (Chem.BondDir.BEGINWEDGE, Chem.BondDir.BEGINDASH):
             bond.SetIntProp("_MolFileBondStereo", 1 if direction == Chem.BondDir.BEGINWEDGE else 6)
@@ -367,7 +373,7 @@ def _volumes(directions: np.ndarray) -> np.ndarray:
 
 
 def _multiply(atom: Chem.Atom, site: Site) -> bool:
-    return len(site) == 1 and _multiple(atom, atom.GetOwningMol().GetAtomWithIdx(site[0]))
+    return len(site) == 1 and multiple_bond(atom, atom.GetOwningMol().GetAtomWithIdx(site[0]))
 
 
 def _arranged(atom: Chem.Atom, sites: list[Site], corners: np.ndarray, chelation: Chelation, drawn: np.ndarray | None) -> list[np.ndarray]:
@@ -378,7 +384,7 @@ def _arranged(atom: Chem.Atom, sites: list[Site], corners: np.ndarray, chelation
     foot = list(range(n)) if n == len(sites) else [k for k, site in enumerate(sites) for _ in range(_feet(site))]
     multiple = [_multiply(atom, sites[k]) for k in foot]
     chi = [_electronegativity(mol.GetAtomWithIdx(sites[k][0]).GetAtomicNum()) for k in foot]
-    ring = [_is_ring(sites[k]) for k in foot]
+    ring = [is_ring(sites[k]) for k in foot]
     want = np.zeros((n, n))  # the cost of each ligand (row) at each corner (column)
     if main and n >= 3 and np.array_equal(corners[:3], BIPYRAMID[:3]):
         want[:, :2] = np.array([[4.0 - c + (3.0 if m else 0.0)] for c, m in zip(chi, multiple, strict=True)])
@@ -391,7 +397,7 @@ def _arranged(atom: Chem.Atom, sites: list[Site], corners: np.ndarray, chelation
     cosine = corners @ corners.T
     orders = np.array(list(itertools.permutations(range(n))))
     cost = want[np.arange(n), orders].sum(axis=1)
-    d = None if main else _d_electrons(atom, sites)
+    d = None if main else d_electrons(atom, sites)
     for p, q in itertools.combinations(range(n), 2):
         between = cosine[orders[:, p], orders[:, q]]
         a, b = foot[p], foot[q]
@@ -452,7 +458,7 @@ def shape_of(atom: Chem.Atom) -> Shape | None:
     one for its bond's length."""
     if atom.GetDegree() < (1 if atom.GetAtomicNum() in METALS else 2):
         return None
-    sites = _sites(atom) if atom.GetAtomicNum() in METALS or atom.GetAtomicNum() in MAIN_GROUP else None
+    sites = sites_of(atom) if atom.GetAtomicNum() in METALS or atom.GetAtomicNum() in MAIN_GROUP else None
     if sites is None or len(sites) > 8:
         return None
     chelation = Chelation.of(atom, sites)
@@ -533,7 +539,7 @@ def _multiple_bonds(metal: Chem.Atom) -> dict[int, float]:
     and the sulfurs of thiomolybdate are all alike, also those drawn with a charge."""
     mol, found = metal.GetOwningMol(), {}
     for other in metal.GetNeighbors():
-        if _multiple(metal, other):
+        if multiple_bond(metal, other):
             found[other.GetIdx()] = TAKEN[mol.GetBondBetweenAtoms(metal.GetIdx(), other.GetIdx()).GetBondType()]
     for other in metal.GetNeighbors() if found else ():
         if other.GetAtomicNum() in LENDING and other.GetFormalCharge() == -1 and other.GetDegree() == 1:
@@ -549,7 +555,7 @@ def _true_order(metal: Chem.Atom, sites: list[Site] | None, multiple: dict[int, 
     if metal.GetAtomicNum() in MAIN_GROUP:
         return 2.0
     lending = sum(metal.GetOwningMol().GetAtomWithIdx(i).GetAtomicNum() in LENDING for i in multiple)
-    kept = max(0.0, _d_electrons(metal, sites) or 0.0)
+    kept = max(0.0, d_electrons(metal, sites) or 0.0)
     empty = (4 if metal.GetDegree() <= 4 else 3) - math.ceil(kept / 2)
     return 1.0 + min(2.0, max(1.0, empty / lending))
 
@@ -570,11 +576,11 @@ def metal_bond(metal: Chem.Atom, other: Chem.Atom) -> float:
     single = elements.expected_bond_length(*ends, "single")
     if other.GetAtomicNum() in METALS:
         return (single + crystal) / 2
-    sites = _sites(metal)
+    sites = sites_of(metal)
     if any(other.GetIdx() in site for site in sites or () if len(site) > 1):
         return crystal
     double, triple = (elements.expected_bond_length(*ends, order) for order in ("double", "triple"))
-    if _gives_a_pair(metal, other):
+    if gives_a_pair(metal, other):
         return (single + double) / 2
     multiple = _multiple_bonds(metal)
     if other.GetIdx() in multiple:
@@ -585,7 +591,7 @@ def metal_bond(metal: Chem.Atom, other: Chem.Atom) -> float:
         single += UNDER_PAIR_LONGER.get(metal.GetAtomicNum(), 0.0)
     if other.GetAtomicNum() not in IONIC:
         return single
-    valence = metal.GetFormalCharge() + _electrons_used(metal, sites) - sum(multiple.values())
+    valence = metal.GetFormalCharge() + electrons_used(metal, sites) - sum(multiple.values())
     bonds = (metal.GetDegree() if sites is None else len(sites)) - len(multiple)
     longer = 0.37 * math.log(min(3.0, max(1.0, bonds / valence if valence > 0 else 3.0)))
     if metal.GetAtomicNum() in PLATINUM_GROUP:
@@ -620,7 +626,7 @@ def longer(atom: Chem.Atom, other: Chem.Atom) -> float:
     n, pairs = len(order), electron_pairs(atom) if z in MAIN_GROUP and z not in METALS else 0
     if pairs < 5 or order[other.GetIdx()] != 1.0:
         return 0.0
-    given = atom.GetFormalCharge() + _electrons_used(atom)
+    given = atom.GetFormalCharge() + electrons_used(atom)
     shared = 0.37 * math.log(min(3.0, max(1.0, n / given if given > 0 else 3.0)))
     if pairs == n:
         shared /= 2
@@ -707,7 +713,7 @@ def turned_over(mol: Chem.Mol, placed: Chem.Mol, found: list[Shape]) -> bool:
 
 def holds_side_on(atom: Chem.Atom) -> bool:
     """Whether an atom is a metal with a ligand side on."""
-    return atom.GetAtomicNum() in METALS and any(len(site) > 1 for site in _sites(atom) or [])
+    return atom.GetAtomicNum() in METALS and any(len(site) > 1 for site in sites_of(atom) or [])
 
 
 def _tied_twice(mol: Chem.Mol, site: tuple[int, ...]) -> bool:
@@ -735,7 +741,7 @@ def alike_from_both_sides(mol: Chem.Mol) -> list[int]:
     """The atoms of rings and chains held side on whose labels say nothing. A ring is the same seen from either face unless
     its substituents tell the ways round it apart (1-ethyl-2-methylferrocene is chiral, ferrocene is not), and so is an
     allyl or a diene whose ends carry two groups of one kind."""
-    chains = [site for atom in mol.GetAtoms() if atom.GetAtomicNum() in METALS for site in _sites(atom) or [] if len(site) > 2]
+    chains = [site for atom in mol.GetAtoms() if atom.GetAtomicNum() in METALS for site in sites_of(atom) or [] if len(site) > 2]
     if not any(_labelled(mol.GetAtomWithIdx(a))[1] for site in chains for a in site):
         return []
     bare = Chem.Mol(mol)
@@ -902,7 +908,7 @@ def _has_depth(atom: Chem.Atom) -> bool:
     z, n = atom.GetAtomicNum(), atom.GetDegree()
     if n < 3:
         return False
-    sites = _sites(atom) if z in METALS or z in MAIN_GROUP else None
+    sites = sites_of(atom) if z in METALS or z in MAIN_GROUP else None
     corners = None if sites is None else _corners(atom, sites, Chelation.of(atom, sites))
     if corners is not None:  # a chain or ring held side on is not in one plane with its metal
         return any(len(site) > 2 for site in sites or []) or bool(np.linalg.matrix_rank(corners, tol=1e-3) > 2)
@@ -928,7 +934,7 @@ def is_drawing(mol: Chem.Mol) -> bool:
         return any(a.GetDegree() == 2 and a.GetHybridization() in BENT and a.GetAtomicNum() not in METALS for a in mol.GetAtoms())
     if not _in_plane(position):
         return False
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         a, b = bond.GetBeginAtom(), bond.GetEndAtom()
         length = (conf.GetAtomPosition(a.GetIdx()) - conf.GetAtomPosition(b.GetIdx())).Length()
         if abs(length / bond_length(a, b.GetIdx()) - 1) > DRAWN:
@@ -1082,7 +1088,7 @@ def trigonal(atom: Chem.Atom) -> bool:
     one plane with them. MMFF94 makes a pyramid of it."""
     z = atom.GetAtomicNum()
     return (z > 10 and z in MAIN_GROUP and z not in METALS and atom.GetDegree() == 3
-            and MAIN_GROUP[z] - atom.GetFormalCharge() - _electrons_used(atom) == 0)
+            and MAIN_GROUP[z] - atom.GetFormalCharge() - electrons_used(atom) == 0)
 
 
 def pyramid(atom: Chem.Atom) -> bool:
@@ -1090,6 +1096,14 @@ def pyramid(atom: Chem.Atom) -> bool:
     silicon or a double bond would."""
     alone = atom.GetHybridization() == Chem.HybridizationType.SP3 and not atom.GetTotalNumHs() and not atom.GetNumRadicalElectrons()
     return atom.GetDegree() == 3 and alone and all(b.GetAtomicNum() in HALOGENS | {1, 6, 7, 8} for b in atom.GetNeighbors())
+
+
+def open_shell(atom: Chem.Atom) -> bool:
+    """An atom with an unpaired electron on it that no force field has parameters for. MMFF94 and UFF take a nitroxide's N–O
+    for an amine oxide's (1.44 Å against the 1.285 of TEMPO's crystal structures), a peroxyl radical's O–O for a peroxide's
+    (1.47 against 1.335), an alkoxyl radical's C–O for an alcohol's and chlorine dioxide's Cl–O for a chlorite ester's (1.70
+    against 1.470). A radical on carbon they come within 0.05 Å of, and ``open_carbon`` catches the shapes they get wrong."""
+    return atom.GetNumRadicalElectrons() > 0 and atom.GetAtomicNum() not in (1, 6)
 
 
 def open_carbon(atom: Chem.Atom) -> bool:

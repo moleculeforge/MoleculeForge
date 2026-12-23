@@ -10,6 +10,7 @@ import { RpcError } from "@/ipc/client";
 import type { FixLog, ValidationResult } from "@/ipc/schema";
 import { errorText } from "@/lib/errors";
 import { trimHydrogens } from "@/lib/build3d";
+import { IS_LITE } from "@/lib/edition";
 import { applyCorrected, type Doc, forgetFamily, forgetStereo, sameStructure, stereoKnown, toRdkitLayout, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { type Command, useEditor } from "@/state/editor";
@@ -100,9 +101,9 @@ async function refreshWedges(): Promise<void> {
   }
 }
 
-/** Live physics relaxes what the user draws; above this size it would cost seconds per edit, so
- * large systems are relaxed only on request ("Relax now", Repair). */
-export const LIVE_PHYSICS_MAX_ATOMS = 500;
+/** Live physics relaxes what the user draws; above this size it would cost seconds per edit (the web edition's force field is
+ * slower), so large systems are relaxed only on request ("Relax now", Repair). */
+export const LIVE_PHYSICS_MAX_ATOMS = IS_LITE ? 200 : 500;
 
 /** Whether the open structure is still `molecule`: what was checked for it is then still true. */
 const stillOpen = (molecule: Doc["molecule"]) => sameStructure(useEditor.getState().doc.molecule, molecule);
@@ -119,10 +120,10 @@ export async function validate(focus: Focus, announce: boolean, { relax = true, 
   const doc = useEditor.getState().doc;
   const store = useValidation.getState();
   if (doc.molecule.atoms.length === 0) {
-    store.set({ status: "idle", issues: [], implicitH: [], hybridization: [] });
+    store.set({ status: "idle", issues: [], implicitH: [], hybridization: [], unpaired: null });
     return;
   }
-  store.set({ status: "checking" });
+  store.set({ status: "checking", unpaired: null });
   const started = performance.now();
   try {
     const result = await api.validateBonds(doc.molecule, focus.atoms, focus.bonds, fix);
@@ -163,6 +164,7 @@ export async function validate(focus: Focus, announce: boolean, { relax = true, 
       issues: sanitized ? sanitized.issues : result.issues,
       implicitH,
       hybridization,
+      unpaired: sanitized?.unpaired ?? null,
       lastLatencyMs: Math.round(performance.now() - started),
     });
     if (relax && useValidation.getState().livePhysics && result.status !== "invalid" && current.molecule.atoms.length <= LIVE_PHYSICS_MAX_ATOMS) {
@@ -170,7 +172,7 @@ export async function validate(focus: Focus, announce: boolean, { relax = true, 
     }
   } catch (err) {
     if (seq !== validationSeq || !stillOpen(doc.molecule)) return;
-    useValidation.getState().set({ status: "invalid" });
+    useValidation.getState().set({ status: "invalid", unpaired: null });
     if (err instanceof RpcError) {
       useApp.getState().pushToast({ tone: "danger", title: i18next.t("validation.error"), body: errorText(err) });
     }

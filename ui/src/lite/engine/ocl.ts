@@ -5,7 +5,7 @@
  * maps below translate between the two orders.
  */
 import * as OCL from "openchemlib";
-import { crowded, lonePairShape, openCarbon, toGraph, trigonal } from "./shapes";
+import { crowded, folds, lonePairShape, openCarbon, toGraph, trigonal } from "./shapes";
 import { MMFF_BONDS } from "./tables.generated";
 import { add, cross, norm, perpendicular, scale, sub, unit, type Vec3 } from "./vectors";
 
@@ -98,7 +98,7 @@ export function build(atoms: OclAtom[], bonds: OclBond[]): OclBuild {
   }
   closeValences(mol);
   const graph = toGraph(atoms, bonds);
-  const shaped = atoms.every((_, i) => !crowded(graph, i) && !lonePairShape(graph, i) && !trigonal(graph, i) && (mol.isAromaticAtom(toOcl[i]!) || !openCarbon(graph, i)));
+  const shaped = atoms.every((_, i) => !crowded(graph, i) && !lonePairShape(graph, i) && !trigonal(graph, i) && !folds(graph, i) && (mol.isAromaticAtom(toOcl[i]!) || !openCarbon(graph, i)));
   hideLargeRings(mol);
   return { mol, toOcl, shaped };
 }
@@ -156,6 +156,20 @@ export type Variant = "MMFF94" | "MMFF94s";
  */
 export const GRADIENT_TOLERANCES = [1, 1e-2, 1e-4] as const;
 
+/**
+ * Of a molecule with more atoms than LARGE, what is opened or being edited is only minimised to where no force exceeds these,
+ * in kcal/mol/Å (ForceField.settle). Its bonds are then within 0.015 Å of those at the minimum and its angles on average within
+ * 1°. The minimum itself would take minutes to reach: a step of OpenChemLib's minimiser takes a time that grows with the square
+ * of the number of atoms, and the number of steps grows as well.
+ */
+export const LARGE = 150;
+export const ROUGHLY = [30, 6] as const;
+/** Å, see ForceField.settle. */
+const ASIDE = 100;
+
+/** Iterations enough for a run to converge, which otherwise is lost (ForceField.minimise). */
+export const enough = (atoms: number): number => Math.max(500, 10 * atoms);
+
 export class ForceField {
   private ff: InstanceType<typeof OCL.ForceFieldMMFF94>;
 
@@ -183,6 +197,20 @@ export class ForceField {
   minimise(maxIts: number, gradTol: number): number {
     return this.ff.minimise({ maxIts, gradTol });
   }
+
+  /**
+   * One run as well, to where no atom feels a force of more than about `force` kcal/mol/Å. OpenChemLib's tolerance is on the
+   * force times the atom's coordinate, over the energy, and so tells little of the forces near the origin or in a strained
+   * molecule: the run is made where all coordinates are much the same.
+   */
+  settle(maxIts: number, force: number): number {
+    const at = positions(this.built);
+    const by = [0, 1, 2].map((k) => ASIDE - at.reduce((sum, p) => sum + p[k]!, 0) / at.length) as Vec3;
+    setPositions(this.built, at.map((p) => add(p, by)));
+    const code = this.minimise(maxIts, (10 * force) / Math.max(1, this.energy() / 10));
+    setPositions(this.built, code === 0 ? positions(this.built).map((p) => sub(p, by)) : at);
+    return code;
+  }
 }
 
 /** Reruns that may be spent rescuing the progress of failed runs (see descend). */
@@ -191,7 +219,7 @@ const MAX_RESCUES = 2;
 const RESCUE_GAIN = 0.01;
 
 /**
- * Minimise down GRADIENT_TOLERANCES, one run (of at most `maxIts` iterations) per step of the
+ * Minimise down GRADIENT_TOLERANCES or ROUGHLY, one run (of at most `maxIts` iterations) per step of the
  * iteration, so the caller can yield, check for cancellation and stream a frame in between; the
  * return value is the last run's code (0 when the tightest tolerance was reached).
  *
@@ -201,15 +229,15 @@ const RESCUE_GAIN = 0.01;
  * failed tolerance is then tried again from there. Such a rescue is made only when the failed run
  * got at least RESCUE_GAIN lower than the molecule, and at most MAX_RESCUES times.
  */
-export function* descend(ff: ForceField, maxIts: number): Generator<{ tolerance: number; code: number }, number, void> {
-  const pending: number[] = [...GRADIENT_TOLERANCES];
+export function* descend(ff: ForceField, maxIts: number, roughly = false): Generator<{ tolerance: number; code: number }, number, void> {
+  const pending: number[] = [...(roughly ? ROUGHLY : GRADIENT_TOLERANCES)];
   let reached: number | null = null;
   let energy = ff.energy(); // the molecule's (the force field is new)
   let rescues = 0;
   let code = 0;
   while (pending.length) {
     const tolerance = pending[0]!;
-    code = ff.minimise(maxIts, tolerance);
+    code = roughly ? ff.settle(maxIts, tolerance) : ff.minimise(maxIts, tolerance);
     yield { tolerance, code };
     if (code === 0) {
       reached = tolerance;

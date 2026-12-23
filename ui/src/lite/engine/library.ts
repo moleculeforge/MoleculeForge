@@ -6,7 +6,7 @@
 import { z } from "@/lib/zod";
 import { BondSchema, type Molecule } from "@/ipc/schema";
 import { CATEGORIES, CATEGORY_IDS, categorize } from "./categorize";
-import { annotate, MAX_RECORDS, moleculeName, nowIso, parse, singleLine, toRDKitStrict, write } from "./convert";
+import { annotate, MAX_ATOMS, MAX_RECORDS, moleculeName, nowIso, parse, singleLine, toRDKitStrict, write } from "./convert";
 import { computeRDKit } from "./descriptors";
 import { layout2d, wedges as wedgesOf } from "./depict";
 import { CONFLICT, INVALID_PARAMS, NOT_FOUND, RpcFailure } from "./errors";
@@ -103,7 +103,6 @@ export interface ListParams {
  * stored (security review F-12). Unknown fields are dropped; omitted optional fields get the
  * desktop's defaults.
  */
-const MAX_ATOMS = 20_000;
 const MAX_TEXT = 200_000;
 const ImportedAtom = z.object({
   i: z.number().int().nonnegative(),

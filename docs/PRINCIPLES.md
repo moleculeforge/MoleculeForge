@@ -61,6 +61,19 @@ electron, as the carbon of CH₃ has. A coordinate bond, for which the ligand gi
 every atom's electrons add up; a carbonyl is M=C=O. A ligand held side on (a ring of ferrocene, the
 ethene of Zeise's salt) has a bond to the metal from each of its atoms.
 
+**How many electrons are unpaired.** The open valences of a structure are not the same as its unpaired
+electrons, and every calculation needs the second number: how many electrons the lowest state leaves
+unpaired decides the spin multiplicity. MoleculeForge counts them from the structure. A free atom follows
+Hund's rule (carbon 2, nitrogen 3, iron 4). Molecular oxygen, drawn O=O with no open valence at all, is a
+triplet, as are S₂, SO and NH. A carbene (two bonds, two electrons left over, as in :CCl₂ or an
+N-heterocyclic carbene) is a **singlet** where its neighbours lend it a lone pair or an aromatic ring — the
+usual case — and a triplet otherwise, as methylene itself is; nitrenes follow the same rule. In a complex,
+the metal's d electrons are counted after its charge and its bonds: with a field-weakening ligand (a
+halide, water) they stay as unpaired as they can (high spin), with a field-strengthening one (CO, CN⁻, a
+phosphine) they pair up (low spin). Where the structure does not say which it is, the calculation says
+which count it used. The f electrons of the lanthanides and actinides are left to the core, as the
+semi-empirical methods treat them.
+
 **Identifiers.** From the graph come the formula, the molecular weight (from IUPAC standard atomic
 weights), the canonical SMILES (one text string per molecule), and the InChI and InChIKey (the IUPAC
 identifiers, used to find a molecule in databases and to cache results).
@@ -76,6 +89,34 @@ An isomer that is stated is kept. What the 3D generator, live physics, minimisat
 compared with what they were given. A force field that cannot hold an isomer (MMFF94 turns some crowded
 cis azo compounds over) is reported, and the isomer is not changed. A stereoisomer that cannot exist,
 such as camphor with its bridge across the outside of the cage, is refused with that as the reason.
+
+### Structures that come without bonds
+
+An XYZ file, a quantum-chemistry output file and most of a PDB file give positions and elements only, with
+no bonds and no charges. MoleculeForge works them out in two steps.
+
+**Which atoms are bonded** follows from the distances: two atoms are bonded when they are no further apart
+than about 1.3 times the sum of their covalent radii, and a hydrogen keeps only its nearest neighbour.
+
+**Which bonds are multiple** is a Lewis-structure problem: every atom wants a full octet (a full shell for
+hydrogen, more for the heavier elements that expand it), and the structure as a whole wants as few formal
+charges as possible. MoleculeForge scores every place where a further bond or a lone pair could go — a
+shortened bond, a flat atom with three neighbours, a ring that is flat, a group that is always charged
+(nitro, carboxylate, perchlorate) — and then searches for the cheapest complete assignment, which is a
+maximum-weight matching over those places. Resonance structures that differ only in which bond is double
+(a carboxylate, an aromatic ring) give the same answer: the ring becomes aromatic and the group keeps its
+charge. Where a file leaves the hydrogens out, which is usual for an X-ray structure, bond lengths alone
+decide, so an aromatic ring, an amide and a carboxylate are still read correctly, while a tautomer that only
+a hydrogen would tell apart may come out as the other one.
+
+**A PDB file** says more: each atom belongs to a named residue. The twenty amino acids and the
+nucleotides get their bonds from the atoms' names, which is safer than distances in older structures, where
+atoms that are not bonded can lie closer than atoms that are. Everything else — a ligand, a cofactor, a
+metal — is bonded as the file's `CONECT` records say, or by distance where it lists none, and its bond
+orders are worked out as above. An ion gets its usual charge, and its bonds to the protein are coordinate
+bonds. Where a residue has its hydrogens, they settle its charges: a carboxylate without one, an ammonium
+or a guanidinium group with them. A file that holds only one atom per residue (a trace of the chain) is
+refused with that as the reason, and so is one with more atoms than the app can hold.
 
 ## From a formula to a 3D structure
 
@@ -159,7 +200,7 @@ sensible correction (a hydrogen too many, a misplaced charge), it is applied as 
 4. Minimise the energy with the MMFF94 force field, or with UFF where MMFF94 does not apply.
 5. Refine: molecules up to 300 atoms with the semi-empirical method GFN2-xTB; the hydrides of a single
    heavy atom up to krypton (water, ammonia, methane and the like) and hydrogen peroxide with
-   density-functional theory, B3LYP/def2-SVPD.
+   density-functional theory, B3LYP/def2-TZVPD.
 6. Check the result. It must be the same isomer. GFN2-xTB's is not used where the method is known to fail
    (see [Semi-empirical quantum chemistry](#semi-empirical-quantum-chemistry)), and the list of methods
    says so. For up to 60 atoms its vibrations are computed too: a structure at a saddle point is moved
@@ -303,6 +344,12 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
   usual ones. UFF energies of such molecules therefore differ from those of other programs.
 * Around a metal, UFF is used only where the angles it prefers are those of the metal's shape. It would
   fold a square or an octahedron of some metals.
+* **An unpaired electron** is outside both force fields where it sits on nitrogen, oxygen or a halogen: they
+  take a nitroxide's N–O for an amine oxide's (1.44 Å against the 1.285 Å of TEMPO's crystal structures), a
+  peroxyl radical's O–O for a peroxide's (1.47 against 1.335) and chlorine dioxide's Cl–O for a chlorite
+  ester's (1.70 against 1.470). Such a structure is minimised with GFN2-xTB, which has it within about 0.03 Å;
+  for one too large for that, the result says that the bonds at the radical are not to be trusted. A radical on
+  carbon the force fields come within 0.05 Å of, and they keep it.
 * **Where neither fits** (XeF₄, cisplatin), GFN2-xTB does the minimising. While you build, live physics
   keeps the shape around such an atom and relaxes the rest.
 
@@ -381,7 +428,7 @@ GFN2-xTB is fitted to many molecules, and some come out wrong. What MoleculeForg
   more than 0.12 Å longer than usual; Minimise and Properties say that the geometry cannot be trusted.
 * **SeF₄, TeF₄ and SOF₄** come out as square pyramids instead of see-saws and a trigonal bipyramid. Repair
   does not use a result whose shape contradicts VSEPR.
-* **Hydrogen peroxide** comes out flat; repair optimises it with B3LYP, which turns its O–H bonds by 113.5°
+* **Hydrogen peroxide** comes out flat; repair optimises it with B3LYP, which turns its O–H bonds by 112.4°
   (measured 111 to 113°). CH₃OOH, for which that would take too long, is left flat.
 * **Not corrected:** bonds between strongly ionic atoms and some metal–oxygen double bonds are 0.09 to
   0.18 Å too short (NaF 1.75 Å, measured 1.93; OsO₄ 1.62 Å, measured 1.71). Methyl and hydroxyl groups that
@@ -769,7 +816,9 @@ $w = 0.0585$):
 
 The score is an estimate of the binding free energy in kcal/mol, with a typical error of about 2
 kcal/mol: rank related ligands and compare poses with it, and do not read it as a measured affinity.
-The receptor is held rigid and water is not modelled.
+The receptor is held rigid and water is not modelled: the water molecules of a receptor read from a
+crystal structure are left out, and the result says how many, since a rigid water would only block the
+site it occupies. A receptor of several pieces — chains, cofactors, ions — is typed piece by piece.
 
 ## Molecular descriptors
 

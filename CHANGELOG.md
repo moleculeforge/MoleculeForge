@@ -324,9 +324,48 @@ entry for its version (`scripts/release_assets.py`).
   thallium, lead and divalent tin and germanium come out up to 0.45 Å too long (PbCl₂ folded to 59°, measured 98°),
   oxalic acid and similar molecules twisted, SeF₄ and SOF₄ in the wrong shape. Repair no longer uses such a
   geometry, Minimise and Properties say that it cannot be trusted, and flat oxalic acid is held flat. Water,
-  ammonia and other small hydrides now get B3LYP/def2-SVPD geometries, whose diffuse functions anions need.
+  ammonia and other small hydrides now get B3LYP/def2-TZVPD geometries, 0.007 Å off on average.
 * Every GFN2-xTB calculation is 3 to 100 times faster and quantum-chemistry jobs up to 4 times (measured with four
   cores): the engines' threads and those of their maths library no longer wait for one another.
+* Carbenes, silylenes, germylenes and stannylenes were computed as triplets, molecular oxygen as a singlet (its
+  entropy 9 J/(mol·K) too low), free atoms with too many unpaired electrons, and metal complexes with none at
+  all, which made calculations on an iron(III) or copper(II) complex fail outright. How many electrons a
+  structure leaves unpaired is now worked out from the structure itself — Hund's rule for a free atom, O₂, S₂, SO
+  and NH as triplets, a carbene as the singlet it usually is, a metal's d electrons high or low spin by its
+  ligands — and every method uses that one count. (This dates from 1.0.0.)
+* A PDB file from the Protein Data Bank opened as loose atoms wherever it listed any bonds of its own: 1ERE came
+  in with 11,376 atoms and 138 bonds, its ligand saturated (benzene rings as cyclohexane), its ions with
+  hydrogens on them. Such a file now opens with its residues, ligands, cofactors and metals properly bonded —
+  checked against the Protein Data Bank's own definitions for 556 ligands of 138 entries — with one position per
+  atom and the first of several models. (This dates from 1.0.0.)
+* An XYZ or quantum-output file, which gives positions only, opened with single bonds everywhere: TNT, picric
+  acid and every nitro compound as a polyradical, carbon disulfide with charges, chlorite without its charge,
+  benzene from a file without hydrogens as a ring of triple bonds, aspirin saturated. Bond orders are now solved
+  for as a Lewis structure, hydrogens or no hydrogens. A structure read from an output file opens in **Build**
+  with the same bonds, so benzene no longer arrives with six unpaired electrons.
+* The **Quantum** workspace started every molecule at charge 0 and multiplicity 1, and kept a charge set for one
+  molecule when another was opened: sulfate was computed as neutral SO₄ without a word. Both now follow the
+  structure until you set them yourself.
+* Cyclopropenes, 1H-azirines and sterculic acid opened folded, with their substituents 60° out of the ring's
+  plane and the ring's bonds 0.08 Å too short, because MMFF94 has no angle for an unsaturated three-membered
+  ring. They are now flat, with bonds within 0.01 Å of the measured ones.
+* Large structures. A protein of 11,000 atoms took 12 s to open and could hold the engine for minutes while its
+  2D sketch was laid out; a structure of 19,000 atoms took 53 s. Opening is now 1 to 4 seconds, and a structure
+  of more than 500 atoms is drawn as its 3D shape looks from its widest side. Haemoglobin's descriptors take 6 s
+  in the web edition instead of 36. Structures the app cannot handle — more than 20,000 atoms, more than 1,000 to
+  be built from a text without coordinates, an InChI for more than 1,024 atoms, a file with one atom per residue
+  — are refused at once with the reason, instead of a raw error after 40 s, an empty file reported as saved, or
+  all of the computer's memory. In the web edition large molecules open several times faster (a peptide of 30
+  alanines in 12 s instead of 4 minutes), and a chain of more than about 550 atoms no longer overruns RDKit's
+  internal stack, which could spoil every later result until the page was reloaded.
+* No force field has parameters for an unpaired electron, and nothing said so: Minimise gave a nitroxide's N–O
+  1.44 Å where TEMPO's crystal structures have 1.285, a peroxyl radical's O–O 1.47 against 1.335 and chlorine
+  dioxide's Cl–O 1.70 against 1.470. A radical on nitrogen, oxygen or a halogen is now minimised with GFN2-xTB,
+  within about 0.03 Å of the measured lengths, and where the structure is too large for that, the result says
+  that the force field's bonds at the radical are not to be trusted. (This dates from 1.0.0.)
+* Docking into a receptor of more than one piece — any protein from a PDB file, with its water and ions — failed
+  with a raw message from the typing library. The pieces are now typed one at a time, and the receptor's water
+  is left out, with a note saying how many molecules.
 
 ### Known limits
 

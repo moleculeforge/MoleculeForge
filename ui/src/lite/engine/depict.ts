@@ -4,14 +4,43 @@
  */
 import type { Molecule } from "@/ipc/schema";
 import { draw, labelledAsPlaced, molfileAtoms, molfileBonds, REMOVE_HS, toRDKitStrict } from "./convert";
-import { parseWithLog, pyRound, rdkit, readJson, toMolfile, withMol, type RDMol } from "./rdkit";
+import { moleculesOf } from "./generate";
+import { isThreeD, isWedgeSketch, parseWithLog, pyRound, rdkit, readJson, toMolfile, withMol, type RDMol } from "./rdkit";
+import { centroid, dot, eigen, sub, type Vec3 } from "./vectors";
 
 type XY = [number, number];
+
+/** The most atoms, hydrogen aside, that are drawn as a chemist would draw them, counted over the pieces with more than SMALL
+ * atoms. CoordGen takes minutes over a protein whose disulfide bonds close rings of hundreds of atoms. */
+const LARGEST = 500;
+const SMALL = 50;
 
 const r4 = (x: number) => pyRound(x, 4);
 
 function finite(points: XY[]): boolean {
   return points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+}
+
+/** Whether a molecule has too many atoms for a drawing that could be read, or made in time. */
+function tooLarge(m: Molecule): boolean {
+  if (m.atoms.length <= LARGEST) return false;
+  const near = m.atoms.map((): { atom: number }[] => []);
+  for (const { a, b } of m.bonds) for (const [i, atom] of [[a, b], [b, a]] as const) near[i]!.push({ atom });
+  const sizes = moleculesOf(near).map((piece) => piece.filter((i) => m.atoms[i]!.el !== "H").length);
+  return sizes.reduce((sum, size) => sum + (size > SMALL ? size : 0), 0) > LARGEST;
+}
+
+/** The 3D structure as it looks where it is widest. */
+function seenFromTheSide(m: Molecule): XY[] {
+  const at = m.atoms.map((a): Vec3 => [a.x, a.y, a.z]);
+  const centre = centroid(at);
+  const around = at.map((p) => sub(p, centre));
+  const spread = [0, 1, 2].map((i) => [0, 1, 2].map((j) => around.reduce((sum, p) => sum + p[i]! * p[j]!, 0)));
+  const [wide, high] = eigen(spread).sort((p, q) => q.value - p.value).map(({ vector }) => {
+    const sign = Math.sign(vector.reduce((p, q) => (Math.abs(q) > Math.abs(p) ? q : p))); // an axis has none of its own
+    return vector.map((v) => v * sign) as Vec3;
+  });
+  return around.map((p) => [r4(dot(p, wide!)), r4(dot(p, high!))]);
 }
 
 /** The molecule as RDKit reads it, its double bonds labelled as its coordinates, or these, have them. What is not chemically
@@ -29,10 +58,11 @@ function read(m: Molecule, drawing?: XY[]): RDMol | null {
  * Textbook 2D layout: depict the heavy-atom skeleton, then place each hydrogen around it (laying
  * out with every hydrogen present lets CoordGen bend the skeleton to make room for them). Double
  * bonds are drawn cis or trans as the molecule's coordinates have them. Index order matches the
- * molecule exactly.
+ * molecule exactly. A protein is shown as its 3D structure looks from one side.
  */
 export function layout2d(m: Molecule): XY[] {
   const n = m.atoms.length;
+  if (isThreeD(m) && !isWedgeSketch(m) && tooLarge(m)) return seenFromTheSide(m);
   const whole = read(m);
   if (!whole) return m.atoms.map((_, i) => [r4(1.5 * i), 0]);
   return withMol(whole, (mol) => {
@@ -113,11 +143,11 @@ function stereogenic(json: JsonMol): JsonAtom[] {
 /**
  * Wedge/hash bonds showing the 3D structure's tetrahedral stereocentres in a 2D layout. Chirality is
  * read from the 3D coordinates; RDKit's WedgeMolBonds then picks the bonds using the given layout,
- * on the hydrogen-suppressed skeleton unless hydrogens are drawn.
+ * on the hydrogen-suppressed skeleton unless hydrogens are drawn. A structure too large to be drawn gets none.
  */
 export function wedges(m: Molecule, layout: XY[], explicitH = false): { bond: number; kind: "wedge" | "hash"; from: number }[] {
   const n = m.atoms.length;
-  if (!n || layout.length !== n) return [];
+  if (!n || layout.length !== n || tooLarge(m)) return [];
   const json = withMol(toRDKitStrict(m), (mol) => withMol(labelledAsPlaced(mol) ?? mol.copy()!, (labelled) => JSON.parse(labelled.get_json()) as JsonMol));
   const record = json.molecules[0]!;
   // On reading this back, RDKit drops the labels of double bonds: the atoms of a cis one get an isotope that no atom has, so

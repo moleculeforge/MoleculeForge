@@ -10,6 +10,27 @@ from rdkit.Chem import rdDepictor
 
 from . import convert
 
+#: The most atoms, hydrogen aside, that are drawn as a chemist would draw them, counted over the pieces with more than ``SMALL``
+#: atoms. CoordGen needs 1–3 s for so many, and minutes for a protein whose disulfide bonds close rings of hundreds of atoms.
+LARGEST, SMALL = 500, 50
+
+
+def too_large(rd: Chem.Mol) -> bool:
+    """Whether a molecule has too many atoms for a drawing that could be read, or made in time."""
+    if rd.GetNumAtoms() <= LARGEST:
+        return False
+    sizes = (sum(rd.GetAtomWithIdx(i).GetAtomicNum() != 1 for i in piece) for piece in Chem.GetMolFrags(rd))
+    return sum(size for size in sizes if size > SMALL) > LARGEST
+
+
+def _seen_from_the_side(rd: Chem.Mol) -> list[list[float]]:
+    """The 3D structure as it looks where it is widest."""
+    at = rd.GetConformer().GetPositions()
+    at = at - at.mean(axis=0)
+    axes = np.linalg.eigh(at.T @ at)[1][:, ::-1][:, :2]
+    axes *= np.where(axes[np.abs(axes).argmax(axis=0), [0, 1]] < 0, -1, 1)  # an axis has no sign of its own
+    return [[round(float(x), 4), round(float(y), 4)] for x, y in at @ axes]
+
 
 def _as_labelled(drawn: Chem.Mol) -> bool:
     """Whether a drawing has coordinates, and every double bond cis or trans as it is labelled."""
@@ -41,11 +62,13 @@ def layout_2d(rd: Chem.Mol) -> list[list[float]]:
 
     Laying out with every hydrogen present lets CoordGen bend the skeleton to make room for
     them (1,3-butadiene came out U-shaped); the skeleton-first layout gives the usual zigzags.
-    Index order matches ``rd`` exactly.
+    Index order matches ``rd`` exactly. A protein is shown as its 3D structure looks from one side.
     """
     n = rd.GetNumAtoms()
     if n == 0:
         return []
+    if rd.GetNumConformers() and rd.GetConformer().Is3D() and too_large(rd):
+        return _seen_from_the_side(rd)
     tagged = Chem.Mol(rd)
     for atom in tagged.GetAtoms():
         atom.SetIntProp("orig", atom.GetIdx())
@@ -114,10 +137,10 @@ def wedges(mol3d: Chem.Mol, layout: list[list[float]], explicit_h: bool = False)
     the wedges are chosen on the hydrogen-suppressed skeleton, so they sit on heavy-atom bonds as
     in print. When hydrogens are drawn, their 2D positions take part in the reading, so the wedges
     are chosen on the full structure instead. Returned bond indices refer to ``mol3d``; ``from`` is
-    the narrow (stereocentre) end.
+    the narrow (stereocentre) end. A structure too large to be drawn gets none.
     """
     n = mol3d.GetNumAtoms()
-    if n == 0 or len(layout) != n or mol3d.GetNumConformers() == 0 or not mol3d.GetConformer().Is3D():
+    if n == 0 or len(layout) != n or mol3d.GetNumConformers() == 0 or not mol3d.GetConformer().Is3D() or too_large(mol3d):
         return []
     tagged = Chem.Mol(mol3d)
     convert.label_as_placed(tagged)

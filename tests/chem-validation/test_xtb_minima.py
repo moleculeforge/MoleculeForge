@@ -86,12 +86,12 @@ def test_shapes_with_five_electron_pairs(sidecar: Any, name: str, smiles: str, e
 
 
 @pytest.mark.parametrize(("name", "smiles", "metal", "length", "degrees"), [
-    ("dimethylmercury", "C[Hg]C", "Hg", 2.083, 180), ("methylmercury chloride", "C[Hg]Cl", "Hg", 2.055, 180), ("lead(II) chloride", "Cl[Pb]Cl", "Pb", 2.444, 98), ("tin(II) bromide", "Br[Sn]Br", "Sn", 2.512, 100),
+    ("dimethylmercury", "C[Hg]C", "Hg", 2.083, 180), ("methylmercury chloride", "C[Hg]Cl", "Hg", 2.055, 180),
     ("tetraethyllead", "CC[Pb](CC)(CC)CC", "Pb", 2.23, 109.5), ("trimethylthallium", "C[Tl](C)C", "Tl", 2.206, 120),
 ])
 def test_heavy_metals_keep_their_measured_shape(sidecar: Any, name: str, smiles: str, metal: str, length: float, degrees: float) -> None:
-    """By electron diffraction, but for tetraethyllead. GFN2-xTB has 2.35 Å in dimethylmercury and 2.69 Å and 59° in lead
-    chloride: Repair no longer takes that, Minimise says so, and Repair puts right what it has made."""
+    """By electron diffraction, but for tetraethyllead. GFN2-xTB has 2.35 Å in dimethylmercury: Repair no longer takes that,
+    Minimise says so, and Repair puts right what it has made."""
     right = sidecar.molecule(smiles, name)
     wrong = sidecar.call("sim.minimize", {"molecule": right, "method": "GFN2-xTB"})
     assert {w["code"] for w in wrong["warningCodes"]} & {"stretched", "otherShape"}
@@ -103,6 +103,26 @@ def test_heavy_metals_keep_their_measured_shape(sidecar: Any, name: str, smiles:
         assert np.linalg.norm(p[first] - p[centre]) == pytest.approx(length, abs=0.05)
         assert _angles(report["molecule"], centre) == pytest.approx([degrees] * len(_angles(report["molecule"], centre)), abs=4)
         assert _repair(sidecar, report["molecule"])["status"] == "already-optimal"
+
+
+@pytest.mark.parametrize(("name", "smiles", "metal", "length", "degrees"), [
+    ("lead(II) chloride", "Cl[Pb]Cl", "Pb", 2.444, 98), ("tin(II) bromide", "Br[Sn]Br", "Sn", 2.512, 100),
+])
+def test_a_divalent_tin_or_lead_halide_comes_out_as_measured(sidecar: Any, name: str, smiles: str, metal: str,
+                                                             length: float, degrees: float) -> None:
+    """Both are bent singlets: the lone pair of the metal sits where a third ligand would (electron diffraction). While the
+    engine took them for triplets, as it did every two-coordinate centre, GFN2-xTB folded lead(II) chloride to 59° and pulled
+    its bonds out to 2.69 Å, and Repair had to refuse that geometry. With the state the structure asks for (chem/spin.py)
+    the same calculation has 2.48 Å and 101°, and Repair keeps it."""
+    out = sidecar.call("sim.minimize", {"molecule": sidecar.molecule(smiles, name), "method": "GFN2-xTB"})
+    assert not {w["code"] for w in out["warningCodes"]} & {"stretched", "otherShape"}
+    geometry = out["geometry"]
+    centre = next(a["i"] for a in geometry["atoms"] if a["el"] == metal)
+    places = _places(geometry)
+    first = next(i for i in _around(geometry, centre) if i != centre)
+    assert np.linalg.norm(places[first] - places[centre]) == pytest.approx(length, abs=0.05)
+    assert _angles(geometry, centre) == pytest.approx([degrees], abs=4)
+    assert _repair(sidecar, geometry)["status"] == "already-optimal"
 
 
 def test_acetone_goes_on_from_the_saddle_point(sidecar: Any) -> None:
@@ -132,6 +152,6 @@ def test_hydrogen_peroxide_drawn_flat_is_twisted(sidecar: Any, degrees: int) -> 
     report = _repair(sidecar, flat)
     assert report["status"] == "repaired" and 105 < _turn(report["molecule"], 2, 0, 1, 3) < 125
     if _has_pyscf(sidecar):
-        assert report["residualEnergy"]["model"] == "B3LYP/def2-SVPD"
+        assert report["residualEnergy"]["model"] == "B3LYP/def2-TZVPD"
         p = _places(report["molecule"])
         assert np.linalg.norm(p[0] - p[1]) == pytest.approx(1.452, abs=0.02) and _angles(report["molecule"], 0)[0] == pytest.approx(99.9, abs=2)

@@ -15,7 +15,7 @@ import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { fileStem, openTextFile, saveFile } from "@/lib/files";
 import { formatNumber } from "@/lib/i18n";
-import { angle, covalentRadius, dihedral, distance, emptyMolecule, formulaOf, geometryOffered, withCoordinates } from "@/lib/molecule";
+import { angle, covalentRadius, dihedral, distance, emptyMolecule, formulaOf, geometryOffered, newId, withCoordinates } from "@/lib/molecule";
 import { advance, progressText } from "@/lib/progress";
 import { warningLines } from "@/lib/warnings";
 import { useApp } from "@/state/app";
@@ -30,8 +30,9 @@ import { QuantumSetup } from "./QuantumSetup";
 import { forgetGrids } from "./surfaces";
 import { HelpButton } from "../manual/HelpButton";
 
-/** A molecule from bare symbols and coordinates (an imported output): bonds from covalent radii, and the isotope
- *  labels of atoms the output weighted with another isotope's mass, so a calculation run on it again does too. */
+/** A molecule from bare symbols and coordinates, for an imported output whose bonds and charges the engine cannot read off
+ *  them: single bonds from covalent radii, and the isotope labels of atoms the output weighted with another isotope's mass,
+ *  so a calculation run on it again does too. */
 export function moleculeFromXyz(
   symbols: readonly string[],
   coordinates: readonly number[][],
@@ -73,6 +74,7 @@ export function QuantumView() {
   const { t, i18n } = useTranslation();
   const doc = useEditor((s) => s.doc);
   const implicitH = useValidation((s) => s.implicitH);
+  const unpaired = useValidation((s) => s.unpaired);
   const elements = useApp((s) => s.elements);
   const pushToast = useApp((s) => s.pushToast);
   const sidecar = useApp((s) => s.sidecar);
@@ -93,6 +95,8 @@ export function QuantumView() {
       .then((c) => useQuantum.getState().setCatalog(c))
       .catch((err) => pushToast({ tone: "danger", title: t("quantum.catalogFailed"), body: errorText(err) }));
   }, [catalog, sidecar, pushToast, t]);
+
+  useEffect(() => useQuantum.getState().follow(molecule, unpaired), [molecule, unpaired]);
 
   const electrons = useMemo(() => {
     if (elements.length === 0 || molecule.atoms.length === 0) return null;
@@ -180,7 +184,8 @@ export function QuantumView() {
       if (!file) return;
       const res = await qcApi.importOutput(file.text, file.name);
       forgetGrids();
-      useQuantum.getState().finish(res, moleculeFromXyz(res.symbols, res.coordinates, fileStem(file.name), res.isotopes));
+      const name = file.name.replace(/\.[^.]+$/, "");
+      useQuantum.getState().finish(res, res.molecule ? { ...res.molecule, id: newId(), name } : moleculeFromXyz(res.symbols, res.coordinates, name, res.isotopes));
       pushToast({ tone: "success", title: t("quantum.imported", { name: file.name }) });
     } catch (err) {
       pushToast({ tone: "danger", title: t("quantum.importFailed"), body: errorText(err) });
@@ -230,10 +235,11 @@ export function QuantumView() {
     pushToast({ tone: "success", title: t("quantum.geometryApplied") });
   };
   const openImported = () => {
-    if (!resultMolecule) return;
+    if (!resultMolecule || !result) return;
     // As any opened structure: checked, drawn afresh in 2D, and one undoable step (the notice offers the molecule
-    // it puts away back).
+    // it puts away back). A calculation run on it again starts from the output's charge and spin state.
     const undo = loadMolecule(resultMolecule, null, { show: false });
+    useQuantum.getState().adopt(resultMolecule, result.charge, result.multiplicity);
     pushToast({ tone: "success", title: t("quantum.openedInBuild"), action: undo });
   };
 

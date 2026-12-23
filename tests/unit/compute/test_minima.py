@@ -482,6 +482,35 @@ def test_the_search_ends_where_nothing_is_gained(monkeypatch: pytest.MonkeyPatch
     assert surface.calls <= 3 and rd.GetConformer().GetAtomPosition(0).x == 1.0 and result.energy_hartree == 0.0 and not result.from_saddle
 
 
+class Slope:
+    """Two atoms on a slope too gentle for xtb to move them: a saddle point at x = 0, the lowest place at x = 0.5."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def run(self, mol: Chem.Mol, *_: Any, **__: Any) -> xtb.XtbResult:
+        self.calls += 1
+        x = float(mol.GetConformer().GetAtomPosition(0).x)
+        result = xtb.XtbResult(method="GFN2-xTB", version="6.8.0", converged=True, cycles=1, energy_hartree=1e-4 * abs(x - 0.5))
+        result.coordinates = [[x, 0.0, 0.0], [5.0, 0.0, 0.0]]
+        result.frequencies = [-25.0 if abs(x) < 0.01 else 15.0]
+        result.normal_modes = [[[1.0, 0.0, 0.0], [0.0, 0.0, 0.0]]]
+        return result
+
+
+def test_the_search_goes_on_down_a_gentle_slope(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The acetyl group of ethyl acetate turns so freely that it stopped 15° past the saddle point, and a second Repair moved it
+    by as much again."""
+    surface = Slope()
+    monkeypatch.setattr(xtb, "run", surface.run)
+    rd = two_atoms(0.0)
+    result = xtb.optimize(rd, job())
+    assert rd.GetConformer().GetAtomPosition(0).x == result.coordinates[0][0] == 0.5 and result.from_saddle and surface.calls == 4
+    surface.calls = 0
+    again = xtb.optimize(rd, job())
+    assert rd.GetConformer().GetAtomPosition(0).x == 0.5 and not again.from_saddle and surface.calls == 1
+
+
 def test_a_structure_on_a_saddle_point_is_not_optimal(monkeypatch: pytest.MonkeyPatch) -> None:
     """Acetone with its methyl groups turned to where an imaginary frequency is, 0.02 kcal/mol above the minimum: Repair
     said that nothing was to be gained."""

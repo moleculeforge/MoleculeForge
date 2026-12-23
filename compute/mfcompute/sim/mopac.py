@@ -10,12 +10,13 @@ from typing import Any
 from rdkit import Chem
 
 from .. import capabilities, paths
+from ..chem import spin
 from ..jobs import JobContext, run_process
 from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 METHOD = "PM7 (MOPAC)"
-MULTIPLICITY = {1: "", 2: "DOUBLET", 3: "TRIPLET", 4: "QUARTET", 5: "QUINTET"}
+MULTIPLICITY = ("", "DOUBLET", "TRIPLET", "QUARTET", "QUINTET", "SEXTET", "SEPTET", "OCTET", "NONET")
 # PM7 covers H–Ba, Hf–Bi and the lanthanides (as sparkles); see MOPAC documentation.
 SUPPORTED = set(range(1, 57)) | set(range(72, 84)) | set(range(57, 72))
 
@@ -33,11 +34,10 @@ def heat_of_formation(mol: Chem.Mol, ctx: JobContext, *, optimize: bool = True, 
     exe = paths.executable("mopac", "mopac")
     if exe is None:
         raise RpcError(ENGINE_UNAVAILABLE, "MOPAC is not bundled on this platform", {"code": "ENGINE_NOT_BUNDLED", "engine": "mopac", "program": "MOPAC"})
-    radicals = sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms())
-    mult = MULTIPLICITY.get(radicals + 1, "")
+    unpaired = spin.unpaired(mol, f_shell=False)
     keywords = ["PM7", "PRECISE", f"CHARGE={Chem.GetFormalCharge(mol)}", f"THREADS={capabilities.recommended_threads()}"]
-    if mult:
-        keywords += ["UHF", mult]
+    if unpaired:
+        keywords += ["UHF", MULTIPLICITY[min(unpaired, len(MULTIPLICITY) - 1)]]
     if not optimize:
         keywords.append("1SCF")
     flag = 1 if optimize else 0

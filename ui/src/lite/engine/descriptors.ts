@@ -7,7 +7,9 @@
 import type { Molecule } from "@/ipc/schema";
 import { gasteigerCharges, graphOf, type Graph } from "./charges";
 import { formulaOf, REMOVE_HS, toRDKitStrict } from "./convert";
-import { perceive, pyRound, rdkit, substructMatches, withMol, type Perception, type RDMol } from "./rdkit";
+import { moleculesOf } from "./generate";
+import { perceive, pyRound, rdkit, substructMatches, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
+import { unpaired } from "./spin";
 import { QED_PARAMS, SYMBOLS } from "./tables.generated";
 
 type PV = { value: unknown; unit: string; method: string; uncertainty?: number };
@@ -16,6 +18,42 @@ const pv = (value: unknown, unit: string, method: string, uncertainty?: number):
   uncertainty === undefined ? { value, unit, method } : { value, unit, method, uncertainty };
 
 const round = pyRound;
+
+/** Atoms RDKit is asked about at once. Of the descriptors it works out together, some that the app has no use for take a time
+ * that grows with the square of their number. */
+const AT_ONCE = 500;
+/** The descriptors in use. Those of separate molecules add up, but for the share of sp³ carbon atoms. */
+const USED = ["amw", "exactmw", "CrippenClogP", "CrippenMR", "NumHBD", "NumHBA", "lipinskiHBD", "lipinskiHBA", "tpsa", "NumRotatableBonds", "NumRings", "NumAromaticRings", "NumAtomStereoCenters", "FractionCSP3"] as const;
+type Descriptors = Record<(typeof USED)[number], number>;
+
+/** RDKit's descriptors of a molecule, or of what is left of it without its hydrogen atoms (`bare`). */
+export function descriptorsOf(m: Molecule, mol: RDMol, bare = false): Descriptors {
+  const all = (one: RDMol) => JSON.parse(one.get_descriptors()) as Descriptors;
+  if (m.atoms.length <= AT_ONCE) return all(mol);
+  const near: { atom: number }[][] = m.atoms.map(() => []);
+  for (const { a, b } of m.bonds) {
+    near[a]!.push({ atom: b });
+    near[b]!.push({ atom: a });
+  }
+  const parts: number[][] = [];
+  for (const piece of moleculesOf(near)) {
+    if (parts.length && parts.at(-1)!.length + piece.length <= AT_ONCE) parts.at(-1)!.push(...piece);
+    else parts.push(piece);
+  }
+  const sums = Object.fromEntries(USED.map((name) => [name, 0])) as Descriptors;
+  let carbons = 0;
+  for (const part of parts) {
+    const place = new Map(part.map((atom, i) => [atom, i]));
+    const atoms = part.map((atom, i) => ({ ...m.atoms[atom]!, i }));
+    const bonds = m.bonds.flatMap((b) => (place.has(b.a) ? [{ ...b, a: place.get(b.a)!, b: place.get(b.b)! }] : []));
+    const found = withMol(toRDKitStrict({ ...m, atoms, bonds }), (one) => (bare ? withMol(withoutHydrogens(one), all) : all(one)));
+    const share = atoms.filter((a) => a.el === "C").length;
+    for (const name of USED) sums[name] += name === "FractionCSP3" ? share * found[name] : found[name];
+    carbons += share;
+  }
+  sums.FractionCSP3 /= carbons || 1;
+  return sums;
+}
 
 // ---------------------------------------------------------------------------------------------
 // QED (rdkit/Chem/QED.py, weights_mean)
@@ -52,7 +90,7 @@ function cyclomatic(g: Graph, removed: Set<number>, heavy: boolean[]): number {
   return edges - nodes + components;
 }
 
-export function qed(heavyMol: RDMol, m: Molecule, p: Perception, descriptorsJson: Record<string, number>): number | null {
+export function qed(heavyMol: RDMol, m: Molecule, p: Perception, whole: Descriptors): number | null {
   try {
     const g = graphOf(m, p);
     const heavy = p.atoms.map((a) => a.z !== 1);
@@ -65,14 +103,14 @@ export function qed(heavyMol: RDMol, m: Molecule, p: Perception, descriptorsJson
     const removed = new Set([...aliphatic].map((k) => heavyIndex[k]!));
     const arom = cyclomatic(g, removed, heavy);
     // QED reads its properties from the hydrogen-stripped molecule (rotatable bonds differ otherwise).
-    const hd = JSON.parse(heavyMol.get_descriptors()) as Record<string, number>;
+    const hd = heavy.includes(false) ? descriptorsOf(m, heavyMol, true) : whole;
     const props: Record<string, number> = {
-      MW: hd["amw"] ?? descriptorsJson["amw"]!,
-      ALOGP: hd["CrippenClogP"] ?? descriptorsJson["CrippenClogP"]!,
+      MW: hd.amw,
+      ALOGP: hd.CrippenClogP,
       HBA: hba,
-      HBD: hd["NumHBD"] ?? descriptorsJson["NumHBD"]!,
-      PSA: hd["tpsa"] ?? descriptorsJson["tpsa"]!,
-      ROTB: hd["NumRotatableBonds"] ?? descriptorsJson["NumRotatableBonds"]!,
+      HBD: hd.NumHBD,
+      PSA: hd.tpsa,
+      ROTB: hd.NumRotatableBonds,
       AROM: arom,
       ALERTS: alerts,
     };
@@ -81,7 +119,8 @@ export function qed(heavyMol: RDMol, m: Molecule, p: Perception, descriptorsJson
     const d = names.map((name) => ads(props[name]!, (QED_PARAMS.ads as Record<string, readonly number[]>)[name]!));
     const t = names.reduce((s, _, i) => s + weights[i]! * Math.log(d[i]!), 0);
     return Math.exp(t / weights.reduce((s, w) => s + w, 0));
-  } catch {
+  } catch (error) {
+    unlessCrashed(error);
     return null;
   }
 }
@@ -157,15 +196,8 @@ export function withoutHydrogens(mol: RDMol): RDMol {
 
 export function computeRDKit(m: Molecule, mol: RDMol): Record<string, PV> {
   const p = perceive(mol);
-  const d = JSON.parse(mol.get_descriptors()) as Record<string, number>;
-  const mw = d["amw"]!;
-  const logp = d["CrippenClogP"]!;
-  const hbd = d["NumHBD"]!;
-  const hba = d["NumHBA"]!;
-  const nhoh = d["lipinskiHBD"]!;
-  const noCount = d["lipinskiHBA"]!;
-  const tpsa = d["tpsa"]!;
-  const rot = d["NumRotatableBonds"]!;
+  const d = descriptorsOf(m, mol);
+  const { amw: mw, CrippenClogP: logp, NumHBD: hbd, NumHBA: hba, lipinskiHBD: nhoh, lipinskiHBA: noCount, tpsa, NumRotatableBonds: rot } = d;
   const lipinskiChecks = { "molecularWeight≤500": mw <= 500, "logP≤5": logp <= 5, "hBondDonors(NH+OH)≤5": nhoh <= 5, "hBondAcceptors(N+O)≤10": noCount <= 10 };
   const violations = Object.values(lipinskiChecks).filter((ok) => !ok).length;
   const veberChecks = { "rotatableBonds≤10": rot <= 10, "tpsa≤140": tpsa <= 140 };
@@ -175,21 +207,21 @@ export function computeRDKit(m: Molecule, mol: RDMol): Record<string, PV> {
   return {
     formula: pv(formulaOf(m, p), "", "RDKit CalcMolFormula"),
     molecularWeight: pv(round(mw, 4), "g/mol", "IUPAC standard atomic weights (RDKit MolWt)"),
-    exactMass: pv(round(d["exactmw"]!, 6), "Da", "Monoisotopic mass (RDKit ExactMolWt)"),
+    exactMass: pv(round(d.exactmw, 6), "Da", "Monoisotopic mass (RDKit ExactMolWt)"),
     atomCount: pv(m.atoms.length, "", "Atoms in the structure, hydrogens included (RDKit)"),
     heavyAtomCount: pv(heavyCount, "", "Non-hydrogen atoms (RDKit)"),
     netCharge: pv(p.atoms.reduce((s, a) => s + a.charge, 0), "e", "sum of formal charges"),
-    radicalElectrons: pv(p.atoms.reduce((s, a) => s + a.radicals, 0), "", "Unpaired electrons from valence analysis (RDKit)"),
+    radicalElectrons: pv(unpaired(p), "", "Unpaired electrons of the ground state, from bonds, charges and ligands"),
     logP: pv(round(logp, 3), "", "Wildman–Crippen atomic contributions (RDKit)", 0.68),
-    molarRefractivity: pv(round(d["CrippenMR"]!, 3), "cm³/mol", "Wildman–Crippen (RDKit)"),
+    molarRefractivity: pv(round(d.CrippenMR, 3), "cm³/mol", "Wildman–Crippen (RDKit)"),
     tpsa: pv(round(tpsa, 2), "Å²", "Ertl topological polar surface area (N,O)"),
     hBondDonors: pv(hbd, "", "RDKit Lipinski.NumHDonors"),
     hBondAcceptors: pv(hba, "", "RDKit Lipinski.NumHAcceptors"),
     rotatableBonds: pv(rot, "", "RDKit strict rotatable-bond definition"),
-    ringCount: pv(d["NumRings"]!, "", "SSSR ring count"),
-    aromaticRingCount: pv(d["NumAromaticRings"]!, "", "RDKit aromaticity model"),
-    fractionCsp3: pv(round(d["FractionCSP3"]!, 4), "", "RDKit"),
-    stereocenters: pv(d["NumAtomStereoCenters"]!, "", "RDKit CIP stereocentre perception"),
+    ringCount: pv(d.NumRings, "", "SSSR ring count"),
+    aromaticRingCount: pv(d.NumAromaticRings, "", "RDKit aromaticity model"),
+    fractionCsp3: pv(round(d.FractionCSP3, 4), "", "RDKit"),
+    stereocenters: pv(d.NumAtomStereoCenters, "", "RDKit stereocentre perception"),
     gasteigerCharges: pv(gasteigerCharges(m, p), "e", "Gasteiger–Marsili PEOE"),
     lipinski: pv(
       { checks: lipinskiChecks, violations, passes: violations <= 1, values: { molecularWeight: round(mw, 3), logP: round(logp, 3), nhOhCount: nhoh, noCount } },

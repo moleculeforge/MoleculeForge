@@ -11,9 +11,10 @@
     "FRAGMENTS": "구조가 서로 연결되지 않은 조각 {count}개로 이루어져 있습니다.",
     "HYPERVALENT": "{atom}번 {element} 원자는 확장된 원자가({valence})를 사용합니다. 3주기 이후 원소에서는 허용됩니다.",
     "ISOTOPE_UNKNOWN": "질량수 {isotope}인 {element} 동위 원소는 알려져 있지 않습니다.",
-    "RADICAL": "{atom}번 {element} 원자에 짝짓지 않은 전자가 {radicals, plural, other {#개}} 있습니다.",
+    "LONE_PAIR": "{atom}번 {element} 원자는 카벤의 탄소처럼 결합 두 개 대신 비공유 전자쌍을 가지고 있습니다.",
+    "RADICAL": "{atom}번 {element} 원자에 홀전자가 {radicals, plural, other {#개}} 있습니다.",
     "SELF_BOND": "{atom}번 원자가 자기 자신과 결합되어 있습니다.",
-    "UNDERSATURATED": "{atom}번 {element} 원자에 짝짓지 않은 전자(라디칼)가 있습니다. 수소 수가 너무 적습니다.",
+    "UNDERSATURATED": "{atom}번 {element} 원자에 홀전자(라디칼)가 있습니다. 수소 수가 너무 적습니다.",
     "UNKNOWN_ELEMENT": "원소 기호가 아닙니다: “{element}”",
     "VALENCE_EXCEEDED": "{atom}번 {element} 원자의 결합 수는 {valence}개입니다. 전하가 {charge}일 때는 최대 {allowed}개까지 허용됩니다.",
     "VALID": "결합이 올바르게 연결되었습니다."

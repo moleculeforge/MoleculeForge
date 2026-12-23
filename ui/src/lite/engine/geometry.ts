@@ -6,13 +6,13 @@
  */
 import type { Molecule } from "@/ipc/schema";
 import { fused, saturatedRings, toChairs, undecided } from "./conformers";
-import { annotate, drawingOf, embedDrawing, heldFlat, moleculeFromExplicit, toRDKitStereo, toRDKitStrict, withExplicitHydrogens, EMBED_SEED, type ExplicitH } from "./convert";
+import { annotate, drawingOf, embedDrawing, heldFlat, moleculeFromExplicit, toRDKitStereo, toRDKitStrict, withExplicitHydrogens, EMBED_SEED, LARGEST_BUILT, type ExplicitH } from "./convert";
 import { asDrawn, rules } from "./embed";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import { formsCompared, generate, settleBy } from "./generate";
 import type { JobContext } from "./jobs";
-import { build, descend, ForceField, GRADIENT_TOLERANCES, mmffCovers, positions, setPositions, type Variant, type Vec3 } from "./ocl";
-import { isThreeD, perceive, pyRound, withMol, type Perception } from "./rdkit";
+import { build, descend, ForceField, GRADIENT_TOLERANCES, LARGE, mmffCovers, positions, ROUGHLY, setPositions, type Variant, type Vec3 } from "./ocl";
+import { isThreeD, perceive, pyRound, unlessCrashed, withMol, type Perception } from "./rdkit";
 import { isMetal } from "./elements";
 import { ANGLE_MARGIN, angleReference, BOND_MARGIN, twoDoubles, typeOfBond, vseprClass, type BondRef, type Neighbour } from "./reference";
 import { expectedBond, misshapen, toGraph } from "./shapes";
@@ -375,7 +375,7 @@ const LARGE_SYSTEM = 300;
 const CHAIR_FAVOUR = 5;
 
 /**
- * Minimise down GRADIENT_TOLERANCES (see descend), at most `maxSteps` iterations a run, streaming a
+ * Minimise down GRADIENT_TOLERANCES, or ROUGHLY (see descend), at most `maxSteps` iterations a run, streaming a
  * frame after each run that converges. OpenChemLib cannot hand back the positions of an unfinished
  * run (ForceField.minimise), so frames come per run rather than every 25 steps as in the desktop
  * engine, and when the last run fails the structure is where the last converged one left it.
@@ -390,9 +390,10 @@ export async function minimize(
   coords: Vec3[],
   variant: Variant,
   ctx: JobContext,
-  options: { maxSteps?: number; stream?: boolean; stage?: string; percentFrom?: number; percentTo?: number; frameAtoms?: number } = {},
+  options: { maxSteps?: number; roughly?: boolean; stream?: boolean; stage?: string; percentFrom?: number; percentTo?: number; frameAtoms?: number } = {},
 ): Promise<MinimizationResult> {
   const started = performance.now();
+  const tolerances: readonly number[] = options.roughly ? ROUGHLY : GRADIENT_TOLERANCES;
   const maxSteps = options.maxSteps ?? 2000;
   const stage = options.stage ?? "minimize";
   const from = options.percentFrom ?? 0;
@@ -412,7 +413,7 @@ export async function minimize(
     // A lone atom has nothing to optimise. OpenChemLib's line search fails on its zero gradient
     // (RDKit's reports convergence), so the minimiser is not run.
     if (explicit.atoms.length < 2) return 0;
-    const runs = descend(ff, maxSteps);
+    const runs = descend(ff, maxSteps, options.roughly);
     for (;;) {
       await ctx.tick();
       const run = runs.next();
@@ -426,7 +427,7 @@ export async function minimize(
         frames += 1;
       }
       const tolerance = run.value.tolerance;
-      const fraction = GRADIENT_TOLERANCES.filter((t) => t >= tolerance).length / GRADIENT_TOLERANCES.length;
+      const fraction = tolerances.filter((t) => t >= tolerance).length / tolerances.length;
       ctx.progress(from + (to - from) * fraction, stage, say("gradientTolerance", { method: variant, tolerance: +tolerance.toPrecision(2) }), data);
     }
   };
@@ -496,7 +497,8 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
   if (molecule.atoms.length && !initialIssues.some((i) => ["SELF_BOND", "DUPLICATE_BOND", "UNKNOWN_ELEMENT"].includes(i.code))) {
     try {
       beforeMeasure = measure(molecule);
-    } catch {
+    } catch (error) {
+      unlessCrashed(error);
       /* an unmeasurable input simply yields no "before" values */
     }
   }
@@ -611,11 +613,11 @@ export async function quickRelax(molecule: Molecule, ctx: JobContext, maxSteps =
   const variant = chooseForceField(explicit);
   const joined = () => fused(perception.rings, perception.atoms.map((a) => a.hybridization)) && heldFlat(molecule, explicit, perception);
   if (!hasCoords) coords = embedDrawing(drawingOf(molecule));
-  else if (variant === null ? unshaped(molecule, explicit, perception) || !usableGeometry(molecule) : joined()) {
+  else if (explicit.atoms.length <= LARGEST_BUILT && (variant === null ? unshaped(molecule, explicit, perception) || !usableGeometry(molecule) : joined())) {
     coords = laidOn(embedDrawing(drawingOf(molecule)), molecule.atoms.map((a) => [a.x, a.y, a.z])); // as near what is on screen as it can be
   }
   if (variant !== null) {
-    const result = await minimize(molecule, explicit, breakSymmetry(coords), variant, ctx, { maxSteps, stage: "relax", frameAtoms: addHydrogens ? undefined : nOriginal });
+    const result = await minimize(molecule, explicit, breakSymmetry(coords), variant, ctx, { maxSteps, roughly: explicit.atoms.length > LARGE, stage: "relax", frameAtoms: addHydrogens ? undefined : nOriginal });
     coords = result.coords;
   }
   if (!addHydrogens) {

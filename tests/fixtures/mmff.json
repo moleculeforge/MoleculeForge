@@ -45,6 +45,33 @@
       ["benzo[1,2-d:4,3-d']bisthiazole", "c1nc2ccc3ncsc3c2s1", [[9, 10, 1.4], [2, 10, 1.4], [2, 3, 1.4], [3, 4, 1.38]]]
     ]
   },
+  "threes": {
+    "$comment": "Rings of three with a double bond: what is bound to it lies in the ring's plane, where MMFF94 folds it out by 60°. Name, SMILES.",
+    "rows": [
+      ["cyclopropene", "C1=CC1"],
+      ["1-fluorocyclopropene", "FC1=CC1"],
+      ["tetrafluorocyclopropene", "FC1=C(F)C1(F)F"],
+      ["tetrachlorocyclopropene", "ClC1=C(Cl)C1(Cl)Cl"],
+      ["1-methylcyclopropene", "CC1=CC1"],
+      ["1-methoxycyclopropene", "COC1=CC1"],
+      ["1,2-dibutylcyclopropene", "CCCCC1=C(CCCC)C1"],
+      ["sterculic acid", "CCCCCCCCC1=C(CCCCCCCC(=O)O)C1"],
+      ["cyclopropene-1-carboxylic acid", "OC(=O)C1=CC1"],
+      ["1-methyl-1H-azirine", "CN1C=C1"],
+      ["oxirene", "C1=CO1"],
+      ["cyclopropenone", "O=C1C=C1"],
+      ["deltic acid", "O=C1C(O)=C1O"]
+    ]
+  },
+  "threeRings": {
+    "$comment": "Measured lengths in such rings (microwave): name, SMILES, bonds by their atoms' places in the SMILES with their length in Å. Desktop only: OpenChemLib takes no length for a single bond.",
+    "rows": [
+      ["cyclopropene", "C1=CC1", [[0, 1, 1.296], [1, 2, 1.509]]],
+      ["1-methylcyclopropene", "CC1=CC1", [[0, 1, 1.476], [1, 2, 1.300], [2, 3, 1.510]]],
+      ["3,3-dimethylcyclopropene", "C1=CC1(C)C", [[0, 1, 1.294], [0, 2, 1.520]]],
+      ["2H-azirine", "C1=NC1", [[0, 1, 1.260], [1, 2, 1.527], [0, 2, 1.443]]]
+    ]
+  },
   "kept": {
     "$comment": "Aromatic by the rule the app draws bonds with, not to MMFF94: name, SMILES.",
     "rows": [

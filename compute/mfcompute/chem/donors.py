@@ -19,6 +19,7 @@ from collections import Counter
 from rdkit import Chem
 
 from ..data import elements
+from . import large
 
 TABLE = Chem.GetPeriodicTable()
 SINGLE, DOUBLE, TRIPLE, AROMATIC, DATIVE = (
@@ -84,7 +85,7 @@ def beyond_valence(atom: Chem.Atom, plain: set[int] | None = None) -> tuple[int,
 
 
 def _unstated(mol: Chem.RWMol) -> None:
-    for bond in [b for b in mol.GetBonds() if b.GetBondType() in UNSTATED]:
+    for bond in [b for b in large.bonds(mol) if b.GetBondType() in UNSTATED]:
         a, b, kind = bond.GetBeginAtom(), bond.GetEndAtom(), bond.GetBondType()
         donor, metal = (b, a) if is_metal(a) else (a, b)
         coordinate = is_metal(metal) and not is_metal(donor)
@@ -102,7 +103,7 @@ def _side_on(mol: Chem.RWMol) -> None:
         total = sum(1 if b.GetBondType() == DATIVE else b.GetBondTypeAsDouble() for b in atom.GetBonds()) + atom.GetNumExplicitHs()
         if atom.GetAtomicNum() == CARBON and total + abs(atom.GetFormalCharge()) > 4 and (bound := _to_metals(atom)):
             metals[atom.GetIdx()] = {b.GetOtherAtomIdx(atom.GetIdx()) for b in bound}
-    held = [b for b in mol.GetBonds() if b.GetBondType() in (DOUBLE, TRIPLE, AROMATIC)
+    held = [b for b in large.bonds(mol) if b.GetBondType() in (DOUBLE, TRIPLE, AROMATIC)
             and metals.get(b.GetBeginAtomIdx(), set()) & metals.get(b.GetEndAtomIdx(), set())]
     for bond in held:
         bond.SetBondType(DOUBLE if bond.GetBondType() == TRIPLE else SINGLE)
@@ -116,7 +117,7 @@ def _side_on(mol: Chem.RWMol) -> None:
 
 def _carbonyls(mol: Chem.RWMol) -> None:
     """M-C≡O, however its charges are written, becomes M=C=O, M-C≡N-R becomes M=C=N-R, and M-N≡O becomes M-N=O."""
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         inner, outer = sorted((bond.GetBeginAtom(), bond.GetEndAtom()), key=lambda a: int(a.GetAtomicNum()))
         pair, charges = (inner.GetAtomicNum(), outer.GetAtomicNum()), (inner.GetFormalCharge(), outer.GetFormalCharge())
         bound = _to_metals(inner)
@@ -137,7 +138,7 @@ def _carbonyls(mol: Chem.RWMol) -> None:
 def state(mol: Chem.Mol) -> Chem.Mol:
     """The molecule with its bonds to metals as molecules here hold them (see above). It need not be sanitised."""
     if not (any(is_metal(a) or a.GetAtomicNum() == BORON for a in mol.GetAtoms())
-            or any(b.GetBondType() == Chem.BondType.HYDROGEN for b in mol.GetBonds())):
+            or any(b.GetBondType() == Chem.BondType.HYDROGEN for b in large.bonds(mol))):
         return mol
     rw = Chem.RWMol(mol)
     _unstated(rw)
@@ -152,7 +153,7 @@ def state(mol: Chem.Mol) -> Chem.Mol:
         metal.SetFormalCharge(metal.GetFormalCharge() - 1)
         taken[metal.GetIdx()] += 1
 
-    for bond in rw.GetBonds():
+    for bond in large.bonds(rw):
         if bond.GetBondType() == DATIVE:
             give(bond.GetBeginAtom(), bond)
     plain: set[int] = set()

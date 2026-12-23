@@ -11,6 +11,7 @@
     "FRAGMENTS": "The structure has {count} disconnected fragments.",
     "HYPERVALENT": "{element} atom {atom} uses an expanded valence ({valence}); this is allowed for period-3+ elements.",
     "ISOTOPE_UNKNOWN": "Mass number {isotope} is not a known isotope of {element}.",
+    "LONE_PAIR": "{element} atom {atom} holds a lone pair in place of two bonds, as the carbon of a carbene does.",
     "RADICAL": "{element} atom {atom} carries {radicals, plural, one {# unpaired electron} other {# unpaired electrons}}.",
     "SELF_BOND": "Atom {atom} is bonded to itself.",
     "UNDERSATURATED": "{element} atom {atom} has an unpaired electron (radical); hydrogen count is too low.",

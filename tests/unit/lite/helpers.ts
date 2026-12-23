@@ -8,14 +8,20 @@ import { quickRelax } from "@/lite/engine/geometry";
 import { JobContext } from "@/lite/engine/jobs";
 import { build, ForceField, loadOCL, minimiseFully, positions } from "@/lite/engine/ocl";
 import { minimizeJob } from "@/lite/engine/properties";
-import { loadRDKit, rdkit, withMol } from "@/lite/engine/rdkit";
+import { loadRDKit, rdkit, setRDKitWasm, withMol } from "@/lite/engine/rdkit";
 import { cross, distance, dot, norm, scale, sub, unit, type Vec3 } from "@/lite/engine/vectors";
 
 export const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 export const readJson = <T>(path: string): T => JSON.parse(readFileSync(`${ROOT}${path}`, "utf8")) as T;
 
-export async function loadEngine(): Promise<void> {
+/** RDKit's web build, which the worker is given the address of. */
+export async function startRDKit(): Promise<void> {
+  setRDKitWasm(readFileSync(`${ROOT}ui/node_modules/@rdkit/rdkit/dist/RDKit_minimal.wasm`));
   await loadRDKit();
+}
+
+export async function loadEngine(): Promise<void> {
+  await startRDKit();
   await loadOCL();
   setElements(readJson<ElementsPayload>("data/elements.json"));
 }
@@ -98,6 +104,7 @@ export const FORMS = readJson<{
   cis: Rows<[name: string, smiles: string]>;
   isomers: Rows<[name: string, smiles: string]>;
   impossible: Rows<[name: string, smiles: string]>;
+  separate: Rows<[smiles: string, closest: number, furthest: number]>;
   old: Rows<[name: string, atoms: [el: string, x: number, y: number, z: number][], el: string, expected: number[]]>;
 }>("tests/fixtures/forms.json");
 export const GLUCOSE = FORMS.chairs.rows.find(([name]) => name === "beta-D-glucose")![1];

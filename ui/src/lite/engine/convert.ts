@@ -8,17 +8,37 @@ import { type Atom, type Bond, MAX_NAME_LENGTH, type Molecule } from "@/ipc/sche
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import { gasteigerCharges } from "./charges";
 import { state, stateSmiles, type DonorGraph, type Order } from "./donors";
-import { isMetal } from "./elements";
+import { get, isMetal } from "./elements";
 import type { Drawn } from "./embed";
 import { generate } from "./generate";
 import { hydrogenPositions, type Vec3 } from "./ocl";
-import { isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, rdkit, readJson, toMolfile, withMol, type Perception, type RDMol } from "./rdkit";
+import { isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, rdkit, readJson, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
 import { isDrawing, toGraph, type Shown, type Stated } from "./shapes";
 import { readSmiles, withoutIdleLabels } from "./smiles";
 import { SYMBOLS } from "./tables.generated";
 import { cross, dot, jumbled, sub, unit } from "./vectors";
 
 export const EMBED_SEED = 0x5eed;
+/** The most atoms of a structure, as on the desktop (models.MAX_ATOMS). */
+export const MAX_ATOMS = 20_000;
+/** The most, hydrogens included, of a molecule whose 3D structure is built from a SMILES or a drawing: it takes some minutes for
+ * so many, and its time grows with the cube of their number (convert.LARGEST_BUILT on the desktop). */
+export const LARGEST_BUILT = 1000;
+
+function canBeBuilt(atoms: number): void {
+  if (atoms > LARGEST_BUILT) {
+    throw new RpcFailure(CHEMISTRY_ERROR, `3D structures of at most ${inEnglish(LARGEST_BUILT)} atoms are built, hydrogens included`, { code: "TOO_LARGE_TO_BUILD", limit: LARGEST_BUILT });
+  }
+}
+
+const inEnglish = (n: number) => n.toLocaleString("en-US");
+
+/** Refuse a structure with too many atoms before the work, or the memory, that they would take. */
+function atMostAtoms(atoms: number): void {
+  if (atoms > MAX_ATOMS) {
+    throw new RpcFailure(CHEMISTRY_ERROR, `The structure has ${inEnglish(atoms)} atoms; the most is ${inEnglish(MAX_ATOMS)}`, { code: "TOO_MANY_ATOMS", limit: MAX_ATOMS, atomCount: atoms });
+  }
+}
 
 let counter = 0;
 export function newId(prefix = "mol"): string {
@@ -159,18 +179,27 @@ export function canonicalSmiles(mol: RDMol): string {
       const plain = withoutIdleLabels(smiles);
       const again = plain === smiles ? null : parseWithLog(plain);
       return again?.ok ? withMol(again.mol, (m) => m.get_smiles()) : smiles;
-    } catch {
+    } catch (error) {
+      unlessCrashed(error);
       return "";
     }
   });
 }
 
+/** InChI names no molecule with more atoms than this, those hydrogens among them that are atoms. */
+const INCHI_LIMIT = 1024;
+
 export function inchiOf(mol: RDMol, options = "-w"): { inchi: string; inchikey: string } {
   try {
-    const inchi = mol.get_inchi(options) || "";
+    if (mol.get_num_atoms() > INCHI_LIMIT && mol.get_num_atoms(true) <= INCHI_LIMIT) return withMol(mol.copy()!, (bare) => {
+      bare.remove_hs_in_place(REMOVE_HS); // they say nothing it does not know
+      return bare.get_num_atoms() <= INCHI_LIMIT ? inchiOf(bare, options) : { inchi: "", inchikey: "" };
+    });
+    const inchi = mol.get_num_atoms() <= INCHI_LIMIT ? mol.get_inchi(options) || "" : "";
     const inchikey = inchi ? rdkit().get_inchikey_for_inchi(inchi) : "";
     return { inchi, inchikey };
-  } catch {
+  } catch (error) {
+    unlessCrashed(error);
     return { inchi: "", inchikey: "" };
   }
 }
@@ -412,6 +441,7 @@ export interface Sketch {
 /** What the 3D generator needs of an RDKit molecule whose hydrogens are all atoms, with a drawing of it that shows its
  * stereochemistry. */
 export function drawn(mol: RDMol, { stated = new Map(), shown = new Map(), hands = new Map() }: Arrangement = {}): Sketch {
+  canBeBuilt(mol.get_num_atoms());
   const copy = labelledAsPlaced(mol) ?? mol.copy();
   if (!copy) throw embedFailure();
   const { block, perception } = withMol(copy, (c) => ({ block: draw(c), perception: perceive(c) }));
@@ -523,12 +553,15 @@ function stereoOrigin(mol: RDMol, threeD: boolean): Molecule["meta"]["stereo"] {
     const centres = d["NumAtomStereoCenters"] ?? 0;
     if (!centres) return "none";
     return (d["NumUnspecifiedAtomStereoCenters"] ?? 0) > 0 ? "partial" : "defined";
-  } catch {
+  } catch (error) {
+    unlessCrashed(error);
     return "";
   }
 }
 
 function finish(mol: RDMol, name: string, embed: boolean, threeD: boolean, noImplicit?: boolean[], arrangement?: Arrangement): Molecule {
+  atMostAtoms(mol.get_num_atoms());
+  if (!threeD && embed) withMol(mol.copy()!, (whole) => (whole.add_hs_in_place(), canBeBuilt(whole.get_num_atoms())));
   const origin = stereoOrigin(mol, threeD);
   if (!embed && !mol.has_coords()) draw(mol);
   let molecule = fromRDKit(mol, { name, noImplicit });
@@ -654,7 +687,7 @@ const DESKTOP_ONLY_FORMATS = new Set(["xyz", "pdb", "inchi"]);
 export const MAX_RECORDS = 10_000;
 
 function tooManyRecords(fmt: string): RpcFailure {
-  return new RpcFailure(CHEMISTRY_ERROR, `The file has more than ${MAX_RECORDS.toLocaleString("en-US")} molecules; split it into smaller files`,
+  return new RpcFailure(CHEMISTRY_ERROR, `The file has more than ${inEnglish(MAX_RECORDS)} molecules; split it into smaller files`,
     { code: "TOO_MANY_RECORDS", format: fmt, limit: MAX_RECORDS });
 }
 
@@ -712,10 +745,12 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
     if (entries.length > MAX_RECORDS) throw tooManyRecords(fmt);
     for (const line of entries) {
       const [smiles, ...rest] = line.split(/\s+/);
+      const bracket = readSmiles(smiles!)?.atoms.map((a) => a.bracket);
+      if (bracket) atMostAtoms(bracket.length); // RDKit's web build crashes on chains of some 5,000 atoms
+      if (embed && bracket) canBeBuilt(bracket.length);
       const given = stateSmiles(smiles!);
       const parsed = parseWithLog(given, JSON.stringify({ removeHs: false }));
       if (!parsed.ok) throw failure(parsed.errors, "SMILES");
-      const bracket = readSmiles(smiles!)?.atoms.map((a) => a.bracket);
       out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, bracket, statedArrangements(given, mol))));
     }
   } else {
@@ -727,11 +762,13 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
 /** As in xyz.py: a charge the second line of an XYZ file states. */
 const STATED_CHARGE = /(?<![\p{L}\p{N}_.-])(?:total_)?charge\s*[=:]\s*"?[+-]?\d{1,2}(?![\d.])/iu;
 
-/** The second line of an XYZ file: the name, and the charge unless it is 0 and the name says nothing of the kind. */
+/** The second line of an XYZ file, as in xyz.py: the name, and the charge unless it is 0, the name says nothing of the kind and
+ *  the number of electrons is even. */
 function xyzTitle(m: Molecule): string {
   const name = singleLine(m.name || m.id);
   const charge = m.atoms.reduce((sum, a) => sum + a.charge, 0);
-  return charge || STATED_CHARGE.test(name) ? `${name} charge=${charge}` : name;
+  const odd = (m.atoms.reduce((sum, a) => sum + get(null, a.el).Z, 0) - charge) % 2 !== 0;
+  return charge || odd || STATED_CHARGE.test(name) ? `${name} charge=${charge}` : name;
 }
 
 function pdbBlock(m: Molecule): string {
@@ -787,7 +824,11 @@ export function write(fmt: string, molecules: Molecule[]): string {
     return molecules.map((m) => withMol(toRDKitStrict(m), (mol) => `${canonicalSmiles(mol)} ${singleLine(m.name)}`.trimEnd() + "\n")).join("");
   }
   if (fmt === "inchi") {
-    return molecules.map((m) => withMol(toRDKitStrict(m), (mol) => (inchiOf(mol, "").inchi || "") + "\n")).join("");
+    return molecules.map((m) => {
+      const { inchi } = withMol(toRDKitStrict(m), (mol) => inchiOf(mol, ""));
+      if (!inchi) throw new RpcFailure(CHEMISTRY_ERROR, `InChI covers at most ${inEnglish(INCHI_LIMIT)} atoms`, { code: "INCHI_TOO_LARGE", limit: INCHI_LIMIT });
+      return inchi + "\n";
+    }).join("");
   }
   if (fmt === "xyz") {
     return molecules

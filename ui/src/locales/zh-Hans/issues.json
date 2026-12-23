@@ -11,6 +11,7 @@
     "FRAGMENTS": "该结构包含 {count} 个互不相连的片段。",
     "HYPERVALENT": "{element} 原子 {atom} 使用了扩展价态（{valence}）；第 3 周期及以后的元素允许这样。",
     "ISOTOPE_UNKNOWN": "质量数 {isotope} 不是 {element} 的已知同位素。",
+    "LONE_PAIR": "{element} 原子 {atom} 以一对孤对电子代替了两个键，如同卡宾中的碳原子。",
     "RADICAL": "{element} 原子 {atom} 带有 {radicals, plural, other {# 个未成对电子}}。",
     "SELF_BOND": "原子 {atom} 与自身成键。",
     "UNDERSATURATED": "{element} 原子 {atom} 有一个未成对电子（自由基）；氢原子数过少。",

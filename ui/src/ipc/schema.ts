@@ -134,6 +134,8 @@ export const SanitizeResultSchema = z.object({
   issues: z.array(IssueSchema),
   molecule: MoleculeSchema,
   atoms: z.array(z.object({ atom: z.number(), implicitH: z.number(), hybridization: z.string() })),
+  /** Unpaired electrons of the ground state; null for a structure that is not valid. */
+  unpaired: z.number().int().nonnegative().nullable().default(null),
 });
 
 const ChangeSchema = z.object({

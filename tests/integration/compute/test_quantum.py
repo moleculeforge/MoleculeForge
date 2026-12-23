@@ -333,6 +333,10 @@ def test_imported_output_keeps_the_recorded_shape(sidecar: Any) -> None:
     now = sidecar.call("qc.importOutput", {"text": text, "name": "water.log"})
     differences = _same_shape(_shape(CONTRACT["imported"]), _shape(now))
     assert not differences, "\n".join(["the answer changed shape; run scripts/gen_qc_contract.py:", *differences])
+    molecule = now["molecule"]
+    assert [a["el"] for a in molecule["atoms"]] == ["O", "H", "H"] and [b["order"] for b in molecule["bonds"]] == ["single"] * 2
+    recorded = CONTRACT["imported"]["molecule"]
+    molecule.update(id=recorded["id"], meta=recorded["meta"])  # differ from run to run
     assert now == CONTRACT["imported"]
 
 

@@ -11,6 +11,7 @@
     "FRAGMENTS": "Struktur ini terdiri atas {count} fragmen yang tidak tersambung.",
     "HYPERVALENT": "Atom {element} nomor {atom} menggunakan valensi yang diperluas ({valence}); hal ini diperbolehkan untuk unsur periode 3 ke atas.",
     "ISOTOPE_UNKNOWN": "Nomor massa {isotope} bukan isotop {element} yang dikenal.",
+    "LONE_PAIR": "Atom {element} nomor {atom} memiliki pasangan elektron bebas sebagai pengganti dua ikatan, seperti karbon pada karbena.",
     "RADICAL": "Atom {element} nomor {atom} memiliki {radicals, plural, other {# elektron tidak berpasangan}}.",
     "SELF_BOND": "Atom {atom} terikat pada dirinya sendiri.",
     "UNDERSATURATED": "Atom {element} nomor {atom} memiliki elektron tidak berpasangan (radikal); jumlah hidrogennya terlalu sedikit.",

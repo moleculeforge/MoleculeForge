@@ -11,6 +11,7 @@
     "FRAGMENTS": "La estructura tiene {count} fragmentos desconectados.",
     "HYPERVALENT": "El átomo {atom} ({element}) usa una valencia expandida ({valence}); esto está permitido para los elementos a partir del periodo 3.",
     "ISOTOPE_UNKNOWN": "El número másico {isotope} no corresponde a ningún isótopo conocido de {element}.",
+    "LONE_PAIR": "El átomo {atom} ({element}) tiene un par solitario en lugar de dos enlaces, como el carbono de un carbeno.",
     "RADICAL": "El átomo {atom} ({element}) tiene {radicals, plural, one {# electrón desapareado} many {# de electrones desapareados} other {# electrones desapareados}}.",
     "SELF_BOND": "El átomo {atom} está enlazado consigo mismo.",
     "UNDERSATURATED": "El átomo {atom} ({element}) tiene un electrón desapareado (radical); el número de hidrógenos es demasiado bajo.",

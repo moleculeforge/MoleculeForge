@@ -29,7 +29,7 @@ function replaceDocument(label: string, next: Doc): Toast["action"] {
 /** Start a new, empty molecule. The one on the canvas is put away as one undoable step, and the notice says so. */
 export function newDocument(): void {
   const undo = replaceDocument(i18next.t("palette.new"), emptyDoc());
-  useValidation.getState().set({ status: "idle", issues: [], implicitH: [], hybridization: [], hideCarbonH: false });
+  useValidation.getState().set({ status: "idle", issues: [], implicitH: [], hybridization: [], unpaired: null, hideCarbonH: false });
   useApp.getState().setView("build");
   if (undo) toast({ tone: "info", title: i18next.t("palette.new"), action: undo });
 }
@@ -152,7 +152,8 @@ export async function openMoleculeFile(): Promise<void> {
   }
 }
 
-/** The longest SMILES the inspector's field builds (a small protein written out is about 10,000 characters). */
+/** The longest SMILES the inspector's field builds: some hundred times that of a drug, and more than the engines build a 3D
+ * structure of (convert.LARGEST_BUILT). */
 export const MAX_SMILES_LENGTH = 20_000;
 
 /**

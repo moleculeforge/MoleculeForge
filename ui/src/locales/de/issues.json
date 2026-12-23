@@ -11,6 +11,7 @@
     "FRAGMENTS": "Die Struktur besteht aus {count} nicht verbundenen Fragmenten.",
     "HYPERVALENT": "Das {element}-Atom {atom} hat eine erweiterte Valenz ({valence}); das ist für Elemente ab der 3. Periode zulässig.",
     "ISOTOPE_UNKNOWN": "Zur Massenzahl {isotope} ist kein Isotop von {element} bekannt.",
+    "LONE_PAIR": "Das {element}-Atom {atom} trägt anstelle zweier Bindungen ein freies Elektronenpaar, wie der Kohlenstoff eines Carbens.",
     "RADICAL": "Das {element}-Atom {atom} trägt {radicals, plural, one {# ungepaartes Elektron} other {# ungepaarte Elektronen}}.",
     "SELF_BOND": "Atom {atom} ist an sich selbst gebunden.",
     "UNDERSATURATED": "Das {element}-Atom {atom} hat ein ungepaartes Elektron (Radikal); die Zahl der Wasserstoffatome ist zu niedrig.",

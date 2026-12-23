@@ -31,8 +31,9 @@ from rdkit import Chem
 from ..data import elements
 from ..models import Atom, Bond, BondOrder, Issue, Molecule
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import convert, donors
+from . import convert, donors, large, spin
 from .issues import describe_fix, display_params, make_issue
+from .shapes import MAIN_GROUP
 
 PT = Chem.GetPeriodicTable()
 
@@ -114,8 +115,9 @@ def _bond_index(molecule: Molecule) -> dict[tuple[int, int], int]:
 def chemistry_issues(molecule: Molecule, stated: Container[int] | None = None) -> tuple[list[Issue], Chem.Mol | None]:
     """RDKit-level issues. Returns the sanitized RDKit molecule when sanitization succeeds.
 
-    An atom with a fixed hydrogen count and a valence left open has unpaired electrons. That is what its source says of the
-    atoms in ``stated`` (all of them, by default), a radical; on the others an edit has left the count out of date.
+    An atom with a fixed hydrogen count and a valence left open has unpaired electrons, or a lone pair as in a carbene. That is
+    what its source says of the atoms in ``stated`` (all of them, by default); on the others an edit has left the count out of
+    date.
     """
     issues: list[Issue] = []
     mol = _rdkit_unsanitized(molecule)
@@ -158,15 +160,18 @@ def chemistry_issues(molecule: Molecule, stated: Container[int] | None = None) -
         Chem.SanitizeMol(mol)
     except Exception as exc:
         raise RpcError(CHEMISTRY_ERROR, f"Structure could not be sanitized: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
+    left_open = [a.GetNumRadicalElectrons() > 0 and a.GetAtomicNum() in MAIN_GROUP for a in mol.GetAtoms()]
+    unpaired = spin.by_atom(mol) if any(left_open) else []
     for rd_atom in mol.GetAtoms():
         idx = rd_atom.GetIdx()
-        radicals = rd_atom.GetNumRadicalElectrons()
         atom = molecule.atoms[idx]
-        if radicals:
+        if left_open[idx]:
             if stated is not None and idx not in stated and atom.hCount is not None and rd_atom.GetAtomicNum() > 1:
                 issues.append(make_issue("UNDERSATURATED", atoms=[idx], element=atom.el, atom=idx))
+            elif unpaired[idx]:
+                issues.append(make_issue("RADICAL", atoms=[idx], element=atom.el, atom=idx, radicals=unpaired[idx]))
             else:
-                issues.append(make_issue("RADICAL", atoms=[idx], element=atom.el, atom=idx, radicals=radicals))
+                issues.append(make_issue("LONE_PAIR", atoms=[idx], element=atom.el, atom=idx))
         default = PT.GetDefaultValence(rd_atom.GetAtomicNum())
         total = rd_atom.GetTotalValence()
         if (default > 0 and rd_atom.GetFormalCharge() == 0 and total > default
@@ -688,13 +693,14 @@ def _entity_results(molecule: Molecule, issues: list[Issue], focus_atoms: list[i
 
 
 def sanitize(molecule: Molecule) -> dict[str, Any]:
-    """Report every issue and return the sanitized molecule (aromaticity perceived, metadata filled)."""
+    """Report every issue and return the sanitized molecule (aromaticity perceived, metadata filled), and how many unpaired
+    electrons it has in its ground state (None if it is no valid structure)."""
     issues, rd = detect(molecule)
     valid = not any(i.severity == "error" for i in issues)
     sanitized = molecule
     if rd is not None:
         perceived_bonds = []
-        for bond, rd_bond in zip(molecule.bonds, rd.GetBonds(), strict=True):
+        for bond, rd_bond in zip(molecule.bonds, large.bonds(rd), strict=True):
             order = "aromatic" if rd_bond.GetIsAromatic() else bond.order if bond.order != "aromatic" else "single"
             perceived_bonds.append(Bond(a=bond.a, b=bond.b, order=order, stereo=bond.stereo))
         sanitized = convert.annotate(molecule.model_copy(update={"bonds": perceived_bonds}))
@@ -702,4 +708,5 @@ def sanitize(molecule: Molecule) -> dict[str, Any]:
     if rd is not None:
         implicit = [{"atom": a.GetIdx(), "implicitH": a.GetNumImplicitHs(), "hybridization": str(a.GetHybridization())}
                     for a in rd.GetAtoms()]
-    return {"valid": valid, "issues": issues, "molecule": sanitized, "atoms": implicit}
+    return {"valid": valid, "issues": issues, "molecule": sanitized, "atoms": implicit,
+            "unpaired": None if rd is None else spin.unpaired(rd)}

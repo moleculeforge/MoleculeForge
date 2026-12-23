@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AiStatusSchema, CapabilitiesSchema, ElementSchema, LibraryItemSchema } from "@/ipc/api";
 import { MoleculeSchema, ProgressSchema, PropertyValueSchema, RepairReportSchema, SanitizeResultSchema, SimulationResultSchema, ValidationResultSchema, WedgeSchema, type Molecule } from "@/ipc/schema";
@@ -14,9 +14,10 @@ import { moleculeName, singleLine, write as writeFormat } from "@/lite/engine/co
 import { DETAILS, METHOD_NAMES } from "@/lite/engine/geometry";
 import { Library } from "@/lite/engine/library";
 import { loadOCL } from "@/lite/engine/ocl";
-import { loadRDKit } from "@/lite/engine/rdkit";
-import { LiteServer, setStoragePersistent } from "@/lite/engine/server";
+import { loadRDKit, rdkit } from "@/lite/engine/rdkit";
+import { LiteServer, setReload, setStoragePersistent } from "@/lite/engine/server";
 import { MemoryStore, openStore } from "@/lite/engine/storage";
+import { startRDKit } from "./helpers";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 let server: LiteServer;
@@ -24,7 +25,7 @@ const lines: Record<string, unknown>[] = [];
 let counter = 0;
 
 beforeAll(async () => {
-  await loadRDKit();
+  await startRDKit();
   await loadOCL();
   setElements(JSON.parse(readFileSync(`${ROOT}data/elements.json`, "utf8")) as ElementsPayload);
   const library = new Library(new MemoryStore());
@@ -466,6 +467,25 @@ describe("lite server: untrusted files (security review F-12, F-13)", () => {
     expect(sdf.error?.data).toMatchObject({ code: "TOO_MANY_RECORDS", limit: 10_000 });
     const few = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: "C methane\nCC ethane\nCCC propane", embed3d: false });
     expect((few.result as { molecules: Molecule[] }).molecules.map((m) => m.name)).toEqual(["methane", "ethane", "propane"]);
+  });
+});
+
+describe("lite: RDKit crashes", () => {
+  it.each([
+    ["it runs out of its memory", () => new WebAssembly.RuntimeError("memory access out of bounds")],
+    ["the browser's stack is full", () => new RangeError("Maximum call stack size exceeded")],
+    ["so it is in Firefox", () => Object.assign(new Error("too much recursion"), { name: "InternalError" })],
+  ])("and is started anew, for the next request to be answered: %s", async (_, error) => {
+    setReload(async () => void (await loadRDKit()));
+    try {
+      vi.spyOn(rdkit(), "get_mol").mockImplementation(() => { throw error(); });
+      const crash = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: "OCC", embed3d: false });
+      expect(crash.error?.data).toMatchObject({ code: "ENGINE_RESTARTED" });
+      const next = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: "OCC", embed3d: false });
+      expect((next.result as { molecules: Molecule[] }).molecules[0]!.meta.smiles).toBe("CCO");
+    } finally {
+      setReload(async () => undefined);
+    }
   });
 });
 

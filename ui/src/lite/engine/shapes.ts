@@ -34,7 +34,7 @@ export const HALOGENS = new Set([9, 17, 35, 53, 85]);
 export const METALS = new Set([3, 4, ...span(11, 14), ...span(19, 32), ...span(37, 51), ...span(55, 84), ...span(87, 104)]);
 
 /** Electrons a main-group atom brings to its bonds and lone pairs, by group. */
-const MAIN_GROUP = new Map<number, number>(
+export const MAIN_GROUP = new Map<number, number>(
   ([
     [1, [1, 3, 11, 19, 37, 55, 87]],
     [2, [4, 12, 20, 38, 56, 88, 30, 48, 80]],
@@ -103,10 +103,10 @@ const STRAINED = 4;
 const BITE: Record<number, number> = { 5: 88, 6: 95 };
 
 /** A ligand: an atom, or a double bond, chain or ring held side on, its atoms in their order along it. */
-type Site = number[];
+export type Site = number[];
 /** How many corners of a shape it takes: one for a double bond, two for an allyl or a diene, one for a ring's own place. */
 const feet = (site: Site) => (site.length === 3 || site.length === 4 ? 2 : 1);
-const isRing = (site: Site) => site.length > 4;
+export const isRing = (site: Site) => site.length > 4;
 
 /** Neighbours a shape places as one: an atom, or the atoms of a ligand held side on that is tied to the metal elsewhere as
  * well and so turns as its own rings want. */
@@ -141,7 +141,7 @@ export type Shown = Map<number, Vec3>;
 const electronegativity = (z: number) => get(z).electronegativityPauling.value ?? 2;
 
 /** The carbon of M=C=O, M=C=S or M=C=NR, whose pair of electrons is its own however the bonds are drawn. */
-function givesAPair(g: Graph, metal: number, carbon: number): boolean {
+export function givesAPair(g: Graph, metal: number, carbon: number): boolean {
   return g.z[carbon] === 6 && g.charge[carbon] === 0 && g.near[carbon]!.length === 2 && g.near[carbon]!.every((b) => b.order === 2) && g.near[carbon]!.some((b) => b.atom !== metal);
 }
 
@@ -149,7 +149,7 @@ const single = (g: Graph, i: number): Site[] => g.near[i]!.map((b) => [b.atom]);
 
 /** How many of its own electrons an atom has in its bonds. A ligand held side on brings pairs, and an odd electron if it
  * has an odd number of atoms (one of a cyclopentadienyl's five). */
-function electronsUsed(g: Graph, i: number, sites: Site[]): number {
+export function electronsUsed(g: Graph, i: number, sites: Site[]): number {
   return sites.reduce((sum, site) => {
     if (site.length > 1) return sum + (site.length % 2);
     return sum + (METALS.has(g.z[i]!) && givesAPair(g, i, site[0]!) ? 0 : g.near[i]!.find((b) => b.atom === site[0])!.order);
@@ -163,7 +163,7 @@ export function electronPairs(g: Graph, i: number, sites = single(g, i)): number
 }
 
 /** The d electrons a transition metal keeps; null for the f elements. */
-function dElectrons(g: Graph, i: number, sites: Site[]): number | null {
+export function dElectrons(g: Graph, i: number, sites: Site[]): number | null {
   const z = g.z[i]!;
   const series = SERIES.find(([first, group]) => first <= z && z < first + 12 - group);
   return series ? series[1] + z - series[0] - g.charge[i]! - electronsUsed(g, i, sites) : null;
@@ -210,6 +210,14 @@ export function openCarbon(g: Graph, i: number): boolean {
   const near = g.near[i]!;
   if (g.z[i] !== 6 || g.charge[i]! > 0) return false;
   return near.length === 3 ? pyramid(g, i) : near.length === 2 && near.reduce((sum, b) => sum + b.order, 0) - g.charge[i]! < 4;
+}
+
+/** A carbon atom of the C=C in a ring of three with a heteroatom: MMFF94, which has the angles of a chain there, folds what is
+ * bound to it out of the ring's plane by 60° (fluorocyclopropene, 1H-azirine). */
+export function folds(g: Graph, i: number): boolean {
+  const near = g.near[i]!;
+  const inThree = near.some((b) => b.order === 2 && g.z[b.atom] === 6 && g.near[b.atom]!.some((c) => near.some((d) => d.atom === c.atom)));
+  return g.z[i] === 6 && inThree && near.some((b) => g.z[b.atom] !== 6 && g.z[b.atom] !== 1);
 }
 
 /** An atom with more neighbours than any MMFF94 has a type for: OpenChemLib takes silicon with five or six. */
@@ -288,6 +296,8 @@ function circleOf(chelation: Chelation): number {
   return (beside.size === 4 && near.length >= 3) || (closed && (beside.size === 5 || beside.size === 6)) ? beside.size : 0;
 }
 
+export const circle = (g: Graph, i: number, sites: Site[]): number => circleOf(chelationOf(g, i, sites));
+
 /** The corners an atom's ligands take, or null where the generator's own rules do or no rule holds. */
 function cornersOf(g: Graph, i: number, sites: Site[], chelation: Chelation): Vec3[] | null {
   const z = g.z[i]!;
@@ -319,6 +329,9 @@ function cornersOf(g: Graph, i: number, sites: Site[], chelation: Chelation): Ve
   if (n === 5 && multiple === 1) return OCTAHEDRON.slice(0, 5);
   return n === 1 ? LINE.slice(0, 1) : (BY_COUNT[n] ?? null);
 }
+
+/** Whether a metal's ligands lie in a square about it, as those of platinum(II) do. */
+export const isSquare = (g: Graph, i: number, sites: Site[]): boolean => cornersOf(g, i, sites, chelationOf(g, i, sites)) === SQUARE;
 
 /** Whether a ligand is a single atom with a multiple bond of its own electrons. */
 function multiply(g: Graph, i: number, site: Site): boolean {

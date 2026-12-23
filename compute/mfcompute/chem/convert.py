@@ -16,16 +16,16 @@ from __future__ import annotations
 import io
 import re
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 
 import numpy as np
 from rdkit import Chem, RDLogger
 from rdkit.Chem import AllChem, rdMolAlign, rdMolDescriptors, rdMolTransforms
 from rdkit.Geometry import Point3D
 
-from ..models import Atom, Bond, Molecule, MoleculeMeta, single_line
+from ..models import MAX_ATOMS, Atom, Bond, Molecule, MoleculeMeta, single_line
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import conformers, donors, packing, shapes, xyz
+from . import conformers, donors, large, packing, pdb, shapes, xyz
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -39,6 +39,18 @@ ORDER_TO_RD = {
 }
 
 EMBED_SEED = 0x5EED
+
+
+#: The most atoms, hydrogens included, of a molecule whose 3D structure is built from a formula or a drawing. The time grows with
+#: the cube of their number, from half a minute for 500 to some minutes for so many, and the memory with its square.
+LARGEST_BUILT = 1000
+
+
+def _at_most_atoms(atoms: int) -> None:
+    """Refuse a structure with too many atoms before the work, or the memory, that they would take."""
+    if atoms > MAX_ATOMS:
+        raise RpcError(CHEMISTRY_ERROR, f"The structure has {atoms:,} atoms; the most is {MAX_ATOMS:,}",
+                       {"code": "TOO_MANY_ATOMS", "limit": MAX_ATOMS, "atomCount": atoms})
 
 
 def element_number(symbol: str) -> int:
@@ -99,7 +111,7 @@ def to_rdkit(molecule: Molecule, *, sanitize: bool = True) -> Chem.Mol:
         conf.Set3D(three_d)
         rw.AddConformer(conf, assignId=True)
     if not three_d:
-        for bond, spec in zip(rw.GetBonds(), molecule.bonds, strict=True):
+        for bond, spec in zip(large.bonds(rw), molecule.bonds, strict=True):
             if spec.stereo == "wedge":
                 bond.SetBondDir(Chem.BondDir.BEGINWEDGE)
             elif spec.stereo == "hash":
@@ -242,12 +254,13 @@ def from_rdkit(
     props: dict[str, object] | None = None,
     category: str = "",
 ) -> Molecule:
+    _at_most_atoms(mol.GetNumAtoms())
     conf = mol.GetConformer() if mol.GetNumConformers() else None
     atoms: list[Atom] = []
     # A coordinate bond (NH₃→Pt), which molecules here have no kind of their own for: a single bond, with + on the donor and
     # - on the metal. Without them the donor would have a bond too many.
     given = [0] * mol.GetNumAtoms()
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         if bond.GetBondType() == Chem.BondType.DATIVE:
             given[bond.GetBeginAtomIdx()] += 1
             given[bond.GetEndAtomIdx()] -= 1
@@ -268,7 +281,7 @@ def from_rdkit(
         )
     bonds = [
         Bond(a=b.GetBeginAtomIdx(), b=b.GetEndAtomIdx(), order=_bond_order(b), stereo=_bond_stereo(b, conf is not None and not conf.Is3D()))
-        for b in mol.GetBonds()
+        for b in large.bonds(mol)
     ]
     molecule = Molecule(
         id=mol_id or f"mol-{uuid.uuid4().hex[:12]}",
@@ -303,11 +316,11 @@ def annotate(molecule: Molecule, mol: Chem.Mol | None = None) -> Molecule:
     smiles = inchi = inchikey = ""
     try:
         heavy = Chem.RemoveHs(rd, sanitize=True)
-        smiles = Chem.MolToSmiles(heavy)
+        smiles = large.smiles(heavy)
     except Exception:
         smiles = ""
     try:
-        inchi = Chem.MolToInchi(rd, options="-w") or ""
+        inchi = large.inchi(rd, options="-w")
         inchikey = Chem.InchiToInchiKey(inchi) if inchi else ""
     except Exception:
         inchi = inchikey = ""
@@ -425,6 +438,9 @@ def embed_3d(mol: Chem.Mol, *, seed: int = EMBED_SEED, keep_existing: bool = Fal
     mol_h = place_hydrogens(mol) if has_coords else Chem.AddHs(mol)
     if keep_existing and has_coords and mol_h.GetConformer().Is3D():
         return mol_h
+    if mol_h.GetNumAtoms() > LARGEST_BUILT:
+        raise RpcError(CHEMISTRY_ERROR, f"3D structures of at most {LARGEST_BUILT:,} atoms are built, hydrogens included",
+                       {"code": "TOO_LARGE_TO_BUILD", "limit": LARGEST_BUILT})
     from ..sim import forcefield
 
     special = shapes.shapes(mol_h)
@@ -509,6 +525,7 @@ def _finish(mol: Chem.Mol, name: str, embed3d: bool, records: int = 1) -> Molecu
 def _sanitized(mol: Chem.Mol | None, what: str) -> Chem.Mol:
     if mol is None:
         raise RpcError(CHEMISTRY_ERROR, f"Could not parse {what}", {"code": "PARSE_FAILED", "format": what.lower()})
+    _at_most_atoms(mol.GetNumAtoms())
     mol = donors.state(mol)
     try:
         Chem.SanitizeMol(mol)
@@ -516,6 +533,18 @@ def _sanitized(mol: Chem.Mol | None, what: str) -> Chem.Mol:
         raise RpcError(CHEMISTRY_ERROR, f"{what} record is not chemically valid: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
     assign_stereo(mol)
     return mol
+
+
+def from_coordinates(symbols: Sequence[str], coordinates: Sequence[Sequence[float]], charge: int, *,
+                     isotopes: Sequence[int | None] | None = None, name: str = "") -> Molecule:
+    """The molecule of a calculation, whose output gives its atoms' positions and its total charge: the bonds with their orders
+    and the atoms' charges are read off the distances as in an XYZ file (see ``xyz``), but no hydrogen is ever left out."""
+    rows = [f"{el} {x:.8f} {y:.8f} {z:.8f}" for el, (x, y, z) in zip(symbols, coordinates, strict=True)]
+    mol = xyz.perceive("\n".join([str(len(rows)), "", *rows, ""]), charge, complete=True)
+    if mol is not None:
+        for atom, isotope in zip(mol.GetAtoms(), isotopes or [None] * len(rows), strict=True):
+            atom.SetIsotope(isotope or 0)
+    return from_rdkit(_sanitized(mol, "XYZ"), name=name)
 
 
 #: Most molecules read from one file or text. A 64 MB SDF can hold hundreds of thousands of records,
@@ -580,14 +609,14 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
             out.append(_finish(mol, name, embed3d, len(lines)))
     elif fmt == "xyz":
         lines = text.splitlines()
+        _at_most_atoms(len(lines) - 2)
         stated, title = xyz.stated_charge(lines[1].strip() if len(lines) > 1 else "")
         mol = xyz.perceive(text if text.endswith("\n") else text + "\n", charge or stated)
         out.append(from_rdkit(_sanitized(mol, "XYZ"), name=title or name))
     elif fmt == "pdb":
-        mol = Chem.MolFromPDBBlock(text, sanitize=False, removeHs=False, proximityBonding=False)
-        if mol is not None and mol.GetNumBonds() == 0 and mol.GetNumAtoms() > 1:
-            mol = Chem.MolFromPDBBlock(text, sanitize=False, removeHs=False, proximityBonding=True)
-        out.append(from_rdkit(_sanitized(mol, "PDB"), name=name))
+        text = pdb.one_place(text)
+        _at_most_atoms(pdb.count(text))
+        out.append(from_rdkit(_sanitized(pdb.perceive(text), "PDB"), name=name))
     else:
         raise RpcError(CHEMISTRY_ERROR, f"Unsupported input format {fmt}", {"code": "UNSUPPORTED_FORMAT", "format": fmt})
     return out
@@ -623,14 +652,19 @@ def write(fmt: str, molecules: list[Molecule]) -> str:
                 buf.write("$$$$\n")
         return buf.getvalue()
     if fmt == "smiles":
-        return "".join(f"{Chem.MolToSmiles(Chem.RemoveHs(to_rdkit(m)))} {single_line(m.name)}".rstrip() + "\n" for m in molecules)
+        return "".join(f"{large.smiles(Chem.RemoveHs(to_rdkit(m)))} {single_line(m.name)}".rstrip() + "\n" for m in molecules)
     if fmt == "inchi":
-        return "".join((Chem.MolToInchi(to_rdkit(m)) or "") + "\n" for m in molecules)
+        names = [large.inchi(to_rdkit(m)) for m in molecules]
+        if not all(names):
+            raise RpcError(CHEMISTRY_ERROR, f"InChI covers at most {large.INCHI_LIMIT:,} atoms", {"code": "INCHI_TOO_LARGE", "limit": large.INCHI_LIMIT})
+        return "".join(name + "\n" for name in names)
     if fmt == "xyz":
         chunks = []
         for m in molecules:
             rows = [f"{a.el:<3}{a.x:15.8f}{a.y:15.8f}{a.z:15.8f}" for a in m.atoms]
-            title = xyz.title_line(single_line(m.name or m.id), sum(a.charge for a in m.atoms))
+            charge = sum(a.charge for a in m.atoms)
+            odd = (sum(PT.GetAtomicNumber(a.el) for a in m.atoms) - charge) % 2 == 1
+            title = xyz.title_line(single_line(m.name or m.id), charge, odd=odd)
             chunks.append(f"{len(m.atoms)}\n{title}\n" + "\n".join(rows) + "\n")
         return "".join(chunks)
     if fmt == "pdb":

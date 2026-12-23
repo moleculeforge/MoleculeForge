@@ -218,6 +218,12 @@ export function sameStructure(a: Molecule, b: Molecule): boolean {
   return bonds.size === b.bonds.length && b.bonds.every((bond) => bonds.get(key(bond.a, bond.b)) === `${bond.order}/${bond.stereo}`);
 }
 
+/** What a molecule's charge and spin follow from: its atoms with their charges and hydrogens, and the bonds between them. */
+export function electronsKey(m: Molecule): string {
+  const bonds = m.bonds.map((b) => `${Math.min(b.a, b.b)}-${Math.max(b.a, b.b)}${b.order}`).sort();
+  return [...m.atoms.map((a) => `${a.el}${a.charge}/${a.hCount ?? ""}`), ...bonds].join(" ");
+}
+
 /**
  * The geometry a calculation offers the open structure, or null: `coords` (the result's geometry, or a chosen
  * point of its profile) are offered only to the structure they were computed for (see sameStructure), and only

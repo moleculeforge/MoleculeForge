@@ -30,14 +30,14 @@ from ..models import Molecule
 from ..progress import say
 from ..rpc import RpcError
 from ..sim import dft, forcefield, xtb
-from . import conformers, convert, reference, shapes, uff, validate
+from . import conformers, convert, large, reference, shapes, uff, validate
 
 OPTIMAL_RMSD = 0.005  # Å: a fresh optimisation moves further; a re-run of a converged one does not
 # A force field knows only the structures it was fitted to, so "auto" refinement finishes small and medium systems with
 # GFN2-xTB.
 AUTO_XTB_MAX_ATOMS = 300
 OPTIMAL_DE = 0.05  # kcal/mol
-DFT_FINAL = dft.LEVEL
+DFT_FINAL = dft.OPT_LEVEL
 MAX_LISTED_CHANGES = 2000
 OVERLAPS = ("ATOMS_OVERLAP", "CLASH")
 HYBRID_STERIC = {
@@ -137,7 +137,7 @@ def measure(mol: Chem.Mol, conf_id: int = -1) -> dict[str, list[dict[str, Any]]]
     pos = mol.GetConformer(conf_id).GetPositions()
     symbols = [a.GetSymbol() for a in mol.GetAtoms()]
     bonds, angles, dihedrals = [], [], []
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
         bonds.append({"atoms": [i, j], "elements": [symbols[i], symbols[j]], "order": reference.bond_order(bond),
                       "value": float(np.linalg.norm(pos[i] - pos[j]))})
@@ -149,7 +149,7 @@ def measure(mol: Chem.Mol, conf_id: int = -1) -> dict[str, list[dict[str, Any]]]
                 i, k = nbrs[x], nbrs[y]
                 angles.append({"atoms": [i, j, k], "elements": [symbols[i], symbols[j], symbols[k]],
                                "value": _angle(pos[i], pos[j], pos[k])})
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         j, k = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
         for ni in mol.GetAtomWithIdx(j).GetNeighbors():
             i = ni.GetIdx()
@@ -278,7 +278,7 @@ def geometry_tables(mol: Chem.Mol) -> dict[str, Any]:
     """The bonds by type and the angles by atom, against their expected ranges, and the closest contact."""
     data = measure(mol)
     groups: dict[tuple[str, bool], list[tuple[float, reference.BondRef]]] = {}
-    for bond, (label, aromatic, ref) in zip(data["bonds"], map(shapes.expected_bond, mol.GetBonds()), strict=True):
+    for bond, (label, aromatic, ref) in zip(data["bonds"], map(shapes.expected_bond, large.bonds(mol)), strict=True):
         groups.setdefault((label, aromatic), []).append((bond["value"], ref))
     margin = reference.BOND_MARGIN
     bond_table = []
@@ -316,7 +316,7 @@ def geometry_tables(mol: Chem.Mol) -> dict[str, Any]:
         from scipy.spatial import cKDTree
 
         excluded = set()
-        for bond in mol.GetBonds():
+        for bond in large.bonds(mol):
             excluded.add((min(bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()), max(bond.GetBeginAtomIdx(), bond.GetEndAtomIdx())))
         for atom in mol.GetAtoms():
             nbrs = [n.GetIdx() for n in atom.GetNeighbors()]
@@ -583,7 +583,7 @@ def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_h
         ff = None
     # UFF leaves a flat PF₅ in a tangle, and MMFF94 a flat cubane
     unshaped = (shapes.is_drawing(rd) and (ff != "MMFF94" or conformers.fused(rd))) or (ff != "MMFF94" and shapes.misshapen(rd))
-    if has_coords and (unshaped or (ff is None and not _usable_geometry(molecule))):
+    if has_coords and rd_h.GetNumAtoms() <= convert.LARGEST_BUILT and (unshaped or (ff is None and not _usable_geometry(molecule))):
         rd_h = convert.embed_3d(rd_h)
         rdMolAlign.AlignMol(rd_h, rd, atomMap=[(i, i) for i in range(n_original)])  # as near what is on screen as it can be
     stream_ctx = ctx

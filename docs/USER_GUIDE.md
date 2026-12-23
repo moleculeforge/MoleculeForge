@@ -193,8 +193,8 @@ The 2D sketch edits the same molecule; the 3D view follows it.
 The inspector on the right shows the formula, molecular weight, counts, live validation, and
 switches for **Automatic hydrogens**, **Live physics**, **carbon labels** and **hydrogens on
 carbon**. Live physics relaxes the 3D shape after each edit you make, for structures of up to 500
-atoms; molecules you open and repaired structures keep their coordinates until you press **Relax
-now**. Molecules opened from files or the library are drawn as skeletal formulas, with hydrogens on
+atoms (200 in MoleculeForge Lite, whose force field is slower); molecules you open and repaired
+structures keep their coordinates until you press **Relax now**. Molecules opened from files or the library are drawn as skeletal formulas, with hydrogens on
 carbon hidden; the switch shows them. Stereocentres from a file or the library appear as wedge and
 hash bonds.
 
@@ -291,7 +291,7 @@ Set up the calculation on the left, from top to bottom:
 | **Job** | **Energy** (a single point at this geometry), **Optimise** (the nearest minimum), **TS** (a transition state; start close to it), **Scan** (step one distance, angle or dihedral and optimise everything else at each step: click two, three or four atoms in the viewer, then **Use picked atoms**), **IRC** (the reaction path down from an optimised transition state: forward, backward or both, a set number of points each way) |
 | **Method** | Hartree–Fock; 35 density functionals by family, from LSDA and PBE through B3LYP, PBE0, M06-2X, TPSSh, CAM-B3LYP and ωB97X-D to the double hybrid B2PLYP; MP2, CISD, CCSD and CCSD(T). ✓ marks methods whose energies were checked against Gaussian 16 |
 | **Basis set** | STO-3G; 20 Pople sets from 3-21G to 6-311++G(3df,3pd); Dunning's cc-pVDZ to cc-pV5Z, aug-cc-pVDZ to aug-cc-pVQZ and the core-valence cc-pCVXZ; Karlsruhe def2-SVP to def2-QZVPP (with effective core potentials beyond krypton); LANL2DZ. Pople sets use Cartesian or spherical d and f functions exactly as Gaussian does |
-| **Charge** and **Spin multiplicity** | An even number of electrons needs an odd multiplicity (1, 3, …) and an odd number an even one; the workspace explains any mismatch before you run |
+| **Charge** and **Spin multiplicity** | Both start from the molecule itself: the charge is the sum of its formal charges, and the multiplicity follows from the electrons its structure leaves unpaired (1 for a closed shell, 2 for a radical, 3 for molecular oxygen or a triplet carbene, more for a metal complex). They follow the molecule until you set one yourself, and what you set then stays for that structure. An even number of electrons needs an odd multiplicity (1, 3, …) and an odd number an even one; the workspace explains any mismatch before you run |
 | **Wavefunction** | Restricted for closed shells and unrestricted otherwise (automatic, as Gaussian chooses), or restricted, unrestricted or restricted open-shell on request |
 | **Properties** | Vibrational frequencies and thermochemistry (temperature, pressure and frequency scale factor), Raman activities, NMR shielding (GIAO), excited states for UV-Vis (TD-DFT or Tamm–Dancoff, singlets or triplets), atomic charges (Mulliken, Löwdin, natural, CHelpG or Merz–Kollman; Hirshfeld and CM5 charges also appear when read from a Gaussian output file), Mayer bond orders and the polarisability. A property the chosen method cannot compute is greyed out with the reason. A scan or IRC gives the energy along its path and offers no properties: to compute them at one of its points, use that point's geometry and run **Energy** |
 | **Solvent and dispersion** | PCM (IEF-PCM, Gaussian's default), C-PCM or SMD in any of 179 solvents; Grimme's D3 dispersion correction with zero or Becke–Johnson damping (methods that include their own dispersion, such as ωB97X-D, say so) |
@@ -301,7 +301,9 @@ The **Gaussian route** box shows the same calculation as a Gaussian 16 route lin
 saves it as a Gaussian input file, to run it in Gaussian and compare; **Read output…** opens an output
 file of Gaussian (`.log`, `.out`) or of another program (ORCA, Q-Chem, Psi4's `output.dat`, NWChem, GAMESS
 and others), or a Gaussian formatted checkpoint (`.fchk`), and shows its results here: the level of theory
-and energy as the file states them, the structure, an optimisation's or scan's profile, frequencies,
+and energy as the file states them, the structure — whose bonds, bond orders and charges are worked out from
+its coordinates, so that **Open in Build** gives a molecule you can go on working with, not a set of loose
+atoms — an optimisation's or scan's profile, frequencies,
 thermochemistry, charges (ESP charges with their fit), NMR shieldings, the polarisability and spectra, so
 results from both programs can be compared side by side. A file that ends before the program finished (a
 failed or unfinished job) says so.
@@ -403,11 +405,28 @@ same formats. MOL and SDF keep everything the molecule holds: connectivity, char
 coordinates. SMILES and InChI keep the structure but not the coordinates. XYZ and PDB keep the coordinates but have
 no place for isotope labels (the app says so when an export leaves them out), and PDB none for radicals.
 
-An XYZ file lists elements and positions, no bonds. The app works these out from the distances, and takes
-each molecule in the file as neutral unless it holds a group that always carries a charge (an ammonium, a
-carboxylate, a perchlorate). For an ion that this cannot tell, write the charge on the file's second line, as in
-`charge=-1`; the app writes it there too. Several molecules in one file or text (a salt, a drug and its
-hydrochloride) open side by side.
+An XYZ file lists elements and positions, no bonds. The app works these out from the distances: which atoms
+are bonded, and which bonds are double or triple, so that every atom has a full shell and the structure
+carries as few charges as possible. A nitro group, a carboxylate, an aromatic ring and an amide come out
+right even in a file that leaves the hydrogens out, as X-ray structures do; two tautomers that only a
+hydrogen tells apart may come out as the other one. A molecule is taken as neutral unless it holds a group
+that always carries a charge (an ammonium, a carboxylate, a perchlorate). For an ion that this cannot tell,
+write the charge on the file's second line, as in `charge=-1`; the app writes it there too, and also for a
+molecule with an odd number of electrons, so that a radical is not read as an ion. Several molecules in one
+file or text (a salt, a drug and its hydrochloride) open side by side.
+
+A PDB file from the Protein Data Bank opens with its residues bonded by name, its ligands and cofactors
+with their real bond orders, and its metals bonded to what holds them. Where an atom is in two places, the
+one that most of the molecules occupy is kept; of several models (an NMR structure) the first is read.
+Water, ions and ligands come as separate molecules in the same structure. A file that lists only one atom
+per residue (a Cα trace) is refused with that as the reason, since it is a course, not a structure.
+
+**How large a structure may be.** A file may hold at most 20,000 atoms. A structure built from text that
+has no coordinates of its own — a SMILES string, an InChI, a drawing — may have at most 1,000 atoms with
+its hydrogens, since building one takes minutes beyond that; open a larger molecule from a file that holds
+3D coordinates. An InChI covers at most 1,024 atoms, those of hydrogen aside. A structure of more than 500
+atoms is drawn in 2D as its 3D shape looks from its widest side, without wedges, instead of being laid out
+anew.
 
 **Your work is kept.** The molecule on the canvas is kept on your computer or phone as you work (a
 moment after each change, and at once when you switch to another app), and it opens again the next

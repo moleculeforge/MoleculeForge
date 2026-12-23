@@ -4,7 +4,7 @@
  */
 import { z } from "@/lib/zod";
 import { type CallOptions, rpc } from "./client";
-import { type Molecule, WarningCodeSchema } from "./schema";
+import { type Molecule, MoleculeSchema, WarningCodeSchema } from "./schema";
 
 const num = z.number();
 const vec3 = z.tuple([num, num, num]);
@@ -219,6 +219,8 @@ const EspCharges = z.object({ charges: z.array(num), points: num.optional(), rms
 
 export const QcResultSchema = z.object({
   level: z.string(),
+  /** An imported output's structure with the bonds and charges read off its geometry, where they can be. */
+  molecule: MoleculeSchema.optional(),
   symbols: z.array(z.string()),
   charge: num,
   multiplicity: num,

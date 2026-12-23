@@ -9,7 +9,7 @@ import { quickRelax, repair } from "@/lite/engine/geometry";
 import { completeBonds } from "@/lite/engine/ocl";
 import { MMFF_BONDS } from "@/lite/engine/tables.generated";
 import { distance } from "@/lite/engine/vectors";
-import { job, lengths, loadEngine, mean, minimised, open, places, readJson, relaxed, sketch } from "./helpers";
+import { job, lengths, loadEngine, mean, minimised, near, open, places, readJson, relaxed, sketch, turn } from "./helpers";
 
 vi.setConfig({ testTimeout: 60_000 });
 beforeAll(loadEngine);
@@ -18,6 +18,7 @@ const TABLES = readJson<{
   single: { rows: [smiles: string, a: string, b: string, length: number][] };
   rings: { rows: [name: string, smiles: string, bonds: [i: number, j: number, length: number][]][] };
   kept: { rows: [name: string, smiles: string][] };
+  threes: { rows: [name: string, smiles: string][] };
 }>("tests/fixtures/mmff.json");
 /** OpenChemLib's own rows: two lines of heading, then the bond's type, its atoms' types, force constant and length. */
 const own = readJson<Record<string, string>>("ui/node_modules/openchemlib/dist/resources.json")["/resources/forcefield/mmff94/bond.csv"]!;
@@ -80,6 +81,34 @@ describe("rings", () => {
     const m = open("C1=CC=C[CH+]C=C1");
     const found = heavyBonds(m).map((b) => between(m, b.a, b.b));
     expect(Math.max(...found) - Math.min(...found)).toBeLessThan(0.005);
+  });
+});
+
+/** How far (°) what is bound to the double bonds between carbon atoms lies out of their planes, at the worst of them. */
+function folded(m: Molecule): number {
+  const at = places(m);
+  let worst = 0;
+  for (const { a, b, order } of m.bonds) {
+    if (order !== "double" || m.atoms[a]!.el !== "C" || m.atoms[b]!.el !== "C") continue;
+    for (const x of near(m, a)) for (const y of near(m, b)) {
+      if (x === b || y === a || x === y) continue;
+      const found = Math.abs(turn(at[x]!, at[a]!, at[b]!, at[y]!));
+      worst = Math.max(worst, Math.min(found, 180 - found));
+    }
+  }
+  return worst;
+}
+
+describe("rings of three with a double bond", () => {
+  it.each(TABLES.threes.rows)("what is bound to %s lies in its plane", async (_, smiles) => {
+    const m = open(smiles);
+    expect(folded(m)).toBeLessThan(6);
+    // Live physics, which leaves alone what MMFF94 would fold.
+    expect(folded(await relaxed(m))).toBeLessThan(6);
+  });
+  it("those that MMFF94 folds are not given to it", async () => {
+    for (const smiles of ["FC1=CC1", "COC1=CC1", "CN1C=C1"]) await expect(minimised(open(smiles)), smiles).rejects.toMatchObject({ data: { code: "DESKTOP_ONLY" } });
+    for (const smiles of ["CC1=CC1", "OC(=O)C1=CC1", "C1=CCC1", "FC1CC1"]) expect((await minimised(open(smiles))).converged, smiles).toBe(true);
   });
 });
 

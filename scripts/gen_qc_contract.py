@@ -94,6 +94,8 @@ def record(sidecar: Sidecar) -> dict[str, Any]:
     out["export"] = sidecar.call("qc.exportInput", {**REQUESTS["energy"], "title": "water"})
     out["imported"] = sidecar.call("qc.importOutput", {"text": GAUSSIAN_LOG.read_text(encoding="utf-8"), "name": "water.log"},
                                    job_id="contract-import")
+    out["imported"]["molecule"]["id"] = "imported"  # differs from run to run, as does the time it was made
+    out["imported"]["molecule"]["meta"]["created"] = "2026-12-23T00:00:00+00:00"
     return out
 
 

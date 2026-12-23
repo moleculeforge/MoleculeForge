@@ -12,7 +12,11 @@ from typing import Any
 TEXT: dict[str, str] = {
     "cached": "Result served from the local cache (same InChIKey and method).",
     "dockingEstimate": "Educational/research estimate: rigid receptor, empirical scoring (typical error ≈ 2–3 kcal/mol), no explicit solvent.",
+    "openShell": "No force field has parameters for the unpaired electron on {atom}: {method} can put the bonds at it up to "
+                 "0.2 Å out. Repair refines such a structure with GFN2-xTB.",
+    "receptorWater": "{count} water molecule(s) left out of the receptor: a rigid receptor's water would only block the site.",
     "mdGasPhase": "Gas-phase single-molecule dynamics; averages are canonical-ensemble estimates with block-averaged uncertainties.",
+    "metalSpin": "A metal complex can have several spin states, and its structure does not tell which is the lowest. {unpaired} unpaired electron(s) assumed, from the metal's d electrons and its ligands. Other multiplicities can be computed and compared on the Quantum screen.",
     "minimizeStepLimit": "Stopped after {steps} steps before reaching the gradient tolerance.",
     "isomerLost": "{method} cannot hold this isomer: its forces turn a double bond over. The structure is a newly generated 3D form of the isomer, not an energy minimum.",
     "otherShape": "{method} gives {atom} a shape other than the one VSEPR predicts; values computed at this geometry may be far off.",

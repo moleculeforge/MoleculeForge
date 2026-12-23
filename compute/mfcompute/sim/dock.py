@@ -24,31 +24,57 @@ from ..models import DockParams
 from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, ENGINE_UNAVAILABLE, RpcError
 from . import forcefield, mmff
-from .notes import single
+from .notes import Notes
 
 VINA_METHOD = "AutoDock Vina 1.2.7 scoring function"
 MAX_RECEPTOR_ATOMS = 5000
 
 
-def _prepared(molecule: Any, role: str) -> Chem.Mol:
+def _is_water(mol: Chem.Mol, piece: tuple[int, ...]) -> bool:
+    return len(piece) <= 3 and all(mol.GetAtomWithIdx(i).GetAtomicNum() in (1, 8) for i in piece) and any(mol.GetAtomWithIdx(i).GetAtomicNum() == 8 for i in piece)
+
+
+def _prepared(molecule: Any, role: str, notes: Notes) -> Chem.Mol:
+    """The molecule with every hydrogen as an atom, the receptor without its water, which docking has no place for (a rigid
+    receptor's water would only block the site)."""
     mol = convert.with_hydrogens(convert.to_rdkit(molecule))
-    if role == "receptor" and mol.GetNumAtoms() > MAX_RECEPTOR_ATOMS:
-        raise RpcError(CHEMISTRY_ERROR, f"Receptor exceeds {MAX_RECEPTOR_ATOMS} atoms",
-                       {"code": "RECEPTOR_TOO_LARGE", "limit": MAX_RECEPTOR_ATOMS})
+    if role == "receptor":
+        pieces = Chem.GetMolFrags(mol)
+        water = [piece for piece in pieces if _is_water(mol, piece)]
+        if water and len(water) < len(pieces):
+            notes.add("receptorWater", count=len(water))
+            mol = Chem.RWMol(mol)
+            for i in sorted({i for piece in water for i in piece}, reverse=True):
+                mol.RemoveAtom(i)
+            mol = mol.GetMol()
+            Chem.SanitizeMol(mol)  # RWMol leaves no ring information behind, which the descriptors below need
+        if mol.GetNumAtoms() > MAX_RECEPTOR_ATOMS:
+            raise RpcError(CHEMISTRY_ERROR, f"Receptor exceeds {MAX_RECEPTOR_ATOMS} atoms",
+                           {"code": "RECEPTOR_TOO_LARGE", "limit": MAX_RECEPTOR_ATOMS})
     return mol
 
 
-def _pdbqt(mol: Chem.Mol, rigid: bool) -> str:
+def _typed(mol: Chem.Mol) -> str:
     from meeko import MoleculePreparation, PDBQTWriterLegacy
 
     prep = MoleculePreparation(rigid_macrocycles=True, merge_these_atom_types=("H",))
-    setups = prep.prepare(mol)
-    text, ok, err = PDBQTWriterLegacy.write_string(setups[0])
+    try:
+        setups = prep.prepare(mol)
+        text, ok, err = PDBQTWriterLegacy.write_string(setups[0])
+    except (ValueError, RuntimeError, KeyError) as exc:  # Meeko has no types for this molecule, or cannot lay it out
+        ok, err, text = False, str(exc), ""
     if not ok:
         raise RpcError(CHEMISTRY_ERROR, f"Could not type molecule for docking: {err}", {"code": "PDBQT_FAILED", "reason": str(err)})
+    return str(text)
+
+
+def _pdbqt(mol: Chem.Mol, rigid: bool) -> str:
+    """The molecule as AutoDock's atom types and charges. A receptor is rigid, and may be of several pieces (chains, cofactors,
+    ions), which Meeko types one at a time."""
     if not rigid:
-        return str(text)
-    keep = [ln for ln in str(text).splitlines() if ln.startswith(("ATOM", "HETATM"))]
+        return _typed(mol)
+    pieces = Chem.GetMolFrags(mol, asMols=True) if mol.GetNumAtoms() > 1 else [mol]
+    keep = [ln for piece in pieces for ln in _typed(piece).splitlines() if ln.startswith(("ATOM", "HETATM"))]
     return "\n".join(keep) + "\n"
 
 
@@ -111,8 +137,10 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
         raise RpcError(ENGINE_UNAVAILABLE, "AutoDock Vina is not bundled on this platform",
                        {"code": "ENGINE_NOT_BUNDLED", "engine": "vina", "program": "AutoDock Vina"})
     ctx.progress(3, "prepare", say("dockPrepare"), force=True)
-    rec = _prepared(params.receptor, "receptor")
-    lig = _prepared(params.ligand, "ligand")
+    notes = Notes()
+    notes.add("dockingEstimate")
+    rec = _prepared(params.receptor, "receptor", notes)
+    lig = _prepared(params.ligand, "ligand", notes)
     rec_pos = rec.GetConformer().GetPositions()
     center = (rec_pos.max(axis=0) + rec_pos.min(axis=0)) / 2
     lig_extent = float(np.ptp(lig.GetConformer().GetPositions(), axis=0).max())
@@ -175,7 +203,7 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
         "durationMs": int((time.perf_counter() - started) * 1000),
         "geometry": geometry,
         "properties": properties,
-        **single("dockingEstimate"),
+        **notes.as_result(),
         "data": {"modes": modes, "box": {"center": center.round(3).tolist(), "size": size.round(2).tolist(), "unit": "Å"},
                  "poses": pose_coords, "ligandAtomCount": docked.GetNumAtoms(), "receptorAtomCount": rec.GetNumAtoms(),
                  "contacts": contacts},

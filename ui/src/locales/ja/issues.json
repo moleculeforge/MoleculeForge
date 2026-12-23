@@ -11,6 +11,7 @@
     "FRAGMENTS": "構造が{count}個の断片に分かれています。",
     "HYPERVALENT": "{element}原子{atom}は拡張原子価（{valence}）をとっています。第3周期以降の元素では許容されます。",
     "ISOTOPE_UNKNOWN": "質量数{isotope}の{element}の同位体は知られていません。",
+    "LONE_PAIR": "{element}原子{atom}は、カルベンの炭素と同じように、2本の結合の代わりに孤立電子対をもっています。",
     "RADICAL": "{element}原子{atom}には不対電子が{radicals, plural, other {#個}}あります。",
     "SELF_BOND": "原子{atom}が自分自身と結合しています。",
     "UNDERSATURATED": "{element}原子{atom}に不対電子（ラジカル）があります。水素の数が足りません。",

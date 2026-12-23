@@ -8,7 +8,7 @@ from rdkit import Chem
 from rdkit.Chem import QED, AllChem, Crippen, Descriptors, Lipinski, rdMolDescriptors
 
 from ..models import Molecule
-from . import convert, pka
+from . import convert, pka, spin
 
 
 def _pv(value: Any, unit: str, method: str, uncertainty: float | None = None) -> dict[str, Any]:
@@ -51,7 +51,7 @@ def compute_rdkit(mol: Chem.Mol) -> dict[str, dict[str, Any]]:
         qed = QED.qed(heavy)
     except Exception:
         qed = None
-    chiral = Chem.FindMolChiralCenters(mol, includeUnassigned=True, useLegacyImplementation=False)
+    centres = Chem.FindMolChiralCenters(mol, includeUnassigned=True, includeCIP=False, useLegacyImplementation=False)
     props: dict[str, dict[str, Any]] = {
         "formula": _pv(rdMolDescriptors.CalcMolFormula(mol), "", "RDKit CalcMolFormula"),
         "molecularWeight": _pv(round(mw, 4), "g/mol", "IUPAC standard atomic weights (RDKit MolWt)"),
@@ -59,7 +59,7 @@ def compute_rdkit(mol: Chem.Mol) -> dict[str, dict[str, Any]]:
         "atomCount": _pv(mol.GetNumAtoms(), "", "Atoms in the structure, hydrogens included (RDKit)"),
         "heavyAtomCount": _pv(heavy.GetNumAtoms(), "", "Non-hydrogen atoms (RDKit)"),
         "netCharge": _pv(Chem.GetFormalCharge(mol), "e", "sum of formal charges"),
-        "radicalElectrons": _pv(sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms()), "", "Unpaired electrons from valence analysis (RDKit)"),
+        "radicalElectrons": _pv(spin.unpaired(mol), "", "Unpaired electrons of the ground state, from bonds, charges and ligands"),
         "logP": _pv(round(logp, 3), "", "Wildman–Crippen atomic contributions (RDKit)", uncertainty=0.68),
         "molarRefractivity": _pv(round(Crippen.MolMR(mol), 3), "cm³/mol", "Wildman–Crippen (RDKit)"),
         "tpsa": _pv(round(tpsa, 2), "Å²", "Ertl topological polar surface area (N,O)"),
@@ -69,7 +69,7 @@ def compute_rdkit(mol: Chem.Mol) -> dict[str, dict[str, Any]]:
         "ringCount": _pv(rdMolDescriptors.CalcNumRings(mol), "", "SSSR ring count"),
         "aromaticRingCount": _pv(rdMolDescriptors.CalcNumAromaticRings(mol), "", "RDKit aromaticity model"),
         "fractionCsp3": _pv(round(rdMolDescriptors.CalcFractionCSP3(mol), 4), "", "RDKit"),
-        "stereocenters": _pv(len(chiral), "", "RDKit CIP stereocentre perception"),
+        "stereocenters": _pv(len(centres), "", "RDKit stereocentre perception"),
         "gasteigerCharges": _pv(gasteiger, "e", "Gasteiger–Marsili PEOE"),
         "lipinski": _pv(
             {"checks": lipinski_checks, "violations": violations, "passes": violations <= 1,

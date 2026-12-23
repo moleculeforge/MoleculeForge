@@ -6,7 +6,7 @@
 import * as OCL from "openchemlib";
 import { formsOf, lonePairs, placeHydrogens, rotors, saturatedRings, toChairs, turnBonds, turnsOf, type Form, type Settle } from "./conformers";
 import { asDrawn, asItself, embed, rules, shapesOf, withTurns, type Drawn } from "./embed";
-import { build, closeValences, ForceField, mmffCovers, minimiseFully, positions, type Variant } from "./ocl";
+import { build, closeValences, enough, ForceField, LARGE, mmffCovers, minimiseFully, positions, ROUGHLY, type Variant } from "./ocl";
 import { setApart } from "./packing";
 import { bondReference } from "./reference";
 import { metalBond, METALS } from "./shapes";
@@ -96,30 +96,43 @@ const field = (d: Drawn, at: Vec3[], variant: Variant = "MMFF94s") =>
 /** A minimisation as far as it takes to tell forms apart, in less time than a full one. The tolerance is relative to the
  * energy, so a molecule with a large one needs it tight: at 0.1 sucrose's forms were left up to 14 kcal/mol too high. A form
  * that MMFF94 makes another isomer of (the N=N of crowded cis azo compounds turns over) stays as it was. */
-export function settleBy(d: Drawn, variant: Variant): Settle {
+export function settleBy(d: Drawn, variant: Variant, roughly = false): Settle {
   const r = rules(d, []);
   return (from, turns = []) => {
     const start = breakSymmetry(withTurns(r, from, turns), 1e-3);
     const ff = field(d, start, variant);
     const before = ff.energy();
-    const [at, energy] = ff.minimise(500, 0.01) === 0 ? [positions(ff.built), ff.energy()] : [start, before];
+    const steps = enough(d.z.length);
+    const code = roughly ? ff.settle(steps, ROUGHLY[1]) : ff.minimise(steps, 0.01);
+    const [at, energy] = code === 0 ? [positions(ff.built), ff.energy()] : [start, before];
     return asDrawn(d, r, at) ? { at, energy } : { at: start, energy: Infinity };
   };
 }
 
 const FINALISTS = 3;
+/** Atoms of a ring; OpenChemLib takes over a minute for a large molecule with a larger one (cyclosporin), embed.ts some seconds. */
+const WIDE = 24;
 
 /** The lowest form of a molecule that MMFF94 covers, or null where nothing gives the isomer that is stated: a cage's bridge
- * across its outside, a five-membered ring fused trans to a cyclopropane. */
+ * across its outside, a five-membered ring fused trans to a cyclopropane. A large molecule gets one form. */
 function lowest(d: Drawn, seed: number): Vec3[] | null {
-  const downTo = settleBy(d, "MMFF94s");
+  const large = d.z.length > LARGE;
+  const downTo = settleBy(d, "MMFF94s", large);
   const settle: Settle = (from, turns) => {
     const { at, energy } = downTo(from, turns);
     return { at, energy: energy + lonePairs(d, at) };
   };
   const byEnergy = (p: Form, q: Form) => p.energy - q.energy;
-  let forms = [...conformers(d, seed, formsOf(d.z.length))].map((at) => settle(at));
-  if (!forms.some((form) => form.energy < Infinity)) forms = [embed(d, seed)].flatMap((at) => (at ? [settle(at)] : forms.slice(0, 1)));
+  const ways = [() => [...conformers(d, seed, formsOf(d.z.length))], () => [embed(d, seed)].flatMap((at) => (at ? [at] : []))];
+  if (large && d.rings.some((ring) => ring.length > WIDE)) ways.reverse();
+  let forms: Form[] = [];
+  for (const way of ways) {
+    if (forms.some((form) => form.energy < Infinity)) break;
+    const made = way().map((at) => settle(at));
+    forms = made.length ? made : forms.slice(0, 1);
+  }
+  const r = rules(d, []);
+  if (large) return forms.map((form) => form.at).find((at) => asDrawn(d, r, at)) ?? null;
   const finalists = forms.sort(byEnergy).slice(0, FINALISTS).map((form) => {
     const at = placeHydrogens(d, form.at, (p) => field(d, p).energy() + lonePairs(d, p));
     return [form, ...(at === form.at ? [] : [settle(at)])].sort(byEnergy)[0]!;
@@ -128,9 +141,8 @@ function lowest(d: Drawn, seed: number): Vec3[] | null {
   const chairs = toChairs(saturatedRings(d), finalists.sort(byEnergy)[0]!, settle);
   const best = turnBonds(rotors(d, d.hybrid), chairs, settle, turnsOf(d.z.length));
   const ff = field(d, breakSymmetry(best.at, 1e-3, seed));
-  minimiseFully(ff, 500); // at most 500 iterations a run; the desktop uses MMFFOptimizeMolecule(maxIters=500)
+  minimiseFully(ff, enough(d.z.length));
   const at = positions(ff.built);
-  const r = rules(d, []);
   return [at, best.at].find((form) => asDrawn(d, r, form)) ?? null;
 }
 

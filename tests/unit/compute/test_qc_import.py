@@ -11,6 +11,10 @@ from pathlib import Path
 
 import pytest
 
+from mfcompute import handlers
+from mfcompute.chem import convert
+from mfcompute.jobs import JobContext
+from mfcompute.models import QcImportParams
 from mfcompute.qc import gaussian_io
 from mfcompute.qc.errors import QcError
 
@@ -53,3 +57,20 @@ def test_other_files_are_refused_with_a_reason(text: str) -> None:
     with pytest.raises(QcError) as err:
         gaussian_io.read_output(text, "notes.txt")
     assert err.value.code.startswith("QC_IMPORT_") and str(err.value)
+
+
+def test_the_structure_of_an_output_file_has_its_bonds() -> None:
+    """Audit loop 57: a structure read back had single bonds only, so benzene opened in Build with six unpaired electrons and
+    was repaired into cyclohexane. An output states the positions and the charge; the orders follow from them (chem.xyz)."""
+    benzene = convert.parse("smiles", "c1ccccc1")[0]
+    molecule = convert.from_coordinates([a.el for a in benzene.atoms], [[a.x, a.y, a.z] for a in benzene.atoms], 0)
+    rd = convert.to_rdkit(molecule)
+    assert sum(b.GetIsAromatic() for b in rd.GetBonds()) == 6
+    assert not any(a.GetNumRadicalElectrons() for a in rd.GetAtoms())
+
+
+def test_an_imported_output_brings_a_molecule_to_build() -> None:
+    out = handlers.qc_import_output(QcImportParams(text=WATER_LOG, name="water.log"), JobContext("job", lambda *a, **k: None))
+    molecule = out["molecule"]
+    assert [a.el for a in molecule.atoms] == ["O", "H", "H"]
+    assert {(b.a, b.b, b.order) for b in molecule.bonds} == {(0, 1, "single"), (0, 2, "single")}

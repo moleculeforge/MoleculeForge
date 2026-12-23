@@ -29,7 +29,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdFreeSASA, rdMolDescriptors
 
 from .. import __version__, capabilities, paths
-from ..chem import convert, descriptors, isotopes, shapes
+from ..chem import convert, descriptors, isotopes, shapes, spin
 from ..data import elements
 from ..jobs import JobContext
 from ..models import MdParams, PropertiesParams
@@ -189,7 +189,7 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     data: dict[str, Any] = {}
     n_atoms = mol.GetNumAtoms()
     n_heavy = mol.GetNumHeavyAtoms()
-    multiplicity = sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms()) + 1
+    multiplicity = spin.unpaired(mol) + 1
 
     ctx.progress(4, "descriptors", say("descriptors"))
     props.update(descriptors.compute_rdkit(mol))
@@ -217,6 +217,8 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
             xtb_res = xtb.optimize(mol, ctx, checked=limits["hess"], percent_from=20, percent_to=60, stage="gfn2-xtb")
             geometry_method = "GFN2-xTB"
             props.update(xtb.as_properties(xtb_res))
+            if spin.uncertain(mol):
+                notes.add("metalSpin", unpaired=multiplicity - 1)
             for atom in shapes.strayed(mol)[:1]:
                 notes.add("otherShape", method=geometry_method, atom=atom)
             for bond in xtb_res.held[:1]:

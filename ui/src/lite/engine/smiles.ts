@@ -199,8 +199,8 @@ export function withoutIdleLabels(text: string): string {
   // Atoms are of one kind while nothing around them tells them apart.
   const unsaid = new Set(sideOn.flatMap(({ metal, site }) => (site.length > 2 ? [metal, ...site] : [metal])));
   const kinds = (names: string[]) => {
-    const known = [...new Set(names)].sort();
-    return names.map((name) => known.indexOf(name));
+    const known = new Map([...new Set(names)].sort().map((name, k) => [name, k]));
+    return names.map((name) => known.get(name)!);
   };
   let kind = kinds(atoms.map((a, i) => bracketed(corners(a) || unsaid.has(i) ? { ...a, label: "" } : a)));
   for (let count = 0; ; ) {

@@ -11,6 +11,7 @@
     "FRAGMENTS": "La structure comporte {count} fragments déconnectés.",
     "HYPERVALENT": "L'atome {atom} ({element}) utilise une valence étendue ({valence}) ; c'est permis pour les éléments à partir de la 3e période.",
     "ISOTOPE_UNKNOWN": "Le nombre de masse {isotope} ne correspond à aucun isotope connu de l'élément {element}.",
+    "LONE_PAIR": "L'atome {atom} ({element}) porte un doublet non liant à la place de deux liaisons, comme le carbone d'un carbène.",
     "RADICAL": "L'atome {atom} ({element}) porte {radicals, plural, one {# électron non apparié} many {# d'électrons non appariés} other {# électrons non appariés}}.",
     "SELF_BOND": "L'atome {atom} est lié à lui-même.",
     "UNDERSATURATED": "L'atome {atom} ({element}) porte un électron non apparié (radical) ; il manque des hydrogènes.",

@@ -103,6 +103,82 @@
       ["[CH2]1[CH2][Ni]123([CH2][CH2]2)[CH2][CH2]3", "[CH2]1[CH2][Ni]123([CH2][CH2]2)[CH2][CH2]3", "Ni", [2, 2, 2], [120, 120, 120]]
     ]
   },
+  "actinides": {
+    "$comment": "Molecule, metal, ligand atom, and the measured length of their bond (Å). Those of six ligands on a hexavalent metal are 0.12 shorter than the rule for the others says.",
+    "rows": [
+      ["F[U](F)(F)(F)(F)F", "U", "F", 1.996],
+      ["F[Np](F)(F)(F)(F)F", "Np", "F", 1.981],
+      ["F[Pu](F)(F)(F)(F)F", "Pu", "F", 1.971],
+      ["Cl[U](Cl)(Cl)(Cl)(Cl)Cl", "U", "Cl", 2.46],
+      ["Cl[U](Cl)(Cl)Cl", "U", "Cl", 2.506],
+      ["Cl[Th](Cl)(Cl)Cl", "Th", "Cl", 2.567]
+    ]
+  },
+  "opposite": {
+    "$comment": "Molecule, atom with more than four pairs of electrons around it, ligand atom, and the measured length (Å) of its single bonds to it, as their mean. Ligands opposite each other share a pair of electrons, and those of an ion fewer electrons than they are.",
+    "rows": [
+      ["F[Xe]F", "Xe", "F", 1.977],
+      ["F[Xe](F)(F)F", "Xe", "F", 1.94],
+      ["I[I-]I", "I", "I", 2.92],
+      ["Cl[I-]Cl", "I", "Cl", 2.55],
+      ["Br[I-]Br", "I", "Br", 2.71],
+      ["Cl[I-](Cl)(Cl)Cl", "I", "Cl", 2.51],
+      ["ClI(Cl)c1ccccc1", "I", "Cl", 2.46],
+      ["CC(=O)OI(OC(C)=O)c1ccccc1", "I", "O", 2.16],
+      ["CC(=O)OI1(OC(C)=O)(OC(C)=O)OC(=O)c2ccccc12", "I", "O", 2.08],
+      ["FI(F)c1ccccc1", "I", "F", 2.0],
+      ["F[S](F)(F)F", "S", "F", 1.595],
+      ["F[Se](F)(F)F", "Se", "F", 1.726],
+      ["Cl[Te](Cl)(Cl)Cl", "Te", "Cl", 2.37],
+      ["Cl[Te-2](Cl)(Cl)(Cl)(Cl)Cl", "Te", "Cl", 2.53],
+      ["Cl[Sb-3](Cl)(Cl)(Cl)(Cl)Cl", "Sb", "Cl", 2.65],
+      ["C[Se](C)(Cl)Cl", "Se", "Cl", 2.38],
+      ["Cl[Te](Cl)(c1ccccc1)c1ccccc1", "Te", "Cl", 2.51],
+      ["Cl[Sb](Cl)(c1ccccc1)(c1ccccc1)c1ccccc1", "Sb", "Cl", 2.46],
+      ["ClP(Cl)(Cl)(Cl)Cl", "P", "Cl", 2.062],
+      ["F[P-](F)(F)(F)(F)F", "P", "F", 1.60],
+      ["F[Si-2](F)(F)(F)(F)F", "Si", "F", 1.68]
+    ]
+  },
+  "oxo": {
+    "$comment": "Molecule, metal, ligand atom, and the measured length (Å) of the metal's multiple bonds to it: triple ones to a lone oxo, sulfido or imido ligand, double ones where several share the metal's empty orbitals or d electrons fill them.",
+    "rows": [
+      ["O=[V](Cl)(Cl)Cl", "V", "O", 1.570],
+      ["O=[V-3]([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "V", "O", 1.591],
+      ["O=[Cr](=O)(Cl)Cl", "Cr", "O", 1.577],
+      ["O=[Cr-2](=O)([O-])[O-]", "Cr", "O", 1.65],
+      ["O=[Mn](=O)(=O)[O-]", "Mn", "O", 1.629],
+      ["O=[Mn](=O)(=O)F", "Mn", "O", 1.586],
+      ["CC1=CC(C)=[O+][Mo-2]2(=O)(=O)(O1)OC(C)=CC(C)=[O+]2", "Mo", "O", 1.70],
+      ["O=[Mo](Cl)(Cl)(Cl)Cl", "Mo", "O", 1.658],
+      ["O=[W](F)(F)(F)F", "W", "O", 1.666],
+      ["O=[Re-](Cl)(Cl)(Cl)Cl", "Re", "O", 1.63],
+      ["O=[Re](=O)(=O)Cl", "Re", "O", 1.702],
+      ["O=[Os](=O)(=O)=O", "Os", "O", 1.709],
+      ["O=[Os-2](=O)(Cl)(Cl)(Cl)Cl", "Os", "O", 1.750],
+      ["O=[U-2](=O)(Cl)(Cl)(Cl)Cl", "U", "O", 1.774],
+      ["S=[W](Cl)(Cl)(Cl)Cl", "W", "S", 2.086],
+      ["S=[Mo](=S)([S-])[S-]", "Mo", "S", 2.18],
+      ["ClC1=CC=CC=C1N=[W](Cl)(Cl)(Cl)Cl", "W", "N", 1.71]
+    ]
+  },
+  "besideOxo": {
+    "$comment": "Molecule, metal, ligand atom, and the measured length (Å) of the metal's single bonds to it, as their mean: an oxo or a nitrido ligand leaves fewer electrons to the others.",
+    "rows": [
+      ["O=[U-2](=O)(Cl)(Cl)(Cl)Cl", "U", "Cl", 2.671],
+      ["O=[U-3](=O)([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "U", "O", 2.42],
+      ["O=[V-3]([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "V", "O", 2.07],
+      ["CC1=CC(C)=[O+][V-2]2(=O)(O1)OC(C)=CC(C)=[O+]2", "V", "O", 1.97],
+      ["CC1=CC(C)=[O+][Mo-2]2(=O)(=O)(O1)OC(C)=CC(C)=[O+]2", "Mo", "O", 2.095],
+      ["O=[Mo-2](=O)(Cl)(Cl)(Cl)Cl", "Mo", "Cl", 2.53],
+      ["O=[Mo-2](Cl)(Cl)(Cl)(Cl)Cl", "Mo", "Cl", 2.43],
+      ["O=[Re-](Cl)(Cl)(Cl)Cl", "Re", "Cl", 2.34],
+      ["N#[Os-](Cl)(Cl)(Cl)Cl", "Os", "Cl", 2.31],
+      ["O=[Cr](=O)([O-])Cl", "Cr", "Cl", 2.19],
+      ["O=[W](Cl)(Cl)(Cl)Cl", "W", "Cl", 2.28],
+      ["O=[V](Cl)(Cl)Cl", "V", "Cl", 2.142]
+    ]
+  },
   "metalBonds": {
     "$comment": "Molecule, metal, ligand atom, and the measured length of their bond (Å): gas electron diffraction, or the middle of crystals' range.",
     "rows": [

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -17,12 +17,13 @@ from ..chem import conformers, convert, shapes, uff
 from ..jobs import JobContext
 from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import mmff_bonds
+from . import mmff
 
 LARGE_SYSTEM = 300  # atoms; above this the static non-bonded list is truncated at 9 Å
 #: kcal/mol. The hydroxyl groups of a sugar drawn flat stay where they fall, which can weigh more than its ring's form does.
 CHAIR_FAVOUR = 5.0
 SADDLE_DROP = 0.01  # kcal/mol; what a nudge of a structure at its minimum gives back is far less
+TORN = 1.5  # times the sum of the covalent radii; the longest bonds there are reach 1.2
 
 
 @dataclass
@@ -80,31 +81,17 @@ def choose_force_field(mol: Chem.Mol, preference: str = "auto") -> str:
     raise RpcError(CHEMISTRY_ERROR, "No classical force field describes every atom in this structure", {"code": "NO_FF_PARAMS"})
 
 
-def _rdkit_field(mol: Chem.Mol, method: str, *, between_molecules: bool = True, stands_in: bool = False) -> rdForceField.ForceField:
-    """``stands_in``: some bonds of the molecule are to be held at those of a heavier element. MMFF94's coupling of bonds and
-    angles would take them for strained ones and close every angle beside them (H–C–Bi to 99°)."""
+def _field(mol: Chem.Mol, method: str, *, between_molecules: bool = True, lengths: Mapping[tuple[int, int], float] | None = None) -> rdForceField.ForceField:
     large = mol.GetNumAtoms() > LARGE_SYSTEM
-    if method == "UFF":
-        return cast(rdForceField.ForceField, uff.Field(mol, between_molecules=between_molecules, reach=4.0 if large else 10.0))
-    props = AllChem.MMFFGetMoleculeProperties(mol, mmffVariant=method)
-    if stands_in:
-        props.SetMMFFStretchBendTerm(False)
-    ff = AllChem.MMFFGetMoleculeForceField(mol, props, nonBondedThresh=9.0 if large else 100.0, ignoreInterfragInteractions=not between_molecules)
-    if ff is None:
-        raise RpcError(CHEMISTRY_ERROR, f"Could not set up {method}", {"code": "NO_FF_PARAMS"})
-    ff.Initialize()
-    result: rdForceField.ForceField = ff
-    return result
+    ff = (uff.Field(mol, between_molecules=between_molecules, reach=4.0 if large else 10.0) if method == "UFF" else
+          mmff.Field(mol, method, between_molecules=between_molecules, reach=9.0 if large else 100.0, lengths=lengths))
+    return cast(rdForceField.ForceField, ff)  # they have the calls made of it here
 
 
 def build_force_field(mol: Chem.Mol, method: str, *, between_molecules: bool = True) -> rdForceField.ForceField:
     if not covers(mol, method):
         raise RpcError(CHEMISTRY_ERROR, f"{method} does not describe every atom in this structure", {"code": "NO_FF_PARAMS"})
-    if method != "UFF" and mmff_bonds.missing(mol):
-        from . import openmm_mmff
-
-        return cast(rdForceField.ForceField, openmm_mmff.Field(mol, method, between_molecules=between_molecules))  # the calls made of it here
-    return _rdkit_field(mol, method, between_molecules=between_molecules)
+    return _field(mol, method, between_molecules=between_molecules)
 
 
 def settle(ff: rdForceField.ForceField, max_steps: int, force_tol: float = 1e-4, energy_tol: float = 1e-6) -> int:
@@ -173,9 +160,10 @@ def turned_over(before: Chem.Mol, after: Chem.Mol) -> tuple[list[Turn], bool]:
 @dataclass(frozen=True)
 class Heavy:
     """What sets the heavier atoms of a molecule apart from those that stand in for them in MMFF94: the lengths of their bonds
-    (Å; two atoms each) and the angles beside a lone pair (degrees; three atoms, the heavy one in the middle)."""
+    (Å; by their two atoms, the lower index first) and the angles beside a lone pair (degrees; three atoms, the heavy one in
+    the middle)."""
 
-    lengths: list[tuple[int, int, float]]
+    lengths: dict[tuple[int, int], float]
     angles: list[tuple[int, int, int, float]]
 
 
@@ -184,12 +172,10 @@ def descend(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = (), *
     """Downhill in place, without frames, the given torsion angles held within 5°; returns the energy in kcal/mol. ``heavy``:
     by MMFF94, for a relative of the molecule."""
     if turns or heavy:
-        ff = _rdkit_field(mol, method, between_molecules=between_molecules, stands_in=heavy is not None)
+        ff = _field(mol, method, between_molecules=between_molecules, lengths=heavy.lengths if heavy else None)
         hold = ff.UFFAddTorsionConstraint if method == "UFF" else ff.MMFFAddTorsionConstraint
         for atoms, degrees in turns:
             hold(*atoms, False, degrees - 5.0, degrees + 5.0, 1.0)
-        for i, j, length in heavy.lengths if heavy else ():
-            ff.MMFFAddDistanceConstraint(i, j, False, length, length, 5000.0)
         for i, j, k, degrees in heavy.angles if heavy else ():
             ff.MMFFAddAngleConstraint(i, j, k, False, degrees, degrees, 0.07)  # as stiff as three of its own angles
     else:
@@ -249,7 +235,7 @@ def _relative(mol: Chem.Mol) -> Chem.Mol | None:
 def _as_relative(mol: Chem.Mol, relative: Chem.Mol) -> conformers.Settle:
     """MMFF94s for the lighter relative, the bonds of the atoms it stands in for at their own lengths."""
     atoms = [a for a in mol.GetAtoms() if a.GetAtomicNum() in uff.LIGHTER]
-    heavy = Heavy([(a.GetIdx(), n.GetIdx(), shapes.bond_length(a, n.GetIdx())) for a in atoms for n in a.GetNeighbors()],
+    heavy = Heavy({(min(a.GetIdx(), n.GetIdx()), max(a.GetIdx(), n.GetIdx())): shapes.bond_length(a, n.GetIdx()) for a in atoms for n in a.GetNeighbors()},
                   [(i, a.GetIdx(), k, degrees) for a in atoms for i, k, degrees in uff.beside_pair(a)])
 
     def settle(turns: Sequence[conformers.Turn]) -> float:
@@ -259,6 +245,15 @@ def _as_relative(mol: Chem.Mol, relative: Chem.Mol) -> conformers.Settle:
         return energy + conformers.lone_pairs(mol)
 
     return settle
+
+
+def torn(mol: Chem.Mol) -> bool:
+    """Whether some bond is far longer than any is. From atoms that lie in one another RDKit's minimiser can shoot a molecule
+    apart, until its pieces feel no force, and call that converged."""
+    table, at = Chem.GetPeriodicTable(), mol.GetConformer().GetPositions()
+    return any(
+        float(np.linalg.norm(at[b.GetBeginAtomIdx()] - at[b.GetEndAtomIdx()])) > TORN * sum(table.GetRcovalent(a.GetAtomicNum()) for a in (b.GetBeginAtom(), b.GetEndAtom()))
+        for b in mol.GetBonds())
 
 
 def _start_over(mol: Chem.Mol, before: Chem.Mol) -> bool:
@@ -302,6 +297,7 @@ def minimize(
     flat_rings = conformers.undecided(mol) if small else []
     chunk = 25 if mol.GetNumAtoms() < 200 else 10
     done = frames = 0
+    placed = mol.GetConformer().GetPositions()
     ff = build_force_field(mol, method)
     e0 = float(ff.CalcEnergy())
 
@@ -331,6 +327,12 @@ def minimize(
         return math.inf if another_isomer() else energy
 
     converged = downhill()
+    if torn(mol):
+        converged = small and _start_over(mol, before) and downhill()
+        if torn(mol):  # what came in is worth more than its pieces
+            converged = False
+            mol.GetConformer().SetPositions(placed)
+            ff = build_force_field(mol, method)
     isomer_lost = False
     if another_isomer() and _start_over(mol, before):
         generated = Chem.Mol(mol)

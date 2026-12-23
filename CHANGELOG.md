@@ -266,6 +266,11 @@ entry for its version (`scripts/release_assets.py`).
   too many, and the bond types for coordinate and "any" bonds are read now as well.
 * Checking a molecule returned its SMILES and InChIKey without the stereochemistry, and an exported SDF file named
   the molecule as it was opened, not as it had been edited since. An edited library molecule kept its old family.
+* The 2D sketch showed every *cis* double bond as *trans*, so that maleic acid looked like fumaric acid, on the
+  canvas, in the library and in PDF reports, and *trans* double bonds in rings of eight and nine atoms as *cis*. Some
+  rings had none of the wedges that tell their isomers apart (1,3,5-cyclohexanetriol). The web edition left the
+  wedges out of many other drawings, and drew a structure with an impossible atom as a straight line. (The first dates
+  from 1.0.0.)
 * A few stereoisomers changed on opening: *trans*-cyclooctene became *cis* in the web edition and
   *trans*-bicyclo[4.1.0]heptane *cis* in the desktop app; flat drawings of cisplatin and transplatin opened as each
   other; ring phosphines and arsines lost their labels in the web edition; and an isomer that cannot exist was
@@ -280,9 +285,23 @@ entry for its version (`scripts/release_assets.py`).
   and the lowest is kept, the same one every time. Fused rings drawn flat no longer relax into tangles, and
   helicenes, cages and fullerenes open in seconds instead of a minute or not at all.
 * Molecules with unusual centres were built wrong: SF₄, XeF₄, PhICl₂, SO₃ (a pyramid), carbenes and vinyl radicals
-  (straight), and most metal complexes, whose bonds were 0.13 Å off on average (now 0.06 Å against 242 measured
+  (straight), and most metal complexes, whose bonds were 0.12 Å off on average (now 0.05 Å against 348 measured
   lengths), whose ligands could lie in one another, and whose side-on rings (ferrocene) came out broken. Their
-  shapes now follow VSEPR and the metal's d electrons. The web edition opens complexes too.
+  shapes now follow VSEPR and the metal's d electrons. The web edition opens complexes too. The bonds of XeF₂,
+  triiodide, PhI(OAc)₂ and others with ligands opposite each other were up to 0.3 Å too short.
+* Opening, minimising or repairing caffeine, 2-pyridone, coumarin, azulene and many others turned their aromatic bonds
+  into alternating single and double ones (desktop, also in 1.0.x), and bonds in the rings of tropone, colchicine,
+  porphyrins and benzisothiazole dioxides came out up to 0.17 Å too long. The desktop app now also gives azulene, the
+  tropylium ion, porphyrins and phthalocyanine the even bonds they have; the web edition opened azulenes with two bonds
+  that looked broken.
+* About one molecule in sixteen has a single bond for which MMFF94 has no length, and it could be up to 0.2 Å too long
+  or too short: diynes, haloalkynes, N-nitroso compounds, sulfonylhydrazones, sulfathiazole, cyclopropyl heteroaromatics.
+  These bonds now have the lengths measured or computed for them. On the desktop such molecules also opened 5 to 25
+  times slower than they needed to.
+* With atoms in one place or all in one line, as in a file that has lost a column, Minimise, Properties, dynamics and
+  live physics ended in an untranslated error, in an energy that is no number, or after minutes in GFN2-xTB, and the
+  web edition could not check or save some of these structures. Calculations now build them anew. A structure whose
+  hydrogens had lost their bonds could be torn apart by the hydrogens added to it, and was then called repaired.
 * A flat sketch of CF₄, SF₆, PF₅ and the like stayed flat in Repair, Minimise, dynamics, docking and Properties,
   and one of a twisted molecule such as biphenyl stayed flat in Minimise; live physics and **Add hydrogens** did
   nothing for molecules no force field covers. All of them now get their depth.

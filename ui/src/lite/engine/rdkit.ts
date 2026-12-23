@@ -10,6 +10,7 @@
 import initRDKitModule, { type MainModule, type Mol } from "@rdkit/rdkit";
 import type { Molecule } from "@/ipc/schema";
 import { DEFAULT_VALENCE, SYMBOLS, VALENCE_LISTS } from "./tables.generated";
+import { breakSymmetry, folded, type Vec3 } from "./vectors";
 
 export type RDKit = MainModule;
 export type RDMol = Mol;
@@ -233,7 +234,11 @@ export interface MolfileOptions {
  */
 export function toMolfile(m: Molecule, options: MolfileOptions = {}): string {
   const threeD = options.dimension ? options.dimension === "3D" : isThreeD(m) && !isWedgeSketch(m);
-  const coords = options.coords ?? m.atoms.map((a) => [a.x, a.y, a.z] as [number, number, number]);
+  const stated = options.coords ?? m.atoms.map((a): Vec3 => [a.x, a.y, a.z]);
+  // RDKit ends in an error where it needs the direction between two atoms in one place, or puts hydrogens on an atom whose two
+  // neighbours lie in the same direction: there every atom is a little to the side.
+  const aside = stated.some((p) => p.some(Boolean)) && folded(m.bonds, stated);
+  const coords = aside ? breakSymmetry(stated, 0.01).map(([x, y, z]): Vec3 => [x, y, threeD ? z : 0]) : stated;
   const title = (options.title ?? m.name ?? "").replace(/[\r\n]+/g, " ").slice(0, 80);
   const header = [title, `  MFLite          ${threeD ? "3D" : "2D"}`, ""];
   const valence = (idx: number): number => {

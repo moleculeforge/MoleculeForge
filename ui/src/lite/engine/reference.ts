@@ -3,6 +3,7 @@
  * (Allen et al. 1987 / CRC Handbook bond lengths; Gillespie & Hargittai VSEPR angles) are generated.
  */
 import { expectedBondLength, isMetal, record } from "./elements";
+import { pyRound } from "./rdkit";
 import { BOND_REFERENCES, CUMULATED_BONDS, FOUR_ON_BORON, VSEPR_ANGLES } from "./tables.generated";
 
 export interface BondRef {
@@ -18,7 +19,7 @@ export const ANGLE_MARGIN = 2;
 const FIRST_ROW = new Set(["B", "C", "N", "O", "F"]);
 
 const ref = ([typical, low, high]: [number, number, number], source = "Allen et al. 1987 / CRC Handbook"): BondRef => ({ typical, low, high, source });
-const r3 = (x: number) => Math.round(x * 1000) / 1000;
+const r3 = (x: number) => pyRound(x, 3);
 const radii = (typical: number, low: number, high: number) => ref([r3(typical), r3(typical * low), r3(typical * high)], "Pyykkö covalent radii");
 
 /** Python's sorted() order for element symbols (code-point order, as the desktop sorts them). */

@@ -34,7 +34,7 @@ const BOND_TABLE = "/resources/forcefield/mmff94/bond.csv";
 /** MMFF94's table of bonds with those it lacks, in the order OpenChemLib's binary search needs. */
 export function completeBonds(csv: string): string {
   const [, columns, ...lines] = csv.trim().split("\n");
-  const rows = [...lines.map((line) => line.split(",").map(Number)), ...MMFF_BONDS.map((bond) => [0, ...bond])];
+  const rows = [...lines.map((line) => line.split(",").map(Number)), ...MMFF_BONDS];
   rows.sort((p, q) => p[1]! - q[1]! || p[2]! - q[2]! || p[0]! - q[0]!);
   return [rows.length, columns, ...rows.map((row) => row.join(","))].join("\n") + "\n";
 }
@@ -99,7 +99,24 @@ export function build(atoms: OclAtom[], bonds: OclBond[]): OclBuild {
   closeValences(mol);
   const graph = toGraph(atoms, bonds);
   const shaped = atoms.every((_, i) => !crowded(graph, i) && !lonePairShape(graph, i) && !trigonal(graph, i) && (mol.isAromaticAtom(toOcl[i]!) || !openCarbon(graph, i)));
+  hideLargeRings(mol);
   return { mol, toOcl, shaped };
+}
+
+/** OpenChemLib takes the seven-membered ring of an azulene for aromatic, where MMFF94 has aromatic rings of five and six atoms
+ * only, and gives two bonds of the ten 1.54 Å. It asks each atom of a ring whether it can be part of an aromatic one: an atom
+ * with a list of elements to choose from cannot where none of them can. */
+function hideLargeRings(mol: OclMolecule): void {
+  const rings = mol.getRingSet();
+  const aromatic = [...new Array(rings.getSize()).keys()].filter((r) => rings.isAromatic(r));
+  const shared = (r: number, atom: number) => aromatic.some((other) => other !== r && rings.isAtomMember(other, atom));
+  const hidden = aromatic.flatMap((r) => {
+    const atoms = rings.getRingSize(r) > 6 ? rings.getRingAtoms(r) : [];
+    return atoms.some((atom) => shared(r, atom)) ? atoms.filter((atom) => !shared(r, atom)).slice(0, 1) : [];
+  });
+  if (!hidden.length) return; // the list makes OpenChemLib take the molecule for a pattern to search for, with no other effect
+  for (const atom of hidden) mol.setAtomList(atom, [9, 17], false);
+  mol.ensureHelperArrays(OCL.Molecule.cHelperRings);
 }
 
 /** Say of every atom with an open valence that it is meant: OpenChemLib fills them with hydrogens, and its MMFF94 refuses a
@@ -261,26 +278,4 @@ export function hydrogenPositions(center: Vec3, neighbours: Vec3[], count: numbe
     out.push(add(center, scale(dir, length)));
   }
   return out;
-}
-
-/** Small seeded PRNG (mulberry32), so nudges and conformers are reproducible. */
-export function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Nudge every atom by a tiny reproducible amount: exactly planar or linear sketches sit on saddle points. */
-export function breakSymmetry(pos: Vec3[], amplitude = 0.02, seed = 0x5eed): Vec3[] {
-  const r = rng(seed);
-  const gauss = () => {
-    const u = Math.max(r(), 1e-12);
-    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r());
-  };
-  return pos.map((p) => [p[0] + amplitude * gauss(), p[1] + amplitude * gauss(), p[2] + amplitude * gauss()]);
 }

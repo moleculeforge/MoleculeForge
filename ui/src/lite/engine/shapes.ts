@@ -3,9 +3,12 @@
  * compute/mfcompute/chem/shapes.py, which gives the reasons for them.
  */
 import { expectedBondLength, get } from "./elements";
-import { bondReference, typeOfBond } from "./reference";
+import { pyRound } from "./rdkit";
+import { bondReference, typeOfBond, type BondRef } from "./reference";
 import { COVALENT_RADII, STATED_CORNERS, SYMBOLS } from "./tables.generated";
 import { add, centroid, cross, distance, dot, eigen, norm, scale, sub, unit, type Vec3 } from "./vectors";
+
+const r3 = (x: number) => pyRound(x, 3);
 
 /** What the rules need to know of a structure whose hydrogens are all atoms. */
 export interface Graph {
@@ -49,6 +52,12 @@ const PLATINUM_GROUP = new Set([44, 45, 46, 76, 77, 78, 79]);
 /** How much longer (Å) the bonds of these metals are when a lone pair stays on them (UNDER_PAIR_LONGER in
  * compute/mfcompute/chem/shapes.py). */
 const UNDER_PAIR_LONGER = new Map([[31, 0.09], [49, 0.1], [81, 0.17], [50, 0.07], [82, 0.13]]);
+/** How much shorter (Å) the six bonds of UF₆, NpF₆, PuF₆ and UCl₆ are than the rule for the others says, and how many of a
+ * metal's electrons an oxo (V=O) and a nitrido ligand (Os≡N) keep from its other bonds (HEXAVALENT_SHORTER and TAKEN there). */
+const HEXAVALENT_SHORTER = 0.12;
+const TAKEN = { 2: 1.75, 3: 2.6 };
+/** The atoms of oxo, sulfido and imido ligands, which can lend a metal another pair of electrons on top of a double bond. */
+const LENDING = new Set([7, 8, 16, 34]);
 /** The first element of each transition series and its group. */
 const SERIES: [number, number][] = [[21, 3], [39, 3], [72, 4]];
 
@@ -399,6 +408,23 @@ function statedCorners(stated: Stated | undefined, sites: Site[]): Vec3[][] | nu
   return sites.map(([i]) => [STATED[parts[1]!]![places[stated.neighbours.indexOf(i!)]!]!]);
 }
 
+/** The neighbours a metal holds with a double or triple bond, and the electrons each takes. The oxygens of permanganate and
+ * the sulfurs of thiomolybdate are all alike, also those drawn with a charge. */
+function multipleBonds(g: Graph, metal: number): Map<number, number> {
+  const found = new Map(g.near[metal]!.filter((b) => b.order > 1 && !givesAPair(g, metal, b.atom)).map((b) => [b.atom, b.order === 2 ? TAKEN[2] : TAKEN[3]]));
+  if (found.size) for (const { atom } of g.near[metal]!) if (LENDING.has(g.z[atom]!) && g.charge[atom] === -1 && g.near[atom]!.length === 1) found.set(atom, TAKEN[2]);
+  return found;
+}
+
+/** The order, from 2 to 3, of a metal's bonds to oxo, sulfido and imido ligands, which are drawn double (_true_order there): a
+ * lone one has a triple bond, permanganate's four have double ones. */
+function trueOrder(g: Graph, metal: number, sites: Site[], multiple: Map<number, number>): number {
+  if (MAIN_GROUP.has(g.z[metal]!)) return 2;
+  const lending = [...multiple.keys()].filter((i) => LENDING.has(g.z[i]!)).length;
+  const empty = (g.near[metal]!.length <= 4 ? 4 : 3) - Math.ceil(Math.max(0, dElectrons(g, metal, sites) ?? 0) / 2);
+  return 1 + Math.min(2, Math.max(1, empty / lending));
+}
+
 /** The expected length of a metal's bond (Å), by the rules of metal_bond in compute/mfcompute/chem/shapes.py. */
 export function metalBond(g: Graph, metal: number, other: number): number {
   const [m, x] = [g.z[metal]!, g.z[other]!];
@@ -407,22 +433,54 @@ export function metalBond(g: Graph, metal: number, other: number): number {
   if (METALS.has(x)) return (radii("single") + crystal) / 2;
   const sites = sitesOf(g, metal);
   if (sites?.some((site) => site.length > 1 && site.includes(other))) return crystal;
-  const oxide = x === 8 && g.charge[other] === -1 && g.near[other]!.length === 1;
-  const shared = oxide && g.near[metal]!.some((b) => b.order > 1 && !givesAPair(g, metal, b.atom)); // the oxygens of permanganate are all alike
-  const order = shared ? 2 : g.near[metal]!.find((b) => b.atom === other)!.order;
-  if (order > 1) {
-    const multiple = radii(order === 2 ? "double" : "triple");
-    return givesAPair(g, metal, other) ? (radii("single") + multiple) / 2 : multiple;
+  const double = radii("double");
+  if (givesAPair(g, metal, other)) return (radii("single") + double) / 2;
+  const multiple = multipleBonds(g, metal);
+  if (multiple.has(other)) {
+    const order = multiple.get(other) === TAKEN[3] ? 3 : LENDING.has(x) ? trueOrder(g, metal, sites ?? single(g, metal), multiple) : 2;
+    return double + (order - 2) * (radii("triple") - double);
   }
-  const bonds = sites?.length ?? g.near[metal]!.length;
+  const ligands = sites?.length ?? g.near[metal]!.length;
   const count = MAIN_GROUP.has(m) ? electronPairs(g, metal, sites ?? undefined) : 0;
-  const usual = radii("single") + (bonds < count && count <= 4 ? (UNDER_PAIR_LONGER.get(m) ?? 0) : 0);
+  const usual = radii("single") + (ligands < count && count <= 4 ? (UNDER_PAIR_LONGER.get(m) ?? 0) : 0);
   if (!IONIC.has(x)) return usual;
-  const valence = g.charge[metal]! + electronsUsed(g, metal, sites ?? single(g, metal));
+  const taken = [...multiple.values()].reduce((sum, electrons) => sum + electrons, 0);
+  const [bonds, valence] = [ligands - multiple.size, g.charge[metal]! + electronsUsed(g, metal, sites ?? single(g, metal)) - taken];
   const longer = 0.37 * Math.log(Math.min(3, Math.max(1, valence > 0 ? bonds / valence : 3)));
   if (PLATINUM_GROUP.has(m)) return usual + longer / 2;
   if (m === 80 && x === 8) return usual + longer; // 2.0 to 2.1 Å, in no way shortened
-  return usual + longer - 0.09 * Math.abs(electronegativity(m) - electronegativity(x));
+  const hexavalent = m > 88 && bonds === 6 && valence === 6;
+  return usual + longer - 0.09 * Math.abs(electronegativity(m) - electronegativity(x)) - (hexavalent ? HEXAVALENT_SHORTER : 0);
+}
+
+/** How much longer (Å) than usual a bond is of a main-group atom with more than four pairs of electrons around it, two of whose
+ * ligands share one pair where they lie opposite each other (longer in compute/mfcompute/chem/shapes.py). */
+export function longer(g: Graph, atom: number, other: number): number {
+  const z = g.z[atom]!;
+  const near = g.near[atom]!;
+  const [n, pairs] = [near.length, MAIN_GROUP.has(z) && !METALS.has(z) ? electronPairs(g, atom) : 0];
+  if (pairs < 5 || near.find((b) => b.atom === other)!.order !== 1) return 0;
+  const given = g.charge[atom]! + near.reduce((sum, b) => sum + b.order, 0);
+  const shared = (0.37 * Math.log(Math.min(3, Math.max(1, given > 0 ? n / given : 3)))) / (pairs === n ? 2 : 1);
+  if (pairs === n && n !== 5) return shared;
+  const rivals = near.filter((b) => b.order === 1).map((b) => electronegativity(g.z[b.atom]!));
+  const mine = electronegativity(g.z[other]!);
+  const places = (pairs === 5 ? 2 : pairs === 6 ? 4 : n) - rivals.filter((chi) => chi > mine).length;
+  const lost = given - near.reduce((sum, b) => sum + (g.z[b.atom] === 1 || g.z[b.atom] === 6 ? b.order : 0), 0);
+  const covalent = Math.exp(-((mine - electronegativity(z)) ** 2) / 4);
+  const share = (x: number) => Math.min(1, Math.max(0, x));
+  return Math.max(shared, 0.37 * Math.LN2 * covalent * share((7 - lost) / 5) * share(places / rivals.filter((chi) => chi === mine).length));
+}
+
+/** The expected length of a bond with the range usual for it; ``usual`` is what the tables say (expected_bond there). */
+export function expectedBond(g: Graph, a: number, b: number, usual: BondRef): BondRef {
+  const metal = [a, b].find((i) => METALS.has(g.z[i]!));
+  if (metal !== undefined) {
+    const length = metalBond(g, metal, metal === a ? b : a);
+    return { typical: r3(length), low: r3(length * 0.85), high: r3(length * 1.15), source: usual.source };
+  }
+  const extra = Math.max(longer(g, a, b), longer(g, b, a));
+  return extra > 0 ? { ...usual, typical: r3(usual.typical + extra), high: r3(usual.high + 1.5 * extra) } : usual;
 }
 
 /** The expected length of each bond (Å). */
@@ -436,7 +494,7 @@ export function typicalLengths(g: Graph, bonds: { a: number; b: number; order: n
   const atoms = g.z.map((z, i) => ({ el: SYMBOLS[z]!, charge: g.charge[i]! }));
   return bonds.map(({ a, b }, k) => {
     const metal = [a, b].find((i) => METALS.has(g.z[i]!));
-    return metal !== undefined ? metalBond(g, metal, metal === a ? b : a) : typeOfBond(atoms, around, [a, b], orders[k]!).reference.typical;
+    return metal !== undefined ? metalBond(g, metal, metal === a ? b : a) : expectedBond(g, a, b, typeOfBond(atoms, around, [a, b], orders[k]!).reference).typical;
   });
 }
 

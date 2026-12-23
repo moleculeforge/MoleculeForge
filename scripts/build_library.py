@@ -9,8 +9,8 @@ For every catalogue entry:
    that every bond and angle is usual for its kind and that a second repair is a no-op;
 5. store canonical JSON (spec 6.1), a CoordGen 2D layout and summary descriptors.
 
-An entry with "measured" (uranium hexafluoride: no method in the app is good enough for uranium) is
-scaled to the experimental bond length after step 3.
+The bonds of an entry with "measured" get the experimental length after step 3: those of uranium hexafluoride, as no method
+in the app knows uranium, and of a few metal halides and osmium tetroxide, which GFN2-xTB has 0.03 to 0.09 Å off.
 
 Outputs data/molecules/library.json and data/molecules/library.sdf. All of it takes about an hour on four processors and up
 to 8 GB of memory.
@@ -20,7 +20,6 @@ Run from compute/:  uv run python ../scripts/build_library.py [--only NAME …] 
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 import sys
@@ -43,7 +42,7 @@ from mfcompute.chem import convert, descriptors, geometry, shapes, validate  # n
 from mfcompute.chem.depict import layout_2d, wedges  # noqa: E402
 from mfcompute.data.categorize import CATEGORY_IDS  # noqa: E402
 from mfcompute.jobs import JobContext  # noqa: E402
-from mfcompute.models import Molecule  # noqa: E402
+from mfcompute.models import Atom, Molecule  # noqa: E402
 from mfcompute.rpc import RpcError  # noqa: E402
 from mfcompute.sim import dft, forcefield, xtb  # noqa: E402
 
@@ -114,14 +113,18 @@ def cip_labels(mol: Chem.Mol) -> list[str]:
 
 
 def at_measured_length(molecule: Molecule, length: float) -> Molecule:
-    """A molecule of one atom and its neighbours, scaled to the measured length of its bonds."""
+    """A molecule of one atom and its neighbours, its bonds at their measured length."""
     centre = molecule.atoms[next(iter({b.a for b in molecule.bonds} & {b.b for b in molecule.bonds} or {molecule.bonds[0].a}))]
     if any(centre.i not in (b.a, b.b) for b in molecule.bonds):
         raise ValueError("measured lengths are for one atom and its neighbours")
-    at = lambda a: (a.x, a.y, a.z)  # noqa: E731
-    scale = length / (sum(math.dist(at(molecule.atoms[b.a]), at(molecule.atoms[b.b])) for b in molecule.bonds) / len(molecule.bonds))
-    return molecule.model_copy(update={"atoms": [a.model_copy(update={
-        k: round(at(centre)[n] + scale * (at(a)[n] - at(centre)[n]), 6) for n, k in enumerate("xyz")}) for a in molecule.atoms]})
+    middle = np.array([centre.x, centre.y, centre.z])
+
+    def moved(atom: Atom) -> Atom:
+        way = np.array([atom.x, atom.y, atom.z]) - middle
+        x, y, z = (middle + way * (length / max(float(np.linalg.norm(way)), length / 2))).round(6).tolist()
+        return atom.model_copy(update={"x": x, "y": y, "z": z})
+
+    return molecule.model_copy(update={"atoms": [atom if atom.i == centre.i else moved(atom) for atom in molecule.atoms]})
 
 
 def distances(rd: Chem.Mol) -> np.ndarray:
@@ -244,10 +247,10 @@ def build(spec: dict[str, Any], released: str, ctx: JobContext) -> dict[str, Any
         expected, got = Chem.MolToSmiles(mol2d), stereo_smiles_from_3d(molecule)
         if got != expected:
             raise ValueError(f"3D stereochemistry {got} differs from catalogue {expected}; name the stereoisomer")
+        if by_xtb and not at_minimum(molecule, ctx):
+            raise ValueError("the geometry is at a saddle point")
         if "measured" in spec:  # where no method in the app is good enough
             molecule = at_measured_length(molecule, spec["measured"]["bond"])
-        elif by_xtb and not at_minimum(molecule, ctx):
-            raise ValueError("the geometry is at a saddle point")
         check = validate.validate(molecule, [], [], True)
         if check["fixes"] or check["status"] != "valid":
             raise ValueError(f"prebuilt geometry needed corrections: {check['fixes'] or check['message']}")

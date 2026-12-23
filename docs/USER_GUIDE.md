@@ -310,8 +310,9 @@ Press **Run**. The calculation log streams in as it runs (each SCF cycle and opt
 structure in the viewer follows an optimisation step by step, and **Cancel** stops the job at once,
 also after you have worked in another view meanwhile. Results appear in tabs:
 
-* **Summary**: level of theory, total energy and its parts, SCF convergence, HOMO–LUMO gap (for a radical,
-  those of the α and of the β electrons), dipole moment, point group, ⟨S²⟩ for open shells, and time taken. Warnings (an optimisation that did not
+* **Summary**: level of theory, total energy and its parts, SCF convergence, HOMO, LUMO and their gap (for
+  a radical, the highest occupied and the lowest empty level of either spin, each named with its spin),
+  dipole moment, point group, ⟨S²⟩ for open shells, and time taken. Warnings (an optimisation that did not
   converge, spin contamination, a transition state without exactly one imaginary frequency) are
   listed above the tabs. A calculation whose SCF cannot converge stops with an explanation instead.
 * **Vibrations**: every mode with its frequency, IR intensity, Raman activity, reduced mass and force
@@ -319,8 +320,9 @@ also after you have worked in another view meanwhile. Results appear in tabs:
   scaled. Imaginary frequencies are flagged: a minimum has none and a transition state exactly one.
 * **Thermochemistry**: Gaussian's table (zero-point, thermal energy, enthalpy and free energy, and E,
   Cv and S by contribution), and Grimme's quasi-RRHO free energy beside the harmonic one.
-* **Orbitals**: the orbital energies and occupations; draw any orbital, the electron density or the
-  electrostatic potential on the density surface in the viewer, with adjustable isovalue and opacity.
+* **Orbitals**: the orbital energies and occupations, for a radical those of the α and of the β electrons,
+  each with their own gap; draw any orbital, the electron density or the electrostatic potential on the
+  density surface in the viewer, with adjustable isovalue and opacity.
 * **Charges**: atomic charges in the chosen schemes, with the fit statistics of ESP charges, and Mayer
   bond orders.
 * **NMR**: isotropic shielding and anisotropy for each nucleus, and chemical shifts relative to a

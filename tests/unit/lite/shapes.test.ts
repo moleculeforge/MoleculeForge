@@ -5,8 +5,9 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Molecule } from "@/ipc/schema";
-import { annotate, drawingOf, parse, withHydrogens } from "@/lite/engine/convert";
-import { quickRelax, repair } from "@/lite/engine/geometry";
+import { annotate, drawingOf, parse, toRDKitStrict, withHydrogens } from "@/lite/engine/convert";
+import { geometryTables, quickRelax, repair } from "@/lite/engine/geometry";
+import { perceive, withMol } from "@/lite/engine/rdkit";
 import { crowded, isDrawing, misshapen, openCarbon, pyramid, trigonal } from "@/lite/engine/shapes";
 import { geometryIssues } from "@/lite/engine/validate";
 import { centroid, cross, distance, dot, eigen, norm, sub, unit, type Vec3 } from "@/lite/engine/vectors";
@@ -22,6 +23,10 @@ const SHAPES = readJson<{
   chelates: Rows<[name: string, smiles: string, el: string, lengths: [number, number]]>;
   sideOn: Rows<[name: string, smiles: string, el: string, sizes: number[], expected: number[]]>;
   metalBonds: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
+  actinides: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
+  besideOxo: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
+  oxo: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
+  opposite: Rows<[smiles: string, atom: string, ligand: string, length: number]>;
   arrangements: Rows<[smiles: string, chlorides: number]>;
   drawings: Rows<[name: string, text: string, opposite: [number, number][]]>;
 }>("tests/fixtures/shapes.json");
@@ -138,6 +143,19 @@ describe("complexes", () => {
     });
     expect(mean(off)).toBeLessThan(0.06);
   });
+  it.each(SHAPES.actinides.rows)("%s: %s–%s is %d Å long", (smiles, metal, ligand, measured) => {
+    expect(Math.abs(mean(lengths(open(smiles), metal, ligand)) - measured)).toBeLessThan(0.055);
+  });
+  it("those to a lone oxo, sulfido or imido ligand are triple ones, those to several less than that", () => {
+    const off = SHAPES.oxo.rows.map(([smiles, metal, ligand, measured]) => mean(lengths(open(smiles), metal, ligand).filter((d) => d < (ligand === "S" ? 2.4 : 1.85))) - measured);
+    expect(Math.max(...off.map(Math.abs))).toBeLessThan(0.075);
+    expect(mean(off.map(Math.abs))).toBeLessThan(0.035);
+  });
+  it("those beside an oxo or a nitrido ligand are longer", () => {
+    const off = SHAPES.besideOxo.rows.map(([smiles, metal, ligand, measured]) => mean(lengths(open(smiles), metal, ligand, "single").filter((d) => d > 1.8)) - measured);
+    expect(Math.max(...off.map(Math.abs))).toBeLessThan(0.13);
+    expect(mean(off.map(Math.abs))).toBeLessThan(0.06);
+  });
 });
 
 /** Six ligands as chemists draw them: one up, one down, two in front and two behind; elements and formal charges. */
@@ -153,6 +171,34 @@ function octahedron(ends: [el: string, charge: number][], centre: [string, numbe
   return ["x", "     TEST            2D", "", "  7  6  0  0  0  0  0  0  0  0999 V2000", ...atoms.map(([el, x, y]) => `${pad(x)}${pad(y)}${pad(0)} ${el.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`),
     ...where.map(([, w], k) => `  1${String(k + 2).padStart(3)}  1${String(w).padStart(3)}`), ...atoms.flatMap(([, , , q], k) => (q ? [`M  CHG  1${String(k + 1).padStart(4)}${String(q).padStart(4)}`] : [])), "M  END", ""].join("\n");
 }
+
+describe("ligands that lie opposite each other on a main-group atom", () => {
+  const bondsTo = (m: Molecule, el: string, ligand: string) => {
+    const i = centreOf(m, el);
+    return m.bonds.filter((b) => [b.a, b.b].includes(i) && b.order === "single" && m.atoms[b.a + b.b - i]!.el === ligand).map((b) => [i, b.a + b.b - i] as const);
+  };
+  it("share a pair of electrons, and are farther off", () => {
+    const off = SHAPES.opposite.rows.map(([smiles, el, ligand, measured]) => {
+      const m = open(smiles);
+      const at = places(m);
+      return Math.abs(mean(bondsTo(m, el, ligand).map(([i, j]) => distance(at[i]!, at[j]!))) - measured);
+    });
+    expect(Math.max(...off)).toBeLessThan(0.11);
+    expect(mean(off)).toBeLessThan(0.045);
+  });
+  it.each(SHAPES.opposite.rows)("%s: the measured length of %s–%s, %d Å, is in the range for its kind", (smiles, el, ligand, measured) => {
+    const m = open(smiles);
+    const at = places(m);
+    for (const [i, j] of bondsTo(m, el, ligand)) {
+      const [x, y, z] = at[i]!.map((v, k) => v + ((at[j]![k]! - v) * measured) / distance(at[i]!, at[j]!));
+      Object.assign(m.atoms[j]!, { x, y, z });
+    }
+    const row = geometryTables(m, withMol(toRDKitStrict(m), perceive)).bondTable.find((r) => r.type === [el, ligand].sort().join("–"))!;
+    expect(row).toMatchObject({ withinRange: true });
+    expect(row.reference.low).toBeLessThanOrEqual(measured);
+    expect(row.reference.high).toBeGreaterThanOrEqual(measured);
+  });
+});
 
 describe("which ligand is where", () => {
   it.each(SHAPES.arrangements.rows)("%s is built as stated", (smiles, chlorides) => {

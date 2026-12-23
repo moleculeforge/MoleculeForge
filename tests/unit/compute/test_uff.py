@@ -47,6 +47,13 @@ def test_bonds_open_at_the_measured_length(smiles: str, a: str, b: str, order: s
     assert np.mean(found) == pytest.approx(length, abs=0.045)
 
 
+@pytest.mark.parametrize(("smiles", "a", "b", "length"), [("I[I-]I", "I", "I", 2.92), ("Cl[I-](Cl)(Cl)Cl", "I", "Cl", 2.51), ("Br[I-]Br", "I", "Br", 2.71)])
+def test_ligands_opposite_each_other_stay_apart(smiles: str, a: str, b: str, length: float) -> None:
+    """Minimise drew them in to UFF's own length: triiodide's from 2.92 to 2.76 Å."""
+    found = lengths(by_uff(smiles), a, b)
+    assert len(found) > 1 and found == pytest.approx([length] * len(found), abs=0.03)
+
+
 def test_they_are_near_it_on_average() -> None:
     off = []
     for smiles, a, b, order, length in MEASURED:
@@ -230,6 +237,18 @@ def test_a_heavier_relative_opens_in_as_low_a_form(heavy: str, light: str) -> No
     for atom in lighter.GetAtoms():
         atom.SetAtomicNum({"Se": 16, "Ge": 14, "Sn": 14, "As": 15}.get(atom.GetSymbol(), atom.GetAtomicNum()))
     assert energy(convert.from_rdkit(lighter)) == pytest.approx(energy(read(light)), abs=0.6)
+
+
+@pytest.mark.parametrize("smiles", ["O=[Te]=O", "C[Te](C)=O", "O=[Se]=O", "C[Te][Te]C", "C[Sb](C)C", "C[Sn](C)(C)C", "Cc1ccc([Bi](C)C)cc1"])
+def test_its_bonds_are_its_own(smiles: str) -> None:
+    """Those of the lighter relative drew them their way: Te=O opened at 1.79 Å, on its way from 1.83 to the 1.44 of S=O."""
+    molecule = read(smiles)
+    rd, p = convert.to_rdkit(molecule), places(molecule)
+    heavy = [(x, end) for x in rd.GetBonds() for end in (x.GetBeginAtom(), x.GetEndAtom()) if end.GetAtomicNum() in uff.LIGHTER]
+    assert heavy
+    for bond, atom in heavy:
+        other = bond.GetOtherAtomIdx(atom.GetIdx())
+        assert np.linalg.norm(p[atom.GetIdx()] - p[other]) == pytest.approx(shapes.bond_length(atom, other), abs=0.003)
 
 
 def test_its_angles_are_its_own() -> None:

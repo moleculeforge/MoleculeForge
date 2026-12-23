@@ -205,7 +205,7 @@ def electron_pairs(atom: Chem.Atom, sites: list[Site] | None = None) -> int:
     return (int(atom.GetDegree()) if sites is None else len(sites)) + max(0, math.floor(left / 2 + 1e-9))
 
 
-def _d_electrons(atom: Chem.Atom, sites: list[Site]) -> float | None:
+def _d_electrons(atom: Chem.Atom, sites: list[Site] | None) -> float | None:
     """The d electrons a transition metal keeps; None for the f elements."""
     z = atom.GetAtomicNum()
     for first, group in SERIES.items():
@@ -513,19 +513,55 @@ PLATINUM_GROUP = {44, 45, 46, 76, 77, 78, 79}
 UNDER_PAIR_LONGER = {31: 0.09, 49: 0.10, 81: 0.17, 50: 0.07, 82: 0.13}
 
 
+#: How much shorter (Å) the six bonds of UF₆, NpF₆, PuF₆ and UCl₆ are than the rule for the others says.
+HEXAVALENT_SHORTER = 0.12
+#: How many of a metal's electrons an oxo ligand (V=O) and a nitrido ligand (Os≡N) keep from its other bonds, by the measured
+#: lengths of 50 such bonds.
+TAKEN = {Chem.BondType.DOUBLE: 1.75, Chem.BondType.TRIPLE: 2.6}
+#: The atoms of oxo, sulfido and imido ligands, which can lend a metal another pair of electrons on top of a double bond.
+LENDING = {7, 8, 16, 34}
+
+
 def under_pair(atom: Chem.Atom, sites: list[Site] | None = None) -> bool:
     """Whether an atom is a heavy metal of the main groups that keeps a lone pair (Sn in SnCl₂)."""
     n = atom.GetDegree() if sites is None else len(sites)
     return atom.GetAtomicNum() in METALS and atom.GetAtomicNum() in MAIN_GROUP and n < electron_pairs(atom, sites) <= 4
 
 
+def _multiple_bonds(metal: Chem.Atom) -> dict[int, float]:
+    """The neighbours a metal holds with a double or triple bond, and the electrons each takes. The oxygens of permanganate
+    and the sulfurs of thiomolybdate are all alike, also those drawn with a charge."""
+    mol, found = metal.GetOwningMol(), {}
+    for other in metal.GetNeighbors():
+        if _multiple(metal, other):
+            found[other.GetIdx()] = TAKEN[mol.GetBondBetweenAtoms(metal.GetIdx(), other.GetIdx()).GetBondType()]
+    for other in metal.GetNeighbors() if found else ():
+        if other.GetAtomicNum() in LENDING and other.GetFormalCharge() == -1 and other.GetDegree() == 1:
+            found[other.GetIdx()] = TAKEN[Chem.BondType.DOUBLE]
+    return found
+
+
+def _true_order(metal: Chem.Atom, sites: list[Site] | None, multiple: dict[int, float]) -> float:
+    """The order, from 2 to 3, of a metal's bonds to oxo, sulfido and imido ligands, which are drawn double. For the pairs of
+    electrons they lend it the metal has three empty orbitals, or four among up to four ligands, less one for every two d
+    electrons it keeps. So a lone oxo ligand has a triple bond (V–O in VO(acac)₂ is 1.57), and permanganate's four have double
+    ones (1.63). Within 0.03 Å on average for 74 measured lengths, where a double bond throughout is 0.075 off."""
+    if metal.GetAtomicNum() in MAIN_GROUP:
+        return 2.0
+    lending = sum(metal.GetOwningMol().GetAtomWithIdx(i).GetAtomicNum() in LENDING for i in multiple)
+    kept = max(0.0, _d_electrons(metal, sites) or 0.0)
+    empty = (4 if metal.GetDegree() <= 4 else 3) - math.ceil(kept / 2)
+    return 1.0 + min(2.0, max(1.0, empty / lending))
+
+
 def metal_bond(metal: Chem.Atom, other: Chem.Atom) -> float:
-    """The expected length (Å) of a metal's bond, within 0.06 on average for some 240 measured ones.
+    """The expected length (Å) of a metal's bond, within 0.05 on average for some 350 measured ones.
 
     Pyykkö's radii add up to a single bond of one electron each. The more polar a bond, the shorter (Schomaker and
     Stevenson): Ti–Cl in TiCl₄ is 2.17, 0.18 below the radii. And a metal that has more bonds than electrons for them
     shares these out, and every bond is longer (Pauling; the 0.37 is Brown's): Ni–O in Ni(H₂O)₆²⁺ is 2.05 instead of 1.59.
-    So is each beside a lone pair (``UNDER_PAIR_LONGER``).
+    So is each beside a lone pair (``UNDER_PAIR_LONGER``), and beside oxo ligands, which leave fewer electrons to the others
+    (``TAKEN``): U–O in UO₂(H₂O)₅²⁺ is 2.42.
     Carbonyls lie between single and double bonds, and ligands held side on as far off as crystals' radii say.
     """
     table = Chem.GetPeriodicTable()
@@ -537,31 +573,80 @@ def metal_bond(metal: Chem.Atom, other: Chem.Atom) -> float:
     sites = _sites(metal)
     if any(other.GetIdx() in site for site in sites or () if len(site) > 1):
         return crystal
-    bond = metal.GetOwningMol().GetBondBetweenAtoms(metal.GetIdx(), other.GetIdx())
-    order = {2.0: "double", 3.0: "triple"}.get(bond.GetBondTypeAsDouble(), "single")
-    oxide = other.GetAtomicNum() == 8 and other.GetFormalCharge() == -1 and other.GetDegree() == 1
-    if oxide and any(_multiple(metal, a) for a in metal.GetNeighbors()):
-        order = "double"  # the oxygens of permanganate are all alike
-    if order != "single":
-        length = elements.expected_bond_length(*ends, order)
-        return (single + length) / 2 if _gives_a_pair(metal, other) else length
+    double, triple = (elements.expected_bond_length(*ends, order) for order in ("double", "triple"))
+    if _gives_a_pair(metal, other):
+        return (single + double) / 2
+    multiple = _multiple_bonds(metal)
+    if other.GetIdx() in multiple:
+        order = 3.0 if multiple[other.GetIdx()] == TAKEN[Chem.BondType.TRIPLE] else (
+            _true_order(metal, sites, multiple) if other.GetAtomicNum() in LENDING else 2.0)
+        return double + (order - 2) * (triple - double)
     if under_pair(metal, sites):
         single += UNDER_PAIR_LONGER.get(metal.GetAtomicNum(), 0.0)
     if other.GetAtomicNum() not in IONIC:
         return single
-    valence = metal.GetFormalCharge() + _electrons_used(metal, sites)
-    bonds = metal.GetDegree() if sites is None else len(sites)
+    valence = metal.GetFormalCharge() + _electrons_used(metal, sites) - sum(multiple.values())
+    bonds = (metal.GetDegree() if sites is None else len(sites)) - len(multiple)
     longer = 0.37 * math.log(min(3.0, max(1.0, bonds / valence if valence > 0 else 3.0)))
     if metal.GetAtomicNum() in PLATINUM_GROUP:
         return single + longer / 2
     if ends == ("Hg", "O"):  # 2.0 to 2.1 Å, in no way shortened
         return single + longer
+    if metal.GetAtomicNum() > 88 and bonds == valence == 6:
+        longer -= HEXAVALENT_SHORTER
     return single + longer - 0.09 * abs(_electronegativity(metal.GetAtomicNum()) - _electronegativity(other.GetAtomicNum()))
 
 
 def held_bond(a: Chem.Atom, b: Chem.Atom) -> float:
     """The length of a bond in a ligand held side on: drawn single, and in truth between single and double."""
     return 1.41 if a.GetAtomicNum() == b.GetAtomicNum() == 6 else reference.bond_reference(a.GetSymbol(), b.GetSymbol(), "aromatic").typical
+
+
+#: How much longer (Å) than a single bond one is that has half a pair of electrons (Pauling).
+HALF_BOND = 0.37 * math.log(2)
+
+
+def longer(atom: Chem.Atom, other: Chem.Atom) -> float:
+    """How much longer (Å) than usual a bond is of a main-group atom with more than four pairs of electrons around it.
+
+    Two ligands opposite each other share one pair there, half a bond each: I–I is 2.92 in I₃⁻ and 2.67 in I₂, I–O 2.16 in
+    PhI(OCOCH₃)₂ and 1.99 in others. The more polar the bond, and the more electrons the atom has lost to its ligands, the less
+    this shows: S–F in SF₄ is 1.65 and 1.55. And the ligands of an ion are more than the electrons they can share (six for the
+    four of TeCl₆²⁻), which matters less without a lone pair on the atom (PF₆⁻). Within 0.04 on average for 38 measured
+    compounds, for which the usual lengths are 0.13 off.
+    """
+    mol, z = atom.GetOwningMol(), atom.GetAtomicNum()
+    order = {a.GetIdx(): mol.GetBondBetweenAtoms(atom.GetIdx(), a.GetIdx()).GetBondTypeAsDouble() for a in atom.GetNeighbors()}
+    n, pairs = len(order), electron_pairs(atom) if z in MAIN_GROUP and z not in METALS else 0
+    if pairs < 5 or order[other.GetIdx()] != 1.0:
+        return 0.0
+    given = atom.GetFormalCharge() + _electrons_used(atom)
+    shared = 0.37 * math.log(min(3.0, max(1.0, n / given if given > 0 else 3.0)))
+    if pairs == n:
+        shared /= 2
+        if n != 5:
+            return shared
+    rivals = [_electronegativity(mol.GetAtomWithIdx(i).GetAtomicNum()) for i, o in order.items() if o == 1.0]
+    mine = _electronegativity(other.GetAtomicNum())
+    places = {5: 2, 6: 4}.get(pairs, n) - sum(chi > mine for chi in rivals)  # the most electronegative ones lie opposite each other
+    lost = given - sum(o for i, o in order.items() if mol.GetAtomWithIdx(i).GetAtomicNum() in (1, 6))
+    covalent = math.exp(-((mine - _electronegativity(z)) ** 2) / 4)
+    half = HALF_BOND * covalent * min(1.0, max(0.0, (7 - lost) / 5)) * min(1.0, max(0.0, places / rivals.count(mine)))
+    return max(shared, half)
+
+
+def expected_bond(bond: Chem.Bond) -> tuple[str, bool, reference.BondRef]:
+    """How the reports name a bond, whether it is aromatic, and its expected length with the range usual for it."""
+    label, aromatic, usual = reference.bond_type(bond)
+    ends = bond.GetBeginAtom(), bond.GetEndAtom()
+    for metal, other in (ends, ends[::-1]):
+        if metal.GetAtomicNum() in METALS:
+            length = metal_bond(metal, other)
+            return label, aromatic, reference.BondRef(round(length, 3), round(length * 0.85, 3), round(length * 1.15, 3), usual.source)
+    extra = max(longer(*ends), longer(*ends[::-1]))
+    if extra > 0:
+        usual = reference.BondRef(round(usual.typical + extra, 3), usual.low, round(usual.high + 1.5 * extra, 3), usual.source)
+    return label, aromatic, usual
 
 
 def bond_length(atom: Chem.Atom, neighbour: int) -> float:
@@ -571,7 +656,7 @@ def bond_length(atom: Chem.Atom, neighbour: int) -> float:
     for metal, other in (ends, ends[::-1]):
         if metal.GetAtomicNum() in METALS:
             return metal_bond(metal, other)
-    return reference.bond_type(mol.GetBondBetweenAtoms(atom.GetIdx(), neighbour))[2].typical
+    return expected_bond(mol.GetBondBetweenAtoms(atom.GetIdx(), neighbour))[2].typical
 
 
 def _bound(matrix: np.ndarray, a: int, b: int, low: float, high: float) -> None:
@@ -853,9 +938,35 @@ def is_drawing(mol: Chem.Mol) -> bool:
     return folded or any(map(_has_depth, mol.GetAtoms()))
 
 
+#: Two atoms nearer to each other than this (Å) are in one place, and two neighbours of an atom whose directions from it differ by
+#: less than this (degrees) are in one line with it: the narrowest angle there is, between the ends of a ligand that a large metal
+#: holds side on, is over 20°.
+ONE_PLACE, ONE_LINE = 0.2, 10.0
+
+
+def jumbled(mol: Chem.Mol) -> bool:
+    """Whether the coordinates are no structure at all: some atoms in one place, or two neighbours of an atom in the same
+    direction from it, as in a file that has lost a column. RDKit's minimiser ends in an error in some of these, a force field's
+    energy is not a number in others, and xtb looks for a way out for minutes."""
+    from scipy.spatial import cKDTree
+
+    position = mol.GetConformer().GetPositions()
+    if len(position) > 1 and cKDTree(position).query_pairs(ONE_PLACE):
+        return True
+    for atom in mol.GetAtoms():
+        if atom.GetDegree() > 1:
+            arms = position[[n.GetIdx() for n in atom.GetNeighbors()]] - position[atom.GetIdx()]
+            arms /= np.linalg.norm(arms, axis=1)[:, None]
+            if np.triu(arms @ arms.T, 1).max() > math.cos(math.radians(ONE_LINE)):
+                return True
+    return False
+
+
 def misshapen(mol: Chem.Mol) -> bool:
     """Whether the neighbours of some atom are nowhere near its shape: a non-metal's four or more in one plane, two at less
     than half the angle they should have, or all of them far from every place it has for them (``_out_of_shape``)."""
+    if jumbled(mol):
+        return True
     position = mol.GetConformer().GetPositions()
     many = [a for a in mol.GetAtoms() if a.GetDegree() > 3 and a.GetAtomicNum() not in METALS and _has_depth(a)]
     if any(_in_plane(position[[a.GetIdx(), *(b.GetIdx() for b in a.GetNeighbors())]]) for a in many):

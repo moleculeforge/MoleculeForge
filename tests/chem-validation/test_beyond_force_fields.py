@@ -59,3 +59,22 @@ def test_the_orbitals_of_radicals(sidecar: Any, name: str, smiles: str, unpaired
     assert value("lumo") == pytest.approx(beta["energiesEv"][beta["homo"] + 1], abs=1e-3)
     assert value("lumo") < alpha["energiesEv"][alpha["homo"] + 1] - 1
     assert value("homoLumoGap") == pytest.approx(value("lumo") - value("homo"), abs=1e-3)
+
+
+@pytest.mark.parametrize(("name", "smiles", "centre", "angles"), [
+    ("sulfur hexafluoride", "FS(F)(F)(F)(F)F", "S", [90] * 12 + [180] * 3),
+    ("cisplatin", "[NH3+][Pt-2]([NH3+])(Cl)Cl", "Pt", [90] * 4 + [180] * 2),
+])
+def test_atoms_in_one_line(sidecar: Any, name: str, smiles: str, centre: str, angles: list[float]) -> None:
+    """As in a file that has lost two of its columns. xtb looked for a way out of that for minutes, and ended 299 kcal/mol above
+    the octahedron of SF₆."""
+    molecule = sidecar.molecule(smiles, name)
+    at = next(a["i"] for a in molecule["atoms"] if a["el"] == centre)
+    proper = sidecar.call("sim.minimize", {"molecule": molecule, "method": "auto"})
+    line = {**molecule, "atoms": [{**a, "x": 1.2 * a["i"], "y": 0.0, "z": 0.7} for a in molecule["atoms"]]}
+    minimised = sidecar.call("sim.minimize", {"molecule": line, "method": "auto"})
+    assert minimised["converged"] and minimised["hamiltonian"] == "GFN2-xTB"
+    assert _shape(minimised["geometry"], at)[1] == pytest.approx(angles, abs=9)
+    energies = [r["properties"]["potentialEnergy"] for r in (proper, minimised)]
+    assert energies[0]["unit"] == energies[1]["unit"] == "Eh"
+    assert energies[1]["value"] == pytest.approx(energies[0]["value"], abs=1e-4)

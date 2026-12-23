@@ -11,15 +11,15 @@ import { asDrawn, rules } from "./embed";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import { formsCompared, generate, settleBy } from "./generate";
 import type { JobContext } from "./jobs";
-import { breakSymmetry, build, descend, ForceField, GRADIENT_TOLERANCES, mmffCovers, positions, setPositions, type Variant, type Vec3 } from "./ocl";
+import { build, descend, ForceField, GRADIENT_TOLERANCES, mmffCovers, positions, setPositions, type Variant, type Vec3 } from "./ocl";
 import { isThreeD, perceive, pyRound, withMol, type Perception } from "./rdkit";
 import { isMetal } from "./elements";
 import { ANGLE_MARGIN, angleReference, BOND_MARGIN, twoDoubles, typeOfBond, vseprClass, type BondRef, type Neighbour } from "./reference";
-import { metalBond, METALS, misshapen, toGraph } from "./shapes";
+import { expectedBond, misshapen, toGraph } from "./shapes";
 import { VSEPR_ANGLES } from "./tables.generated";
-import { closePairs, detect, geometryIssues, validate } from "./validate";
+import { detect, geometryIssues, validate } from "./validate";
 import { say } from "./progress";
-import { dihedral, dot, laidOn, norm, sub, superpose } from "./vectors";
+import { breakSymmetry, closePairs, dihedral, dot, jumbled, laidOn, norm, sub, superpose } from "./vectors";
 
 const OPTIMAL_RMSD = 0.005;
 const OPTIMAL_DE = 0.05;
@@ -176,9 +176,11 @@ export function kabschRmsd(a: Vec3[], b: Vec3[]): number {
   return n ? Math.sqrt(superpose(a.slice(0, n), b.slice(0, n)).left / n) : 0;
 }
 
-/** Whether a structure's coordinates are a flat drawing's, or give some atom nothing like its shape. */
-const unshaped = (m: Molecule, explicit: ExplicitH, perception: Perception): boolean =>
-  heldFlat(m, explicit, perception) || misshapen(toGraph(explicit.atoms, explicit.bonds, perception.rings), m.atoms.map((a) => [a.x, a.y, a.z]));
+/** Whether a structure's coordinates are a flat drawing's, no structure at all, or give some atom nothing like its shape. */
+const unshaped = (m: Molecule, explicit: ExplicitH, perception: Perception): boolean => {
+  const at = m.atoms.map((a): Vec3 => [a.x, a.y, a.z]);
+  return heldFlat(m, explicit, perception) || jumbled(m.bonds, at) || misshapen(toGraph(explicit.atoms, explicit.bonds, perception.rings), at);
+};
 
 function usableGeometry(m: Molecule): boolean {
   if (!isThreeD(m)) return false;
@@ -274,15 +276,10 @@ export function geometryTables(m: Molecule, perception: Perception) {
   for (const bond of data.bonds) {
     const [a, b] = bond.atoms as [number, number];
     const kind = typeOfBond(m.atoms, around, [a, b], bond.order!);
-    const metal = [a, b].find((i) => METALS.has(graph.z[i]!));
-    if (metal !== undefined) {
-      const length = metalBond(graph, metal, metal === a ? b : a);
-      kind.reference = { typical: r3(length), low: r3(length * 0.85), high: r3(length * 1.15), source: kind.reference.source };
-    }
     const key = `${kind.type} ${kind.aromatic}`;
     if (!bonds.has(key)) bonds.set(key, { type: kind.type, aromatic: kind.aromatic, refs: [], values: [] });
     bonds.get(key)!.values.push(bond.value);
-    bonds.get(key)!.refs.push(kind.reference);
+    bonds.get(key)!.refs.push(expectedBond(graph, a, b, kind.reference));
   }
   const bondTable = byKey(bonds).map(({ type, aromatic, refs, values }) => ({
     type, aromatic, ...spread(values, r4), unit: "Å",

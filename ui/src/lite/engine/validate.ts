@@ -12,6 +12,7 @@ import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import { describeFix, displayParams, makeIssue, type Params } from "./issues";
 import { atomicNumber, captureLog, defaultValence, implicitHydrogens, isThreeD, parseWithLog, perceive, pyRound, rdkit, roundHalfEven, toMolfile, valenceInfo, type Perception, type RDMol } from "./rdkit";
 import { KNOWN_ISOTOPES, OUTER_ELECTRONS, VALENCE_LISTS } from "./tables.generated";
+import { closePairs } from "./vectors";
 
 export const CLASH_LIMIT = 0.7;
 /** The same for two neighbours of one atom, as a share of a bond between them. */
@@ -431,32 +432,6 @@ export function chemistryIssues(m: Molecule, stated?: Set<number>): ChemistryRes
 }
 
 const dist = (p: Atom, q: Atom) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
-
-/** Pairs of atoms closer than `cutoff`, via a uniform grid (the desktop uses a k-d tree). */
-export function closePairs(points: [number, number, number][], cutoff: number): [number, number][] {
-  const cell = (v: number) => Math.floor(v / cutoff);
-  const grid = new Map<string, number[]>();
-  points.forEach(([x, y, z], i) => {
-    const key = `${cell(x)},${cell(y)},${cell(z)}`;
-    const bucket = grid.get(key);
-    if (bucket) bucket.push(i);
-    else grid.set(key, [i]);
-  });
-  const pairs: [number, number][] = [];
-  points.forEach(([x, y, z], i) => {
-    const cx = cell(x), cy = cell(y), cz = cell(z);
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dy = -1; dy <= 1; dy++)
-        for (let dz = -1; dz <= 1; dz++) {
-          for (const j of grid.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? []) {
-            if (j <= i) continue;
-            const [px, py, pz] = points[j]!;
-            if (Math.hypot(px - x, py - y, pz - z) <= cutoff) pairs.push([i, j]);
-          }
-        }
-  });
-  return pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
-}
 
 const round3 = (x: number) => pyRound(x, 3);
 

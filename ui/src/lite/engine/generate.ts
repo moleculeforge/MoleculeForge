@@ -6,12 +6,12 @@
 import * as OCL from "openchemlib";
 import { formsOf, lonePairs, placeHydrogens, rotors, saturatedRings, toChairs, turnBonds, turnsOf, type Form, type Settle } from "./conformers";
 import { asDrawn, asItself, embed, rules, shapesOf, withTurns, type Drawn } from "./embed";
-import { breakSymmetry, build, closeValences, ForceField, mmffCovers, minimiseFully, positions, type Variant } from "./ocl";
+import { build, closeValences, ForceField, mmffCovers, minimiseFully, positions, type Variant } from "./ocl";
 import { setApart } from "./packing";
 import { bondReference } from "./reference";
 import { metalBond, METALS } from "./shapes";
 import { SYMBOLS } from "./tables.generated";
-import type { Vec3 } from "./vectors";
+import { breakSymmetry, type Vec3 } from "./vectors";
 
 /** The separate molecules of a structure, each as its atoms in their order. */
 export function moleculesOf(near: { atom: number }[][]): number[][] {

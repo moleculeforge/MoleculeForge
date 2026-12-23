@@ -3,163 +3,149 @@
  * compute/mfcompute/chem/depict.py on RDKit's WebAssembly build (CoordGen, WedgeMolBonds).
  */
 import type { Molecule } from "@/ipc/schema";
-import { molfileAtoms, molfileBonds, REMOVE_HS, toRDKitStrict } from "./convert";
-import { parseWithLog, perceive, pyRound, rdkit, toMolfile, withMol, type RDMol } from "./rdkit";
+import { draw, labelledAsPlaced, molfileAtoms, molfileBonds, REMOVE_HS, toRDKitStrict } from "./convert";
+import { parseWithLog, pyRound, rdkit, readJson, toMolfile, withMol, type RDMol } from "./rdkit";
 
 type XY = [number, number];
+
+const r4 = (x: number) => pyRound(x, 4);
 
 function finite(points: XY[]): boolean {
   return points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
 }
 
-/** 2D coordinates via CoordGen, then RDKit's own depictor; null if both give non-finite values. */
-function depict(mol: RDMol): XY[] | null {
-  for (const coordgen of [true, false]) {
-    const copy = mol.copy();
-    if (!copy) continue;
-    const points = withMol(copy, (c) => {
-      try {
-        c.set_new_coords(coordgen);
-        return molfileAtoms(c.get_num_atoms() > 999 ? c.get_v3Kmolblock() : c.get_molblock()).atoms.map((a) => [a.x, a.y] as XY);
-      } catch {
-        return null;
-      }
-    });
-    if (points && finite(points)) return points;
+/** The molecule as RDKit reads it, its double bonds labelled as its coordinates, or these, have them. What is not chemically
+ * valid gets a drawing all the same. */
+function read(m: Molecule, drawing?: XY[]): RDMol | null {
+  const block = toMolfile(m, drawing && { coords: drawing.map(([x, y]) => [x, y, 0]), dimension: "2D" });
+  for (const sanitize of [true, false]) {
+    const parsed = parseWithLog(block, JSON.stringify({ removeHs: false, sanitize }));
+    if (parsed.ok) return parsed.mol;
   }
   return null;
 }
 
 /**
  * Textbook 2D layout: depict the heavy-atom skeleton, then place each hydrogen around it (laying
- * out with every hydrogen present lets CoordGen bend the skeleton to make room for them). Index
- * order matches the molecule exactly.
+ * out with every hydrogen present lets CoordGen bend the skeleton to make room for them). Double
+ * bonds are drawn cis or trans as the molecule's coordinates have them. Index order matches the
+ * molecule exactly.
  */
 export function layout2d(m: Molecule): XY[] {
   const n = m.atoms.length;
-  const heavy = m.atoms.map((a, i) => (a.el !== "H" ? i : -1)).filter((i) => i >= 0);
-  const r4 = (x: number) => pyRound(x, 4);
-  if (heavy.length && heavy.length < n) {
-    const removedH = m.atoms.map(() => 0);
-    for (const b of m.bonds) {
-      if (m.atoms[b.a]!.el === "H" && m.atoms[b.b]!.el !== "H") removedH[b.b]! += 1;
-      if (m.atoms[b.b]!.el === "H" && m.atoms[b.a]!.el !== "H") removedH[b.a]! += 1;
-    }
-    const index = new Map(heavy.map((i, k) => [i, k]));
-    // The heavy-atom skeleton; a fixed hydrogen count absorbs the removed hydrogen atoms (RemoveHs).
-    const skeleton: Molecule = {
-      ...m,
-      atoms: heavy.map((i, k) => {
-        const a = m.atoms[i]!;
-        return { ...a, i: k, hCount: a.hCount === null || a.hCount === undefined ? null : a.hCount + removedH[i]! };
-      }),
-      bonds: m.bonds.filter((b) => index.has(b.a) && index.has(b.b)).map((b) => ({ ...b, a: index.get(b.a)!, b: index.get(b.b)!, stereo: "none" as const })),
-    };
-    const parsed = parseWithLog(toMolfile(skeleton, { coords: skeleton.atoms.map(() => [0, 0, 0]), dimension: "2D" }));
-    const points = parsed.ok ? withMol(parsed.mol, (mol) => depict(mol)) : null;
-    if (points) {
-      const placed = parseWithLog(toMolfile(skeleton, { coords: points.map(([x, y]) => [x, y, 0]), dimension: "2D" }));
-      if (placed.ok) {
-        const block = withMol(placed.mol, (mol) => {
-          mol.add_hs_in_place();
-          return mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock();
-        });
-        const all = molfileAtoms(block).atoms;
-        const coords = new Map<number, XY>();
-        heavy.forEach((orig, k) => coords.set(orig, [r4(points[k]![0]), r4(points[k]![1])]));
-        // Hydrogens re-added by RDKit belong to their single heavy neighbour.
-        const added = new Map<number, number[]>();
-        for (const b of molfileBonds(block)) {
-          const [hIdx, parent] = b.a >= heavy.length ? [b.a, b.b] : b.b >= heavy.length ? [b.b, b.a] : [-1, -1];
-          if (hIdx < 0 || parent >= heavy.length) continue;
-          const anchor = heavy[parent]!;
-          added.set(anchor, [...(added.get(anchor) ?? []), hIdx]);
-        }
-        for (const [anchor, hs] of added) {
-          const originals = m.bonds
-            .filter((b) => (b.a === anchor && m.atoms[b.b]!.el === "H") || (b.b === anchor && m.atoms[b.a]!.el === "H"))
-            .map((b) => (b.a === anchor ? b.b : b.a))
-            .filter((i) => !coords.has(i))
-            .sort((p, q) => p - q);
-          originals.forEach((orig, k) => {
-            const idx = hs[k];
-            if (idx !== undefined) coords.set(orig, [r4(all[idx]!.x), r4(all[idx]!.y)]);
-          });
-        }
-        if (coords.size === n && finite([...coords.values()])) return m.atoms.map((_, i) => coords.get(i)!);
-      }
-    }
-  }
-  const parsed = parseWithLog(toMolfile(m, { coords: m.atoms.map(() => [0, 0, 0]), dimension: "2D" }));
-  if (parsed.ok) {
-    const points = withMol(parsed.mol, (mol) => depict(mol));
-    if (points) return points.map(([x, y]) => [r4(x), r4(y)]);
-  }
-  return m.atoms.map((_, i) => [r4(1.5 * i), 0]);
+  const whole = read(m);
+  if (!whole) return m.atoms.map((_, i) => [r4(1.5 * i), 0]);
+  return withMol(whole, (mol) => {
+    // A hydrogen that says whether a double bond is cis or trans (HN=C) is part of the skeleton.
+    const { cisTrans, labelled } = readJson(mol);
+    const telling = new Set(labelled.flatMap((ends, k) => (ends && cisTrans[k] ? ends : [])));
+    const heavy = m.atoms.flatMap((a, i) => (a.el !== "H" || telling.has(i) ? [i] : []));
+    const layout = heavy.length < n && m.atoms.some((a) => a.el !== "H") ? around(m, heavy) : null;
+    if (layout) return layout;
+    const points = molfileAtoms(draw(mol)).atoms.map((a): XY => [r4(a.x), r4(a.y)]);
+    return finite(points) ? points : m.atoms.map((_, i) => [r4(1.5 * i), 0]);
+  });
 }
+
+/** The drawing of these atoms, and the hydrogens around them; null where RDKit would put another number of those. */
+function around(m: Molecule, heavy: number[]): XY[] | null {
+  const index = new Map(heavy.map((i, k) => [i, k]));
+  const taken = new Map<number, number[]>();
+  for (const { a, b } of m.bonds) {
+    for (const [atom, h] of [[a, b], [b, a]] as const) if (index.has(atom) && !index.has(h)) taken.set(atom, [...(taken.get(atom) ?? []), h]);
+  }
+  const skeleton: Molecule = {
+    ...m,
+    atoms: heavy.map((i, k) => {
+      const a = m.atoms[i]!;
+      const off = taken.get(i)?.length ?? 0; // as many are put back, also on an atom with too many bonds
+      return { ...a, i: k, hCount: off ? (a.hCount ?? 0) + off : a.hCount };
+    }),
+    bonds: m.bonds.filter((b) => index.has(b.a) && index.has(b.b)).map((b) => ({ ...b, a: index.get(b.a)!, b: index.get(b.b)! })),
+  };
+  const mol = read(skeleton);
+  if (!mol) return null;
+  const points = withMol(mol, (s) => molfileAtoms(draw(s)).atoms.map((a) => [a.x, a.y] as XY));
+  const placed = finite(points) ? read(skeleton, points) : null;
+  if (!placed) return null;
+  const block = withMol(placed, (p) => {
+    p.add_hs_in_place();
+    return p.get_num_atoms() > 999 ? p.get_v3Kmolblock() : p.get_molblock();
+  });
+  const all = molfileAtoms(block).atoms;
+  const coords = new Map(heavy.map((i, k): [number, XY] => [i, [r4(points[k]![0]), r4(points[k]![1])]]));
+  for (const b of molfileBonds(block)) {
+    const [h, parent] = b.a >= heavy.length ? [b.a, b.b] : [b.b, b.a];
+    if (h < heavy.length || parent >= heavy.length) continue;
+    const original = taken.get(heavy[parent]!)?.sort((p, q) => p - q).find((i) => !coords.has(i));
+    if (original !== undefined) coords.set(original, [r4(all[h]!.x), r4(all[h]!.y)]);
+  }
+  return coords.size === m.atoms.length && finite([...coords.values()]) ? m.atoms.map((_, i) => coords.get(i)!) : null;
+}
+
+type JsonAtom = Record<string, unknown>;
 
 interface JsonMol {
-  molecules: { atoms: Record<string, unknown>[]; bonds: Record<string, unknown>[]; conformers?: unknown[]; extensions?: unknown[] }[];
-  [key: string]: unknown;
+  molecules: { atoms: JsonAtom[]; bonds: { atoms: [number, number]; stereo?: string }[]; conformers?: unknown }[];
 }
 
-function isomericSmilesOf(json: JsonMol): string {
-  const mol = rdkit().get_mol(JSON.stringify(json), JSON.stringify({ removeHs: false }));
-  if (!mol) return "";
-  return withMol(mol, (m) => {
-    m.remove_hs_in_place(REMOVE_HS);
-    return m.get_smiles();
-  });
+/** The atoms of a molecule given as RDKit's JSON whose tetrahedral label defines an isomer: inverting it gives another compound.
+ * In a ring with three such centres (1,3,5-cyclohexanetriol) inverting one can give the same compound seen from another side,
+ * but not when another one is inverted as well. The bridgeheads of a cage such as adamantane's never matter. */
+function stereogenic(json: JsonMol): JsonAtom[] {
+  const tagged = json.molecules[0]!.atoms.filter((a) => a["stereo"] === "cw" || a["stereo"] === "ccw");
+  const invert = (atoms: JsonAtom[]) => atoms.forEach((a) => (a["stereo"] = a["stereo"] === "cw" ? "ccw" : "cw"));
+  const smiles = (...inverted: JsonAtom[]) => {
+    invert(inverted);
+    const mol = rdkit().get_mol(JSON.stringify(json), JSON.stringify({ removeHs: false }));
+    invert(inverted);
+    if (!mol) return "";
+    return withMol(mol, (m) => {
+      m.remove_hs_in_place(REMOVE_HS);
+      return m.get_smiles();
+    });
+  };
+  const reference = smiles();
+  const alone = new Map(tagged.map((a) => [a, smiles(a)]));
+  return tagged.filter((a) => alone.get(a) !== reference || tagged.some((b) => b !== a && smiles(a, b) !== alone.get(b)));
 }
 
 /**
  * Wedge/hash bonds showing the 3D structure's tetrahedral stereocentres in a 2D layout. Chirality is
- * read from the 3D coordinates; centres whose inversion does not change the canonical SMILES (cage
- * bridgeheads) are dropped; RDKit's WedgeMolBonds then picks the bonds using the given layout, on
- * the hydrogen-suppressed skeleton unless hydrogens are drawn.
+ * read from the 3D coordinates; RDKit's WedgeMolBonds then picks the bonds using the given layout,
+ * on the hydrogen-suppressed skeleton unless hydrogens are drawn.
  */
 export function wedges(m: Molecule, layout: XY[], explicitH = false): { bond: number; kind: "wedge" | "hash"; from: number }[] {
   const n = m.atoms.length;
   if (!n || layout.length !== n) return [];
-  const rd = toRDKitStrict(m);
-  return withMol(rd, (mol) => {
-    const p = perceive(mol);
-    const tagged = p.atoms.map((a, i) => (a.chirality ? i : -1)).filter((i) => i >= 0);
-    if (!tagged.length) return [];
-    const json = JSON.parse(mol.get_json()) as JsonMol;
-    const record = json.molecules[0]!;
-    const reference = isomericSmilesOf(json);
-    const keep = tagged.filter((idx) => {
-      const flipped = JSON.parse(JSON.stringify(json)) as JsonMol;
-      const atom = flipped.molecules[0]!.atoms[idx]!;
-      atom["stereo"] = atom["stereo"] === "cw" ? "ccw" : "cw";
-      return isomericSmilesOf(flipped) !== reference;
+  const json = withMol(toRDKitStrict(m), (mol) => withMol(labelledAsPlaced(mol) ?? mol.copy()!, (labelled) => JSON.parse(labelled.get_json()) as JsonMol));
+  const record = json.molecules[0]!;
+  // On reading this back, RDKit drops the labels of double bonds: the atoms of a cis one get an isotope that no atom has, so
+  // that a cis and a trans group on one centre stay two different ones.
+  for (const { atoms, stereo } of record.bonds) if (stereo === "cis") for (const i of atoms) record.atoms[i]!["isotope"] = 900;
+  delete record.conformers;
+  const centres = new Set(stereogenic(json));
+  if (!centres.size) return [];
+  for (const atom of record.atoms) if (!centres.has(atom)) delete atom["stereo"];
+  // RDKit refuses a coordinate without a decimal point, as JavaScript writes a whole number. A name cannot hold the text that is
+  // replaced: its quotation marks would be escaped.
+  record.conformers = "drawing";
+  const drawing = `[{"dim":2,"coords":[${layout.map(([x, y]) => `[${x.toFixed(6)},${y.toFixed(6)}]`).join(",")}]}]`;
+  const flat = rdkit().get_mol(JSON.stringify(json).replace('"conformers":"drawing"', `"conformers":${drawing}`), JSON.stringify({ removeHs: false }));
+  if (!flat) return [];
+  return withMol(flat, (f) => {
+    if (!explicitH) f.remove_hs_in_place(REMOVE_HS);
+    const block = f.get_num_atoms() > 999 ? f.get_v3Kmolblock() : f.get_molblock();
+    // Some hydrogens stay (isotopes, for one). The atoms left are in their old order, and where they were.
+    let i = -1;
+    const original = molfileAtoms(block).atoms.map(({ x, y }) => {
+      do i += 1; while (i < n && Math.hypot(x - layout[i]![0], y - layout[i]![1]) > 1e-3);
+      return i;
     });
-    if (!keep.length) return [];
-    for (const idx of tagged) if (!keep.includes(idx)) delete record.atoms[idx]!["stereo"];
-    record.conformers = [{ dim: 2, coords: layout.map(([x, y]) => [x, y]) }];
-    // Atom map numbers carry each atom's original index through hydrogen removal.
-    const flat = rdkit().get_mol(JSON.stringify(json), JSON.stringify({ removeHs: false }));
-    if (!flat) return [];
-    return withMol(flat, (f) => {
-      const original = (() => {
-        if (explicitH) return m.atoms.map((_, i) => i);
-        const before = f.get_num_atoms();
-        f.remove_hs_in_place(REMOVE_HS);
-        const heavy = m.atoms.map((a, i) => (a.el !== "H" ? i : -1)).filter((i) => i >= 0);
-        return f.get_num_atoms() === heavy.length && before === n ? heavy : null;
-      })();
-      if (!original) return [];
-      const block = f.get_num_atoms() > 999 ? f.get_v3Kmolblock() : f.get_molblock();
-      const out: { bond: number; kind: "wedge" | "hash"; from: number }[] = [];
-      for (const b of molfileBonds(block)) {
-        if (b.stereo !== 1 && b.stereo !== 6) continue;
-        const a = original[b.a]!;
-        const c = original[b.b]!;
-        const bond = m.bonds.findIndex((x) => (x.a === a && x.b === c) || (x.a === c && x.b === a));
-        if (bond >= 0) out.push({ bond, kind: b.stereo === 1 ? "wedge" : "hash", from: a });
-      }
-      return out;
+    return molfileBonds(block).flatMap((b) => {
+      const [from, to] = [original[b.a]!, original[b.b]!];
+      const bond = m.bonds.findIndex((x) => (x.a === from && x.b === to) || (x.a === to && x.b === from));
+      return (b.stereo === 1 || b.stereo === 6) && bond >= 0 ? [{ bond, kind: b.stereo === 1 ? "wedge" : "hash", from } as const] : [];
     });
   });
 }

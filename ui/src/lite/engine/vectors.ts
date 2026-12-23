@@ -96,3 +96,74 @@ export function laidOn(points: Vec3[], onto: Vec3[]): Vec3[] {
   const { turn } = superpose(first, onto);
   return points.map((p) => add(turn(sub(p, from)), to));
 }
+
+/** Pairs of atoms closer than `cutoff`, via a uniform grid (the desktop uses a k-d tree). */
+export function closePairs(points: Vec3[], cutoff: number): [number, number][] {
+  const cell = (v: number) => Math.floor(v / cutoff);
+  const grid = new Map<string, number[]>();
+  points.forEach(([x, y, z], i) => {
+    const key = `${cell(x)},${cell(y)},${cell(z)}`;
+    const bucket = grid.get(key);
+    if (bucket) bucket.push(i);
+    else grid.set(key, [i]);
+  });
+  const pairs: [number, number][] = [];
+  points.forEach(([x, y, z], i) => {
+    const cx = cell(x), cy = cell(y), cz = cell(z);
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++) {
+          for (const j of grid.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? []) {
+            if (j <= i) continue;
+            const [px, py, pz] = points[j]!;
+            if (Math.hypot(px - x, py - y, pz - z) <= cutoff) pairs.push([i, j]);
+          }
+        }
+  });
+  return pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+}
+
+/** Small seeded PRNG (mulberry32), so nudges and conformers are reproducible. */
+export function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Nudge every atom by a tiny reproducible amount: exactly planar or linear sketches sit on saddle points. */
+export function breakSymmetry(pos: Vec3[], amplitude = 0.02, seed = 0x5eed): Vec3[] {
+  const r = rng(seed);
+  const gauss = () => {
+    const u = Math.max(r(), 1e-12);
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r());
+  };
+  return pos.map((p) => [p[0] + amplitude * gauss(), p[1] + amplitude * gauss(), p[2] + amplitude * gauss()]);
+}
+
+/** Two atoms nearer to each other than this (Å) are in one place, and two neighbours of an atom whose directions from it differ
+ * by less than this (degrees) are in one line with it: the narrowest angle there is, between the ends of a ligand that a large
+ * metal holds side on, is over 20°. */
+const [ONE_PLACE, ONE_LINE] = [0.2, 10];
+
+/** Whether some atom is in one place with a neighbour, or two of its neighbours are in the same direction from it. */
+export function folded(bonds: { a: number; b: number }[], at: Vec3[]): boolean {
+  const arms = at.map((): Vec3[] => []);
+  for (const { a, b } of bonds) {
+    if (a === b) continue;
+    const arm = sub(at[b]!, at[a]!);
+    if (norm(arm) < ONE_PLACE) return true;
+    arms[a]!.push(unit(arm));
+    arms[b]!.push(scale(unit(arm), -1));
+  }
+  const near = Math.cos((ONE_LINE * Math.PI) / 180);
+  return arms.some((own) => own.some((p, k) => own.slice(k + 1).some((q) => dot(p, q) > near)));
+}
+
+/** Whether the coordinates are no structure at all: some atoms in one place, or two neighbours of an atom in the same direction
+ * from it, as in a file that has lost a column. */
+export const jumbled = (bonds: { a: number; b: number }[], at: Vec3[]): boolean => folded(bonds, at) || closePairs(at, ONE_PLACE).length > 0;

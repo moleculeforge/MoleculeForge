@@ -91,6 +91,9 @@ Gaussian's names and its aliases (6-31G*, 6-31G**, ...) are accepted.
 * **Orbitals.** Energies and occupations (α and β separately for open shells), HOMO–LUMO gap, and
   isosurfaces of any orbital, the electron density and the electrostatic potential mapped onto the density
   surface (default isovalues 0.02 a.u. for orbitals and 0.0004 e/bohr³ for the density, as GaussView).
+  Where each spin has its own orbitals, the HOMO is the highest occupied level of either spin and the LUMO
+  the lowest empty one, each named with its spin. The grid of a surface reaches 4 Å beyond the atoms, and up
+  to 16 Å where a diffuse orbital or an anion's density does, so that no surface on offer is cut off.
 * **Vibrations.** Harmonic frequencies from the mass-weighted Hessian with translations and rotations
   projected out, reduced masses and force constants. Atoms have the most abundant isotope's mass, as in
   Gaussian, or the mass of the isotope they are labelled with (`[2H]` in SMILES, an isotope in a MOL or SDF

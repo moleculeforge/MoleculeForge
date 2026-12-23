@@ -45,8 +45,16 @@ const visiblePoint = (page: Page, atom: number) =>
         if (hit?.kind === "atom" && hit.index === i) return { x, y };
       }
     }
+    // Hidden, then, or drawn where a click meets nothing at all, which turning the view would only pass over.
+    if (!hook.hit(centre.x, centre.y)) throw new Error(`atom ${i} is drawn where a click meets nothing`);
     return null;
   }, atom);
+
+/** Every atom can be clicked where it is drawn, unless another one hides it. */
+async function expectAtomsWithinReach(page: Page): Promise<void> {
+  const count = (await elements(page)).length;
+  for (let atom = 0; atom < count; atom++) await visiblePoint(page, atom);
+}
 
 /**
  * A point in the 3D view where a click lands on `atom` (not on something in front of it). If the
@@ -103,6 +111,7 @@ test("build in 3D: place, grow, attach, move, set a bond length, then see it in 
   await page.mouse.click(at.x, at.y);
   await expect(page.getByTestId("formula")).toHaveText("C2H6O");
   await expect(page.getByRole("application", { name: "3D view of C2H6O, 9 atoms" })).toBeVisible();
+  await expectAtomsWithinReach(page);
 
   // Every edit is one undo step.
   await page.keyboard.press("Control+z");
@@ -121,6 +130,7 @@ test("build in 3D: place, grow, attach, move, set a bond length, then see it in 
   await page.mouse.up();
   const moved = (await projected(page, 0))!;
   expect(Math.hypot(moved.x - before.x, moved.y - before.y)).toBeGreaterThan(40);
+  await expectAtomsWithinReach(page);
   await page.keyboard.press("Control+z");
   await expect.poll(async () => {
     const back = (await projected(page, 0))!;

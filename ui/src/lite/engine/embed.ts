@@ -8,12 +8,11 @@
  */
 import { flatLonePairs, formsOf, lonePairs, rotors, saturatedRings, toChairs, turnBonds, turnsOf, type Form, type Settle, type Turn } from "./conformers";
 import { vdwRadius } from "./elements";
-import { rng } from "./ocl";
 import { angleReference, vseprClass } from "./reference";
 import { COULOMB } from "./packing";
 import { besidePair, heldBond, METALS, shapeOf, typicalLengths, type Graph, type Shape, type Shown, type Stated } from "./shapes";
 import { SYMBOLS } from "./tables.generated";
-import { centroid, cross, dihedral, dot, sub, unit, type Vec3 } from "./vectors";
+import { centroid, cross, dihedral, dot, rng, sub, unit, type Vec3 } from "./vectors";
 
 /** A structure with every hydrogen an atom, and a flat drawing of it. */
 export interface Drawn extends Graph {

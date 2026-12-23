@@ -57,8 +57,9 @@ def _length(bond: Chem.Bond, by_uff: float) -> float:
     ends = bond.GetBeginAtom(), bond.GetEndAtom()
     if any(a.GetAtomicNum() in METALS for a in ends):
         return shapes.bond_length(ends[0], ends[1].GetIdx())
-    usual = reference.bond_type(bond)[2]
-    return by_uff if usual.low <= by_uff <= usual.high and all(a.GetAtomicNum() in ORGANIC for a in ends) else usual.typical
+    usual, extra = reference.bond_type(bond)[2], max(shapes.longer(*ends), shapes.longer(*ends[::-1]))
+    known = not extra and usual.low <= by_uff <= usual.high and all(a.GetAtomicNum() in ORGANIC for a in ends)
+    return by_uff if known else usual.typical + extra
 
 
 #: How strong the springs that correct a length are, beside UFF's own.

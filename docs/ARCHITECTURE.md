@@ -340,9 +340,10 @@ that import to a stub, so none of it is in the installers.
   linear angle in some orientations, so atoms are moved by about 0.001 Å before minimising, and
   whether MMFF covers a structure is decided by atom typing alone.
 * **Parity.** `scripts/gen_lite_parity.py` runs the sidecar's own functions on 38 scenarios, 400
-  random structures and the 187 library molecules and stores the results; `tests/unit/lite/`
-  checks the browser engine against them field by field (messages, fixes, atom maps, formulas,
-  SMILES, InChIKeys, categories and every descriptor).
+  random structures, 376 texts (`tests/fixtures/texts.json`: SMILES, MOL and SDF) and the 187
+  library molecules and stores the results; `tests/unit/lite/` checks the browser engine against
+  them field by field (messages, fixes, atom maps, formulas, SMILES, InChIKeys, categories, every
+  descriptor, the shape each atom is given in 3D and the tables of Repair's geometry check).
 * **Desktop-only methods** (molecular dynamics, docking, xtb/MOPAC/PySCF levels, the assistant, PDF
   reports, InChI/XYZ/PDB import) answer `ENGINE_UNAVAILABLE` with `data.code = "DESKTOP_ONLY"` and
   the feature; the UI never offers them (`IS_LITE` in `ui/src/lib/edition.ts`) and explains them

@@ -107,6 +107,21 @@ L_FORMS: dict[str, dict[int, str]] = {
 ORDER = {Chem.BondType.SINGLE: 1, Chem.BondType.DOUBLE: 2, Chem.BondType.TRIPLE: 3}
 
 
+def _attach_outwards(mol: Chem.Mol, leaving: int) -> None:
+    """On a saturated ring, let the leaving hydrogen be the one of the two on its atom that points away from the ring: what
+    is attached there gets the roomier, equatorial position."""
+    holder = mol.GetAtomWithIdx(leaving).GetNeighbors()[0]
+    if not holder.IsInRing():
+        return
+    conf = mol.GetConformer()
+    at = conf.GetPositions()
+    outwards = at[holder.GetIdx()] - at.mean(axis=0)
+    pair = [n.GetIdx() for n in holder.GetNeighbors() if n.GetAtomicNum() == 1]
+    best = max(pair, key=lambda h: float((at[h] - at[holder.GetIdx()]) @ outwards))
+    conf.SetAtomPosition(leaving, at[best].tolist())
+    conf.SetAtomPosition(best, at[leaving].tolist())
+
+
 def build(key: str, category: str, smiles: str) -> dict[str, object]:
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
@@ -144,6 +159,7 @@ def build(key: str, category: str, smiles: str) -> dict[str, object]:
     if ff.Minimize(maxIts=5000) != 0:
         raise SystemExit(f"{key}: MMFF94s did not converge")
     Chem.Kekulize(mol, clearAromaticFlags=True)
+    _attach_outwards(mol, dummies[0])
 
     # Heavy atoms in SMILES order, then the leaving hydrogen, then the other hydrogens.
     heavy = [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() > 1]

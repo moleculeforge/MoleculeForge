@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdDepictor
@@ -9,78 +11,99 @@ from rdkit.Chem import rdDepictor
 from . import convert
 
 
-def _depict(mol: Chem.Mol) -> Chem.Mol | None:
-    """2D coordinates via CoordGen, then RDKit's own depictor; None if both give non-finite values."""
-    for coordgen in (True, False):
-        depict = Chem.Mol(mol)
-        rdDepictor.SetPreferCoordGen(coordgen)
-        rdDepictor.Compute2DCoords(depict)
-        if np.all(np.isfinite(depict.GetConformer().GetPositions())):
-            return depict
-    return None
+def _as_labelled(drawn: Chem.Mol) -> bool:
+    """Whether a drawing has coordinates, and every double bond cis or trans as it is labelled."""
+    at = drawn.GetConformer().GetPositions()[:, :2]
+    for bond in drawn.GetBonds():
+        if (label := convert.cis_or_trans(bond)) and len(ends := bond.GetStereoAtoms()) == 2:
+            a, b = at[bond.GetBeginAtomIdx()], at[bond.GetEndAtomIdx()]
+            across = np.array([a[1] - b[1], b[0] - a[0]])
+            same_side = np.dot(at[ends[0]] - a, across) * np.dot(at[ends[1]] - b, across) > 0
+            if same_side != (label == "cis"):
+                return False
+    return bool(np.all(np.isfinite(at)))
+
+
+def draw(mol: Chem.Mol) -> Chem.Mol:
+    """The molecule in 2D coordinates, by CoordGen, or by RDKit's own depictor where CoordGen gives none (H₂) or draws another
+    isomer, as it does of a trans double bond in a ring of eight or nine atoms."""
+    drawn = Chem.Mol(mol)
+    with rdDepictor.UsingCoordGen(True):  # a switch for the whole process: it is put back
+        rdDepictor.Compute2DCoords(drawn)
+    if not _as_labelled(drawn):
+        rdDepictor.Compute2DCoords(drawn, forceRDKit=True, bondLength=1.0)  # CoordGen's bonds are 1 long
+    return drawn
 
 
 def layout_2d(rd: Chem.Mol) -> list[list[float]]:
-    """Textbook 2D layout: depict the heavy-atom skeleton, then place each hydrogen around it.
+    """Textbook 2D layout: depict the heavy-atom skeleton, then place each hydrogen around it. Double bonds are drawn cis or
+    trans as the coordinates of ``rd`` have them.
 
     Laying out with every hydrogen present lets CoordGen bend the skeleton to make room for
     them (1,3-butadiene came out U-shaped); the skeleton-first layout gives the usual zigzags.
-    Index order matches ``rd`` exactly. CoordGen returns NaN for H2, so results are checked.
+    Index order matches ``rd`` exactly.
     """
     n = rd.GetNumAtoms()
+    if n == 0:
+        return []
+    tagged = Chem.Mol(rd)
+    for atom in tagged.GetAtoms():
+        atom.SetIntProp("orig", atom.GetIdx())
+    if tagged.GetNumConformers():
+        with contextlib.suppress(Exception):  # what is not chemically valid gets a drawing all the same
+            Chem.DetectBondStereochemistry(tagged)
+            Chem.AssignStereochemistry(tagged, cleanIt=True, force=True)
     heavy = [a.GetIdx() for a in rd.GetAtoms() if a.GetAtomicNum() != 1]
     if heavy and len(heavy) < n:
-        tagged = Chem.Mol(rd)
-        for atom in tagged.GetAtoms():
-            atom.SetIntProp("orig", atom.GetIdx())
-        skeleton = Chem.RemoveHs(tagged, sanitize=False)
+        # As many are put back as were taken off, also on an atom with too many bonds.
+        skeleton = Chem.RemoveHs(tagged, updateExplicitCount=True, sanitize=False)
         skeleton.UpdatePropertyCache(strict=False)
-        depicted = _depict(skeleton)
-        if depicted is not None:
-            full = Chem.AddHs(depicted, addCoords=True)
-            pos = full.GetConformer().GetPositions()
-            coords: dict[int, list[float]] = {}
-            new_h: dict[int, list[int]] = {}
-            for atom in full.GetAtoms():
-                if atom.HasProp("orig"):
-                    coords[atom.GetIntProp("orig")] = [round(float(pos[atom.GetIdx()][0]), 4), round(float(pos[atom.GetIdx()][1]), 4)]
-                else:  # hydrogen re-added by AddHs: belongs to its single heavy neighbour
-                    anchor = atom.GetNeighbors()[0].GetIntProp("orig")
-                    new_h.setdefault(anchor, []).append(atom.GetIdx())
-            for anchor, added in new_h.items():
-                originals = sorted(nb.GetIdx() for nb in rd.GetAtomWithIdx(anchor).GetNeighbors()
-                                   if nb.GetAtomicNum() == 1 and nb.GetIdx() not in coords)
-                for orig, idx in zip(originals, added, strict=False):
-                    coords[orig] = [round(float(pos[idx][0]), 4), round(float(pos[idx][1]), 4)]
-            if len(coords) == n and all(np.isfinite(v) for xy in coords.values() for v in xy):
-                return [coords[i] for i in range(n)]
-    depicted = _depict(rd)
-    if depicted is not None:
-        return [[round(float(x), 4), round(float(y), 4)] for x, y, _ in depicted.GetConformer().GetPositions()]
+        full = convert.place_hydrogens(draw(skeleton))
+        pos = full.GetConformer().GetPositions()
+        coords: dict[int, list[float]] = {}
+        new_h: dict[int, list[int]] = {}
+        for atom in full.GetAtoms():
+            if atom.HasProp("orig"):
+                coords[atom.GetIntProp("orig")] = [round(float(pos[atom.GetIdx()][0]), 4), round(float(pos[atom.GetIdx()][1]), 4)]
+            else:  # hydrogen re-added by AddHs: belongs to its single heavy neighbour
+                anchor = atom.GetNeighbors()[0].GetIntProp("orig")
+                new_h.setdefault(anchor, []).append(atom.GetIdx())
+        for anchor, added in new_h.items():
+            originals = sorted(nb.GetIdx() for nb in rd.GetAtomWithIdx(anchor).GetNeighbors()
+                               if nb.GetAtomicNum() == 1 and nb.GetIdx() not in coords)
+            for orig, idx in zip(originals, added, strict=False):
+                coords[orig] = [round(float(pos[idx][0]), 4), round(float(pos[idx][1]), 4)]
+        if len(coords) == n and all(np.isfinite(v) for xy in coords.values() for v in xy):
+            return [coords[i] for i in range(n)]
+    drawn = draw(tagged).GetConformer().GetPositions()
+    if np.all(np.isfinite(drawn)):
+        return [[round(float(x), 4), round(float(y), 4)] for x, y, _ in drawn]
     return [[round(1.5 * i, 4), 0.0] for i in range(n)]
 
 
 def _keep_stereogenic(mol: Chem.Mol) -> bool:
-    """Clear chiral tags that do not define stereoisomerism; return whether any remain.
+    """Clear tetrahedral labels that define no isomer; return whether any remain.
 
-    A tagged atom is kept only if inverting it changes the canonical isomeric SMILES, which is
-    the definition of a stereogenic centre. Cage bridgeheads such as adamantane's (tagged from 3D
-    but not stereogenic) are dropped; ring stereo such as cis/trans-1,4-dimethylcyclohexane stays.
+    A label is kept if inverting the centre gives another compound (another canonical isomeric
+    SMILES). In a ring with three such centres (1,3,5-cyclohexanetriol) inverting one can give the
+    same compound seen from another side, but not when another one is inverted as well. The
+    bridgeheads of a cage such as adamantane's, labelled from 3D, never matter.
     """
     tagged = [a.GetIdx() for a in mol.GetAtoms() if a.GetChiralTag() in (Chem.ChiralType.CHI_TETRAHEDRAL_CW,
                                                                          Chem.ChiralType.CHI_TETRAHEDRAL_CCW)]
-    if not tagged:
-        return False
-    reference = Chem.MolToSmiles(Chem.RemoveHs(mol, sanitize=False))
-    keep = []
-    for idx in tagged:
-        flipped = Chem.Mol(mol)
-        flipped.GetAtomWithIdx(idx).InvertChirality()
-        if Chem.MolToSmiles(Chem.RemoveHs(flipped, sanitize=False)) != reference:
-            keep.append(idx)
-    for idx in set(tagged) - set(keep):
+
+    def smiles(*inverted: int) -> str:
+        copy = Chem.Mol(mol)
+        for idx in inverted:
+            copy.GetAtomWithIdx(idx).InvertChirality()
+        return Chem.MolToSmiles(Chem.RemoveHs(copy, sanitize=False))
+
+    reference, alone = smiles(), {idx: smiles(idx) for idx in tagged}
+    idle = [idx for idx in tagged
+            if alone[idx] == reference and all(smiles(idx, other) == alone[other] for other in tagged if other != idx)]
+    for idx in idle:
         mol.GetAtomWithIdx(idx).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
-    return bool(keep)
+    return len(idle) < len(tagged)
 
 
 def wedges(mol3d: Chem.Mol, layout: list[list[float]], explicit_h: bool = False) -> list[dict[str, object]]:

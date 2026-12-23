@@ -16,7 +16,7 @@ import { isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, r
 import { isDrawing, toGraph, type Shown, type Stated } from "./shapes";
 import { readSmiles, withoutIdleLabels } from "./smiles";
 import { SYMBOLS } from "./tables.generated";
-import { cross, dot, sub, unit } from "./vectors";
+import { cross, dot, jumbled, sub, unit } from "./vectors";
 
 export const EMBED_SEED = 0x5eed;
 
@@ -65,6 +65,25 @@ export const REMOVE_HS = JSON.stringify({
   updateExplicitCount: false, removeHydrides: true, removeNontetrahedralNeighbors: false,
 });
 
+/** Puts a molecule into 2D coordinates, by CoordGen, or by RDKit's own depictor where CoordGen gives none (H₂) or draws another
+ * isomer, as it does of a trans double bond in a ring of eight or nine atoms. Returns the drawing as a molfile. */
+export function draw(mol: RDMol): string {
+  const block = () => (mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock());
+  const { ends, cisTrans, labelled } = readJson(mol);
+  mol.set_new_coords(true);
+  const drawing = block();
+  const at = molfileAtoms(drawing).atoms;
+  const side = (a: number, b: number, i: number) => Math.sign((at[b]!.x - at[a]!.x) * (at[i]!.y - at[a]!.y) - (at[b]!.y - at[a]!.y) * (at[i]!.x - at[a]!.x));
+  const asLabelled = ends.every(([a, b], k) => {
+    const [p, q] = labelled[k] ?? [];
+    return !cisTrans[k] || p === undefined || q === undefined || (side(a, b, p) === side(a, b, q)) === (cisTrans[k] === "cis");
+  });
+  if (asLabelled && at.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))) return drawing;
+  mol.set_new_coords(false);
+  mol.normalize_depiction(0, 2 / 3); // CoordGen's bonds are 1 long, RDKit's 1.5
+  return block();
+}
+
 /** Atoms that RDKit takes for stereocentres in a text or by a drawing's wedges, but not by coordinates in space: the phosphorus
  * of a phosphine, the arsenic of an arsine, the nitrogen of an aziridine or oxaziridine. That of a phosphole, which RDKit takes
  * for aromatic, turns over freely. InChI sees them all. */
@@ -76,7 +95,7 @@ const FLAT_VOLUME = 0.1;
 
 /** A molecule in space with labels on those atoms too, as a drawing that shows them (for the caller to delete); null where it
  * has none. */
-function labelledAsPlaced(mol: RDMol): RDMol | null {
+export function labelledAsPlaced(mol: RDMol): RDMol | null {
   const centres = mol.get_num_atoms() > 999 ? [] : PYRAMIDS.flatMap((smarts) => matchAtoms(mol, smarts));
   if (!centres.length) return null;
   const block = mol.get_molblock();
@@ -95,10 +114,7 @@ function labelledAsPlaced(mol: RDMol): RDMol | null {
   if (!copy) return null;
   const { atoms: known } = readJson(mol);
   for (const [i, v] of shown(matchAtoms(mol, RESTING).filter((i) => !known[i]!.chirality))) placed.set(i, v);
-  const lines = withMol(copy, (c) => {
-    c.set_new_coords(true);
-    return c.get_molblock();
-  }).split("\n");
+  const lines = withMol(copy, draw).split("\n");
   const drawing = lines.join("\n");
   const flat = molfileAtoms(drawing).atoms;
   const bonds = molfileBonds(drawing);
@@ -398,10 +414,7 @@ export interface Sketch {
 export function drawn(mol: RDMol, { stated = new Map(), shown = new Map(), hands = new Map() }: Arrangement = {}): Sketch {
   const copy = labelledAsPlaced(mol) ?? mol.copy();
   if (!copy) throw embedFailure();
-  const { block, perception } = withMol(copy, (c) => {
-    c.set_new_coords(true);
-    return { block: c.get_num_atoms() > 999 ? c.get_v3Kmolblock() : c.get_molblock(), perception: perceive(c) };
-  });
+  const { block, perception } = withMol(copy, (c) => ({ block: draw(c), perception: perceive(c) }));
   const bonds = molfileBonds(block).map((b, i): Drawn["bonds"][number] => {
     const [x, y] = perception.labelled[i] ?? [];
     const label = perception.cisTrans[i];
@@ -517,13 +530,9 @@ function stereoOrigin(mol: RDMol, threeD: boolean): Molecule["meta"]["stereo"] {
 
 function finish(mol: RDMol, name: string, embed: boolean, threeD: boolean, noImplicit?: boolean[], arrangement?: Arrangement): Molecule {
   const origin = stereoOrigin(mol, threeD);
+  if (!embed && !mol.has_coords()) draw(mol);
   let molecule = fromRDKit(mol, { name, noImplicit });
-  if (!threeD && embed) {
-    molecule = embedMolecule(mol, { name, noImplicit, keepIds: molecule, arrangement });
-  } else if (!threeD && molecule.atoms.every((a) => a.x === 0 && a.y === 0 && a.z === 0)) {
-    mol.set_new_coords(true);
-    molecule = fromRDKit(mol, { name, noImplicit });
-  }
+  if (!threeD && embed) molecule = embedMolecule(mol, { name, noImplicit, keepIds: molecule, arrangement });
   return { ...molecule, meta: { ...molecule.meta, stereo: origin } };
 }
 
@@ -574,12 +583,13 @@ export function heldFlat(m: Molecule, explicit: ExplicitH, perception: Perceptio
   return isDrawing(toGraph(explicit.atoms, explicit.bonds, perception.rings), m.atoms.map((a) => [a.x, a.y, a.z]), perception.atoms.map((a) => a.hybridization), bonds);
 }
 
-/** The molecule with every hydrogen an atom, for a calculation: where it is, or in new coordinates if it has none or only a
- * drawing's. */
+/** The molecule with every hydrogen an atom, for a calculation: where it is, or in new coordinates if it has none, only a
+ * drawing's, or some that are no structure. */
 export function withHydrogens(m: Molecule): Molecule {
   const perception = withMol(toRDKitStrict(m), (mol) => perceive(mol));
   const explicit = withExplicitHydrogens(m, perception);
-  if (!isThreeD(m) || heldFlat(m, explicit, perception)) return withMol(toRDKitStrict(m), (mol) => embedMolecule(mol, { keepIds: m, arrangement: shownBy(m) }));
+  const unusable = !isThreeD(m) || heldFlat(m, explicit, perception) || jumbled(m.bonds, m.atoms.map((a) => [a.x, a.y, a.z]));
+  if (unusable) return withMol(toRDKitStrict(m), (mol) => embedMolecule(mol, { keepIds: m, arrangement: shownBy(m) }));
   return explicit.parents.length ? moleculeFromExplicit(m, explicit, explicit.atoms.map((a) => a.pos), { keepHCount: true }) : m;
 }
 

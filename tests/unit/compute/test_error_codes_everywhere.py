@@ -15,7 +15,7 @@ from mfcompute.data import elements
 from mfcompute.data.library import LibraryStore
 from mfcompute.qc import engine
 from mfcompute.rpc import CHEMISTRY_ERROR, CONFLICT, INVALID_PARAMS, NOT_FOUND, RpcError
-from mfcompute.sim import openmm_mmff
+from mfcompute.sim import mmff, openmm_mmff
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -62,7 +62,7 @@ def test_a_structure_mmff_cannot_parametrise_is_named_by_code(monkeypatch: pytes
     its failures carry the code the interface translates (the typing failure always did)."""
     mol = Chem.AddHs(Chem.MolFromSmiles("CO"))
     AllChem.EmbedMolecule(mol, randomSeed=7)
-    real = AllChem.MMFFGetMoleculeProperties
+    seen, properties = mmff.typed(mol)
 
     class NoBondParameters:
         def __init__(self, props: Any) -> None:
@@ -74,11 +74,11 @@ def test_a_structure_mmff_cannot_parametrise_is_named_by_code(monkeypatch: pytes
         def __getattr__(self, name: str) -> Any:
             return getattr(self._props, name)
 
-    monkeypatch.setattr(AllChem, "MMFFGetMoleculeProperties", lambda m, **kw: NoBondParameters(real(m, **kw)))
+    monkeypatch.setattr(mmff, "typed", lambda *_: (seen, NoBondParameters(properties)))
     with pytest.raises(RpcError) as err:
         openmm_mmff.build_system(mol)
     assert (err.value.code, err.value.data) == (CHEMISTRY_ERROR, {"code": "NO_FF_PARAMS", "atoms": [0, 1]})
-    monkeypatch.setattr(AllChem, "MMFFGetMoleculeProperties", lambda m, **kw: None)
+    monkeypatch.setattr(mmff, "typed", lambda *_: (seen, None))
     with pytest.raises(RpcError) as err:
         openmm_mmff.build_system(mol)
     assert (err.value.code, err.value.data) == (CHEMISTRY_ERROR, {"code": "NO_FF_PARAMS"})

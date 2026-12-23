@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable
 
 import numpy as np
 from rdkit import Chem, RDLogger
-from rdkit.Chem import AllChem, rdMolDescriptors, rdMolTransforms
+from rdkit.Chem import AllChem, rdMolAlign, rdMolDescriptors, rdMolTransforms
 from rdkit.Geometry import Point3D
 
 from ..models import Atom, Bond, Molecule, MoleculeMeta, single_line
@@ -124,11 +124,26 @@ def _pyramid(atom: Chem.Atom) -> bool:
     return z in (15, 33) or (z == 7 and atom.IsInRingSize(3) and all(n.GetAtomicNum() != 1 for n in atom.GetNeighbors()))
 
 
+def _aside(mol: Chem.Mol) -> Chem.Mol:
+    """A copy with every atom a little to the side (about 0.01 Å). RDKit ends in an error ("Cannot normalize a zero length
+    vector") where it needs the direction between two atoms in one place, or the one between two that are the same."""
+    aside = Chem.Mol(mol)
+    at = mol.GetConformer().GetPositions()
+    aside.GetConformer().SetPositions(at + np.random.default_rng(EMBED_SEED).normal(scale=0.01, size=at.shape))
+    return aside
+
+
 def label_as_placed(mol: Chem.Mol) -> None:
     """Label the double bonds and stereocentres as the 3D coordinates have them: RDKit's AssignStereochemistryFrom3D, and
     the centres it leaves out."""
     Chem.DetectBondStereochemistry(mol)
-    Chem.AssignAtomChiralTagsFromStructure(mol)
+    try:
+        Chem.AssignAtomChiralTagsFromStructure(mol)
+    except RuntimeError:  # a phosphorus or a metal in one place with a neighbour: how its ligands are arranged cannot be told
+        seen = _aside(mol)
+        Chem.AssignAtomChiralTagsFromStructure(seen)
+        for atom, tag in zip(mol.GetAtoms(), [a.GetChiralTag() for a in seen.GetAtoms()], strict=True):
+            atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED if tag in SITES else tag)
     conf = mol.GetConformer()
     for atom in filter(_pyramid, mol.GetAtoms()):
         centre = conf.GetAtomPosition(atom.GetIdx())
@@ -186,15 +201,18 @@ def _clear_idle_tags(mol: Chem.Mol) -> None:
             atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
 
 
-def _bond_stereo(bond: Chem.Bond, drawn: bool) -> str:
-    if drawn and (wedge := shapes.wedge(bond)):
-        return "wedge" if wedge > 0 else "hash"
+def cis_or_trans(bond: Chem.Bond) -> str:
+    """A double bond's label, for its stereo atoms; empty if it has none."""
     stereo = bond.GetStereo()
     if stereo in (Chem.BondStereo.STEREOE, Chem.BondStereo.STEREOTRANS):
         return "trans"
-    if stereo in (Chem.BondStereo.STEREOZ, Chem.BondStereo.STEREOCIS):
-        return "cis"
-    return "none"
+    return "cis" if stereo in (Chem.BondStereo.STEREOZ, Chem.BondStereo.STEREOCIS) else ""
+
+
+def _bond_stereo(bond: Chem.Bond, drawn: bool) -> str:
+    if drawn and (wedge := shapes.wedge(bond)):
+        return "wedge" if wedge > 0 else "hash"
+    return cis_or_trans(bond) or "none"
 
 
 def _bond_order(bond: Chem.Bond) -> str:
@@ -404,7 +422,7 @@ def embed_3d(mol: Chem.Mol, *, seed: int = EMBED_SEED, keep_existing: bool = Fal
     """Return a hydrogen-complete molecule in the lowest of several 3D forms (ETKDGv3 and a short force-field minimisation of
     each; ``most``: how many at most)."""
     has_coords = mol.GetNumConformers() > 0
-    mol_h = Chem.AddHs(mol, addCoords=has_coords)
+    mol_h = place_hydrogens(mol) if has_coords else Chem.AddHs(mol)
     if keep_existing and has_coords and mol_h.GetConformer().Is3D():
         return mol_h
     from ..sim import forcefield
@@ -422,12 +440,30 @@ def embed_3d(mol: Chem.Mol, *, seed: int = EMBED_SEED, keep_existing: bool = Fal
     return mol_h
 
 
+def place_hydrogens(mol: Chem.Mol) -> Chem.Mol:
+    """The molecule with every hydrogen an atom, those it lacks placed around the atoms it has. RDKit cannot place any on an
+    atom whose two neighbours are in the same direction, as in a ring of three seen edge on or a chain drawn back over
+    itself: there it is done for atoms a little to the side. And it may place one where a separate molecule is, as on a
+    hydrogen that has lost its bond: then the separate molecules are moved beside the largest, which stays where it is."""
+    try:
+        full = Chem.AddHs(mol, addCoords=True)
+    except RuntimeError:
+        full, n = Chem.AddHs(_aside(mol), addCoords=True), mol.GetNumAtoms()
+        full.GetConformer().SetPositions(np.vstack([mol.GetConformer().GetPositions(), full.GetConformer().GetPositions()[n:]]))
+    parts = Chem.GetMolFrags(full)
+    if len(parts) > 1 and full.GetNumAtoms() > mol.GetNumAtoms() and mol.GetConformer().Is3D() and shapes.jumbled(full) and not shapes.jumbled(mol):
+        placed = Chem.Mol(full)
+        packing.set_apart(full)
+        rdMolAlign.AlignMol(full, placed, atomMap=[(i, i) for i in max(parts, key=len)])
+    return full
+
+
 def with_hydrogens(mol: Chem.Mol) -> Chem.Mol:
-    """The molecule with every hydrogen an atom, for a calculation: where it is, or in new coordinates if it has none or
-    only a drawing's."""
-    if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D() or shapes.is_drawing(mol):
+    """The molecule with every hydrogen an atom, for a calculation: where it is, or in new coordinates if it has none, only a
+    drawing's, or some that are no structure."""
+    if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D() or shapes.is_drawing(mol) or shapes.jumbled(mol):
         return embed_3d(mol)
-    return Chem.AddHs(mol, addCoords=True)
+    return place_hydrogens(mol)
 
 
 # ---------------------------------------------------------------------------
@@ -463,7 +499,9 @@ def _finish(mol: Chem.Mol, name: str, embed3d: bool, records: int = 1) -> Molecu
         if embed3d:
             mol = embed_3d(mol, most=conformers.MOST_FORMS if records <= MANY_RECORDS else 1)
         elif mol.GetNumConformers() == 0:
-            AllChem.Compute2DCoords(mol)
+            from . import depict
+
+            mol = depict.draw(mol)
     molecule = from_rdkit(mol, name=name)
     return molecule.model_copy(update={"meta": molecule.meta.model_copy(update={"stereo": origin})})
 

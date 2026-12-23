@@ -16,7 +16,7 @@ from __future__ import annotations
 import contextlib
 import math
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -270,19 +270,6 @@ def _diff(before: dict[str, list[dict[str, Any]]], after: dict[str, list[dict[st
     return result
 
 
-def _bond_types(mol: Chem.Mol) -> Iterator[tuple[str, bool, reference.BondRef]]:
-    """How the report names each bond, whether it is aromatic, and its expected length."""
-    for bond in mol.GetBonds():
-        label, aromatic, ref = reference.bond_type(bond)
-        ends = bond.GetBeginAtom(), bond.GetEndAtom()
-        for metal, other in (ends, ends[::-1]):
-            if metal.GetAtomicNum() in shapes.METALS:
-                length = shapes.metal_bond(metal, other)
-                ref = reference.BondRef(round(length, 3), round(length * 0.85, 3), round(length * 1.15, 3), ref.source)
-                break
-        yield label, aromatic, ref
-
-
 def _within(values: np.ndarray, low: float, high: float) -> bool:
     return bool(np.all((values >= low) & (values <= high)))
 
@@ -291,7 +278,7 @@ def geometry_tables(mol: Chem.Mol) -> dict[str, Any]:
     """The bonds by type and the angles by atom, against their expected ranges, and the closest contact."""
     data = measure(mol)
     groups: dict[tuple[str, bool], list[tuple[float, reference.BondRef]]] = {}
-    for bond, (label, aromatic, ref) in zip(data["bonds"], _bond_types(mol), strict=True):
+    for bond, (label, aromatic, ref) in zip(data["bonds"], map(shapes.expected_bond, mol.GetBonds()), strict=True):
         groups.setdefault((label, aromatic), []).append((bond["value"], ref))
     margin = reference.BOND_MARGIN
     bond_table = []
@@ -379,7 +366,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
             before_measure = measure(convert.to_rdkit(molecule, sanitize=False))
     usable = _usable_geometry(fixed) and not shapes.is_drawing(rd) and not shapes.misshapen(rd)
     n_before = rd.GetNumAtoms()
-    rd_h = Chem.AddHs(rd, addCoords=rd.GetConformer().Is3D() if rd.GetNumConformers() else False)
+    rd_h = convert.place_hydrogens(rd) if rd.GetNumConformers() and rd.GetConformer().Is3D() else Chem.AddHs(rd)
     added = list(range(n_before, rd_h.GetNumAtoms()))
     methods.append(_method("perceive", name="perceive"))
     chemically_clean = not any(i.severity == "error" for i in initial_issues)
@@ -589,7 +576,7 @@ def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_h
     n_original = len(molecule.atoms)
     rd = convert.to_rdkit(molecule)
     has_coords = rd.GetNumConformers() > 0 and rd.GetConformer().Is3D()
-    rd_h = Chem.AddHs(rd, addCoords=True) if has_coords else convert.embed_3d(rd)
+    rd_h = convert.place_hydrogens(rd) if has_coords else convert.embed_3d(rd)
     try:
         ff: str | None = forcefield.choose_force_field(rd_h)
     except RpcError:

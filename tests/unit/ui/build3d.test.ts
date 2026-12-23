@@ -471,6 +471,16 @@ describe("fragment library", () => {
     }
   });
 
+  it.each([["cyclobutane", 3.46], ["cyclopentane", 3.73], ["cyclohexane", 4.31], ["cycloheptane", 4.66]])("attaches %s by its equatorial position", (key, reach) => {
+    // Cyclobutane and cycloheptane used to leave by an axial hydrogen, which puts what they are attached to over the ring.
+    const ring = fragment3D(key)!;
+    const holder = ring.bonds.find((b) => b.a === ring.attach || b.b === ring.attach)!;
+    expect(leavingHydrogenOf(ring, holder.a === ring.attach ? holder.b : holder.a)).toBe(ring.attach);
+    const { doc } = ok(attachFragment(methane(), ring, 1, true));
+    const carbons = doc.molecule.atoms.filter((a) => a.el === "C").map((a) => a.i);
+    expect(Math.max(...carbons.slice(1).map((i) => distance(doc.molecule, carbons[0]!, i)))).toBeCloseTo(reach, 1); // axial: 2.92 and 3.48 Å
+  });
+
   it("joins two fragments on an empty canvas: biphenyl", () => {
     const benzene = fragment3D("benzene")!;
     const first = placeFragment(emptyDoc(), benzene, [0, 0, 0]).doc;

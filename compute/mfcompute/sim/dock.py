@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 from rdkit import Chem, DataStructs
-from rdkit.Chem import AllChem, Crippen, Lipinski, rdFingerprintGenerator
+from rdkit.Chem import Crippen, Lipinski, rdFingerprintGenerator
 
 from .. import capabilities, paths
 from ..chem import convert
@@ -23,7 +23,7 @@ from ..jobs import JobContext, run_process
 from ..models import DockParams
 from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, ENGINE_UNAVAILABLE, RpcError
-from . import forcefield
+from . import forcefield, mmff
 from .notes import single
 
 VINA_METHOD = "AutoDock Vina 1.2.7 scoring function"
@@ -87,11 +87,7 @@ def _interaction_energy(rec: Chem.Mol, lig: Chem.Mol) -> dict[str, Any] | None:
     complex_ = Chem.CombineMols(rec, lig)
     Chem.SanitizeMol(complex_)
 
-    def energy(m: Chem.Mol) -> float:
-        props = AllChem.MMFFGetMoleculeProperties(m)
-        return float(AllChem.MMFFGetMoleculeForceField(m, props, ignoreInterfragInteractions=False).CalcEnergy())
-
-    e = energy(complex_) - energy(rec) - energy(lig)
+    e = mmff.Field(complex_).CalcEnergy() - mmff.Field(rec).CalcEnergy() - mmff.Field(lig).CalcEnergy()
     return {"value": round(e, 3), "unit": "kcal/mol", "method": "MMFF94 single point: E(complex) − E(receptor) − E(ligand), gas phase"}
 
 
@@ -151,7 +147,7 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
 
     docked = RDKitMolCreate.from_pdbqt_mol(PDBQTMolecule(out_text, skip_typing=True))[0]
     best = Chem.Mol(docked, confId=docked.GetConformers()[0].GetId())
-    best_h = Chem.AddHs(best, addCoords=True)
+    best_h = convert.place_hydrogens(best)
     contacts = _contacts(rec, best_h)
     inter = _interaction_energy(rec, best_h)
     complex_mol = Chem.CombineMols(rec, best_h)

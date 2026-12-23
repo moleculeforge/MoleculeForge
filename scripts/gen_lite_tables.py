@@ -129,8 +129,9 @@ def render() -> str:
         f"export const ISOTOPE_MASSES: Record<string, number> = {json.dumps(isotope_masses)};",
         f"export const GASTEIGER_PARAMS: Record<string, [number, number, number]> = {json.dumps(gasteiger)};",
         f"export const QED_PARAMS = {json.dumps(qed, ensure_ascii=False)} as const;",
-        "/** Bonds MMFF94's table lacks: the atoms' types, force constant (mdyn/Å) and length (Å). From compute/mfcompute/sim/mmff_bonds.py. */",
-        f"export const MMFF_BONDS: [number, number, number, number][] = {json.dumps([[*types, *bond] for types, bond in sorted(BONDS.items())])};",
+        "/** Bonds MMFF94's table lacks: its type (1 a single one between unsaturated atoms), the atoms' types, force constant (mdyn/Å) and length (Å). "
+        "From compute/mfcompute/sim/mmff_bonds.py. */",
+        f"export const MMFF_BONDS: [number, number, number, number, number][] = {json.dumps([[*types, *bond] for types, bond in sorted(BONDS.items())])};",
         "/** Typical, shortest and longest usual length (Å) of a bond, by elements and order; then of the double bonds of an atom with two. "
         "From compute/mfcompute/chem/reference.py, as are the angles. */",
         f"export const BOND_REFERENCES: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.BOND_REFS.items()})};",

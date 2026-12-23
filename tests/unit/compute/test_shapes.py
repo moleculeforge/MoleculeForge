@@ -191,6 +191,86 @@ def test_metal_bond_lengths_are_near_the_measured_ones() -> None:
     assert np.mean(np.abs(list(off.values()))) < 0.06
 
 
+@pytest.mark.parametrize(("smiles", "metal", "ligand", "measured"), rows("actinides"))
+def test_bonds_of_actinides(smiles: str, metal: str, ligand: str, measured: float) -> None:
+    """UF₆ opened with bonds of 2.11 Å, and Repair made those of the library's 0.11 Å longer."""
+    molecule = read(smiles)
+    p, i = places(molecule), centre_of(molecule, metal)
+    found = [float(np.linalg.norm(p[a] - p[i])) for a in neighbours(molecule, i) if molecule.atoms[a].el == ligand]
+    assert np.mean(found) == pytest.approx(measured, abs=0.055)
+
+
+def test_bonds_to_oxo_sulfido_and_imido_ligands() -> None:
+    """All were double bonds: V–O of VO²⁺ and U–O of UO₂²⁺ were 0.11 and 0.14 Å too long."""
+    off = {}
+    for smiles, metal, ligand, measured in rows("oxo"):
+        molecule = read(smiles)
+        p, i = places(molecule), centre_of(molecule, metal)
+        found = [float(np.linalg.norm(p[a] - p[i])) for a in neighbours(molecule, i) if molecule.atoms[a].el == ligand]
+        off[f"{smiles} {measured}"] = float(np.mean([d for d in found if d < (2.4 if ligand == "S" else 1.85)])) - measured
+    assert {name: round(d, 3) for name, d in off.items() if abs(d) > 0.075} == {}
+    assert np.mean(np.abs(list(off.values()))) < 0.035
+
+
+def test_bonds_beside_an_oxo_or_a_nitrido_ligand_are_longer() -> None:
+    """The rule shared a metal's electrons out over all its bonds alike, and uranyl's water stood 0.2 Å too near."""
+    off = {}
+    for smiles, metal, ligand, measured in rows("besideOxo"):
+        molecule = read(smiles)
+        p, i = places(molecule), centre_of(molecule, metal)
+        found = [float(np.linalg.norm(p[b.a] - p[b.b])) for b in molecule.bonds
+                 if i in (b.a, b.b) and b.order == "single" and molecule.atoms[b.a + b.b - i].el == ligand]
+        off[f"{smiles} {measured}"] = float(np.mean([d for d in found if d > 1.8])) - measured  # permanganate's kind of O⁻ left out
+    assert {name: round(d, 2) for name, d in off.items() if abs(d) > 0.13} == {}
+    assert np.mean(np.abs(list(off.values()))) < 0.06
+
+
+# ---------------------------------------------------------------------------
+# Lengths where ligands lie opposite each other on a main-group atom
+# ---------------------------------------------------------------------------
+
+
+def bonds_to(molecule: Molecule, element: str, ligand: str) -> list[tuple[int, int]]:
+    i = centre_of(molecule, element)
+    return [(i, b.a + b.b - i) for b in molecule.bonds if i in (b.a, b.b) and b.order == "single" and molecule.atoms[b.a + b.b - i].el == ligand]
+
+
+def test_ligands_that_share_a_pair_of_electrons_are_farther_off() -> None:
+    """Triiodide opened with I₂'s bond (2.67 Å, measured 2.92), PhI(OAc)₂ with bonds 0.26 Å too short."""
+    off = {}
+    for smiles, element, ligand, measured in rows("opposite"):
+        molecule = read(smiles)
+        p = places(molecule)
+        off[smiles] = float(np.mean([np.linalg.norm(p[i] - p[j]) for i, j in bonds_to(molecule, element, ligand)])) - measured
+    assert {name: round(d, 3) for name, d in off.items() if abs(d) > 0.11} == {}
+    assert np.mean(np.abs(list(off.values()))) < 0.045
+
+
+@pytest.mark.parametrize(("smiles", "element", "ligand", "measured"), rows("opposite"))
+def test_the_measured_lengths_are_within_the_range_for_their_kind(smiles: str, element: str, ligand: str, measured: float) -> None:
+    """Repair's table called the measured bonds of I₃⁻, ICl₄⁻, TeCl₆²⁻ and (CH₃)₂SeCl₂ wrong."""
+    molecule = read(smiles)
+    p = places(molecule)
+    for i, j in bonds_to(molecule, element, ligand):  # the ligand's atom alone is moved: only its bond to the centre counts
+        atom = molecule.atoms[j]
+        atom.x, atom.y, atom.z = (float(x) for x in p[i] + (p[j] - p[i]) * measured / np.linalg.norm(p[j] - p[i]))
+    table = geometry.geometry_tables(convert.to_rdkit(molecule))["bondTable"]
+    row = next(r for r in table if r["type"] == "–".join(sorted((element, ligand))))
+    assert row["withinRange"] and row["reference"]["low"] <= measured <= row["reference"]["high"], row
+
+
+def test_an_ordinary_atom_s_bonds_are_as_usual() -> None:
+    found = {}
+    for smiles in ("OS(O)(=O)=O", "[O-]Cl(=O)(=O)=O", "F[B-](F)(F)F", "[CH3-]", "C[NH-]", "CS(C)=O", "FP(F)F", "II", "FS(F)(F)(F)(F)F",
+                   "C[I+]C", "O=P(Cl)(Cl)Cl", "O=[Xe](=O)=O"):
+        rd = convert.to_rdkit(read(smiles))
+        found[smiles] = max(max(shapes.longer(b.GetBeginAtom(), b.GetEndAtom()), shapes.longer(b.GetEndAtom(), b.GetBeginAtom())) for b in rd.GetBonds())
+    assert found == dict.fromkeys(found, 0.0)
+    rd = Chem.MolFromSmiles("I[I-2]I", sanitize=False)  # nothing left to share: no division by it
+    centre = rd.GetAtomWithIdx(1)
+    assert shapes.longer(centre, centre.GetNeighbors()[0]) == pytest.approx(0.37 * math.log(3))
+
+
 # ---------------------------------------------------------------------------
 # Which ligand is where: stated, or shown by a drawing
 # ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 {
-  "version": "2026.11.1",
+  "version": "2026.12.1",
   "released": "2026-11-01T00:00:00+00:00",
-  "$comment": "Curated prebuilt molecules. scripts/build_library.py embeds, optimises (GFN2-xTB), validates (zero corrections) and writes library.json + library.sdf. 'cip' asserts stereocentre labels; 'inchikey' asserts identity.",
+  "$comment": "Curated prebuilt molecules. scripts/build_library.py takes the lowest form of each (by SCS-MP2, of those GFN2-xTB optimises), checks that it is a minimum and needs no correction, and writes library.json + library.sdf. 'cip' asserts stereocentre labels; 'inchikey' asserts identity; 'measured' has the length in Å of the bonds of a small inorganic molecule, which GFN2-xTB does not know or has 0.03 to 0.09 off.",
   "molecules": [
     {
       "name": "Water",
@@ -1568,6 +1568,10 @@
     {
       "name": "Titanium tetrachloride",
       "smiles": "Cl[Ti](Cl)(Cl)Cl",
+      "measured": {
+        "bond": 2.170,
+        "source": "Electron diffraction: Y. Morino and H. Uehara, J. Chem. Phys. 45, 4543 (1966)"
+      },
       "category": "coordination",
       "tags": [
         "metal halide",
@@ -1577,6 +1581,10 @@
     {
       "name": "Tin(IV) chloride",
       "smiles": "Cl[Sn](Cl)(Cl)Cl",
+      "measured": {
+        "bond": 2.281,
+        "source": "Electron diffraction: H. Fujii and M. Kimura, Bull. Chem. Soc. Jpn. 43, 1933 (1970)"
+      },
       "category": "coordination",
       "tags": [
         "metal halide",
@@ -1586,6 +1594,10 @@
     {
       "name": "Aluminium chloride (monomer)",
       "smiles": "Cl[Al](Cl)Cl",
+      "measured": {
+        "bond": 2.062,
+        "source": "Electron diffraction: K. Aarset et al., J. Phys. Chem. A 103, 1644 (1999)"
+      },
       "category": "coordination",
       "tags": [
         "Lewis acid",
@@ -1595,6 +1607,10 @@
     {
       "name": "Mercury(II) chloride",
       "smiles": "Cl[Hg]Cl",
+      "measured": {
+        "bond": 2.252,
+        "source": "Electron diffraction: K. Kashiwabara, S. Konaka and M. Kimura, Bull. Chem. Soc. Jpn. 46, 410 (1973)"
+      },
       "category": "coordination",
       "tags": [
         "linear"
@@ -1603,6 +1619,10 @@
     {
       "name": "Osmium tetroxide",
       "smiles": "O=[Os](=O)(=O)=O",
+      "measured": {
+        "bond": 1.709,
+        "source": "Infrared spectra: M. Louviot et al., Inorg. Chem. 51, 10356 (2012)"
+      },
       "category": "coordination",
       "tags": [
         "oxidiser",

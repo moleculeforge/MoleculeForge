@@ -94,14 +94,17 @@ finds coordinates in steps:
    them by chance. Up to 20 are built and relaxed with a force field, saturated six-membered rings are
    tried as chairs, and then each bond of the best form is turned to its other minima, for up to 20 more.
    The lowest is kept. How many are tried depends on the molecule's size alone (one form from 112 atoms
-   on), so a molecule opens with the same coordinates on every computer.
+   on), so a molecule opens with the same coordinates on every computer. The search can miss the best form
+   of a large ring: [18]annulene, which is flat, opens folded.
 4. **Separate molecules** of one text, such as the ions of a salt or a drug and its hydrochloride, are set
    side by side where their charges and van der Waals contacts hold them best.
 
 For 23 drugs the form found was on average 0.12 kcal/mol above the lowest one known, by the same force
 field. The lowest form by a force field need not be the lowest in truth. For the library's molecules,
 where time did not matter, quantum chemistry decided: up to 60 forms were built of each, the lowest
-optimised with GFN2-xTB, and the one with the lowest SCS-MP2/def2-TZVP energy kept.
+optimised with GFN2-xTB, and the one with the lowest SCS-MP2/def2-TZVP energy kept. Six of them have their
+measured bond lengths instead (UF₆, OsO₄, TiCl₄, SnCl₄, AlCl₃ and HgCl₂): GFN2-xTB does not know uranium, and
+is 0.03 to 0.09 Å off for the others.
 
 **Bonds to metals.** No table lists a usual length for every metal and ligand, so the program works one
 out, in ångström, for a bond from a metal M to nitrogen, oxygen or a halogen X:
@@ -115,8 +118,23 @@ The radii $r$ are Pyykkö and Atsumi's for single bonds. The second term makes p
 share out fewer electrons than there are ligands (Pauling's bond order). Platinum metals have no polar
 term and half of the last one; bonds beside a metal's lone pair (PbCl₂) are up to 0.17 Å longer;
 carbonyls lie between a single and a double bond; and a ligand held side on is as far off as the
-covalent radii of crystals say. Against 242 measured lengths this is 0.057 Å off on average, where the
-radii alone are 0.127 Å off.
+covalent radii of crystals say.
+
+An oxo ligand is drawn with a double bond (V=O), but it can lend the metal a second pair of electrons.
+For such pairs the metal has three empty orbitals (four in a tetrahedron), less those its d electrons
+fill, and all its oxo, sulfido and imido ligands share them. A lone one is therefore held by a triple
+bond (V–O in VO²⁺ is 1.59 Å long), the four of permanganate by double ones. Each keeps 1.75 of the
+metal's electrons to itself, so the bonds beside it are longer, and is not counted in $n$.
+
+Against 348 measured lengths all this is 0.05 Å off on average, where the radii alone are 0.12 Å off.
+
+**Ligands opposite each other.** Around a main-group atom with more than four pairs of electrons, two
+ligands opposite each other share one pair. Each has half a bond, which is up to 0.26 Å longer than a
+whole one: the bonds of the triiodide ion are 2.92 Å long, that of I₂ 2.67 Å. The more polar the bond, and
+the more electrons the atom has given to its other ligands, the less this shows (S–F in SF₄ is 1.65 and
+1.55 Å). The program lengthens such bonds by a rule of this form, and also those of ions with more ligands
+than pairs of electrons to hold them (TeCl₆²⁻). For 38 measured compounds the result is 0.04 Å off on
+average, where the usual lengths are 0.13 Å off.
 
 ## Checking and repairing structures
 
@@ -265,9 +283,18 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
 
 * **MMFF94** is not used where an atom has five electron pairs with lone pairs among them (SF₄, PhICl₂) or
   more than four neighbours (SF₆), for the flat sulfur of SO₃ and phosphorus of PO₃⁻, which it folds into
-  pyramids, or for carbanions such as CH₃⁻, carbenes, and vinyl and acyl radicals. Double and triple bonds
-  missing from its table (those of CO₂, N₂, SO₂, CS₂, cyanide and phosphazenes, to which RDKit gives a
-  single bond's length) have measured lengths here.
+  pyramids, or for carbanions such as CH₃⁻, carbenes, and vinyl and acyl radicals.
+* **Bonds missing from MMFF94's table** get the sum of two radii from RDKit: 1.41 Å for the double bonds of
+  CO₂ (measured 1.16 Å) and 1.54 Å for the middle bond of a diyne (1.38 Å). Here some 180 kinds of bond have
+  the lengths measured or computed for them: double and triple ones (N₂, SO₂, CS₂, cyanide, phosphazenes),
+  and single ones, such as those of N-nitroso compounds, sulfonylhydrazones, haloalkynes and cyclopropyl
+  heteroaromatics.
+* **Aromatic rings** have five or six atoms in MMFF94. RDKit extends them to larger rings with 4n + 2 π
+  electrons and to rings through a sulfone, which makes bonds of tropone, colchicine, porphyrins and
+  benzisothiazole dioxides up to 0.17 Å too long. Here these rings get their single and double bonds. Around
+  the rings of azulene, the tropylium ion and porphyrins the bonds are in truth alike: the desktop app gives
+  each the mean of a single and a double bond over the ring's Kekulé structures, which is within 0.02 Å of
+  GFN2-xTB. In Lite, single and double bonds alternate there, 0.05 Å off.
 * **UFF** covers what MMFF94 does not, with its largest faults corrected. As published it gives BF₃ bonds of
   1.44 Å (measured 1.31 Å), turns the O–H groups of boronic acids out of the plane, and closes the angles at
   heavier atoms with lone pairs to about 91° ((CH₃)₂Se has 96°). Here the bonds of boron, silicon,
@@ -816,9 +843,10 @@ What MoleculeForge itself was checked against:
 * Geometries, dipole moments, molecular weights and descriptors of reference molecules from one-click
   repair and the property battery, against experiment, with the tolerances bond lengths ±0.03 Å, angles
   ±2° and dipole moments ±0.3 D: all pass.
-* Structures as they open, before any calculation, against measured ones: 242 bond lengths at metals
-  (0.057 Å off on average), 117 other bonds of boron and the heavier main-group elements (0.02 Å), and 67
-  angles beside the lone pairs of heavier atoms (2°).
+* Structures as they open, before any calculation, against measured ones: 348 bond lengths at metals
+  (0.05 Å off on average), 117 other bonds of boron and the heavier main-group elements (0.02 Å), those of
+  38 atoms with more than four pairs of electrons (0.04 Å), and 67 angles beside the lone pairs of heavier
+  atoms (2°).
 * Quantum-chemistry energies against Gaussian 16 for 28 cases, each probing one convention: all within
   their tolerances, the largest difference 8.4 × 10⁻⁶ hartree. Optimised geometries, frequencies (to
   1 cm⁻¹), IR intensities and Raman activities for water against Gaussian's.

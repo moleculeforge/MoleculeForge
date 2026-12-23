@@ -107,4 +107,4 @@ export const canonical = (smiles: string) => withMol(rdkit().get_mol(smiles)!, c
 /** What live physics and Minimise make of a molecule. */
 export const relaxed = (m: Molecule) => quickRelax(m, job(), 300, true);
 export const minimised = async (m: Molecule) =>
-  (await minimizeJob({ molecule: m, method: "auto", maxSteps: 5000, streamFrames: false }, job())) as { geometry: Molecule; converged: boolean; warningCodes: { code: string }[]; warnings: string[] };
+  (await minimizeJob({ molecule: m, method: "auto", maxSteps: 5000, streamFrames: false }, job())) as { geometry: Molecule; converged: boolean; properties: Record<string, { value: number }>; warningCodes: { code: string }[]; warnings: string[] };

@@ -1184,6 +1184,7 @@
       "cycles": "{count, plural, one {# cycle} many {# de cycles} other {# cycles}}, {converged, select, true {convergé} other {non convergé}}",
       "desktopOnly": "ignoré : disponible dans l'application de bureau MoleculeForge",
       "failed": "non retenu : le calcul a échoué ; la géométrie précédant cette étape a été conservée",
+      "lowestForm": "la plus basse en énergie parmi au plus {count, plural, one {# structure} many {# de structures} other {# structures}}, graine aléatoire {seed}",
       "otherShape": "non retenu : il donne à {atom} une forme autre que celle prévue par la théorie VSEPR ; la géométrie précédant cette étape a été conservée",
       "seed": "graine aléatoire {seed}",
       "skippedDft": "ignoré : PySCF n'est pas disponible sur cette plateforme ; la géométrie {forceField} a été conservée",

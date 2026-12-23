@@ -5,18 +5,21 @@
  * listed in the report as skipped.
  */
 import type { Molecule } from "@/ipc/schema";
-import { annotate, embedFromRDKit, heldFlat, moleculeFromExplicit, shownBy, toRDKitStereo, toRDKitStrict, withExplicitHydrogens, EMBED_SEED, type ExplicitH } from "./convert";
+import { fused, saturatedRings, toChairs, undecided } from "./conformers";
+import { annotate, drawingOf, embedDrawing, heldFlat, moleculeFromExplicit, toRDKitStereo, toRDKitStrict, withExplicitHydrogens, EMBED_SEED, type ExplicitH } from "./convert";
+import { asDrawn, rules } from "./embed";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
+import { formsCompared, generate, settleBy } from "./generate";
 import type { JobContext } from "./jobs";
 import { breakSymmetry, build, descend, ForceField, GRADIENT_TOLERANCES, mmffCovers, positions, setPositions, type Variant, type Vec3 } from "./ocl";
-import { isThreeD, perceive, pyRound, withMol, type Perception, type RDMol } from "./rdkit";
+import { isThreeD, perceive, pyRound, withMol, type Perception } from "./rdkit";
 import { isMetal } from "./elements";
 import { ANGLE_MARGIN, angleReference, BOND_MARGIN, twoDoubles, typeOfBond, vseprClass, type BondRef, type Neighbour } from "./reference";
 import { metalBond, METALS, misshapen, toGraph } from "./shapes";
 import { VSEPR_ANGLES } from "./tables.generated";
 import { closePairs, detect, geometryIssues, validate } from "./validate";
 import { say } from "./progress";
-import { cross, dot, laidOn, norm, sub, superpose } from "./vectors";
+import { dihedral, dot, laidOn, norm, sub, superpose } from "./vectors";
 
 const OPTIMAL_RMSD = 0.005;
 const OPTIMAL_DE = 0.05;
@@ -41,6 +44,7 @@ const countOf = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`
 export const DETAILS: Record<string, (p: DetailParams) => string> = {
   corrections: (p) => countOf(Number(p["count"]), "automatic correction"),
   seed: (p) => `random seed ${p["seed"]}`,
+  lowestForm: (p) => `lowest in energy of up to ${countOf(Number(p["count"]), "structure")}, random seed ${p["seed"]}`,
   convergence: (p) => (p["converged"] ? "converged" : "not converged"),
   desktopOnly: () => "skipped: available in the MoleculeForge desktop app",
 };
@@ -77,17 +81,6 @@ function angle(a: Vec3, b: Vec3, c: Vec3): number {
   const v = sub(c, b);
   const cos = dot(u, v) / (norm(u) * norm(v) + 1e-12);
   return deg(Math.acos(Math.max(-1, Math.min(1, cos))));
-}
-
-function dihedral(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3): number {
-  const b0 = sub(p0, p1);
-  const b1 = sub(p2, p1);
-  const b2 = sub(p3, p2);
-  const n = norm(b1) + 1e-12;
-  const b1n: Vec3 = [b1[0] / n, b1[1] / n, b1[2] / n];
-  const v = sub(b0, b1n.map((x) => x * dot(b0, b1n)) as Vec3);
-  const w = sub(b2, b1n.map((x) => x * dot(b2, b1n)) as Vec3);
-  return deg(Math.atan2(dot(cross(b1n, v), w), dot(v, w)));
 }
 
 export interface Measured {
@@ -352,6 +345,8 @@ export interface MinimizationResult {
   durationMs: number;
   frames: number;
   coords: Vec3[];
+  /** The force field turned a double bond over, twice: the structure is a generated one, not minimised. */
+  isomerLost: boolean;
 }
 
 export function minimizationDict(r: MinimizationResult) {
@@ -377,13 +372,23 @@ export function chooseForceField(explicit: ExplicitH, preference: string = "auto
 
 const r5 = (x: number) => pyRound(x, 5);
 
+/** Atoms; a larger structure is minimised as it is (forcefield.LARGE_SYSTEM). */
+const LARGE_SYSTEM = 300;
+/** kcal/mol, as on the desktop (forcefield.CHAIR_FAVOUR). */
+const CHAIR_FAVOUR = 5;
+
 /**
  * Minimise down GRADIENT_TOLERANCES (see descend), at most `maxSteps` iterations a run, streaming a
  * frame after each run that converges. OpenChemLib cannot hand back the positions of an unfinished
  * run (ForceField.minimise), so frames come per run rather than every 25 steps as in the desktop
  * engine, and when the last run fails the structure is where the last converged one left it.
+ *
+ * As on the desktop, the result is the isomer of `m`, the structure whose atoms and hydrogens `explicit`
+ * holds: where the forces turned a double bond or a stereocentre over, it starts over from a generated
+ * 3D form. A saturated six-membered ring that came in flat is made a chair unless a boat is much lower.
  */
 export async function minimize(
+  m: Molecule,
   explicit: ExplicitH,
   coords: Vec3[],
   variant: Variant,
@@ -397,62 +402,68 @@ export async function minimize(
   const to = options.percentTo ?? 100;
   const built = build(explicit.atoms.map((a, i) => ({ ...a, pos: coords[i]! })), explicit.bonds);
   const input = new ForceField(built, variant).energy();
-  // OpenChemLib takes the arccosine of every bond angle's cosine without clamping it, so an exactly
-  // linear angle (CO2, an alkyne or nitrile built straight) can round past -1 and make the energy NaN,
-  // which stalls the minimiser. Moving each atom by about 0.001 Å bends such an angle by ~0.1°.
-  setPositions(built, breakSymmetry(coords, 1e-3));
-  const ff = new ForceField(built, variant);
-  let energy = ff.energy();
-  const e0 = Number.isFinite(input) ? input : energy;
-  let stopCode = 0;
+  let energy = input;
   let frames = 0;
-  // A lone atom has nothing to optimise. OpenChemLib's line search fails on its zero gradient
-  // (RDKit's reports convergence), so the minimiser is not run.
-  const runs = explicit.atoms.length > 1 ? descend(ff, maxSteps) : null;
-  while (runs) {
-    await ctx.tick();
-    const run = runs.next();
-    if (run.done) {
-      stopCode = run.value;
-      break;
+  /** From a structure to the minimum below it; how the last run ended. */
+  const downhill = async (start: Vec3[]): Promise<number> => {
+    // OpenChemLib takes the arccosine of every bond angle's cosine without clamping it, so an exactly
+    // linear angle (CO2, an alkyne or nitrile built straight) can round past -1 and make the energy NaN,
+    // which stalls the minimiser. Moving each atom by about 0.001 Å bends such an angle by ~0.1°.
+    setPositions(built, breakSymmetry(start, 1e-3));
+    const ff = new ForceField(built, variant);
+    energy = ff.energy();
+    // A lone atom has nothing to optimise. OpenChemLib's line search fails on its zero gradient
+    // (RDKit's reports convergence), so the minimiser is not run.
+    if (explicit.atoms.length < 2) return 0;
+    const runs = descend(ff, maxSteps);
+    for (;;) {
+      await ctx.tick();
+      const run = runs.next();
+      if (run.done) return run.value;
+      if (run.value.code !== 0) continue;
+      energy = ff.energy(); // the run converged, so its positions are now the molecule's
+      let data: Record<string, unknown> | undefined;
+      if (options.stream !== false) {
+        const frame = positions(built).slice(0, options.frameAtoms ?? explicit.atoms.length).map((p) => p.map(r5));
+        data = { frame, energy: r5(energy), unit: "kcal/mol", method: variant };
+        frames += 1;
+      }
+      const tolerance = run.value.tolerance;
+      const fraction = GRADIENT_TOLERANCES.filter((t) => t >= tolerance).length / GRADIENT_TOLERANCES.length;
+      ctx.progress(from + (to - from) * fraction, stage, say("gradientTolerance", { method: variant, tolerance: +tolerance.toPrecision(2) }), data);
     }
-    if (run.value.code !== 0) continue;
-    energy = ff.energy(); // the run converged, so its positions are now the molecule's
-    let data: Record<string, unknown> | undefined;
-    if (options.stream !== false) {
-      const frame = positions(built).slice(0, options.frameAtoms ?? explicit.atoms.length).map((p) => p.map(r5));
-      data = { frame, energy: r5(energy), unit: "kcal/mol", method: variant };
-      frames += 1;
+  };
+  const sketch = explicit.atoms.length <= LARGE_SYSTEM ? drawingOf(m) : null;
+  const held = sketch && rules(sketch.drawing, []);
+  const another = () => sketch !== null && !asDrawn(sketch.drawing, held!, positions(built));
+  const flatRings = sketch ? undecided(coords, saturatedRings(sketch.drawing)) : [];
+
+  let stopCode = await downhill(coords);
+  const e0 = Number.isFinite(input) ? input : energy;
+  let isomerLost = false;
+  const made = sketch && another() ? generate(sketch.drawing, sketch.partial, EMBED_SEED) : null;
+  if (made) {
+    const fresh = laidOn(made, coords);
+    stopCode = await downhill(fresh);
+    isomerLost = another();
+    if (isomerLost) {
+      setPositions(built, fresh);
+      energy = new ForceField(built, variant).energy();
     }
-    const tolerance = run.value.tolerance;
-    const fraction = GRADIENT_TOLERANCES.filter((t) => t >= tolerance).length / GRADIENT_TOLERANCES.length;
-    ctx.progress(from + (to - from) * fraction, stage, say("gradientTolerance", { method: variant, tolerance: +tolerance.toPrecision(2) }), data);
+  }
+  if (sketch && flatRings.length && !isomerLost) {
+    const relaxed = { at: positions(built), energy };
+    const best = toChairs(flatRings, relaxed, settleBy(sketch.drawing, variant), CHAIR_FAVOUR);
+    if (best !== relaxed) stopCode = await downhill(best.at);
   }
   return {
-    method: variant, converged: stopCode === 0, stopCode, energyInitial: e0, energyFinal: energy,
-    durationMs: Math.round(performance.now() - started), frames, coords: positions(built),
+    method: variant, converged: stopCode === 0 && !isomerLost, stopCode, energyInitial: e0, energyFinal: energy,
+    durationMs: Math.round(performance.now() - started), frames, coords: positions(built), isomerLost,
   };
 }
 
 export function energyOf(explicit: ExplicitH, coords: Vec3[], variant: Variant): number {
   return new ForceField(build(explicit.atoms.map((a, i) => ({ ...a, pos: coords[i]! })), explicit.bonds), variant).energy();
-}
-
-/** The structure with all hydrogens explicit as an RDKit molecule (for embedding). */
-function explicitAsRDKit(m: Molecule, explicit: ExplicitH, coords: Vec3[]): RDMol {
-  const draft = moleculeFromExplicitDraft(m, explicit, coords);
-  return toRDKitStrict(draft);
-}
-
-function moleculeFromExplicitDraft(m: Molecule, explicit: ExplicitH, coords: Vec3[]): Molecule {
-  return {
-    ...m,
-    atoms: explicit.atoms.map((a, i) => ({
-      i, el: i < explicit.nOriginal ? m.atoms[i]!.el : "H", x: coords[i]![0], y: coords[i]![1], z: coords[i]![2], charge: a.charge,
-      isotope: a.isotope || null, hCount: i < explicit.nOriginal && m.atoms[i]!.hCount !== null && m.atoms[i]!.hCount !== undefined ? 0 : null,
-    })),
-    bonds: [...m.bonds, ...explicit.parents.map((p, k) => ({ a: p, b: explicit.nOriginal + k, order: "single" as const, stereo: "none" as const }))],
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -515,13 +526,14 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
   let embedded = false;
   if (!(usable && !added.length) && (!usable || !threeD)) {
     ctx.progress(15, "embed", say("embed", { method: "OpenChemLib" }), undefined, true);
-    const mol = explicitAsRDKit(fixed, explicit, coords);
-    coords = withMol(mol, (m) => embedFromRDKit(m, EMBED_SEED, shownBy(fixed)));
+    const sketch = drawingOf(fixed);
+    coords = embedDrawing(sketch);
     embedded = true;
-    methods.push(methodEntry("embed", { name: "oclEmbed" }, ["seed", { seed: EMBED_SEED }]));
+    const forms = formsCompared(sketch.drawing);
+    methods.push(methodEntry("embed", { name: "oclEmbed" }, forms > 1 ? ["lowestForm", { count: forms, seed: EMBED_SEED }] : ["seed", { seed: EMBED_SEED }]));
   }
   const candidateOptimal = chemicallyClean && usable && !added.length && !embedded;
-  const ffResult = await minimize(explicit, coords, ffName, ctx, { maxSteps: 5000, stage: "minimize", percentFrom: 25, percentTo: 70 });
+  const ffResult = await minimize(fixed, explicit, coords, ffName, ctx, { maxSteps: 5000, stage: "minimize", percentFrom: 25, percentTo: 70 });
   coords = ffResult.coords;
   methods.push(methodEntry("minimize", { method: ffName }, ["convergence", { converged: ffResult.converged }]));
   const common = Math.min(startCoords.length, coords.length);
@@ -589,6 +601,8 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
  * field so heavy-atom geometry is realistic, then are dropped again unless `addHydrogens` is set,
  * so the document's atom list never changes underneath the editor. What MMFF94 does not know (SF₆,
  * cisplatin) stays where it is, but gets its shape if it is a drawing or its bonds are far from their lengths.
+ * A flat drawing with a saturated atom in two rings or more is built anew too: the forces on it would join the
+ * rings anyhow.
  */
 export async function quickRelax(molecule: Molecule, ctx: JobContext, maxSteps = 300, addHydrogens = false): Promise<Molecule> {
   const nOriginal = molecule.atoms.length;
@@ -597,14 +611,15 @@ export async function quickRelax(molecule: Molecule, ctx: JobContext, maxSteps =
   const hasCoords = isThreeD(molecule);
   const explicit = withExplicitHydrogens(molecule, perception, hasCoords ? undefined : molecule.atoms.map(() => [0, 0, 0]));
   let coords: Vec3[] = explicit.atoms.map((a) => [...a.pos] as Vec3);
-  const embedded = () => withMol(explicitAsRDKit(molecule, explicit, coords), (m) => embedFromRDKit(m, EMBED_SEED, shownBy(molecule)));
-  if (!hasCoords) coords = embedded();
   const variant = chooseForceField(explicit);
+  const joined = () => fused(perception.rings, perception.atoms.map((a) => a.hybridization)) && heldFlat(molecule, explicit, perception);
+  if (!hasCoords) coords = embedDrawing(drawingOf(molecule));
+  else if (variant === null ? unshaped(molecule, explicit, perception) || !usableGeometry(molecule) : joined()) {
+    coords = laidOn(embedDrawing(drawingOf(molecule)), molecule.atoms.map((a) => [a.x, a.y, a.z])); // as near what is on screen as it can be
+  }
   if (variant !== null) {
-    const result = await minimize(explicit, breakSymmetry(coords), variant, ctx, { maxSteps, stage: "relax", frameAtoms: addHydrogens ? undefined : nOriginal });
+    const result = await minimize(molecule, explicit, breakSymmetry(coords), variant, ctx, { maxSteps, stage: "relax", frameAtoms: addHydrogens ? undefined : nOriginal });
     coords = result.coords;
-  } else if (hasCoords && (unshaped(molecule, explicit, perception) || !usableGeometry(molecule))) {
-    coords = laidOn(embedded(), molecule.atoms.map((a) => [a.x, a.y, a.z])); // as near what is on screen as it can be
   }
   if (!addHydrogens) {
     const r6 = (x: number) => pyRound(x, 6);

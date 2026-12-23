@@ -3,9 +3,9 @@
  * compute/mfcompute/chem/shapes.py, which gives the reasons for them.
  */
 import { expectedBondLength, get } from "./elements";
-import { bondReference } from "./reference";
+import { bondReference, typeOfBond } from "./reference";
 import { COVALENT_RADII, STATED_CORNERS, SYMBOLS } from "./tables.generated";
-import { add, centroid, cross, dot, eigen, norm, scale, sub, unit, type Vec3 } from "./vectors";
+import { add, centroid, cross, distance, dot, eigen, norm, scale, sub, unit, type Vec3 } from "./vectors";
 
 /** What the rules need to know of a structure whose hydrogens are all atoms. */
 export interface Graph {
@@ -178,6 +178,9 @@ export function openCarbon(g: Graph, i: number): boolean {
   if (g.z[i] !== 6 || g.charge[i]! > 0) return false;
   return near.length === 3 ? pyramid(g, i) : near.length === 2 && near.reduce((sum, b) => sum + b.order, 0) - g.charge[i]! < 4;
 }
+
+/** An atom with more neighbours than any MMFF94 has a type for: OpenChemLib takes silicon with five or six. */
+export const crowded = (g: Graph, i: number): boolean => g.near[i]!.length > (g.z[i] === 1 ? 1 : 4);
 
 /** An atom's neighbours, those bonded to each other as one; null for a cluster, and for the small rings of non-metals. */
 export function sitesOf(g: Graph, i: number): Site[] | null {
@@ -393,6 +396,21 @@ export function metalBond(g: Graph, metal: number, other: number): number {
   return PLATINUM_GROUP.has(m) ? radii("single") + longer / 2 : radii("single") + longer - 0.09 * Math.abs(electronegativity(m) - electronegativity(x));
 }
 
+/** The expected length of each bond (Å). */
+export function typicalLengths(g: Graph, bonds: { a: number; b: number; order: number; aromatic: boolean }[]): number[] {
+  const orders = bonds.map((b) => (b.aromatic ? "aromatic" : b.order === 2 ? "double" : b.order === 3 ? "triple" : "single"));
+  const around = g.z.map(() => [] as { atom: number; order: string }[]);
+  bonds.forEach(({ a, b }, k) => {
+    around[a]!.push({ atom: b, order: orders[k]! });
+    around[b]!.push({ atom: a, order: orders[k]! });
+  });
+  const atoms = g.z.map((z, i) => ({ el: SYMBOLS[z]!, charge: g.charge[i]! }));
+  return bonds.map(({ a, b }, k) => {
+    const metal = [a, b].find((i) => METALS.has(g.z[i]!));
+    return metal !== undefined ? metalBond(g, metal, metal === a ? b : a) : typeOfBond(atoms, around, [a, b], orders[k]!).reference.typical;
+  });
+}
+
 /** A bond between two atoms of a ligand held side on: single as drawn, and in truth between single and double. */
 export const heldBond = (g: Graph, a: number, b: number) => (g.z[a] === 6 && g.z[b] === 6 ? 1.41 : bondReference(SYMBOLS[g.z[a]!]!, SYMBOLS[g.z[b]!]!, "aromatic").typical);
 
@@ -460,13 +478,15 @@ export function shapeOf(g: Graph, i: number, stated?: Stated, shown?: Shown): Sh
   return { atom: i, groups, angles: [...angles, ...within], stated: given !== null || (drawn?.some((v) => v[2]) ?? false), sideOn: new Set(sites.filter((site) => site.length > 1).flat()) };
 }
 
-const coplanar = (points: Vec3[]): boolean => {
-  if (points.length < 4) return false;
+/** How far the points spread along their three main directions (Å², the least first). */
+function spreads(points: Vec3[]): number[] {
   const mid = centroid(points);
   const arms = points.map((p) => sub(p, mid));
   const spread = [0, 1, 2].map((r) => [0, 1, 2].map((c) => arms.reduce((sum, v) => sum + v[r]! * v[c]!, 0)));
-  return Math.min(...eigen(spread).map((e) => e.value)) < 1e-4;
-};
+  return eigen(spread).map((e) => e.value).sort((p, q) => p - q);
+}
+const coplanar = (points: Vec3[]) => points.length > 3 && spreads(points)[0]! < 1e-4;
+const inLine = (points: Vec3[]) => points.length > 2 && spreads(points)[1]! < 1e-4;
 
 /** The neighbours an atom has among the first `n` atoms: those after them are hydrogens the source left out. */
 const drawnNear = (g: Graph, i: number, n: number) => g.near[i]!.map((b) => b.atom).filter((a) => a < n);
@@ -481,19 +501,63 @@ function hasDepth(g: Graph, i: number, n: number): boolean {
   return !METALS.has(z) && (g.near[i]!.length > 3 || pyramid(g, i));
 }
 
+/** How far off its length some bond of a drawing is, as a share of it: a drawing's bonds are all alike, 1 or 1.5 Å. */
+const DRAWN = 0.18;
+
 /**
- * Whether the coordinates are a drawing's: every atom in one plane, though those around some atom (CF₄, SF₆) or in some ring
- * (cyclohexane) cannot be. No force leads out of a plane, so a minimiser would leave them in it. `at` holds the atoms the
- * source has, before any hydrogens the graph adds to them, and `hybrid` their hybridisation.
+ * Whether the coordinates are a drawing's: every atom in one plane, with bonds far from their lengths, or though the atoms
+ * around some atom (CF₄, SF₆) or in some ring (cyclohexane) cannot be in one. No force leads out of a plane, so a minimiser
+ * would leave them in it. `at` holds the atoms the source has, before any hydrogens the graph adds to them, `hybrid` their
+ * hybridisation and `bonds` the bonds between them.
  */
-export function isDrawing(g: Graph, at: Vec3[], hybrid: string[]): boolean {
+export function isDrawing(g: Graph, at: Vec3[], hybrid: string[], bonds: { a: number; b: number; order: number; aromatic: boolean }[]): boolean {
+  if (inLine(at)) return at.some((_, i) => drawnNear(g, i, at.length).length === 2 && ["sp2", "sp3"].includes(hybrid[i]!) && !METALS.has(g.z[i]!)); // water drawn straight
   if (!coplanar(at)) return false;
+  const lengths = typicalLengths(g, bonds);
+  if (bonds.some(({ a, b }, k) => Math.abs(distance(at[a]!, at[b]!) / lengths[k]! - 1) > DRAWN)) return true;
   const sp3 = at.map((_, i) => hybrid[i] === "sp3" && !METALS.has(g.z[i]!));
   return g.rings.some((ring) => ring.length > 3 && ring.some((a, k) => sp3[a] && sp3[ring[(k + 1) % ring.length]!])) || at.some((_, i) => hasDepth(g, i, at.length));
 }
 
-/** Whether the neighbours of some atom are nowhere near its shape: a non-metal's four or more in one plane, or two at less than
- * half the angle they should have. */
+/** How far an atom's angles are from its shape's, as their root mean square (degrees), its neighbours at the corners nearest
+ * them. `ways` holds the direction of each. */
+function off(shape: Shape, ways: Vec3[], apart: Shape["angles"]): number {
+  const n = ways.length;
+  const between = pairs(n);
+  const ideal = shape.groups.map((p) => shape.groups.map((q) => dot(p.towards, q.towards)));
+  const real = between.map(([a, b]) => dot(ways[a]!, ways[b]!));
+  let best: number[] = [];
+  let least = Infinity;
+  for (const order of orders(n)) {
+    const sum = between.reduce((s, [a, b], k) => s + (ideal[order[a]!]![order[b]!]! - real[k]!) ** 2, 0);
+    if (sum < least - 1e-9) [best, least] = [[...order], sum];
+  }
+  const angle = (cosine: number) => Math.acos(Math.max(-1, Math.min(1, cosine))) / (Math.PI / 180);
+  return Math.sqrt(apart.reduce((sum, { a, b, degrees }) => {
+    const most = Object.values(BITE).includes(degrees) ? degrees : 180;
+    return sum + (angle(dot(ways[a]!, ways[b]!)) - Math.min(most, angle(ideal[best[a]!]![best[b]!]!))) ** 2;
+  }, 0) / apart.length);
+}
+
+/** Whether an atom's neighbours are, on average, further from every place its shape has for them than those of any known
+ * compound (_out_of_shape in compute/mfcompute/chem/shapes.py): the tetrahedral SF₄ and the prismatic SiF₆²⁻ of older versions. */
+function outOfShape(g: Graph, at: Vec3[], shape: Shape, ways: Vec3[], apart: Shape["angles"]): boolean {
+  const i = shape.atom;
+  const z = g.z[i]!;
+  const near = g.near[i]!.map((b) => b.atom);
+  if (!METALS.has(z)) {
+    if (near.some((a) => METALS.has(g.z[a]!))) return false;
+    const hypervalent = electronPairs(g, i) > 4 && !g.rings.some((ring) => ring.includes(i));
+    return off(shape, ways, apart) > (hypervalent ? 15 : 20);
+  }
+  if (off(shape, ways, apart) <= 30) return false;
+  const square = PLATINUM_GROUP.has(z) && near.length === 4 && coplanar(shape.groups.map((group) => group.towards));
+  const lengths = near.map((a) => Math.abs(distance(at[a]!, at[i]!) / metalBond(g, i, a) - 1));
+  return square || lengths.reduce((s, x) => s + x, 0) / lengths.length > 0.1;
+}
+
+/** Whether the neighbours of some atom are nowhere near its shape: a non-metal's four or more in one plane, two at less than
+ * half the angle they should have, or all of them far from every place it has for them. */
 export function misshapen(g: Graph, at: Vec3[]): boolean {
   const n = at.length;
   return at.some((here, i) => {
@@ -502,11 +566,13 @@ export function misshapen(g: Graph, at: Vec3[]): boolean {
     const shape = near.length > 1 ? shapeOf(g, i) : null;
     if (!shape) return false;
     const groups = shape.groups.map(({ atoms }) => (atoms.every((a) => a < n) ? { atoms, way: unit(sub(centroid(atoms.map((a) => at[a]!)), here)) } : null));
-    const apart = shape.angles.flatMap(({ a, b, degrees, loose }) => {
+    const apart = shape.angles.filter(({ a, b, loose }) => {
       const [p, q] = [groups[a], groups[b]];
-      if (loose || !p || !q || p.atoms.some((k) => g.near[k]!.some((next) => q.atoms.includes(next.atom)))) return [];
-      return [{ degrees, is: (Math.acos(Math.max(-1, Math.min(1, dot(p.way, q.way)))) * 180) / Math.PI }];
+      return !loose && p && q && !p.atoms.some((k) => g.near[k]!.some((next) => q.atoms.includes(next.atom)));
     });
-    return apart.length > 0 && Math.min(...apart.map((x) => x.is)) < Math.min(...apart.map((x) => x.degrees)) / 2;
+    if (!apart.length) return false;
+    const angles = apart.map(({ a, b }) => (Math.acos(Math.max(-1, Math.min(1, dot(groups[a]!.way, groups[b]!.way)))) * 180) / Math.PI);
+    if (Math.min(...angles) < Math.min(...apart.map((x) => x.degrees)) / 2) return true;
+    return !shape.sideOn.size && groups.every((group) => group !== null) && outOfShape(g, at, shape, groups.map((group) => group!.way), apart);
   });
 }

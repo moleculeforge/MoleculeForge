@@ -116,8 +116,9 @@ def to_rdkit(molecule: Molecule, *, sanitize: bool = True) -> Chem.Mol:
 
 def _pyramid(atom: Chem.Atom) -> bool:
     """Whether RDKit takes an atom for a stereocentre in a text (and InChI in coordinates), but not in coordinates: the
-    phosphorus of a phosphine, the arsenic of an arsine, the nitrogen of an aziridine or oxaziridine."""
-    if atom.GetDegree() != 3 or atom.GetTotalNumHs():
+    phosphorus of a phosphine, the arsenic of an arsine, the nitrogen of an aziridine or oxaziridine. That of a phosphole,
+    which RDKit takes for aromatic, turns over freely."""
+    if atom.GetDegree() != 3 or atom.GetTotalNumHs() or atom.GetIsAromatic():
         return False
     z = atom.GetAtomicNum()
     return z in (15, 33) or (z == 7 and atom.IsInRingSize(3) and all(n.GetAtomicNum() != 1 for n in atom.GetNeighbors()))
@@ -132,7 +133,7 @@ def label_as_placed(mol: Chem.Mol) -> None:
     for atom in filter(_pyramid, mol.GetAtoms()):
         centre = conf.GetAtomPosition(atom.GetIdx())
         a, b, c = (conf.GetAtomPosition(n.GetIdx()) - centre for n in atom.GetNeighbors())
-        volume = a.DotProduct(b.CrossProduct(c))
+        volume = a.DotProduct(b.CrossProduct(c)) / max(a.Length() * b.Length() * c.Length(), 1e-6)
         if abs(volume) > FLAT_VOLUME:
             atom.SetChiralTag(Chem.ChiralType.CHI_TETRAHEDRAL_CCW if volume > 0 else Chem.ChiralType.CHI_TETRAHEDRAL_CW)
     Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
@@ -150,7 +151,7 @@ def assign_stereo(mol: Chem.Mol, molecule: Molecule | None = None) -> None:
     _clear_idle_tags(mol)
 
 
-#: Below this volume (Å³) of an atom's three bonds RDKit takes it for flat.
+#: Below this volume of the directions of an atom's three bonds it is flat (a phosphine's is 0.95, an aziridine's 0.6).
 FLAT_VOLUME = 0.1
 
 #: Sites around a square-planar, trigonal-bipyramidal and octahedral centre.

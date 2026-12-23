@@ -353,18 +353,24 @@ export interface AtomPerception {
 
 export interface Perception {
   atoms: AtomPerception[];
-  /** Kekulé bond orders (1, 2, 3) in RDKit's bond order. */
+  /** The two atoms of each bond, in RDKit's bond order, as is the rest. */
+  ends: [number, number][];
+  /** Kekulé bond orders (1, 2, 3). */
   kekule: number[];
   /** The bonds RDKit makes coordinate ones, from their first atom to their second. */
   dative: Set<number>;
   aromaticBonds: Set<number>;
   rings: number[][];
   cip: Map<number, string>;
+  /** Each bond's label where it is a double bond that can be either. */
+  cisTrans: CisTrans[];
 }
+
+export type CisTrans = "cis" | "trans" | "";
 
 interface RdJson {
   defaults?: { atom?: Record<string, unknown>; bond?: Record<string, unknown> };
-  molecules: { atoms: Record<string, unknown>[]; bonds: { bo?: number; atoms: [number, number] }[]; extensions?: Record<string, unknown>[] }[];
+  molecules: { atoms: Record<string, unknown>[]; bonds: { bo?: number; atoms: [number, number]; stereo?: string }[]; extensions?: Record<string, unknown>[] }[];
 }
 
 /** Atom indices matched by a SMARTS query (each match's first atom). */
@@ -396,8 +402,8 @@ const DATIVE = 17;
 
 type JsonAtom = Pick<AtomPerception, "z" | "charge" | "isotope" | "hs" | "radicals" | "chirality">;
 
-/** What RDKit's JSON says of a molecule, sanitised or not: its atoms, and the order of each bond. */
-export function readJson(mol: RDMol): { atoms: JsonAtom[]; orders: number[]; ext: Record<string, unknown> } {
+/** What RDKit's JSON says of a molecule, sanitised or not: its atoms, and the atoms, order and label of each bond. */
+export function readJson(mol: RDMol): { atoms: JsonAtom[]; ends: [number, number][]; orders: number[]; cisTrans: CisTrans[]; ext: Record<string, unknown> } {
   const json = JSON.parse(mol.get_json()) as RdJson;
   const record = json.molecules[0]!;
   const bondDefault = Number(json.defaults?.bond?.["bo"] ?? 1);
@@ -410,7 +416,9 @@ export function readJson(mol: RDMol): { atoms: JsonAtom[]; orders: number[]; ext
         radicals: Number(a["nRad"] ?? 0), chirality: stereo === "cw" || stereo === "ccw" ? stereo : "",
       };
     }),
+    ends: record.bonds.map((b) => b.atoms),
     orders: record.bonds.map((b) => Number(b.bo ?? bondDefault)),
+    cisTrans: record.bonds.map(({ stereo }) => (stereo === "cis" || stereo === "trans" ? stereo : "")),
     ext: (record.extensions ?? []).find((e) => e["name"] === "rdkitRepresentation") ?? {},
   };
 }
@@ -418,7 +426,7 @@ export function readJson(mol: RDMol): { atoms: JsonAtom[]; orders: number[]; ext
 const HYBRID = ["s", "sp", "sp2", "sp3", "sp3d", "sp3d2"];
 
 export function perceive(mol: RDMol): Perception {
-  const { atoms: raw, orders, ext } = readJson(mol);
+  const { atoms: raw, ends, orders, cisTrans, ext } = readJson(mol);
   const aromaticAtoms = new Set((ext["aromaticAtoms"] as number[] | undefined) ?? []);
   const n = raw.length;
   const valence = new Array<number>(n).fill(0);
@@ -435,11 +443,13 @@ export function perceive(mol: RDMol): Perception {
   }));
   return {
     atoms,
+    ends,
     kekule: orders.map((order) => (order === 2 || order === 3 ? order : 1)),
     dative: new Set(orders.flatMap((order, i) => (order === DATIVE ? [i] : []))),
     aromaticBonds: new Set((ext["aromaticBonds"] as number[] | undefined) ?? []),
     rings,
     cip: new Map(((ext["cipCodes"] as [number, string][] | undefined) ?? []).map(([i, c]) => [i, c])),
+    cisTrans,
   };
 }
 

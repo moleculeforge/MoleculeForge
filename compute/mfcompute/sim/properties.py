@@ -262,6 +262,8 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
             failed_steps.append("GFN2-xTB")
     elif not xtb.supports(mol):
         notes.add("xtbElements")
+    if ff_res is not None and ff_res.isomer_lost and geometry_method == ff_name:
+        notes.add("isomerLost", method=ff_name)
 
     if limits["pm7"] and mopac.available() and mopac.supports(mol) and n_atoms <= limits["pm7"]:
         try:

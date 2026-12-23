@@ -12,11 +12,11 @@ import { isMetal } from "./elements";
 import type { Drawn } from "./embed";
 import { generate } from "./generate";
 import { hydrogenPositions, type Vec3 } from "./ocl";
-import { isThreeD, isWedgeSketch, parseWithLog, perceive, pyRound, rdkit, readJson, toMolfile, withMol, type Perception, type RDMol } from "./rdkit";
+import { isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, rdkit, readJson, toMolfile, withMol, type Perception, type RDMol } from "./rdkit";
 import { isDrawing, toGraph, type Shown, type Stated } from "./shapes";
 import { readSmiles, withoutIdleLabels } from "./smiles";
 import { SYMBOLS } from "./tables.generated";
-import { unit } from "./vectors";
+import { cross, dot, sub, unit } from "./vectors";
 
 export const EMBED_SEED = 0x5eed;
 
@@ -65,8 +65,68 @@ export const REMOVE_HS = JSON.stringify({
   updateExplicitCount: false, removeHydrides: true, removeNontetrahedralNeighbors: false,
 });
 
+/** Atoms that RDKit takes for stereocentres in a text or by a drawing's wedges, but not by coordinates in space: the phosphorus
+ * of a phosphine, the arsenic of an arsine, the nitrogen of an aziridine or oxaziridine. That of a phosphole, which RDKit takes
+ * for aromatic, turns over freely. InChI sees them all. */
+const PYRAMIDS = ["[#15,#33;A;D3;X3]", "[#7;A;D3;X3;H0;r3]"];
+/** Below this volume of the directions of an atom's three bonds it is flat (a phosphine's is 0.95, an aziridine's 0.6). */
+const FLAT_VOLUME = 0.1;
+
+/** A molecule in space with labels on those atoms too, as a drawing that shows them (for the caller to delete); null where it
+ * has none. */
+function labelledAsPlaced(mol: RDMol): RDMol | null {
+  const centres = mol.get_num_atoms() > 999 ? [] : PYRAMIDS.flatMap((smarts) => matchAtoms(mol, smarts));
+  if (!centres.length) return null;
+  const block = mol.get_molblock();
+  const at = molfileAtoms(block).atoms.map((a): Vec3 => [a.x, a.y, a.z]);
+  const near = (bonds: { a: number; b: number }[], i: number) => bonds.flatMap(({ a, b }) => (a === i ? [b] : b === i ? [a] : []));
+  const volume = (points: Vec3[], i: number, others: number[]) => {
+    const [p, q, r] = others.map((k) => unit(sub(points[k]!, points[i]!))) as [Vec3, Vec3, Vec3];
+    return dot(p, cross(q, r));
+  };
+  const placed = new Map(centres.map((i) => [i, volume(at, i, near(molfileBonds(block), i))]).filter(([, v]) => Math.abs(v!) > FLAT_VOLUME) as [number, number][]);
+  const copy = placed.size ? mol.copy() : null;
+  if (!copy) return null;
+  const lines = withMol(copy, (c) => {
+    c.set_new_coords(true);
+    return c.get_molblock();
+  }).split("\n");
+  const drawing = lines.join("\n");
+  const flat = molfileAtoms(drawing).atoms;
+  const bonds = molfileBonds(drawing);
+  const marks = new Map<number, { line: number; wedge: number }>();
+  for (const [i, wanted] of placed) {
+    const cost = (k: number) => {
+      const other = bonds[k]!.a === i ? bonds[k]!.b : bonds[k]!.a;
+      return (placed.has(other) ? 4 : 0) + near(bonds, other).length;
+    };
+    const free = bonds.flatMap((b, k) => ((b.a === i || b.b === i) && b.type === 1 && !b.stereo && ![...marks.values()].some((m) => m.line === k) ? [k] : []));
+    const k = free.sort((p, q) => cost(p) - cost(q))[0];
+    if (k === undefined) continue;
+    const other = bonds[k]!.a === i ? bonds[k]!.b : bonds[k]!.a;
+    const up = volume(flat.map((a, j): Vec3 => [a.x, a.y, j === other ? 1 : 0]), i, near(bonds, i));
+    marks.set(i, { line: k, wedge: up * wanted > 0 ? 1 : 6 });
+    const row = lines[4 + flat.length + k]!;
+    lines[4 + flat.length + k] = String(i + 1).padStart(3) + String(other + 1).padStart(3) + row.slice(6);
+  }
+  const read = () => {
+    for (const { line, wedge } of marks.values()) lines[4 + flat.length + line] = lines[4 + flat.length + line]!.slice(0, 9) + String(wedge).padStart(3) + lines[4 + flat.length + line]!.slice(12);
+    const parsed = parseWithLog(lines.join("\n"));
+    return parsed.ok ? parsed.mol : null;
+  };
+  const first = read();
+  if (!first) return null;
+  // Three bonds within half a turn can read the other way round.
+  const seen = readJson(first).atoms;
+  const wrong = [...marks].filter(([i]) => seen[i]!.chirality && seen[i]!.chirality !== (placed.get(i)! > 0 ? "ccw" : "cw"));
+  if (!wrong.length) return first;
+  first.delete();
+  for (const [, mark] of wrong) mark.wedge = 7 - mark.wedge;
+  return read();
+}
+
 export function canonicalSmiles(mol: RDMol): string {
-  const copy = mol.copy();
+  const copy = labelledAsPlaced(mol) ?? mol.copy();
   if (!copy) return "";
   return withMol(copy, (c) => {
     try {
@@ -172,11 +232,6 @@ export function molfileAtoms(block: string): { atoms: MolfileAtom[]; wedges: Map
   return { atoms, wedges, threeD };
 }
 
-interface RdJsonBond {
-  atoms: [number, number];
-  stereo?: string;
-}
-
 export interface FromRDKitOptions {
   id?: string;
   name?: string;
@@ -193,15 +248,13 @@ export function fromRDKit(mol: RDMol, options: FromRDKitOptions = {}): Molecule 
   const block = mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock();
   const { atoms: raw, wedges } = molfileAtoms(block);
   const perception = perceive(mol);
-  const json = JSON.parse(mol.get_json()) as { molecules: { bonds: RdJsonBond[] }[] };
-  const jsonBonds = json.molecules[0]!.bonds;
   // A coordinate bond (NH₃→Pt), which molecules here have no kind of their own for: + on the donor and - on the metal.
   const given = new Array<number>(raw.length).fill(0);
   for (const k of perception.dative) {
-    given[jsonBonds[k]!.atoms[0]]! += 1;
-    given[jsonBonds[k]!.atoms[1]]! -= 1;
+    given[perception.ends[k]![0]]! += 1;
+    given[perception.ends[k]![1]]! -= 1;
   }
-  const bonded = new Set(jsonBonds.flatMap((b) => b.atoms));
+  const bonded = new Set(perception.ends.flat());
   const atoms: Atom[] = raw.map((a, i) => {
     const p = perception.atoms[i]!;
     // Hydrogens follow from the valence but where the source states them, on radicals and on the nitrogen of pyrrole.
@@ -211,10 +264,9 @@ export function fromRDKit(mol: RDMol, options: FromRDKitOptions = {}): Molecule 
       isotope: p.isotope || null, hCount: fixed ? p.hs : null,
     };
   });
-  const bonds: Bond[] = jsonBonds.map((b, i) => {
-    const [a, c] = b.atoms;
+  const bonds: Bond[] = perception.ends.map(([a, c], i) => {
     const wedge = wedges.get(`${a}-${c}`);
-    const stereo: Bond["stereo"] = wedge === 1 ? "wedge" : wedge === 6 ? "hash" : b.stereo === "trans" ? "trans" : b.stereo === "cis" ? "cis" : "none";
+    const stereo: Bond["stereo"] = wedge === 1 ? "wedge" : wedge === 6 ? "hash" : perception.cisTrans[i] || "none";
     const kek = perception.kekule[i] ?? 1;
     const order: Bond["order"] = perception.aromaticBonds.has(i) ? "aromatic" : kek === 2 ? "double" : kek === 3 ? "triple" : "single";
     return { a, b: c, order, stereo };
@@ -319,29 +371,38 @@ export function setMolfileCoords(block: string, coords: Vec3[]): string {
   return lines.join("\n");
 }
 
-/** How the source says the ligands of a centre with more than four of them, or a square, are arranged. */
+/** How the source says the ligands of a centre with more than four of them, or a square, are arranged, and the labels of a text
+ * that RDKit leaves out. */
 export interface Arrangement {
   stated?: Map<number, Stated>;
   shown?: Map<number, Shown>;
+  hands?: Map<number, "cw" | "ccw">;
+}
+
+/** A structure as the 3D generator takes it: a drawing, and the partial charge of each atom. */
+export interface Sketch {
+  drawing: Drawn;
+  partial: number[];
 }
 
 /** What the 3D generator needs of an RDKit molecule whose hydrogens are all atoms, with a drawing of it that shows its
  * stereochemistry. */
-export function drawn(mol: RDMol, { stated = new Map(), shown = new Map() }: Arrangement = {}): { drawing: Drawn; partial: number[] } {
-  const copy = mol.copy();
+export function drawn(mol: RDMol, { stated = new Map(), shown = new Map(), hands = new Map() }: Arrangement = {}): Sketch {
+  const copy = labelledAsPlaced(mol) ?? mol.copy();
   if (!copy) throw embedFailure();
-  const block = withMol(copy, (c) => {
+  const { block, perception } = withMol(copy, (c) => {
     c.set_new_coords(true);
-    return c.get_num_atoms() > 999 ? c.get_v3Kmolblock() : c.get_molblock();
+    return { block: c.get_num_atoms() > 999 ? c.get_v3Kmolblock() : c.get_molblock(), perception: perceive(c) };
   });
-  const perception = perceive(mol);
-  const bonds = molfileBonds(block).map((b, i) => ({ a: b.a, b: b.b, order: Math.max(1, Math.min(3, b.type)), aromatic: perception.aromaticBonds.has(i), wedge: b.stereo }));
+  const bonds = molfileBonds(block).map((b, i) => ({
+    a: b.a, b: b.b, order: Math.max(1, Math.min(3, b.type)), aromatic: perception.aromaticBonds.has(i), wedge: b.stereo, either: perception.cisTrans[i] !== "",
+  }));
   const { atoms } = perception;
   const charges = gasteigerCharges({ atoms: atoms.map(() => ({ hCount: 0 })), bonds }, perception);
   return {
     drawing: {
       ...toGraph(atoms, bonds, perception.rings), isotope: atoms.map((a) => a.isotope), hybrid: atoms.map((a) => a.hybridization),
-      hand: atoms.map((a) => a.chirality), at: molfileAtoms(block).atoms.map((a) => [a.x, a.y]), bonds, stated, shown,
+      hand: atoms.map((a, i) => a.chirality || (hands.get(i) ?? "")), at: molfileAtoms(block).atoms.map((a) => [a.x, a.y]), bonds, stated, shown,
     },
     partial: charges.map((q, i) => q ?? atoms[i]!.charge),
   };
@@ -349,13 +410,20 @@ export function drawn(mol: RDMol, { stated = new Map(), shown = new Map() }: Arr
 
 const embedFailure = () => new RpcFailure(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", { code: "EMBED_FAILED" });
 
-/** 3D coordinates for an RDKit molecule whose hydrogens are all atoms (the role of ETKDGv3 and a force-field polish in the
- * desktop engine). */
-export function embedFromRDKit(mol: RDMol, seed = EMBED_SEED, arrangement?: Arrangement): Vec3[] {
-  const { drawing, partial } = drawn(mol, arrangement);
+/** 3D coordinates for every atom of a drawing (the role of ETKDGv3 and a force-field polish in the desktop engine). */
+export function embedDrawing({ drawing, partial }: Sketch, seed = EMBED_SEED): Vec3[] {
   const coords = generate(drawing, partial, seed);
   if (!coords) throw embedFailure();
   return coords;
+}
+
+/** A structure held in the app as a drawing, its hydrogens in the order of withExplicitHydrogens. The labels are those it has
+ * itself: hydrogens put around the atoms of a flat drawing would give it others by chance. */
+export function drawingOf(m: Molecule): Sketch {
+  return withMol(toRDKitStrict(m), (mol) => {
+    mol.add_hs_in_place();
+    return drawn(mol, shownBy(m));
+  });
 }
 
 /** A molecule rebuilt from explicit-hydrogen coordinates, annotated (stereo read from the 3D structure). */
@@ -370,12 +438,8 @@ export function moleculeFromExplicit(m: Molecule, explicit: ExplicitH, coords: V
   const rd = toRDKitStereo(draft);
   if (!rd) return draft;
   return withMol(rd, (mol) => {
-    const json = JSON.parse(mol.get_json()) as { molecules: { bonds: RdJsonBond[] }[] };
-    const stereoBonds = draft.bonds.map((b, i) => {
-      const s = json.molecules[0]!.bonds[i]?.stereo;
-      return { ...b, stereo: s === "trans" ? ("trans" as const) : s === "cis" ? ("cis" as const) : ("none" as const) };
-    });
-    return annotate({ ...draft, bonds: stereoBonds }, mol);
+    const { cisTrans } = readJson(mol);
+    return annotate({ ...draft, bonds: draft.bonds.map((b, i) => ({ ...b, stereo: cisTrans[i] || "none" })) }, mol);
   });
 }
 
@@ -442,16 +506,25 @@ function finish(mol: RDMol, name: string, embed: boolean, threeD: boolean, noImp
 }
 
 /** The arrangements a SMILES states (@SP1, @TB5, @OH12), by the atom, with its neighbours as they are numbered once every
- * hydrogen is an atom: RDKit adds those after all others, atom by atom. */
-function statedArrangements(smiles: string, mol: RDMol): Map<number, Stated> {
+ * hydrogen is an atom: RDKit adds those after all others, atom by atom. And the label of an aziridine's nitrogen, which RDKit's
+ * WebAssembly build drops: here for its neighbours in the order of its bonds. */
+function statedArrangements(smiles: string, mol: RDMol): Arrangement {
   const atoms = readSmiles(smiles)?.atoms ?? [];
-  if (!atoms.some((a) => /^@[STO]/.test(a.label))) return new Map();
-  const added = readJson(mol).atoms.map((a) => a.hs);
-  return new Map(atoms.flatMap((atom, i) => {
+  if (!atoms.some((a) => /^@[STO]/.test(a.label) || (a.label && a.symbol === "N"))) return {};
+  const { atoms: read, ends } = readJson(mol);
+  const stated = new Map(atoms.flatMap((atom, i) => {
     if (!/^@(SP|TB|OH)/.test(atom.label)) return [];
-    let next = atoms.length + added.slice(0, i).reduce((sum, n) => sum + n, 0);
+    let next = atoms.length + read.slice(0, i).reduce((sum, a) => sum + a.hs, 0);
     return [[i, { label: atom.label.slice(1), neighbours: atom.neighbours.map((n) => (n < 0 ? next++ : n)) }] as [number, Stated]];
   }));
+  const hands = new Map(matchAtoms(mol, PYRAMIDS[1]!).flatMap((i) => {
+    const [label, inText] = [atoms[i]!.label, atoms[i]!.neighbours];
+    if (!/^@@?$/.test(label) || read[i]!.chirality) return [];
+    const [p, q, r] = ends.flatMap(([a, b]) => (a === i ? [b] : b === i ? [a] : [])).map((n) => inText.indexOf(n)) as [number, number, number];
+    const even = [p > q, p > r, q > r].filter(Boolean).length % 2 === 0;
+    return [[i, (label === "@") === even ? "ccw" : "cw"] as [number, "cw" | "ccw"]];
+  }));
+  return { stated, hands };
 }
 
 /** The direction in which a flat drawing shows each atom's neighbours. A wedge's narrow end is at the centre it is about. */
@@ -475,7 +548,8 @@ export function shownBy(m: Molecule): Arrangement {
 
 /** Whether a structure held in the app has a drawing's coordinates only (see isDrawing). */
 export function heldFlat(m: Molecule, explicit: ExplicitH, perception: Perception): boolean {
-  return isDrawing(toGraph(explicit.atoms, explicit.bonds, perception.rings), m.atoms.map((a) => [a.x, a.y, a.z]), perception.atoms.map((a) => a.hybridization));
+  const bonds = explicit.bonds.slice(0, m.bonds.length).map((b, k) => ({ ...b, aromatic: perception.aromaticBonds.has(k) }));
+  return isDrawing(toGraph(explicit.atoms, explicit.bonds, perception.rings), m.atoms.map((a) => [a.x, a.y, a.z]), perception.atoms.map((a) => a.hybridization), bonds);
 }
 
 /** The molecule with every hydrogen an atom, for a calculation: where it is, or in new coordinates if it has none or only a
@@ -493,7 +567,7 @@ export function embedMolecule(mol: RDMol, options: { name?: string; noImplicit?:
   if (!h) throw embedFailure();
   return withMol(h, (withH) => {
     withH.add_hs_in_place();
-    const coords = embedFromRDKit(withH, options.seed ?? EMBED_SEED, options.arrangement);
+    const coords = embedDrawing(drawn(withH, options.arrangement), options.seed);
     const block = withH.get_num_atoms() > 999 ? withH.get_v3Kmolblock() : withH.get_molblock();
     const parsed = parseWithLog(setMolfileCoords(block, coords));
     if (!parsed.ok) throw embedFailure();
@@ -610,7 +684,7 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
       const parsed = parseWithLog(given, JSON.stringify({ removeHs: false }));
       if (!parsed.ok) throw failure(parsed.errors, "SMILES");
       const bracket = readSmiles(smiles!)?.atoms.map((a) => a.bracket);
-      out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, bracket, { stated: statedArrangements(given, mol) })));
+      out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, bracket, statedArrangements(given, mol))));
     }
   } else {
     throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported input format ${fmt}`, { code: "UNSUPPORTED_FORMAT", format: fmt });

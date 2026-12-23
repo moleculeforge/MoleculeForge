@@ -68,8 +68,9 @@ def fused(mol: Chem.Mol) -> bool:
     return any(rings.NumAtomRings(a.GetIdx()) > 1 and a.GetHybridization() == Chem.HybridizationType.SP3 for a in mol.GetAtoms())
 
 
-def to_chairs(mol: Chem.Mol, rings: list[tuple[int, ...]], settle: Settle, energy: float) -> float:
-    """Try each of ``rings`` that is no chair as both chairs, and keep what is lower in energy; returns the energy."""
+def to_chairs(mol: Chem.Mol, rings: list[tuple[int, ...]], settle: Settle, energy: float, favour: float = 0.0) -> float:
+    """Try each of ``rings`` that is no chair as both chairs, and keep what is lower in energy, or a chair that is higher by less
+    than ``favour`` (kcal/mol); returns the energy."""
     for _ in range(2):  # a ring fused to another may turn only after that has
         turned = False
         for ring in rings:
@@ -77,13 +78,13 @@ def to_chairs(mol: Chem.Mol, rings: list[tuple[int, ...]], settle: Settle, energ
                 continue
             conf = mol.GetConformer()
             start = conf.GetPositions()
-            low, kept = energy, start
+            low, limit, kept = energy, energy + favour, start
             for sign in (55.0, -55.0):
                 conf.SetPositions(start)
                 settle([(four, sign if k % 2 else -sign) for k, four in enumerate(_around(ring))])
                 now = settle(())
-                if now is not None and now < low - 0.01:
-                    low, kept, turned = now, conf.GetPositions(), True
+                if now is not None and now < (limit if is_chair(mol, ring) else low) - 0.01:
+                    low, limit, kept, turned = now, now, conf.GetPositions(), True
             conf.SetPositions(kept)
             energy = low
         if not turned:

@@ -1184,6 +1184,7 @@
       "cycles": "{count, plural, one {# ciclo} many {# de ciclos} other {# ciclos}}, {converged, select, true {convergido} other {no convergido}}",
       "desktopOnly": "omitido: disponible en la aplicación de escritorio de MoleculeForge",
       "failed": "no se usó: el cálculo falló; se conservó la geometría anterior a este paso",
+      "lowestForm": "la de menor energía entre {count, plural, one {# estructura} many {# de estructuras} other {# estructuras}} como máximo, semilla aleatoria {seed}",
       "otherShape": "no se usó: da a {atom} una forma distinta de la que predice la teoría VSEPR; se conservó la geometría anterior a este paso",
       "seed": "semilla aleatoria {seed}",
       "skippedDft": "omitido: PySCF no está disponible en esta plataforma; se conservó la geometría de {forceField}",

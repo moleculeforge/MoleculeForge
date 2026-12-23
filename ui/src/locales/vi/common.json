@@ -1184,6 +1184,7 @@
       "cycles": "{count, plural, other {# chu kỳ}}, {converged, select, true {đã hội tụ} other {chưa hội tụ}}",
       "desktopOnly": "đã bỏ qua: có trong ứng dụng MoleculeForge cho máy tính",
       "failed": "không dùng: phép tính thất bại; giữ nguyên cấu trúc hình học trước bước này",
+      "lowestForm": "cấu trúc có năng lượng thấp nhất trong tối đa {count, plural, other {# cấu trúc}}, seed ngẫu nhiên {seed}",
       "otherShape": "không dùng: cho {atom} một dạng hình học khác với dự đoán của thuyết VSEPR; giữ nguyên cấu trúc hình học trước bước này",
       "seed": "seed ngẫu nhiên {seed}",
       "skippedDft": "đã bỏ qua: PySCF không khả dụng trên nền tảng này; giữ nguyên cấu trúc hình học từ {forceField}",

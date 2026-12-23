@@ -71,6 +71,7 @@ def _outcome(converged: bool) -> str:
 DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {
     "corrections": lambda p: _count(p["count"], "automatic correction"),
     "seed": lambda p: f"random seed {p['seed']}",
+    "lowestForm": lambda p: f"lowest in energy of up to {_count(p['count'], 'structure')}, random seed {p['seed']}",
     # Steps are counted in whole chunks (forcefield.minimize), so a converged count is an upper bound.
     "steps": lambda p: f"converged within {_count(p['count'], 'step')}" if p["converged"] else f"not converged after {_count(p['count'], 'step')}",
     "cycles": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}",
@@ -425,7 +426,8 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         rd_h = convert.embed_3d(rd_h, keep_existing=False)
         embedded = True
         added = list(range(n_before, rd_h.GetNumAtoms()))
-        methods.append(_method("embed", name="etkdg", details=("seed", {"seed": convert.EMBED_SEED})))
+        forms = conformers.count(rd_h.GetNumAtoms())
+        methods.append(_method("embed", name="etkdg", details=("lowestForm", {"count": forms, "seed": convert.EMBED_SEED}) if forms > 1 else ("seed", {"seed": convert.EMBED_SEED})))
 
     def by_force_field() -> None:
         nonlocal ff_result

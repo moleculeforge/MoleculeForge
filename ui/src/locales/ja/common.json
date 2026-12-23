@@ -1184,6 +1184,7 @@
       "cycles": "{count, plural, other {#サイクル}}、{converged, select, true {収束} other {未収束}}",
       "desktopOnly": "スキップ：MoleculeForgeのデスクトップ版で利用可能",
       "failed": "不採用：計算に失敗したため、この段階の前の構造を維持",
+      "lowestForm": "最大{count, plural, other {#個}}の構造のうちエネルギーが最も低いもの、乱数シード{seed}",
       "otherShape": "不採用：{atom}周りの形がVSEPRの予測と異なるため、この段階の前の構造を維持",
       "seed": "乱数シード{seed}",
       "skippedDft": "スキップ：このプラットフォームではPySCFを利用できないため、{forceField}の構造を維持",

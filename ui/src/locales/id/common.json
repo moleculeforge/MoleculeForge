@@ -1184,6 +1184,7 @@
       "cycles": "{count, plural, other {# siklus}}, {converged, select, true {konvergen} other {tidak konvergen}}",
       "desktopOnly": "dilewati: tersedia di aplikasi desktop MoleculeForge",
       "failed": "tidak dipakai: perhitungan gagal; geometri sebelum langkah ini dipertahankan",
+      "lowestForm": "struktur berenergi terendah dari maksimal {count, plural, other {# struktur}}, seed acak {seed}",
       "otherShape": "tidak dipakai: memberi {atom} bentuk yang berbeda dari prediksi VSEPR; geometri sebelum langkah ini dipertahankan",
       "seed": "seed acak {seed}",
       "skippedDft": "dilewati: PySCF tidak tersedia di platform ini; geometri {forceField} dipertahankan",

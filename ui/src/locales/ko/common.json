@@ -1184,6 +1184,7 @@
       "cycles": "{count, plural, other {#사이클}}, {converged, select, true {수렴함} other {수렴하지 않음}}",
       "desktopOnly": "건너뜀: MoleculeForge 데스크톱 앱에서 사용할 수 있음",
       "failed": "사용하지 않음: 계산에 실패하여 이 단계 이전의 구조를 유지함",
+      "lowestForm": "최대 {count, plural, other {#개}}의 구조 중 에너지가 가장 낮은 것, 난수 시드 {seed}",
       "otherShape": "사용하지 않음: {atom} 주위의 모양이 VSEPR이 예측하는 모양과 달라 이 단계 이전의 구조를 유지함",
       "seed": "난수 시드 {seed}",
       "skippedDft": "건너뜀: 이 플랫폼에서는 PySCF를 사용할 수 없어 {forceField} 구조를 유지함",

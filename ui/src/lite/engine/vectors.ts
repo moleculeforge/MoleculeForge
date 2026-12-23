@@ -14,6 +14,18 @@ export const unit = (p: Vec3): Vec3 => {
   return n > 1e-9 ? scale(p, 1 / n) : [1, 0, 0];
 };
 
+/** The torsion angle about the bond from the second point to the third, in degrees. */
+export function dihedral(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3): number {
+  const b0 = sub(p0, p1);
+  const b1 = sub(p2, p1);
+  const b2 = sub(p3, p2);
+  const n = norm(b1) + 1e-12;
+  const b1n: Vec3 = [b1[0] / n, b1[1] / n, b1[2] / n];
+  const v = sub(b0, scale(b1n, dot(b0, b1n)));
+  const w = sub(b2, scale(b1n, dot(b2, b1n)));
+  return (Math.atan2(dot(cross(b1n, v), w), dot(v, w)) * 180) / Math.PI;
+}
+
 export function perpendicular(v: Vec3): Vec3 {
   const trial: Vec3 = Math.abs(v[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
   return unit(cross(v, trial));

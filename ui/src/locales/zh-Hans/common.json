@@ -1184,6 +1184,7 @@
       "cycles": "{count, plural, other {# 个循环}}，{converged, select, true {已收敛} other {未收敛}}",
       "desktopOnly": "已跳过：此功能在 MoleculeForge 桌面应用中提供",
       "failed": "未采用：计算失败；保留此步之前的几何结构",
+      "lowestForm": "取至多 {count, plural, other {# 个}}结构中能量最低者，随机种子 {seed}",
       "otherShape": "未采用：它给出的 {atom} 周围的构型与 VSEPR 预测的不同；保留此步之前的几何结构",
       "seed": "随机种子 {seed}",
       "skippedDft": "已跳过：此平台不支持 PySCF；保留 {forceField} 优化的几何结构",

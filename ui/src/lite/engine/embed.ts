@@ -6,12 +6,13 @@
  * dimensions, where atoms can pass each other, the distances these give are met; then a small force field (bonds, angles,
  * planes, torsions, van der Waals) settles the structure in three.
  */
+import { saturatedRings, toChairs, type Form, type Settle, type Turn } from "./conformers";
 import { vdwRadius } from "./elements";
 import { rng } from "./ocl";
-import { angleReference, typeOfBond, vseprClass } from "./reference";
-import { heldBond, metalBond, METALS, shapeOf, type Graph, type Shape, type Shown, type Stated } from "./shapes";
+import { angleReference, vseprClass } from "./reference";
+import { heldBond, METALS, shapeOf, typicalLengths, type Graph, type Shape, type Shown, type Stated } from "./shapes";
 import { SYMBOLS } from "./tables.generated";
-import { centroid, cross, dot, sub, type Vec3 } from "./vectors";
+import { centroid, cross, dihedral, dot, sub, type Vec3 } from "./vectors";
 
 /** A structure with every hydrogen an atom, and a flat drawing of it. */
 export interface Drawn extends Graph {
@@ -24,12 +25,14 @@ export interface Drawn extends Graph {
   stated: Map<number, Stated>;
   /** Where the source is itself a drawing, how it shows each atom's neighbours. */
   shown: Map<number, Shown>;
-  bonds: { a: number; b: number; order: number; aromatic: boolean; wedge: number }[];
+  /** `either`: a double bond that could be cis or trans, and is what the drawing shows. */
+  bonds: { a: number; b: number; order: number; aromatic: boolean; wedge: number; either: boolean }[];
   at: [number, number][];
 }
 
 const ATTEMPTS = 24;
 const WANTED = 4;
+const HOLD = 60; // kcal/mol, of a torsion angle to bring about
 const DEGREE = Math.PI / 180;
 
 type Pair = [a: number, b: number, value: number, stiffness: number];
@@ -41,7 +44,7 @@ type Torsion = [a: number, b: number, c: number, d: number, fold: number, phase:
 type Volume = [a: number, b: number, c: number, middle: number, least: number];
 
 /** What a structure's bonds, angles and planes should be. */
-interface Rules {
+export interface Rules {
   bonds: Pair[];
   angles: Angle[];
   torsions: Torsion[];
@@ -65,20 +68,12 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
   const near = d.near.map((list, i) => list.filter((b) => !heldBy(b.atom, i)));
   const held = d.near.map((list, i) => list.length > near[i]!.length);
 
-  const orderName = (b: { order: number; aromatic: boolean }) => (b.aromatic ? "aromatic" : b.order === 2 ? "double" : b.order === 3 ? "triple" : "single");
-  const atoms = d.z.map((z, i) => ({ el: SYMBOLS[z]!, charge: d.charge[i]! }));
-  const around = d.z.map(() => [] as { atom: number; order: string }[]);
-  for (const b of d.bonds) {
-    around[b.a]!.push({ atom: b.b, order: orderName(b) });
-    around[b.b]!.push({ atom: b.a, order: orderName(b) });
-  }
   const length = new Map<number, number>();
   const key = (a: number, b: number) => Math.min(a, b) * n + Math.max(a, b);
-  const bonds = d.bonds.map((b): Pair => {
-    const metal = METALS.has(d.z[b.a]!) ? b.a : METALS.has(d.z[b.b]!) ? b.b : -1;
-    const other = metal === b.a ? b.b : b.a;
+  const typical = typicalLengths(d, d.bonds);
+  const bonds = d.bonds.map((b, k): Pair => {
     const together = b.order === 1 && d.near[b.a]!.some((x) => heldBy(x.atom, b.a) && heldBy(x.atom, b.b));
-    const value = metal >= 0 ? metalBond(d, metal, other) : together ? heldBond(d, b.a, b.b) : typeOfBond(atoms, around, [b.a, b.b], orderName(b)).reference.typical;
+    const value = together ? heldBond(d, b.a, b.b) : typical[k]!;
     length.set(key(b.a, b.b), value);
     return [b.a, b.b, value, 600];
   });
@@ -118,7 +113,7 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
     const pairs = list.flatMap((p, k) => list.slice(k + 1).map((q) => [p.atom, q.atom] as const));
     const domains = flat[i] ? 3 : d.hybrid[i] === "sp" ? 2 : 4;
     const lone = Math.max(0, domains - list.length);
-    const known = angleReference(atoms[i]!.el, vseprClass(list.length, lone), false);
+    const known = angleReference(SYMBOLS[d.z[i]!]!, vseprClass(list.length, lone), false);
     const ideal = !known ? [180, 120, 109.5][domains - 2]! : lone && d.z[i]! > 10 ? (known[1] + known[2]) / 2 : known[0];
     // A ring sets its own angles, and what they leave is shared by the others.
     const inRing = pairs.map(([a, b]) => {
@@ -448,28 +443,54 @@ function sound(r: Rules, n: number, at: Vec3[]): boolean {
   return true;
 }
 
+/** Whether a structure has the double bonds and stereocentres that the drawing shows. */
+export function asDrawn(d: Drawn, r: Rules, at: Vec3[]): boolean {
+  const either = new Set(d.bonds.filter((b) => b.either).map((b) => `${b.a},${b.b}`));
+  const over = r.torsions.some(([a, b, c, e, fold, phase]) =>
+    fold === 1 && either.has(`${b},${c}`) && Math.cos((dihedral(at[a]!, at[b]!, at[c]!, at[e]!) - phase) * DEGREE) < 0);
+  return !over && !r.volumes.some(([a, b, c, middle, least]) => {
+    const [p, q, s] = [a, b, c].map((i) => sub(at[i]!, at[middle]!)) as [Vec3, Vec3, Vec3];
+    return least * dot(p, cross(q, s)) < 0;
+  });
+}
+
+/** Where the rules lead a structure, and its energy by them. */
+export function downhill(r: Rules, at: Vec3[], steps = 2000, tolerance = 1e-3): Form {
+  const x = Float64Array.from(at.flat());
+  const energy = descend(settled(r, at.length), x, steps, tolerance);
+  return { at: at.map((_, i): Vec3 => [x[3 * i]!, x[3 * i + 1]!, x[3 * i + 2]!]), energy };
+}
+
+/** The structure with torsion angles brought about. */
+export function withTurns(r: Rules, at: Vec3[], turns: Turn[]): Vec3[] {
+  if (!turns.length) return at;
+  return downhill({ ...r, torsions: [...r.torsions, ...turns.map(([a, b, c, e, degrees]): Torsion => [a, b, c, e, 1, degrees, HOLD])] }, at, 300, 0.1).at;
+}
+
 /** Coordinates for one molecule, or null if none of the attempts gives a sound one. */
 export function embed(d: Drawn, seed: number): Vec3[] | null {
   const n = d.z.length;
   const shapes = shapesOf(d);
   const r = rules(d, shapes);
+  const settle: Settle = (at, turns = []) => {
+    const form = downhill(r, withTurns(r, at, turns));
+    return sound(r, n, form.at) ? form : { ...form, energy: Infinity };
+  };
   const random = rng(seed);
   const box = 1.6 * Math.cbrt(n) + 1;
   const wanted = n > 150 ? 1 : WANTED;
-  let best: Vec3[] | null = null;
-  let least = Infinity;
+  let best: Form | null = null;
   for (let attempt = 0, found = 0; attempt < ATTEMPTS && found < wanted; attempt++) {
     const start = Float64Array.from({ length: 4 * n }, () => box * (random() - 0.5));
     descend(rough(r, n, 0.1), start, 300, 0.5);
     descend(rough(r, n, 30), start, 300, 0.1);
-    const x = Float64Array.from({ length: 3 * n }, (_, k) => start[4 * Math.floor(k / 3) + (k % 3)]!);
-    const energy = descend(settled(r, n), x, 2000, 1e-3);
-    const at = d.z.map((_, i): Vec3 => [x[3 * i]!, x[3 * i + 1]!, x[3 * i + 2]!]);
-    if (!sound(r, n, at)) continue;
+    const form = settle(d.z.map((_, i): Vec3 => [start[4 * i]!, start[4 * i + 1]!, start[4 * i + 2]!]));
+    if (form.energy === Infinity) continue;
     found += 1;
-    if (energy < least) [best, least] = [at, energy];
+    if (!best || form.energy < best.energy) best = form;
   }
+  if (best) return toChairs(saturatedRings(d), best, settle).at;
   const sideOn = new Set(shapes.flatMap((s) => [...s.sideOn]));
-  if (best || !d.hand.some((hand, i) => hand && sideOn.has(i))) return best;
+  if (!d.hand.some((hand, i) => hand && sideOn.has(i))) return null;
   return embed({ ...d, hand: d.hand.map((hand, i) => (sideOn.has(i) ? "" : hand)) }, seed); // labels no such ligand can have
 }

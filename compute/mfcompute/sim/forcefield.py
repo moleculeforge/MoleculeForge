@@ -21,6 +21,8 @@ from ..rpc import CHEMISTRY_ERROR, RpcError
 from . import mmff_bonds
 
 LARGE_SYSTEM = 300  # atoms; above this the static non-bonded list is truncated at 9 Å
+#: kcal/mol. The hydroxyl groups of a sugar drawn flat stay where they fall, which can weigh more than its ring's form does.
+CHAIR_FAVOUR = 5.0
 SADDLE_DROP = 0.01  # kcal/mol; what a nudge of a structure at its minimum gives back is far less
 
 
@@ -237,7 +239,7 @@ def minimize(
     bond or a stereocentre over (the rings of a flat cis-azobenzene push each other through N=N), it starts over from a
     generated 3D form, as it does where UFF ends in a false minimum (a nearly flat TiCl₄, 70 kcal/mol above the tetrahedron),
     and past a saddle point it goes on. A saturated six-membered ring that came in flat, as in a drawing, would become a chair
-    or a boat by chance: it is made the lower of the two."""
+    or a boat by chance: it is made a chair unless a boat is much lower."""
     started = time.perf_counter()
     small = mol.GetNumAtoms() <= LARGE_SYSTEM
     before = start if start is not None else _as_placed(mol) if small else mol
@@ -292,7 +294,7 @@ def minimize(
         nudge(mol)
         converged = downhill()
     if flat_rings and not isomer_lost:
-        conformers.to_chairs(mol, flat_rings, held, float(ff.CalcEnergy()))
+        conformers.to_chairs(mol, flat_rings, held, float(ff.CalcEnergy()), CHAIR_FAVOUR)
         ff = build_force_field(mol, method)
         converged = settle(ff, 500, force_tol, energy_tol) == 0
     return MinimizationResult(

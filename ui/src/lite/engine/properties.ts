@@ -27,6 +27,7 @@ const TEXT: Record<string, string> = {
   liteEngines: "MoleculeForge Lite computes descriptors, MMFF94 geometry and shape in the browser; GFN2-xTB, PM7, DFT, vibrations and molecular dynamics run in the desktop app.",
   minimizeStepLimit: "Stopped after {steps} steps before reaching the gradient tolerance.",
   minimizeStalled: "The minimiser stalled before reaching the gradient tolerance (its line search failed).",
+  isomerLost: "{method} cannot hold this isomer: its forces turn a double bond over. The structure is a newly generated 3D form of the isomer, not an energy minimum.",
 };
 
 class Notes {
@@ -149,8 +150,9 @@ export async function properties(params: { molecule: Molecule; level?: string; m
   const ff = chooseForceField(explicit);
   let converged = true;
   if (ff) {
-    const result = await runMinimize(explicit, explicit.atoms.map((a) => a.pos), ff, ctx, { maxSteps: 4000, stage: "forcefield", percentFrom: 8, percentTo: 80 });
+    const result = await runMinimize(molecule, explicit, explicit.atoms.map((a) => a.pos), ff, ctx, { maxSteps: 4000, stage: "forcefield", percentFrom: 8, percentTo: 80 });
     converged = result.converged;
+    if (result.isomerLost) notes.add("isomerLost", { method: ff });
     props["potentialEnergy"] = pv(pyRound(result.energyFinal, 4), "kcal/mol", `${ff} (OpenChemLib)`);
     molecule = { ...molecule, atoms: molecule.atoms.map((a, i) => ({ ...a, x: pyRound(result.coords[i]![0], 6), y: pyRound(result.coords[i]![1], 6), z: pyRound(result.coords[i]![2], 6) })) };
   }
@@ -186,10 +188,11 @@ export async function minimizeJob(params: { molecule: Molecule; method?: string;
   const ff = chooseForceField(explicit, method === "auto" ? "auto" : method);
   if (!ff) throw new RpcFailure(ENGINE_UNAVAILABLE, "MMFF94 has no parameters for every atom in this structure; the desktop app adds UFF and GFN2-xTB", { code: "DESKTOP_ONLY", engine: "mmff", feature: "mmff" });
   const maxSteps = params.maxSteps ?? 2000;
-  const result = await runMinimize(explicit, explicit.atoms.map((a) => a.pos), ff, ctx, { maxSteps, stream: params.streamFrames ?? true, stage: "minimize" });
+  const result = await runMinimize(molecule, explicit, explicit.atoms.map((a) => a.pos), ff, ctx, { maxSteps, stream: params.streamFrames ?? true, stage: "minimize" });
   const notes = new Notes();
-  if (result.stopCode === 1) notes.add("minimizeStepLimit", { steps: maxSteps });
-  if (result.stopCode === 2) notes.add("minimizeStalled");
+  if (result.isomerLost) notes.add("isomerLost", { method: ff });
+  else if (result.stopCode === 1) notes.add("minimizeStepLimit", { steps: maxSteps });
+  else if (result.stopCode === 2) notes.add("minimizeStalled");
   const geometry = { ...molecule, atoms: molecule.atoms.map((a, i) => ({ ...a, x: pyRound(result.coords[i]![0], 6), y: pyRound(result.coords[i]![1], 6), z: pyRound(result.coords[i]![2], 6) })) };
   ctx.progress(100, "done", say("minimizeDone"), undefined, true);
   return {

@@ -1184,6 +1184,7 @@
       "cycles": "{count, plural, one {# Zyklus} other {# Zyklen}}, {converged, select, true {konvergiert} other {nicht konvergiert}}",
       "desktopOnly": "übersprungen: in der Desktop-App von MoleculeForge verfügbar",
       "failed": "nicht verwendet: Die Berechnung ist fehlgeschlagen; die Geometrie vor diesem Schritt wurde beibehalten",
+      "lowestForm": "energetisch niedrigste von höchstens {count, plural, one {# Struktur} other {# Strukturen}}, Zufallsstartwert {seed}",
       "otherShape": "nicht verwendet: gibt {atom} eine andere Form, als VSEPR vorhersagt; die Geometrie vor diesem Schritt wurde beibehalten",
       "seed": "Zufallsstartwert {seed}",
       "skippedDft": "übersprungen: PySCF ist auf dieser Plattform nicht verfügbar; die {forceField}-Geometrie wurde beibehalten",

@@ -1184,6 +1184,7 @@
       "cycles": "{count, plural, one {# cycle} other {# cycles}}, {converged, select, true {converged} other {not converged}}",
       "desktopOnly": "skipped: available in the MoleculeForge desktop app",
       "failed": "not used: the calculation failed; the geometry from before it was kept",
+      "lowestForm": "lowest in energy of up to {count, plural, one {# structure} other {# structures}}, random seed {seed}",
       "otherShape": "not used: it gives {atom} a shape other than the one VSEPR predicts; the geometry from before it was kept",
       "seed": "random seed {seed}",
       "skippedDft": "skipped: PySCF is not available on this platform; the {forceField} geometry was kept",

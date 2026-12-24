@@ -142,8 +142,8 @@
     },
     "charge": {
       "alone": "A free {element} atom brings {count, plural, one {# outer electron} other {# outer electrons}}",
-      "here": "Here it keeps {pairs, plural, =0 {no lone pair} one {# lone pair} other {# lone pairs}} and one electron from each of {bonds, plural, one {# bond} other {# bonds}}",
-      "known": "The marked {element} has {valence} outer electrons, {pairs, plural, =0 {no lone pair} one {# lone pair} other {# lone pairs}} and {bonds, plural, one {# bond} other {# bonds}}.",
+      "here": "Here it keeps {pairs, plural, =0 {no lone pair} one {# lone pair} other {# lone pairs}} {bonds, plural, =0 {and has no bonds} one {and one electron from its bond} other {and one electron from each of its # bonds}}",
+      "known": "The marked {element} has {valence} outer electrons, {pairs, plural, =0 {no lone pair} one {# lone pair} other {# lone pairs}} and {bonds, plural, =0 {no bonds} one {# bond} other {# bonds}}.",
       "pick": "So what charge does it carry?"
     },
     "check": "Check",

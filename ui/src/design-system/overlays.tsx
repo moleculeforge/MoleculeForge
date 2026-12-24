@@ -36,7 +36,7 @@ export function Dialog({
                 className="fixed inset-0 z-40 bg-scrim backdrop-blur-[2px]"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                exit={{ opacity: 0, pointerEvents: "none" }}
                 transition={{ duration: 0.16 }}
               />
             </RadixDialog.Overlay>
@@ -48,8 +48,9 @@ export function Dialog({
                   widths[width],
                 )}
                 initial={{ opacity: 0, scale: 0.97, y: "-48%", x: "-50%" }}
-                animate={{ opacity: 1, scale: 1, y: "-50%", x: "-50%" }}
-                exit={{ opacity: 0, scale: 0.98, y: "-49%", x: "-50%" }}
+                animate={{ opacity: 1, scale: 1, y: "-50%", x: "-50%", pointerEvents: "auto" }}
+                // While it fades out the dialog takes no more clicks: the next tap belongs to the page behind it.
+                exit={{ opacity: 0, scale: 0.98, y: "-49%", x: "-50%", pointerEvents: "none" }}
                 transition={{ type: "spring", stiffness: 420, damping: 34 }}
               >
                 <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">

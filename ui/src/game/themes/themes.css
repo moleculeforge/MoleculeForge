@@ -431,6 +431,21 @@
   animation-duration: 13s;
 }
 
+/* A short window (a phone lying down, a laptop at 200% zoom): the bench gives the stage its room back. */
+@media (max-height: 700px) {
+  .vial {
+    width: 38px;
+    height: 50px;
+  }
+  .vial > .vial-label {
+    inset: 19px 5px auto;
+    font: 600 13px/18px var(--font-mono);
+  }
+  .vial > .vial-key {
+    font-size: 9px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .orbit-film, .orbit-electron, .orbit-eyes, .orbit-body, .avatar-orbital, .beckon, .synthesize[data-ready="true"], .soap-bubble {
     animation: none !important;

@@ -59,7 +59,7 @@ export function Dock({ tools, ready, busy, onSynthesize, beckon }: {
   const holding = tool === "atom" ? element : null;
 
   return (
-    <div className="glass relative z-30 flex shrink-0 items-center gap-x-5 gap-y-2 border-x-0 border-b-0 px-4 py-3 max-lg:flex-wrap max-md:px-3 max-md:pb-[calc(0.5rem+env(safe-area-inset-bottom))]" onClick={releaseFocus} data-testid="studio-dock">
+    <div className="glass relative z-30 flex shrink-0 items-center gap-x-5 gap-y-2 border-x-0 border-b-0 px-4 py-3 max-lg:flex-wrap max-md:px-3 max-md:py-2 max-md:pb-[calc(0.5rem+env(safe-area-inset-bottom))] short:py-1.5" onClick={releaseFocus} data-testid="studio-dock">
       <div className="flex items-end gap-1 overflow-x-auto px-1 pb-0.5 pt-2.5 max-md:w-full" role="group" aria-label={t("game:studio.elements")}>
         {VIAL_ELEMENTS.map((el, i) => (
           <Vial key={el} element={el} hotkey={String(i + 1)} name={t(`elements:element.${el}`)} active={holding === el} onClick={() => pick(el)} className={cx(beckon === `vial-${el}` && "beckon")} data-testid={`vial-${el}`} />
@@ -135,7 +135,7 @@ export function Dock({ tools, ready, busy, onSynthesize, beckon }: {
         disabled={busy}
         aria-busy={busy || undefined}
         data-ready={ready}
-        className={cx("synthesize game-display ms-auto flex h-12 items-center justify-center gap-2.5 whitespace-nowrap rounded-xl px-6 text-md max-md:w-full", beckon === "synthesize" && "beckon")}
+        className={cx("synthesize game-display ms-auto flex h-12 items-center justify-center gap-2.5 whitespace-nowrap rounded-xl px-6 text-md max-md:w-full short:h-10", beckon === "synthesize" && "beckon")}
         data-testid="synthesize"
       >
         <Sparkles className="size-5" aria-hidden="true" />

@@ -57,7 +57,7 @@ export default function StudioScreen() {
   const [viewer, setViewer] = useState<ViewerHandle | null>(null);
   const [drawer, setDrawer] = useState(() => window.innerWidth >= 1360);
   const [flat, setFlat] = useState(false);
-  const [brief, setBrief] = useState(true);
+  const [brief, setBrief] = useState(() => window.innerHeight >= 640);
   const [cue, setCue] = useState<EffectCue | null>(null);
   const [startedAt] = useState(() => Date.now());
   const panel = useRef<HTMLDivElement>(null);
@@ -65,8 +65,8 @@ export default function StudioScreen() {
 
   const drawing = phase === "draw";
   useStudioKeys(drawing, { tools, synthesize: () => void flow.synthesize(), hint: () => void flow.hint() });
-  // Once something is on the bench the brief makes room for it.
-  useEffect(() => setBrief(empty), [empty]);
+  // Once something is on the bench the brief makes room for it; on a short window it starts closed.
+  useEffect(() => setBrief(empty && window.innerHeight >= 640), [empty]);
   // Readers follow the panel when its contents change.
   useEffect(() => {
     if (seen.current !== phase && phase !== "solution") panel.current?.focus({ preventScroll: true });
@@ -161,7 +161,7 @@ export default function StudioScreen() {
         </div>
       </header>
 
-      <div className={cx("relative flex min-h-0 flex-1", phone && "flex-col")}>
+      <div className={cx("relative flex min-h-0 flex-1", phone && "flex-col overflow-y-auto")}>
         {phone && drawing && (
           <div className="glass z-20 shrink-0 border-x-0 border-t-0">
             <button type="button" onClick={() => setBrief(!brief)} aria-expanded={brief} className="flex w-full items-center justify-between px-4 text-sm text-ink-2" data-testid="toggle-brief">{t("game:studio.brief")}<ChevronDown className={cx("size-4 transition-transform", brief && "rotate-180")} aria-hidden="true" /></button>
@@ -177,7 +177,7 @@ export default function StudioScreen() {
         )}
         {!phone && work}
         {/* One element for every phase and size, so that the canvas is never rebuilt on the way. */}
-        <div className={cx("relative min-h-0 min-w-0", phone && !drawing ? "h-[34%] shrink-0" : "flex-1")}>
+        <div className={cx("relative min-h-0 min-w-0", phone && !drawing ? "h-[34%] shrink-0" : "flex-1", phone && drawing && "min-h-40")}>
           {stage}
           {phone && drawing && flat && <Sketch2D className="!absolute inset-0 z-10" {...drawn} />}
           {phone && drawing && (

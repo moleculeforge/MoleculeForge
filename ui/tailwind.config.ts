@@ -93,6 +93,8 @@ export default {
       emphasized: "var(--ease-emphasized)",
     },
     extend: {
+      /** A short window: a phone lying down, or a laptop window at 200% zoom. */
+      screens: { short: { raw: "(max-height: 700px)" } },
       keyframes: {
         "halo-pulse": {
           "0%, 100%": { opacity: "0.55", transform: "scale(1)" },

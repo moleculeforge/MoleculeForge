@@ -70,9 +70,9 @@ function MassBalance({ facts, draft, onDraft }: PuzzleProps) {
           </g>
         ))}
         <g transform={`translate(${left.x} ${left.y + 73})`}>
-          <path d="M-20 0L-12 -34H12L20 0Z" className="fill-accent" />
+          <path d="M-27 0L-18 -34H18L27 0Z" className="fill-accent" />
           <circle cy="-39" r="6" fill="none" className="stroke-accent" strokeWidth="4" />
-          <text textAnchor="middle" y="-10" className="game-display" fontSize="14" fill="hsl(var(--on-accent))">1 mol</text>
+          <text textAnchor="middle" y="-10" className="game-display" fontSize="13" fill="hsl(var(--on-accent))">1 mol</text>
         </g>
         <g transform={`translate(${right.x} ${right.y + 73})`}>
           {symbols.map((s) => {

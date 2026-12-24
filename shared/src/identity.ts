@@ -1,5 +1,8 @@
 /** Rules for what players may call themselves and write where others can read it. */
 
+/** NFKC, except that the Thai vowel sara am stays one letter: "น้ำ" taken apart puts the tone mark below its ring. */
+const compose = (text: string): string => text.normalize("NFKC").replace(/\u0E4D([\u0E48-\u0E4B]?)\u0E32/g, "$1\u0E33");
+
 export type HandleProblem = "LENGTH" | "SCRIPT" | "RESERVED";
 export type HandleResult = { readonly ok: true; readonly handle: string; readonly skeleton: string } | { readonly ok: false; readonly problem: HandleProblem };
 
@@ -32,7 +35,7 @@ const reserved = new Set(RESERVED.map(handleSkeleton));
  */
 export function checkHandle(raw: unknown): HandleResult {
   if (typeof raw !== "string" || raw.length > 200) return { ok: false, problem: "LENGTH" };
-  const handle = raw.normalize("NFKC").trim();
+  const handle = compose(raw).trim();
   const length = [...handle].length;
   if (length < 3 || length > 24) return { ok: false, problem: "LENGTH" };
   const thaiMark = "\\u0E31\\u0E34-\\u0E3A\\u0E47-\\u0E4E";
@@ -48,8 +51,7 @@ export function checkHandle(raw: unknown): HandleResult {
 /** Plain text for tips and school names: no markup, control or direction-changing characters, one line. */
 export function cleanText(raw: unknown, max: number): string | null {
   if (typeof raw !== "string" || raw.length > max * 8) return null;
-  const text = raw
-    .normalize("NFKC")
+  const text = compose(raw)
     .replace(/<[^>]*>/g, " ")
     .replace(/[<>]/g, " ")
     .replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u2028\u2029]/gu, " ")

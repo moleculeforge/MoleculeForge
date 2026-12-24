@@ -7,7 +7,8 @@ import { CountedTree, MemoryRanking, type RankingIndex, RedisRanking, type Stand
 import type { Ceremony, CodexState, Leaderboard } from "../../../shared/src/api.ts";
 import { seasonBounds } from "../../../shared/src/seasons.ts";
 import { known } from "../../game/support.ts";
-import { World, pglite, proAnswer } from "./support.ts";
+import { pglite } from "./pglite.ts";
+import { World, proAnswer } from "./support.ts";
 
 const POSTGRES = process.env.MF_TEST_POSTGRES_URL;
 const REDIS = process.env.MF_TEST_REDIS_URL;

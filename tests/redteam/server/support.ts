@@ -1,9 +1,8 @@
 /** Starts the real server on a random port with its own clock, and plays against it over HTTP. */
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import { PGlite } from "@electric-sql/pglite";
 import { type App, type AppOptions, createApp } from "../../../server/src/app.ts";
-import { type Database, PG_PARSERS, type PgDriver, PostgresDatabase, type Row, SqliteDatabase } from "../../../server/src/adapters/db.ts";
+import { SqliteDatabase } from "../../../server/src/adapters/db.ts";
 import { DevOutbox } from "../../../server/src/adapters/mail.ts";
 import type { Config } from "../../../server/src/config.ts";
 import type { Session, SynthesisResult, SynthesisScored } from "../../../shared/src/api.ts";
@@ -15,18 +14,6 @@ export const testConfig = (extra: Partial<Config> = {}): Config => ({
   production: false, host: "127.0.0.1", port: 0, publicUrl: "http://localhost:8787", trustProxy: true, secureCookies: true, sqlitePath: ":memory:", mailFrom: "test@example.org", oauth: {},
   jwtSecret: randomBytes(32).toString("hex"), certSecret: randomBytes(32).toString("hex"), gameSecret: randomBytes(32).toString("hex"), webRoot: "/nonexistent", ...extra,
 });
-
-export async function pglite(): Promise<Database> {
-  const pg = await PGlite.create({ parsers: PG_PARSERS });
-  const run = (client: Pick<PGlite, "query">): PgDriver["query"] => async (sql, params) => {
-    const r = await client.query<Row>(sql, [...params]);
-    return { rows: r.rows, changed: r.affectedRows ?? 0 };
-  };
-  return PostgresDatabase.open({
-    query: run(pg), transaction: (fn) => pg.transaction((tx) => fn(run(tx as unknown as PGlite))) as Promise<never>,
-    script: async (sql) => void (await pg.exec(sql)), close: () => pg.close(),
-  });
-}
 
 /** 12 December 2026, noon in Bangkok. */
 export const START = Date.UTC(2026, 11, 12, 5);
@@ -42,21 +29,27 @@ export class World {
   readonly base: string;
   readonly outbox: DevOutbox;
   private addresses = 0;
-  private constructor(app: App, base: string, outbox: DevOutbox, clock: { now: number }) {
+  private readonly clock: { now: number; live: boolean };
+  private constructor(app: App, base: string, outbox: DevOutbox, clock: { now: number; live: boolean }) {
     this.app = app;
     this.base = base;
     this.outbox = outbox;
+    this.clock = clock;
     Object.defineProperty(this, "now", { get: () => clock.now, set: (v: number) => (clock.now = v) });
   }
-  static async open(options: Partial<AppOptions> & { config?: Config } = {}): Promise<World> {
-    const clock = { now: START };
+  static async open({ startAt = START, ...options }: Partial<AppOptions> & { config?: Config; startAt?: number } = {}): Promise<World> {
+    const clock = { now: startAt, live: false };
     const outbox = new DevOutbox();
-    const app = await createApp({ config: testConfig(), clock: () => clock.now, db: options.db ?? new SqliteDatabase(":memory:"), mailer: outbox, timers: false, ...options });
-    await new Promise<void>((done) => app.server.listen(0, "127.0.0.1", done));
+    const app = await createApp({ config: testConfig(), clock: () => (clock.live ? Date.now() : clock.now), db: options.db ?? new SqliteDatabase(":memory:"), mailer: outbox, timers: false, ...options });
+    await new Promise<void>((done) => app.server.listen(options.config?.port ?? 0, "127.0.0.1", done));
     return new World(app, `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, outbox, clock);
   }
   close(): Promise<void> {
     return this.app.close();
+  }
+  /** From now on the clock on the wall counts. */
+  live(): void {
+    this.clock.live = true;
   }
   /** Someone at their own network address, with their own cookies. */
   visitor(): Visitor {

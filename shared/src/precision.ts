@@ -155,10 +155,9 @@ export function validateMolecule(snapshot: Snapshot): Validation {
     }
     issues.push(...found);
   }
-  if (issues.length === 0) {
-    const partIssue = checkParts(analysis);
-    if (partIssue) issues.push(partIssue);
-  }
+  // Loose atoms come first: joining them up is the most helpful thing to say, whatever else is unfinished.
+  const partIssue = checkParts(analysis);
+  if (partIssue && (issues.length === 0 || partIssue.code === "DISCONNECTED")) issues.unshift(partIssue);
   return { ok: issues.length === 0, issues, analysis };
 }
 

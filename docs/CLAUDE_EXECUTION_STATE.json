@@ -36,10 +36,12 @@
       "evidence": "scripts/chem_accuracy_verifier.py: 167 structures, 100 benchmarks, 28 elements, 25 bonds verified"
     },
     "T10": {
-      "status": "PENDING"
+      "status": "DONE",
+      "evidence": "tests/game/core.test.ts: scoring, 16 groups, calculations for all 167 molecules (77 tests)"
     },
     "T11": {
-      "status": "PENDING"
+      "status": "DONE",
+      "evidence": "tests/game/core.test.ts: scoring, 16 groups, calculations for all 167 molecules (77 tests)"
     },
     "T12": {
       "status": "PENDING"
@@ -69,7 +71,8 @@
       "status": "PENDING"
     },
     "T21": {
-      "status": "PENDING"
+      "status": "DONE",
+      "evidence": "tests/redteam/server: V01-V17, V21, V22, V24, V25, V28-V35 on SQLite, PGlite, PostgreSQL 16 and Redis"
     },
     "T22": {
       "status": "PENDING"
@@ -78,7 +81,8 @@
       "status": "PENDING"
     },
     "T24": {
-      "status": "PENDING"
+      "status": "DONE",
+      "evidence": "tests/redteam/server: V01-V17, V21, V22, V24, V25, V28-V35 on SQLite, PGlite, PostgreSQL 16 and Redis"
     },
     "T25": {
       "status": "PENDING"

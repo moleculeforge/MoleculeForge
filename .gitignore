@@ -41,3 +41,6 @@ app-shell/src-tauri/tauri.macos.conf.json
 .env.*
 !.env.example
 !ui/.env.lite
+
+# Game server: its embedded database
+server/.data/

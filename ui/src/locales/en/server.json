@@ -1,0 +1,24 @@
+{
+  "mail": {
+    "otpSubject": "{code} is your MoleculeForge code",
+    "otpBody": "Hello {handle}!\n\nYour code is {code}. Enter it in the game within 10 minutes to open your lab.\n\nDid you not sign up? Then you can ignore this message: without the code nothing happens.",
+    "existsSubject": "You already have a MoleculeForge account",
+    "existsBody": "Hello {handle}!\n\nSomeone, probably you, tried to sign up with this address. Your account is still there: sign in with your handle or email. If you forgot the password, choose \"Forgot password\" on the sign-in screen.",
+    "resetSubject": "Choose a new MoleculeForge password",
+    "resetBody": "Hello {handle}!\n\nOpen this link within 15 minutes to choose a new password:\n\n{link}\n\nIf you did not ask for it, ignore this message: your password stays as it is."
+  },
+  "verify": {
+    "title": "MoleculeForge certificate",
+    "valid": "This certificate is genuine",
+    "invalid": "This is not a genuine certificate",
+    "validText": "The signature matches the record of the MoleculeForge game server.",
+    "invalidText": "The signature does not match. The link may be incomplete, or it was changed.",
+    "handle": "Chemist",
+    "season": "Season",
+    "rank": "Final rank",
+    "score": "Season score",
+    "accuracy": "First-try calculation accuracy",
+    "issued": "Issued",
+    "number": "Certificate number"
+  }
+}

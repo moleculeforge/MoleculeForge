@@ -530,6 +530,7 @@ def _finish(mol: Chem.Mol, name: str, embed3d: bool, records: int = 1) -> Molecu
 
             mol = depict.draw(mol)
             Chem.WedgeMolBonds(mol, mol.GetConformer())
+            shapes.keep_wedges(mol)
     molecule = from_rdkit(mol, name=name)
     return molecule.model_copy(update={"meta": molecule.meta.model_copy(update={"stereo": origin})})
 

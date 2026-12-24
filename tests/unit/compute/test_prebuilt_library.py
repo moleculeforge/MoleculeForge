@@ -48,6 +48,15 @@ def test_at_least_one_hundred_molecules_with_complete_metadata() -> None:
         assert all(np.isfinite([a.x, a.y, a.z]).all() for a in m.atoms), m.name
 
 
+def test_an_entry_says_whether_its_isomer_is_known() -> None:
+    """The interface shows the wedges of a molecule only where it knows that they were stated. A rebuild of the library had lost
+    that: the sketch of L-alanine showed none."""
+    states = {spec["name"]: convert.parse("smiles", spec["smiles"], embed3d=False)[0].meta.stereo for spec in CATALOG}
+    assert {m.name: m.meta.stereo for m in MOLECULES} == states
+    assert {e["molecule"]["name"] for e in LIBRARY if e["wedges"]} == {name for name, state in states.items() if state == "defined"}
+    assert states["L-Alanine"] == states["Cholesterol"] == "defined" and "partial" not in states.values()
+
+
 @pytest.mark.parametrize("molecule", MOLECULES, ids=[m.name for m in MOLECULES])
 def test_prebuilt_molecule_validates_with_zero_corrections(molecule: Molecule) -> None:
     result = validate.validate(molecule, [], [], True)

@@ -70,19 +70,20 @@ BESIDE = 65.0
 NEAR, TURNS = 0.6, (0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0)
 
 
-def _around(atom: Chem.Atom, count: int, here: FloatArray, bonded: FloatArray, others: FloatArray) -> FloatArray:
+def _around(atom: Chem.Atom, count: int, here: FloatArray, bonded: FloatArray, skeleton: FloatArray, others: FloatArray) -> FloatArray:
     """Places for so many hydrogens of an atom drawn ``here``, one bond away, in the widest gaps between the bonds to the atoms it
     is ``bonded`` to. With two bonds in all it is bent, as water is, unless it is a metal or boron or has a triple bond, and with
-    three they are 120° apart. Of two places that are equally good the one farther from the ``others`` is taken: outside a ring
-    rather than in it, and along a chain rather than back over it."""
+    three they are 120° apart. Of two places that are equally good the one farther from the ``skeleton`` is taken: outside a ring
+    rather than in it, and along a chain rather than back over it. The ``others`` are all atoms that have a place already."""
 
     def places(ways: Iterable[float]) -> FloatArray:
         return np.asarray(here + [(math.cos(math.radians(way)), math.sin(math.radians(way))) for way in ways])
 
     def room(*ways: float) -> tuple[float, float]:
-        """How far the nearest atom is from hydrogens in these directions, up to a bond's length, and all atoms together."""
-        away = np.linalg.norm(others[:, None] - places(ways), axis=2)
-        return round(float(away.min(initial=1.0)), 3), round(float(away.sum()), 3)
+        """How far the nearest atom is from hydrogens in these directions, up to a bond's length, and the skeleton's together."""
+        at = places(ways)
+        near, far = np.linalg.norm(others[:, None] - at, axis=2), np.linalg.norm(skeleton[:, None] - at, axis=2)
+        return round(float(near.min(initial=1.0)), 3), round(float(far.sum()), 3)
 
     straight = atom.GetAtomicNum() in METALS | {5} or any(b.GetBondType() == Chem.BondType.TRIPLE for b in atom.GetBonds())
     bonds = sorted(math.degrees(math.atan2(y, x)) % 360.0 for x, y in bonded - here)
@@ -109,10 +110,11 @@ def _add_hydrogens(mol: Chem.Mol, atoms: list[int], at: FloatArray) -> None:
     drawn = {i for i in atoms if not np.isnan(at[i, 0])}
     near = {i: [n.GetIdx() for n in mol.GetAtomWithIdx(i).GetNeighbors()] for i in sorted(drawn)}
     bonded = {i: [k for k in those if k in drawn] for i, those in near.items()}
+    skeleton = at[sorted(drawn)]
     for i in sorted(near, key=lambda i: -len(bonded[i])):  # those with least choice first
         if left := sorted(set(near[i]) - drawn):
             others = at[index[index != i]]
-            at[left] = _around(mol.GetAtomWithIdx(i), len(left), at[i], at[bonded[i]], others[~np.isnan(others[:, 0])])
+            at[left] = _around(mol.GetAtomWithIdx(i), len(left), at[i], at[bonded[i]], skeleton, others[~np.isnan(others[:, 0])])
 
 
 def _set_apart(pieces: list[list[int]], at: FloatArray) -> None:

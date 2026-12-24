@@ -100,9 +100,8 @@ def relayout_only() -> int:
         rd = convert.to_rdkit(Molecule.model_validate(entry["molecule"]))
         entry["layout2d"] = layout_2d(rd)
         entry["wedges"] = wedges(rd, entry["layout2d"])
-        spec = catalog.get(entry["molecule"]["name"])
-        if spec is not None:  # stereo origin of the catalogue SMILES (the build guard proved 3D added none)
-            entry["molecule"]["meta"]["stereo"] = convert.stereo_origin(Chem.MolFromSmiles(spec["smiles"]))
+        spec = catalog[entry["molecule"]["name"]]
+        entry["molecule"]["meta"]["stereo"] = convert.stereo_origin(Chem.MolFromSmiles(spec["smiles"]))  # as ``build`` has it
     OUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"re-laid out {len(payload['molecules'])} molecules")
     return 0
@@ -275,7 +274,8 @@ def build(spec: dict[str, Any], released: str, ctx: JobContext) -> dict[str, Any
             rerun = geometry.repair(molecule, refine="auto", force_field="auto", ctx=ctx)
             if rerun["status"] != "already-optimal":
                 raise ValueError(f"repair not idempotent (rmsd={rerun['rmsd']})")
-    meta = molecule.meta.model_copy(update={"category": spec["category"], "source": "prebuilt", "created": released})
+    meta = molecule.meta.model_copy(update={"category": spec["category"], "source": "prebuilt", "created": released,
+                                            "stereo": convert.stereo_origin(mol2d)})  # what the 3D structure adds to it is nothing
     molecule = molecule.model_copy(update={"id": slug(name), "name": name, "meta": meta})
     rd = convert.to_rdkit(molecule)
     layout = layout_2d(rd)

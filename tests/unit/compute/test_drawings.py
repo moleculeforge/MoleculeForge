@@ -1,7 +1,8 @@
 """Audit loop 57: the app's own 2D sketch shows the molecule it was made from.
 
 It drew every cis double bond as trans (maleic acid as fumaric acid), left out the wedges of ring centres such as those of
-cis,trans-1,3,5-cyclohexanetriol, and left RDKit switched to another drawing engine for everything that came after it.
+cis,trans-1,3,5-cyclohexanetriol, and left RDKit switched to another drawing engine for everything that came after it. It put
+hydrogens on top of other atoms, in methane and ammonia as in ethane and cyclohexane, and separate molecules into each other.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from rdkit import Chem
 from rdkit.Chem import rdDepictor
@@ -24,6 +26,12 @@ DRAWINGS = json.loads((Path(__file__).resolve().parents[2] / "fixtures" / "drawi
 
 def named(rows: list[list[str]]) -> dict[str, Any]:
     return {"argnames": "smiles", "argvalues": [smiles for _, smiles in rows], "ids": [name for name, _ in rows]}
+
+
+def laid_out(smiles: str) -> tuple[Chem.Mol, np.ndarray]:
+    """A molecule with all its hydrogens, and where the sketch has its atoms."""
+    mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    return mol, np.array(depict.layout_2d(mol))
 
 
 def opened(smiles: str) -> Molecule:
@@ -65,6 +73,35 @@ def test_no_wedges_where_they_say_nothing(smiles: str) -> None:
     rd = convert.to_rdkit(opened(smiles))
     layout = depict.layout_2d(rd)
     assert depict.wedges(rd, layout, explicit_h=True) == depict.wedges(rd, layout, explicit_h=False) == []
+
+
+@pytest.mark.parametrize(**named(DRAWINGS["apart"]))
+def test_the_atoms_of_a_sketch_are_apart(smiles: str) -> None:
+    mol, at = laid_out(smiles)
+    between = np.linalg.norm(at[:, None] - at, axis=2) + 9 * np.eye(len(at))
+    assert between.min() > 0.6
+    hydrogens = [b for b in mol.GetBonds() if 1 in (b.GetBeginAtom().GetAtomicNum(), b.GetEndAtom().GetAtomicNum())]
+    assert [between[b.GetBeginAtomIdx(), b.GetEndAtomIdx()] for b in hydrogens] == pytest.approx([1.0] * len(hydrogens), abs=0.01)
+    for atoms in Chem.GetMolFrags(mol):
+        others = sorted(set(range(len(at))) - set(atoms))
+        assert not others or between[np.ix_(atoms, others)].min() > 0.98
+
+
+@pytest.mark.parametrize(("smiles", "angles"), [row[1:] for row in DRAWINGS["around"]], ids=[row[0] for row in DRAWINGS["around"]])
+def test_the_hydrogens_of_an_atom_are_drawn_around_it(smiles: str, angles: list[float]) -> None:
+    mol, at = laid_out(smiles)
+    ways = sorted(math.degrees(math.atan2(*(at[n.GetIdx()] - at[0])[::-1])) % 360 for n in mol.GetAtomWithIdx(0).GetNeighbors())
+    assert sorted((after - way) % 360 for way, after in zip(ways, [*ways[1:], ways[0]], strict=True)) == pytest.approx(angles, abs=0.5)
+
+
+def test_hydrogens_are_drawn_outside_a_ring_and_along_a_chain() -> None:
+    mol, at = laid_out("C1CCCCC1")
+    centre = at[:6].mean(axis=0)
+    assert all(np.linalg.norm(at[h.GetIdx()] - centre) > 1.3 for h in mol.GetAtoms() if h.GetAtomicNum() == 1)
+    for smiles, oxygen, methyl in (("OCC", 0, 2), ("CCO", 2, 0)):  # whatever the order of the atoms
+        mol, at = laid_out(smiles)
+        hydrogen = next(n.GetIdx() for n in mol.GetAtomWithIdx(oxygen).GetNeighbors() if n.GetAtomicNum() == 1)
+        assert np.linalg.norm(at[hydrogen] - at[methyl]) == pytest.approx(math.sqrt(7), abs=0.01)
 
 
 def test_a_layout_changes_nothing_for_the_next_one() -> None:

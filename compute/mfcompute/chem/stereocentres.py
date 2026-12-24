@@ -102,8 +102,9 @@ def _kinds(mol: Chem.Mol, centres: Iterable[int]) -> dict[int, list[int]]:
 
 
 def _units(tied: dict[int, list[tuple[int, int]]], kinds: dict[int, list[int]]) -> list[Unit]:
-    """The centres, those together that turn over together, without those that have three neighbours of one kind and are no
-    choice at all: the carbons of dodecahedrane."""
+    """The centres, those together that turn over together, without those that have three neighbours of one kind, as the carbons
+    of dodecahedrane do. RDKit's SMILES has no label for these, not even where one would tell the in,out isomer of a large cage
+    with three equal bridges from its others."""
     units: list[Unit] = []
     left = set(tied)
     for start in sorted(tied):
@@ -148,7 +149,8 @@ def _labelled(mol: Chem.Mol) -> tuple[Chem.Mol, list[Unit], set[int]]:
     units of centres; and the centres with four different neighbours, a lone pair being one."""
     copy = Chem.Mol(mol)
     every = Chem.FindMolChiralCenters(mol, includeUnassigned=True, includeCIP=False, useLegacyImplementation=False)  # type: ignore[no-untyped-call]
-    found = [i for i, _ in every if not exchanges(mol.GetAtomWithIdx(i))]
+    # RDKit offers silicon and phosphorus for one even where they have two hydrogens that are no atoms, or four (SiH₄).
+    found = [i for i, _ in every if (atom := mol.GetAtomWithIdx(i)).GetTotalNumHs() < 2 and not exchanges(atom)]
     if not found:
         return copy, [], set()
     label = {i: 1 if tag == _CW else -1 for i in found if (tag := mol.GetAtomWithIdx(i).GetChiralTag()) in TETRAHEDRAL}

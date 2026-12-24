@@ -742,7 +742,7 @@ def alike_from_both_sides(mol: Chem.Mol) -> list[int]:
     its substituents tell the ways round it apart (1-ethyl-2-methylferrocene is chiral, ferrocene is not), and so is an
     allyl or a diene whose ends carry two groups of one kind."""
     chains = [site for atom in mol.GetAtoms() if atom.GetAtomicNum() in METALS for site in sites_of(atom) or [] if len(site) > 2]
-    if not any(_labelled(mol.GetAtomWithIdx(a))[1] for site in chains for a in site):
+    if all(mol.GetAtomWithIdx(a).GetChiralTag() == Chem.ChiralType.CHI_UNSPECIFIED for site in chains for a in site):
         return []
     bare = Chem.Mol(mol)
     for a in itertools.chain(*chains):

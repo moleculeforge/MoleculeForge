@@ -172,6 +172,15 @@
     ["methylphosphonium", "C[PH3+]", "none", 0],
     ["methylphosphine oxide", "C[PH2]=O", "none", 0],
     ["ethylmethylphosphine oxide, not stated", "CC[PH](C)=O", "partial", 1],
-    ["ethylmethylsilanol", "CC[Si@H](C)O", "defined", 1]
+    ["ethylmethylsilanol", "CC[Si@H](C)O", "defined", 1],
+    ["a centre between a cis and a trans arm", "C/C=C\\[C@H](O)/C=C/C", "defined", 1],
+    ["the same, not stated", "C/C=C\\C(O)/C=C/C", "partial", 1],
+    ["with two trans arms it is none", "C/C=C/C(O)/C=C/C", "none", 0],
+    ["with a trans arm and one that is not stated", "C/C=C/C(O)C=CC", "partial", 1],
+    ["ribitol, whose middle carbon is one", "OC[C@@H](O)[C@@H](O)[C@@H](O)CO", "defined", 3],
+    ["D-arabinitol, whose middle carbon is none", "OC[C@@H](O)C(O)[C@H](O)CO", "defined", 2],
+    ["pentitol, not stated", "OCC(O)C(O)C(O)CO", "partial", 3],
+    ["two molecules, one not stated", "C[C@H](N)C(=O)O.CC(O)C(=O)O", "partial", 2],
+    ["two alike and an ion", "C[C@H](N)C(=O)[O-].C[C@H](N)C(=O)[O-].[Ca+2]", "defined", 2]
   ]
 }

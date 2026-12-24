@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import random
+import time
 from pathlib import Path
 
 import pytest
@@ -34,7 +35,41 @@ def test_the_state_and_the_number(smiles: str, state: str, count: int) -> None:
     assert descriptors.compute_rdkit(whole)["stereocenters"]["value"] == count
 
 
-@pytest.mark.parametrize("smiles", [row[1] for row in DRAWINGS["stated"]], ids=[row[0] for row in DRAWINGS["stated"]])
+DECALIN, ADAMANTANE = "C1CC[C@H]2CCCC[C@H]2C1", "C1C2CC3CC1CC(C2)C3"
+
+
+@pytest.mark.parametrize(("smiles", "state", "count", "wedged"), [
+    (".".join([DECALIN] * 300 + [ADAMANTANE] * 300 + ["O"] * 300), "defined", 600, 600),
+    (".".join([DECALIN] * 300 + [DECALIN.replace("@", "")]), "partial", 602, 600),
+    ("C" + "C1CCC(CC1)" * 60 + "C", "partial", 120, 0),
+    ("C" + "CC(C(=O)OC12CC3CC(C1)CC(C3)C2)" * 40 + "C", "partial", 40, 0),
+], ids=["many molecules", "one of them not stated", "a chain of rings", "a chain with cages"])
+def test_of_a_large_structure(smiles: str, state: str, count: int, wedged: int) -> None:
+    """A hundred molecules of decalin took 90 s, each centre being compared with every other: they are looked at one by one."""
+    mol = Chem.MolFromSmiles(smiles)
+    start = time.perf_counter()
+    assert (stereocentres.stated(mol), stereocentres.count(mol), len(stereocentres.defining(mol))) == (state, count, wedged)
+    assert time.perf_counter() - start < 5  # 0.5 s
+
+
+def test_a_centre_has_its_number_in_the_whole() -> None:
+    """Whichever molecule of a structure it is in, and wherever the hydrogens are among the atoms."""
+    whole = Chem.AddHs(Chem.MolFromSmiles("O.C1C2CC3CC1CC(C2)C3.C[C@H](N)C(=O)O.C[C@@H](O)CC.C[C@H](N)C(=O)O"))
+    for mol in (whole, shuffled(whole, 1), shuffled(whole, 2)):
+        centres = {i for i, _ in Chem.FindMolChiralCenters(mol, includeCIP=False, useLegacyImplementation=True)}
+        assert len(centres) == 3 and stereocentres.defining(mol) == centres
+
+
+def can_be_drawn(smiles: str) -> bool:
+    """A drawing has every double bond cis or trans: it cannot say that it is not stated."""
+    return not any(site.type == Chem.StereoType.Bond_Double and site.specified == Chem.StereoSpecified.Unspecified
+                   for site in Chem.FindPotentialStereo(Chem.MolFromSmiles(smiles)))
+
+
+DRAWN = [row for row in DRAWINGS["stated"] if can_be_drawn(row[1])]
+
+
+@pytest.mark.parametrize("smiles", [row[1] for row in DRAWN], ids=[row[0] for row in DRAWN])
 def test_a_molecule_opened_flat_keeps_what_it_states(smiles: str) -> None:
     """It had no wedges of its own: saved as a file, it was any isomer."""
     flat = convert.parse("smiles", smiles, embed3d=False)[0]

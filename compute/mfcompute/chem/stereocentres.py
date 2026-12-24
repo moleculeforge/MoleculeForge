@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import functools
 import itertools
-from collections.abc import Iterable
+import json
+from collections.abc import Iterable, Iterator
 
 from rdkit import Chem
 
-from . import shapes
+from . import large, shapes
 
 Unit = tuple[int, ...]
 
@@ -23,6 +24,11 @@ TETRAHEDRAL = _CW, _CCW = Chem.ChiralType.CHI_TETRAHEDRAL_CW, Chem.ChiralType.CH
 #: Both bridgeheads of a cage with no more atoms than this between them, in its three bridges together, point out of it. In that
 #: of ingenol, which has nine, one points in.
 SMALL_CAGE = 8
+
+#: The most work of turning units over: their number by that of those turned over with them, by that of the atoms (about 1 s).
+#: In a larger molecule, as a polymer of cyclohexane rings is, RDKit's word is taken: each such centre defines an isomer, and
+#: the bridgeheads of a cage do not.
+MOST_WORK = 50_000
 
 #: Atoms of these elements at the end of a bond pass protons and charges to each other: N, O, S, Se, Te.
 _PASSING = {7, 8, 16, 34, 52}
@@ -118,7 +124,7 @@ def _units(tied: dict[int, list[tuple[int, int]]], kinds: dict[int, list[int]]) 
     return units
 
 
-def _telling(mol: Chem.Mol, units: list[Unit], others: list[Unit]) -> list[Unit]:
+def _telling(mol: Chem.Mol, units: list[Unit], others: list[Unit]) -> Iterator[Unit]:
     """Those of these units whose labels define an isomer: turned over, they make the molecule another compound, by its canonical
     SMILES. In a ring with three such centres (1,3,5-cyclohexanetriol) turning one over can give the same compound seen from
     another side, but not when one of the ``others`` is turned over as well."""
@@ -129,19 +135,41 @@ def _telling(mol: Chem.Mol, units: list[Unit], others: list[Unit]) -> list[Unit]
         for i in itertools.chain(*turned):
             copy.GetAtomWithIdx(i).InvertChirality()
         Chem.AssignStereochemistry(copy, cleanIt=True, force=True)
-        return Chem.MolToSmiles(Chem.RemoveHs(copy, sanitize=False))
+        return Chem.MolToSmiles(copy)
 
-    return [unit for unit in units if smiles(unit) != smiles()
-            or any(smiles(unit, other) != smiles(other) for other in others if other != unit)]
+    small = len(units) * len(others) * mol.GetNumAtoms() <= MOST_WORK
+    for unit in units:
+        if (smiles(unit) != smiles() or any(smiles(unit, other) != smiles(other) for other in others if other != unit)) if small else len(unit) == 1:
+            yield unit
+
+
+def _molecules(mol: Chem.Mol) -> Iterator[tuple[Chem.Mol, list[list[int]]]]:
+    """The separate molecules of a structure that can have a stereocentre, without their hydrogens, each different one once, with
+    the numbers its atoms have in the structure, for each time it is there."""
+    bare = Chem.Mol(mol)
+    for atom in bare.GetAtoms():
+        atom.SetIntProp("_was", atom.GetIdx())
+    bare = Chem.RemoveHs(bare, sanitize=False)
+    found: dict[str, tuple[Chem.Mol, list[list[int]]]] = {}
+    for piece, atoms in large.pieces(bare):
+        if len(atoms) > 3:
+            smiles = Chem.MolToSmiles(piece)
+            order = json.loads(piece.GetProp("_smilesAtomOutputOrder").replace(",]", "]"))
+            if smiles not in found:
+                found[smiles] = Chem.RenumberAtoms(piece, order), []
+                Chem.GetSymmSSSR(found[smiles][0])
+            found[smiles][1].append([bare.GetAtomWithIdx(atoms[i]).GetIntProp("_was") for i in order])
+    yield from found.values()
 
 
 def defining(mol: Chem.Mol) -> set[int]:
     """The atoms of a molecule labelled from its coordinates whose labels define an isomer."""
-    centres = {a.GetIdx() for a in mol.GetAtoms() if a.GetChiralTag() in TETRAHEDRAL}
-    if not centres:
-        return set()
-    units = _units(_cages(mol, centres), _kinds(mol, centres))
-    return set(itertools.chain(*_telling(mol, units, units)))
+    out: set[int] = set()
+    for piece, places in _molecules(mol):
+        if centres := {a.GetIdx() for a in piece.GetAtoms() if a.GetChiralTag() in TETRAHEDRAL}:
+            units = _units(_cages(piece, centres), _kinds(piece, centres))
+            out.update(place[i] for i in itertools.chain(*_telling(piece, units, units)) for place in places)
+    return out
 
 
 def _labelled(mol: Chem.Mol) -> tuple[Chem.Mol, list[Unit], set[int]]:
@@ -174,23 +202,31 @@ def _labelled(mol: Chem.Mol) -> tuple[Chem.Mol, list[Unit], set[int]]:
 
 
 def count(mol: Chem.Mol) -> int:
-    """How many stereocentres a molecule has, stated or not: the atoms with four different neighbours, and those that define an
+    """How many stereocentres a structure has, stated or not: the atoms with four different neighbours, and those that define an
     isomer though two of their neighbours are alike (the decalins, inositol)."""
-    copy, units, differ = _labelled(mol)
-    return len(differ.union(*_telling(copy, [unit for unit in units if not differ.issuperset(unit)], units)))
+    total = 0
+    for piece, places in _molecules(mol):
+        copy, units, differ = _labelled(piece)
+        total += len(places) * len(differ.union(*_telling(copy, [unit for unit in units if not differ.issuperset(unit)], units)))
+    return total
 
 
-def stated(mol: Chem.Mol) -> str:
-    """Whether a molecule's own labels say which isomer it is ("defined") or leave a centre open ("partial"); "none" where there
-    is nothing to say."""
+def _state(mol: Chem.Mol) -> str:
     copy, units, differ = _labelled(mol)
-    alone = [unit for unit in units if len(unit) == 1 and differ.issuperset(unit)]  # each of these defines an isomer
+    alone = {unit for unit in units if len(unit) == 1 and differ.issuperset(unit)}  # each of these defines an isomer
     rest = [unit for unit in units if unit not in alone]
 
     def is_open(unit: Unit) -> bool:
         return all(mol.GetAtomWithIdx(i).GetChiralTag() not in TETRAHEDRAL for i in unit)
 
     left = [unit for unit in rest if is_open(unit)]
-    if any(map(is_open, alone)) or _telling(copy, left, left):
+    if any(map(is_open, alone)) or any(_telling(copy, left, left)):
         return "partial"
-    return "defined" if alone or _telling(copy, [unit for unit in rest if unit not in left], units) else "none"
+    return "defined" if alone or any(_telling(copy, [unit for unit in rest if not is_open(unit)], units)) else "none"
+
+
+def stated(mol: Chem.Mol) -> str:
+    """Whether a structure's own labels say which isomer it is ("defined") or leave a centre open ("partial"); "none" where there
+    is nothing to say."""
+    states = {_state(piece) for piece, _ in _molecules(mol)}
+    return next((state for state in ("partial", "defined") if state in states), "none")

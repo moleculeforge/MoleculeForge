@@ -25,6 +25,7 @@ export default {
       info: { DEFAULT: token("info"), soft: token("info-soft") },
       viewport: { DEFAULT: token("viewport-bg"), grid: token("viewport-grid") },
       gold: token("gold"), // defined by the game's themes only
+      scrim: "hsl(var(--scrim, var(--ink) / 0.3))", // the game's dark themes set their own
       el: {
         c: token("el-c"),
         o: token("el-o"),

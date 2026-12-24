@@ -158,10 +158,11 @@ export function medalObject(code: MedalCode, stars: number, renderer: THREE.WebG
   const face = new THREE.Group();
   object.add(face);
   const moving = crest(code, face, env);
-  const starMetal = metal({ color: "#fff3cf", roughness: 0.15 }, env);
+  // Laureate stars where the branches meet, in front of the leaves; the fourth, for a whole year, is white.
   for (let i = 0; i < stars; i++) {
-    const a = -Math.PI / 2 + (i - (stars - 1) / 2) * 0.28;
-    object.add(mesh(new THREE.ExtrudeGeometry(starShape(0.085), { depth: 0.04, bevelEnabled: false }), starMetal, 0.93 * Math.cos(a), 0.93 * Math.sin(a), 0.07));
+    const year = i === 3;
+    const star = metal(year ? PLATINUM : GOLD, env, { emissive: year ? "#aebccb" : "#c98207", emissiveIntensity: 0.55 });
+    object.add(mesh(new THREE.ExtrudeGeometry(starShape(0.095), { depth: 0.02, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.018, bevelSegments: 2 }), star, (i - (stars - 1) / 2) * 0.235, -0.79, 0.14));
   }
 
   // Clasp and a ribbon folded into a V.

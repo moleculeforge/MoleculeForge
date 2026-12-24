@@ -32,8 +32,8 @@ function Champions({ board }: { board: Leaderboard }) {
   const three = [board.top[1], board.top[0], board.top[2]];
   return (
     <div data-testid="champions-podium">
-      <Podium filled={[0, 1, 2].map((i) => board.top[i] !== undefined)} label={t("game:arena.podium")} className="h-72 max-md:h-56" />
-      <ol className="mx-auto grid max-w-xl grid-cols-3 gap-2 text-center">
+      <Podium filled={[0, 1, 2].map((i) => board.top[i] !== undefined)} label={t("game:arena.podium")} className="max-w-[30rem]" />
+      <ol className="mx-auto grid max-w-[30rem] grid-cols-3 text-center">
         {three.map((row, i) => (
           <li key={row?.rank ?? `empty-${i}`} className="min-w-0" style={{ order: i }}>
             {row ? (
@@ -58,11 +58,11 @@ function Table({ rows, me, medals }: { rows: readonly BoardRow[]; me: string | n
     <table className="w-full border-separate border-spacing-y-1 text-sm">
       <thead className="text-start text-xs text-ink-3">
         <tr>
-          <th scope="col" className="w-16 px-3 py-1 text-start font-normal">{t("game:arena.rank")}</th>
-          <th scope="col" className="px-3 py-1 text-start font-normal">{t("game:arena.chemist")}</th>
-          <th scope="col" className="px-3 py-1 text-end font-normal max-md:hidden">{t("game:arena.molecules")}</th>
-          <th scope="col" className="px-3 py-1 text-end font-normal max-md:hidden">{t("game:arena.calc")}</th>
-          <th scope="col" className="px-3 py-1 text-end font-normal">{t("game:arena.score")}</th>
+          <th scope="col" className="px-3 py-1 text-start font-normal max-md:px-2">{t("game:arena.rank")}</th>
+          <th scope="col" className="px-3 py-1 text-start font-normal max-md:px-2">{t("game:arena.chemist")}</th>
+          <th scope="col" className="whitespace-nowrap px-3 py-1 text-end font-normal max-md:hidden">{t("game:arena.molecules")}</th>
+          <th scope="col" className="whitespace-nowrap px-3 py-1 text-end font-normal max-md:hidden">{t("game:arena.calc")}</th>
+          <th scope="col" className="px-3 py-1 text-end font-normal max-md:px-2">{t("game:arena.score")}</th>
           <th scope="col" className="w-10"><span className="sr-only">{t("game:arena.visit")}</span></th>
         </tr>
       </thead>
@@ -70,11 +70,11 @@ function Table({ rows, me, medals }: { rows: readonly BoardRow[]; me: string | n
         {rows.map((row, i) => {
           const place = medals ? row.rank : i + 1;
           const medal = medals ? medalFor(row.rank) : null;
-          const cell = cx("border-y px-3 py-2", medal ? "border-gold/50 bg-surface-1" : "border-transparent", row.handle === me && "bg-accent-soft");
+          const cell = cx("border-y px-3 py-2 max-md:px-2", medal ? "border-gold/50 bg-surface-1" : "border-transparent", row.handle === me && "bg-accent-soft");
           return (
             <tr key={row.handle} aria-current={row.handle === me ? "true" : undefined} data-testid={`row-${row.handle}`} data-rank={place}>
               <td className={cx(cell, "rounded-s border-s")}><span className="flex items-center gap-2"><span className="w-6 text-end font-mono tabular-nums text-ink-2">{place}</span>{medal && <Medal code={medal} width={22} stars={laureateStars(row.laureateMonths)} />}</span></td>
-              <td className={cell}><span className="flex min-w-0 items-center gap-2.5"><Avatar handle={row.handle} frame={row.frame} size={34} /><span className="min-w-0"><span className="block truncate text-ink">{row.handle}</span>{row.school && <span className="block truncate text-xs text-ink-3">{row.school}</span>}</span></span></td>
+              <td className={cx(cell, "w-full max-w-0")}><span className="flex min-w-0 items-center gap-2.5"><Avatar handle={row.handle} frame={row.frame} size={34} /><span className="min-w-0"><span className="block truncate text-ink">{row.handle}</span>{row.school && <span className="block truncate text-xs text-ink-3">{row.school}</span>}</span></span></td>
               <td className={cx(cell, "text-end tabular-nums text-ink-2 max-md:hidden")}>{n(row.molecules)}</td>
               <td className={cx(cell, "text-end tabular-nums text-ink-2 max-md:hidden")}>{t("game:arena.percent", { value: n(row.calcPct) })}</td>
               <td className={cx(cell, "game-display text-end text-md tabular-nums text-ink")}>{n(row.score)}</td>
@@ -137,7 +137,7 @@ function Footer({ board }: { board: Leaderboard }) {
   const n = (v: number) => formatNumber(v, i18n.language, 0);
   const text = !profile ? t("game:goal.guest") : t(`game:goal.${goal.kind}`, { ...("points" in goal ? { points: n(goal.points) } : {}), ...("handle" in goal ? { name: goal.handle, rank: goal.rank } : {}) });
   return (
-    <aside className="glass z-20 shrink-0 px-4 py-3 max-md:border-x-0 md:absolute md:bottom-20 md:start-6 md:w-80 md:rounded-xl md:shadow-3 xl:bottom-4" aria-label={t("game:season.label")} data-testid="rank-footer" data-goal={goal.kind}>
+    <aside className="glass z-20 shrink-0 px-4 py-3 max-md:border-x-0 md:absolute md:bottom-20 md:start-1/2 md:w-[min(34rem,calc(100%-3rem))] md:-translate-x-1/2 md:rounded-xl md:shadow-3 xl:bottom-4 xl:end-[max(1.5rem,calc((100%-80rem)/2))] xl:start-auto xl:w-80 xl:translate-x-0 rtl:md:translate-x-1/2 rtl:xl:translate-x-0" aria-label={t("game:season.label")} data-testid="rank-footer" data-goal={goal.kind}>
       {board.me && <p className="flex items-baseline gap-3 text-sm text-ink-2"><span className="game-display text-xl tabular-nums text-ink">#{n(board.me.rank)}</span><span className="tabular-nums">{t("game:portal.points", { score: n(board.me.score) })}</span></p>}
       <p className="text-sm leading-5 text-ink">{text}</p>
       {"share" in goal && (

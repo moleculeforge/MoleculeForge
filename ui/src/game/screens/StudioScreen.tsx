@@ -25,7 +25,7 @@ import { Drawer } from "../studio/Drawer";
 import { type Built, useFlow } from "../studio/flow";
 import { useGuide } from "../studio/guide";
 import { useStudioKeys } from "../studio/keys";
-import { effectFor, useLive } from "../studio/live";
+import { askedFor, effectFor, useLive } from "../studio/live";
 import { Mission, MysteryTimer } from "../studio/Mission";
 import { SolutionPanel } from "../studio/SolutionPanel";
 import { useTools } from "../studio/tools";
@@ -73,6 +73,7 @@ export default function StudioScreen() {
     seen.current = phase;
   }, [phase]);
 
+  const asked = useMemo(() => (phase === "calc" && built ? askedFor(built.molecule.facts, flow.pro) : undefined), [phase, built, flow.pro]);
   const effect = useMemo(() => built && effectFor(built.molecule.entry, built.molecule, built.analysis), [built]);
   const react = useCallback((of: Built) => setCue({ effect: effectFor(of.molecule.entry, of.molecule, of.analysis), aroma: of.molecule.entry ? (AROMAS[of.molecule.entry.key] ?? null) : null, id: Date.now() }), []);
   const celebrate = () => {
@@ -187,7 +188,7 @@ export default function StudioScreen() {
         </div>
         {phone && work}
         {drawer && (
-          <Drawer live={live} {...(phone ? { className: "absolute inset-y-0 end-0 z-40 w-[min(20rem,88vw)] bg-surface-1" } : {})} />
+          <Drawer live={live} {...(asked ? { asked } : {})} {...(phone ? { className: "absolute inset-y-0 end-0 z-40 w-[min(20rem,88vw)] bg-surface-1" } : {})} />
         )}
         {drawer && phone && <IconButton label={t("game:drawer.close")} onClick={() => setDrawer(false)} className="absolute end-1 top-1 z-50"><X className="size-4" /></IconButton>}
       </div>

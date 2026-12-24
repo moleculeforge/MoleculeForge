@@ -73,7 +73,7 @@ function Trophies({ history }: { history: readonly EarnedReward[] }) {
         </div>
       )}
       {(ribbons.length > 0 || cups.length > 0) && (
-        <Section title={t("game:arena.ribbons")}>
+        <Section title={t("game:profile.honours")}>
           <ul className="flex flex-wrap gap-x-7 gap-y-4">
             {ribbons.map((r) => <li key={r.id + r.season} className="flex items-center gap-2.5 text-sm"><Ribbon id={r.id} width={40} /><span className="text-ink">{t(`game:ribbon.${r.id}.name`)}<span className="block text-xs text-ink-3">{monthName(r.season, i18n.language)}</span></span></li>)}
             {cups.map((r) => <li key={`cup-${r.season}`} className="flex items-center gap-2.5 text-sm"><span className="game-display grid size-10 place-items-center rounded-full border-2 border-gold text-lg text-gold">{Number(r.metadata.place)}</span><span className="text-ink">{t(`game:division.${String(r.metadata.division)}`)}<span className="block text-xs text-ink-3">{monthName(r.season, i18n.language)}</span></span></li>)}

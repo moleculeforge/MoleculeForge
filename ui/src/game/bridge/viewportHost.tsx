@@ -89,7 +89,7 @@ export function SimulatorHostViewport({ skin = "DEFAULT_CPK", className, overlay
   return (
     <div ref={attach} className={cx("relative isolate", className)} data-testid="host-viewport">
       <Viewer3D
-        className="absolute inset-0 z-10"
+        className="!absolute inset-0 z-10"
         molecule={molecule}
         selectedAtoms={selected}
         errorAtoms={wrong}

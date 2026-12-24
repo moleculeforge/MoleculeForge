@@ -50,6 +50,7 @@
   --info: 229.7 93.5% 81.8%;
   --info-soft: 232.7 44.1% 21.8%;
   --gold: 43.3 96.4% 56.3%;
+  --scrim: 226 55% 4% / 0.62;
   --viewport-bg: 223.2 47.2% 10.4%;
   --viewport-grid: 222.4 36.3% 22.2%;
 }
@@ -90,6 +91,7 @@
   --info: 199.2 71.4% 79.4%;
   --info-soft: 195 37.7% 20.8%;
   --gold: 43.3 96.4% 56.3%;
+  --scrim: 144 22% 6% / 0.6;
   --viewport-bg: 143.1 17.3% 14.7%;
   --viewport-grid: 138.9 14.1% 26.5%;
 }
@@ -280,7 +282,7 @@
   z-index: 1;
   font: 500 10px/12px var(--font-mono);
   text-align: center;
-  color: #0b1120;
+  color: var(--vial-ink, #0b1120);
 }
 .vial:hover {
   transform: translateY(-3px);

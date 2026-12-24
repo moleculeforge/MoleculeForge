@@ -42,7 +42,7 @@ export function AccountButton() {
   return (
     <>
       <Stardust amount={stardust} className="px-1 text-sm" />
-      {online && !profile && <Button size="sm" icon={<LogIn className="size-3.5" />} onClick={() => openAuth("signIn")} data-testid="sign-in">{t("game:auth.signIn")}</Button>}
+      {online && !profile && <Button size="sm" icon={<LogIn className="size-3.5" />} onClick={() => openAuth("signIn")} data-testid="sign-in"><span className="max-md:sr-only">{t("game:auth.signIn")}</span></Button>}
       <button type="button" onClick={() => go("profile")} className="game-compact flex items-center gap-2 rounded-full py-0.5 pe-3 ps-0.5 text-sm text-ink hover:bg-surface-3" data-testid="open-profile">
         <Avatar handle={profile?.handle ?? t("game:guest.name")} frame={profile?.frame ?? "DEFAULT"} size={36} />
         <span className="max-w-32 truncate max-md:sr-only">{profile?.handle ?? t("game:guest.name")}</span>

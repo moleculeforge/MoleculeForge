@@ -3,12 +3,15 @@ import type { TFunction } from "i18next";
 import { formatNumber } from "@/lib/i18n";
 import type { CodexState, EarnedReward, GameTheme, Profile } from "@shared/api.ts";
 import type { CatalogEntry } from "@shared/catalog.ts";
-import { mastery } from "@shared/mastery.ts";
+import { mastery, type Mastery } from "@shared/mastery.ts";
 import { laureateStars, type MedalCode } from "@shared/rewards.ts";
 import type { IdCardFacts } from "../cards/idCard";
 import { catalog, nameOf, structureOf } from "../lib/chem";
 
 export const builtEntries = (codex: CodexState | null): CatalogEntry[] => codex?.cards.flatMap((c) => (c.key && catalog.get(c.key)) || []) ?? [];
+
+/** "13 of 16", and once there are enough of a kind, how many there are. */
+export const masteryText = ({ found, goal }: Mastery, t: TFunction): string => t(found < goal ? "game:mastery.value" : "game:mastery.full", { found, goal });
 
 const month = (code: string, lang: string) => new Date(`${code}-15T00:00:00Z`).toLocaleDateString(lang, { month: "long", year: "numeric" });
 const day = (iso: string, lang: string) => new Date(iso).toLocaleDateString(lang, { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Bangkok" });
@@ -45,9 +48,10 @@ export function idCardFacts({ profile, codex, history, theme, t, lang }: { profi
   };
 }
 
+/** The card as it is shown on the page: an image of its own, so it carries its fonts. */
 export async function idCardPicture(facts: IdCardFacts): Promise<string> {
-  const { idCardSvg } = await import("../cards/idCard");
-  return idCardSvg(facts);
+  const [{ idCardSvg }, { withFonts }] = await Promise.all([import("../cards/idCard"), import("../cards/render")]);
+  return withFonts(idCardSvg(facts));
 }
 export async function saveIdCard(facts: IdCardFacts, share: string | null): Promise<boolean> {
   const [{ idCardSvg, ID_CARD_SIZE }, { savePng, sharePng }] = await Promise.all([import("../cards/idCard"), import("../cards/render")]);
@@ -89,7 +93,7 @@ export async function saveTranscript(format: "pdf" | "svg", { profile, codex, t,
     ],
     words: {
       title: t("game:mastery.title"), note: t("game:mastery.printNote", { count: entries.length }), groups: t("game:mastery.groups"), issued: t("game:certificate.issued", { date: day(new Date().toISOString(), lang) }),
-      axis: (m) => t(`game:mastery.axis.${m.axis}.name`), value: (m) => t("game:mastery.value", { found: m.found, goal: m.goal }), group: (g) => t(`game:group.${g}`),
+      axis: (m) => t(`game:mastery.axis.${m.axis}.name`), value: (m) => masteryText(m, t), group: (g) => t(`game:group.${g}`),
     },
   });
   return format === "svg" ? saveSvg(svg, "moleculeforge-transcript") : savePdf(svg, TRANSCRIPT_SIZE, "moleculeforge-transcript", t("game:mastery.title"));

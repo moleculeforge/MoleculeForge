@@ -6,10 +6,9 @@ import { cx, Segmented } from "@/design-system/primitives";
 import { formatNumber } from "@/lib/i18n";
 import { BOND_ENTHALPIES, ELEMENTS } from "@shared/chemistryConstants.ts";
 import { enthalpyLabel } from "@shared/calculations.ts";
-import { POLAR_THRESHOLD } from "@shared/precision.ts";
 import { bridge } from "../bridge/adapter";
 import { atomColor } from "../lib/colors";
-import type { Live } from "./live";
+import type { Asked, Live } from "./live";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -20,10 +19,13 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-export function Drawer({ live, className }: { live: Live | null; className?: string }) {
+const NOTHING: ReadonlySet<Asked> = new Set();
+
+export function Drawer({ live, asked = NOTHING, className }: { live: Live | null; asked?: ReadonlySet<Asked>; className?: string }) {
   const { t, i18n } = useTranslation();
   const [tab, setTab] = useState<"now" | "elements" | "bonds">("now");
   const n = (v: number, digits: number) => formatNumber(v, i18n.language, digits, true);
+  const secret = <span className="text-ink-3">{t("game:drawer.asked")}</span>;
   return (
     <aside className={cx("glass z-30 flex w-80 shrink-0 flex-col border-y-0 border-e-0", className)} aria-label={t("game:drawer.title")} data-testid="studio-drawer">
       <div className="p-3">
@@ -35,11 +37,13 @@ export function Drawer({ live, className }: { live: Live | null; className?: str
           <>
             <dl>
               <Row label={t("game:drawer.formula")}><Formula value={live.formula} /></Row>
-              <Row label={t("game:drawer.mass")}>{n(live.mass, 3)} g/mol</Row>
-              <Row label={t("game:drawer.charge")}>{live.charge > 0 ? `+${live.charge}` : live.charge < 0 ? `−${-live.charge}` : "0"}</Row>
-              <Row label={t("game:drawer.rings")}>{t("game:drawer.ringCount", { rings: live.rings, aromatic: live.aromatic })}</Row>
-              {live.unsaturation !== null && <Row label={t("game:drawer.unsaturation")}>{live.unsaturation}</Row>}
-              <Row label={t("game:drawer.arrows")}>{n(live.dipole, 2)} ({live.dipole > POLAR_THRESHOLD ? t("game:drawer.polar") : t("game:drawer.nonpolar")})</Row>
+              <Row label={t("game:drawer.mass")}>{asked.has("mass") ? secret : <>{n(live.mass, 3)} g/mol</>}</Row>
+              <Row label={t("game:drawer.charge")}>{asked.has("charge") ? secret : live.charge > 0 ? `+${live.charge}` : live.charge < 0 ? `−${-live.charge}` : "0"}</Row>
+              <Row label={t("game:drawer.rings")}>{asked.has("rings") ? secret : t("game:drawer.ringCount", { rings: live.rings, aromatic: live.aromatic })}</Row>
+              {live.unsaturation !== null && <Row label={t("game:drawer.unsaturation")}>{asked.has("unsaturation") ? secret : live.unsaturation}</Row>}
+              <Row label={t(live.measured === null ? "game:drawer.arrows" : "game:drawer.measured")}>
+                {asked.has("polarity") ? secret : live.ionic ? t("game:drawer.ions") : <>{live.measured === null ? n(live.dipole, 2) : `${n(live.measured, 2)} D`} ({t(live.polar ? "game:drawer.polar" : "game:drawer.nonpolar")})</>}
+              </Row>
             </dl>
             {live.groups.length > 0 && (
               <>

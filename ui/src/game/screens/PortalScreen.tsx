@@ -73,7 +73,7 @@ export default function PortalScreen() {
               </>
             )}
           </div>
-          <p className="mt-3 text-xs text-ink-3">{t(online ? "game:portal.guestNoteOnline" : "game:portal.guestNoteOffline")}</p>
+          {!profile && <p className="mt-3 text-xs text-ink-3">{t(online ? "game:portal.guestNoteOnline" : "game:portal.guestNoteOffline")}</p>}
         </div>
 
         <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">

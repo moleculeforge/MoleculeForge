@@ -345,6 +345,7 @@
     "title": "Data and reference",
     "aromatic": "aromatic",
     "arrows": "Sum of the bond pulls",
+    "asked": "You're working this out",
     "bond": "Bond",
     "bonds": "Bonds",
     "bondsNote": "Mean energy to break one mole of these bonds",
@@ -357,7 +358,9 @@
     "empty": "Put an atom on the stage and its numbers appear here.",
     "formula": "Formula",
     "groups": "Functional groups",
+    "ions": "made of ions",
     "mass": "Molar mass",
+    "measured": "Measured dipole moment",
     "mirror": "Mirror",
     "nonpolar": "not polar",
     "now": "Molecule",
@@ -527,7 +530,8 @@
     "locked": "{count} of {goal} molecules built. At {goal} you can print it.",
     "note": "Six sides of your experience, to print or keep.",
     "printNote": "Counted from {count, plural, one {# catalogue molecule} other {# different catalogue molecules}} built atom by atom in MoleculeForge.",
-    "value": "{found} of {goal}"
+    "value": "{found} of {goal}",
+    "full": "{found}, goal of {goal} reached"
   },
   "medal": {
     "SOVEREIGN_PLATINUM_GOLD_1": { "name": "Sovereign Platinum Gold", "rank": "Rank 1" },
@@ -642,6 +646,7 @@
     "handleOnce": "This name was made for you. You can change it once.",
     "highestBand": "Highest band",
     "medalFor": "Rank {rank}, {month}",
+    "honours": "Ribbons and cups",
     "medalStage": "{name}, a medal in 3D. Drag to turn it all the way round.",
     "medals": "Your medals",
     "molecules": "Molecules",

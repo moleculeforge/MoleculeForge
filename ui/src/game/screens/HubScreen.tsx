@@ -105,7 +105,7 @@ export default function HubScreen() {
     <Shell
       title={profile ? t("game:hub.titleOf", { name: profile.handle }) : t("game:hub.title")}
       scroll={phone}
-      backdrop={<LabStage layout={shownLayout(lab, built)} theme={theme} skin={skin} mascot exhibits={exhibits} label={t("game:hub.scene")} className={cx("!absolute inset-0", phone && "bottom-[45%]")} />}
+      backdrop={<LabStage layout={shownLayout(lab, built)} theme={theme} skin={skin} exhibits={exhibits} label={t("game:hub.scene")} className={cx("!absolute inset-0", phone && "bottom-[45%] [mask-image:linear-gradient(#000_72%,transparent)]")} />}
     >
       <div className={cx("pointer-events-none flex flex-col gap-4 md:h-full md:justify-between md:px-6 md:pb-20 md:pt-4", phone && "pt-[34vh]")} data-testid="hub">
         <div className="flex items-start justify-between gap-4 max-md:contents">

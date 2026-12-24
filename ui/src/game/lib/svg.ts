@@ -16,6 +16,8 @@ export function textWidth(text: string): number {
   for (const c of text) width += /[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]|\p{M}/u.test(c) ? 0 : /[ilI.,:;'|!\s()[\]]/.test(c) ? 0.32 : /[mwMW@%]/.test(c) ? 0.9 : /\p{Lu}|\p{N}/u.test(c) ? 0.66 : 0.6;
   return width;
 }
+/** The letter that stands for a name. Thai writes some vowels before the consonant they follow; the consonant is the initial. */
+export const monogram = (name: string): string => [...name].find((c) => /[\p{L}\p{N}]/u.test(c) && !/[\u0e40-\u0e44]/.test(c))?.toUpperCase() ?? "?";
 /** The largest size up to `size` at which the text fits. */
 export const fitSize = (text: string, room: number, size: number): number => Math.floor(Math.min(size, room / Math.max(0.1, textWidth(text))));
 

@@ -8,7 +8,7 @@ import type { StageContent, StageTools } from "../scene/Stage3D";
 import { type Decor, decorObject, orbitObject } from "./decor";
 
 const LOOKS: Readonly<Record<GameTheme, { wall: string; side: string; floor: [string, string]; trim: string; sky: [string, string]; sun: string; ambient: string; power: number }>> = {
-  "quantum-midnight": { wall: "#26365f", side: "#1f2d52", floor: ["#6d4f3f", "#5f4437"], trim: "#3d5285", sky: ["#0b1430", "#31508f"], sun: "#a9c8ff", ambient: "#8fa8e0", power: 1.05 },
+  "quantum-midnight": { wall: "#4b5878", side: "#434f6e", floor: ["#7d6252", "#705648"], trim: "#6b7a9e", sky: ["#0b1430", "#31508f"], sun: "#dfe8ff", ambient: "#c4cfe8", power: 0.8 },
   "cozy-botanical": { wall: "#7f9a7c", side: "#6d8a6d", floor: ["#b98a5b", "#a97a4d"], trim: "#e9e2cb", sky: ["#ffd9a8", "#8fc7c2"], sun: "#ffe2b0", ambient: "#d8ead0", power: 1.25 },
   "daylight-studio": { wall: "#e9eef5", side: "#dde5ef", floor: ["#d8b892", "#cda981"], trim: "#ffffff", sky: ["#f2f9ff", "#9fd0f7"], sun: "#ffffff", ambient: "#ffffff", power: 1.6 },
 };
@@ -69,6 +69,7 @@ function sky([low, high]: readonly [string, string], night: boolean): THREE.Text
   return map;
 }
 
+const WALL = 5.4;
 const flat = (color: string, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, roughness });
 function slab(w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
@@ -98,8 +99,8 @@ function museum(exhibits: readonly Exhibit[], tools: StageTools, look: (typeof L
     const snapshot = exhibit?.molecule ? structureOf(exhibit.molecule) : undefined;
     if (!snapshot) continue;
     const piece = moleculeObject(snapshot, { renderer: tools.renderer, software: tools.software });
-    piece.scale.setScalar(0.5 / reach(snapshot));
-    piece.position.set(x, 2.2, -LAB_EXTENT + 0.55);
+    piece.scale.setScalar(0.46 / reach(snapshot));
+    piece.position.set(x, 2.2, -LAB_EXTENT + 0.48);
     turning.push(piece);
     object.add(piece);
   }
@@ -133,7 +134,7 @@ export function buildRoom(tools: StageTools, options: RoomOptions): StageContent
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * E, 2 * E), new THREE.MeshStandardMaterial({ map: planks(look.floor), roughness: 0.75 }));
   floor.rotation.x = -Math.PI / 2;
   const trim = flat(look.trim, 0.6);
-  object.add(floor, slab(2 * E, 4.2, 0.1, wall, 0, 2.1, -E - 0.05), slab(0.1, 4.2, 2 * E, flat(look.side), -E - 0.05, 2.1, 0), slab(2 * E, 0.16, 0.06, trim, 0, 0.08, -E + 0.03), slab(0.06, 0.16, 2 * E, trim, -E + 0.03, 0.08, 0), slab(2 * E + 0.2, 0.3, 0.12, trim, 0, -0.16, E + 0.06), slab(0.12, 0.3, 2 * E + 0.2, trim, E + 0.06, -0.16, 0));
+  object.add(floor, slab(2 * E, WALL, 0.1, wall, 0, WALL / 2, -E - 0.05), slab(0.1, WALL, 2 * E, flat(look.side), -E - 0.05, WALL / 2, 0), slab(2 * E, 0.16, 0.06, trim, 0, 0.08, -E + 0.03), slab(0.06, 0.16, 2 * E, trim, -E + 0.03, 0.08, 0), slab(2 * E + 0.2, 0.3, 0.12, trim, 0, -0.16, E + 0.06), slab(0.12, 0.3, 2 * E + 0.2, trim, E + 0.06, -0.16, 0));
 
   // A window on the side wall.
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.9), new THREE.MeshBasicMaterial({ map: sky(look.sky, night) }));
@@ -142,7 +143,7 @@ export function buildRoom(tools: StageTools, options: RoomOptions): StageContent
   object.add(pane);
   for (const [w, h, y, z] of [[2.8, 0.1, 3.35, 0.6], [2.8, 0.1, 1.35, 0.6], [0.1, 2.1, 2.35, -0.75], [0.1, 2.1, 2.35, 1.95], [0.06, 1.95, 2.35, 0.6], [2.6, 0.05, 2.35, 0.6]] as const) object.add(slab(0.1, h, w, trim, -E + 0.06, y, z));
   // A round rug where the player's own things usually stand.
-  const rug = new THREE.Mesh(new THREE.CircleGeometry(1.9, 48), flat(night ? "#3b4f8c" : theme === "cozy-botanical" ? "#d9b98a" : "#b9d2ea", 1));
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(1.9, 48), flat(night ? "#5d6d99" : theme === "cozy-botanical" ? "#d9b98a" : "#b9d2ea", 1));
   rug.rotation.x = -Math.PI / 2;
   rug.position.set(0, 0.006, 0.4);
   const inner = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.6, 48), flat(look.trim, 1));
@@ -169,7 +170,7 @@ export function buildRoom(tools: StageTools, options: RoomOptions): StageContent
   };
   markSelected(options.selected);
 
-  const orbit = options.mascot ? orbitObject(layout.outfit) : null;
+  const orbit = options.mascot ? orbitObject(layout.outfit, tools.renderer) : null;
   if (orbit) {
     orbit.object.position.set(1.5, 1.35, 1.7);
     orbit.object.rotation.y = 0.5;

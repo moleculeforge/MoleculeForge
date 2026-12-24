@@ -1,7 +1,7 @@
 /** What the studio knows about the drawing at any moment, worked out once per change. */
 import { useMemo } from "react";
 import { canonicalHash, displayFormula, hillFormula, type Analysis } from "@shared/canonical.ts";
-import { molarMass, unsaturation } from "@shared/calculations.ts";
+import { type CalcFacts, isPolar, molarMass, type ProField, proFields, unsaturation } from "@shared/calculations.ts";
 import type { CatalogEntry, LivingEffect } from "@shared/catalog.ts";
 import { detectGroups, type FunctionalGroup } from "@shared/functionalGroups.ts";
 import { totalCharge } from "@shared/graph.ts";
@@ -19,15 +19,23 @@ export interface Live {
   readonly unsaturation: number | null;
   readonly rings: number;
   readonly aromatic: number;
+  /** |Σ Δχ·û| of the bond arrows: the catalogue's value for a molecule it knows, else of the shape as it stands. */
   readonly dipole: number;
+  /** Measured dipole (D) of the few molecules whose lone pairs outweigh their bond arrows. */
+  readonly measured: number | null;
+  readonly ionic: boolean;
+  readonly polar: boolean;
   readonly groups: readonly [FunctionalGroup, number][];
   readonly centres: readonly { atom: number; label: string }[];
   readonly doubles: readonly { bond: number; label: string }[];
 }
 
 export function liveFacts(analysis: Analysis): Live {
-  const { mol, rings, aromatic, stereo } = analysis;
+  const { mol, rings, aromatic, stereo, parts } = analysis;
   const exact = catalog.match(canonicalHash(analysis)).exact;
+  const dipole = exact?.dipole ?? dipoleMagnitude(mol);
+  const measured = exact?.measured ?? null;
+  const ionic = parts.length > 1;
   return {
     formula: displayFormula(hillFormula(mol.atoms)),
     mass: molarMass(mol),
@@ -36,12 +44,27 @@ export function liveFacts(analysis: Analysis): Live {
     unsaturation: unsaturation(mol),
     rings: rings.rings.length,
     aromatic: aromatic.filter(Boolean).length,
-    dipole: dipoleMagnitude(mol),
+    dipole,
+    measured,
+    ionic,
+    polar: ionic || isPolar(measured ?? dipole),
     groups: Object.entries(detectGroups(analysis).counts) as [FunctionalGroup, number][],
     centres: [...stereo.centers].map(([atom, label]) => ({ atom, label })),
     doubles: [...stereo.doubles].map(([bond, label]) => ({ bond, label })),
   };
 }
+
+/** A line of the drawer that would give an answer away. */
+export type Asked = "mass" | "charge" | "rings" | "unsaturation" | "polarity";
+const GIVES_AWAY: Readonly<Record<ProField, readonly Asked[]>> = {
+  molarMassAnswer: ["mass"], isPolarAnswer: ["polarity"], formalChargeAnswer: ["charge"], unsaturationAnswer: ["rings", "unsaturation"], enthalpyAnswer: [],
+};
+const PUZZLE_ASKS: Readonly<Record<CalcFacts["topic"], ProField>> = {
+  MOLAR_MASS: "molarMassAnswer", POLARITY: "isPolarAnswer", FORMAL_CHARGE: "formalChargeAnswer", UNSATURATION: "unsaturationAnswer", ENTHALPY: "enthalpyAnswer",
+};
+/** What the drawer keeps to itself while the calculation asks for it. */
+export const askedFor = (facts: CalcFacts, pro: boolean): ReadonlySet<Asked> =>
+  new Set((pro ? proFields(facts) : [PUZZLE_ASKS[facts.topic]]).flatMap((field) => GIVES_AWAY[field]));
 
 /** Facts about the current drawing; null while there is nothing to say. */
 export function useLive(): Live | null {

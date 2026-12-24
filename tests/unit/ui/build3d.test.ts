@@ -721,6 +721,16 @@ describe("the 2D drawing kept beside the 3D structure", () => {
     wellDrawn(doc);
   });
 
+  it("keeps atoms apart that are grown one by one without automatic hydrogens", () => {
+    for (const [centre, grown] of [["O", ["H", "H"]], ["N", ["H", "H", "H"]], ["C", ["H", "H", "H", "H"]], ["C", ["H", "C", "H", "O"]], ["Fe", ["O", "H", "O"]]] as const) {
+      let doc = placeAtom(emptyDoc(), centre, [0, 0, 0], false).doc;
+      for (const el of grown) doc = ok(growAtom(doc, 0, el, "single", false, undefined, sitesOf(doc, 0).find((x) => x.hydrogen === null))).doc;
+      const n = doc.molecule.atoms.length;
+      expect(n, centre).toBe(grown.length + 1);
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) expect(sketchDistance(doc, i, j), `${centre} ${grown.join("")}: ${i}–${j}`).toBeGreaterThan(BOND_2D * 0.6);
+    }
+  });
+
   it("draws attached fragments from their own 2D depiction", () => {
     const toluene = ok(attachFragment(methane(), fragment3D("benzene")!, 1, true)).doc;
     wellDrawn(toluene);

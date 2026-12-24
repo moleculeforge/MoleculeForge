@@ -5,7 +5,8 @@ import { cx } from "@/design-system/primitives";
 import { formatNumber } from "@/lib/i18n";
 import type { AvatarFrame, CosmeticId } from "@shared/rewards.ts";
 import { bandOf } from "@shared/scoring.ts";
-import { atomColor } from "../lib/colors";
+import { atomColor, inkOn } from "../lib/colors";
+import { monogram } from "../lib/svg";
 import { Orbit, type OrbitMood } from "../mascot/Orbit";
 
 const BANDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
@@ -73,7 +74,7 @@ export function Stardust({ amount, className }: { amount: number; className?: st
 /** A glass vial whose liquid has the element's colour; its symbol is always written on the label. */
 export function Vial({ element, hotkey, name, active, className, ...rest }: { element: string; hotkey?: string; name: string; active: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button type="button" className={cx("vial", className)} style={{ "--vial": atomColor(element) } as CSSProperties} aria-pressed={active} aria-label={name} title={hotkey ? `${name} (${hotkey})` : name} {...rest}>
+    <button type="button" className={cx("vial", className)} style={{ "--vial": atomColor(element), "--vial-ink": inkOn(atomColor(element)) } as CSSProperties} aria-pressed={active} aria-label={name} title={hotkey ? `${name} (${hotkey})` : name} {...rest}>
       <span className="vial-label">{element}</span>
       {hotkey && <span className="vial-key" aria-hidden="true">{hotkey}</span>}
     </button>
@@ -82,14 +83,14 @@ export function Vial({ element, hotkey, name, active, className, ...rest }: { el
 
 const FRAME_COLORS: Record<Exclude<AvatarFrame, "DEFAULT">, [string, string]> = { ORBITAL_GOLD: ["#f7c948", "#fff1b8"], ORBITAL_CYAN: ["#22c7e6", "#c9f6ff"], ORBITAL_CRYSTAL: ["#b9a7f5", "#f1ebff"] };
 
-/** First letter of a handle, with electrons circling it for players of the top ten. */
+/** Initial of a handle, with electrons circling it for players of the top ten. */
 export function Avatar({ handle, frame = "DEFAULT", size = 40, className }: { handle: string; frame?: AvatarFrame; size?: number; className?: string }) {
   const { t } = useTranslation();
   const colors = frame === "DEFAULT" ? null : FRAME_COLORS[frame];
   return (
     <span className={cx("relative inline-grid shrink-0 place-items-center", className)} style={{ width: size, height: size }} title={colors ? t(`game:frame.${frame}`) : undefined} data-frame={frame}>
       <span className="game-display grid place-items-center rounded-full bg-accent-soft text-accent" style={{ width: size * 0.72, height: size * 0.72, fontSize: size * 0.34 }} aria-hidden="true">
-        {[...handle][0]?.toUpperCase()}
+        {monogram(handle)}
       </span>
       {colors && (
         <svg viewBox="-50 -50 100 100" className="absolute inset-0 overflow-visible" aria-hidden="true">

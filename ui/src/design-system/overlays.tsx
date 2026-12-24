@@ -33,7 +33,7 @@ export function Dialog({
           <RadixDialog.Portal forceMount>
             <RadixDialog.Overlay asChild>
               <motion.div
-                className="fixed inset-0 z-40 bg-ink/30 backdrop-blur-[2px]"
+                className="fixed inset-0 z-40 bg-scrim backdrop-blur-[2px]"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { cx } from "@/design-system/primitives";
 import type { Mastery } from "@shared/mastery.ts";
 import { corner, dots, RINGS, ring } from "../cards/radar";
+import { masteryText } from "./download";
 
 export function Radar({ values, className }: { values: readonly Mastery[]; className?: string }) {
   const { t } = useTranslation();
@@ -35,7 +36,7 @@ export function Radar({ values, className }: { values: readonly Mastery[]; class
           <li key={m.axis} onPointerEnter={() => setLit(i)} onPointerLeave={() => setLit(null)} className={cx("flex items-baseline gap-3 rounded-sm px-2 py-1.5", i === lit && "bg-surface-2")} data-axis={m.axis} data-found={m.found}>
             <span className="w-3 text-end tabular-nums text-ink-3">{i + 1}</span>
             <span className="min-w-0 flex-1"><span className="block text-ink">{t(`game:mastery.axis.${m.axis}.name`)}</span><span className="block text-xs leading-4 text-ink-3">{t(`game:mastery.axis.${m.axis}.note`)}</span></span>
-            <span className="whitespace-nowrap tabular-nums text-ink">{t("game:mastery.value", { found: m.found, goal: m.goal })}</span>
+            <span className="whitespace-nowrap tabular-nums text-ink">{masteryText(m, t)}</span>
           </li>
         ))}
       </ol>

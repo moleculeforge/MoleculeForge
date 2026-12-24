@@ -1,7 +1,7 @@
 /** The Monthly Grand Ceremony: the podium lights up, medals are handed over, and a new month begins. */
 import * as RadixDialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, cx, inputClass } from "@/design-system/primitives";
 import { formatNumber } from "@/lib/i18n";
@@ -31,9 +31,9 @@ function Opening({ month }: { month: Month }) {
   const three = [month.podium[1], month.podium[0], month.podium[2]];
   return (
     <>
-      <Podium filled={[0, 1, 2].map((i) => month.podium[i] !== undefined)} label={t("game:arena.podium")} className="h-80 w-full max-md:h-64" />
-      <ol className="mx-auto grid w-full max-w-2xl grid-cols-3 gap-3 text-center">
-        {three.map((p, i) => <li key={p?.rank ?? `free-${i}`}>{p && <><span className="game-display block truncate text-xl text-ink">{p.handle}</span><span className="block text-sm tabular-nums text-gold">{formatNumber(p.score, i18n.language, 0)}</span>{p.molecule && <span className="block text-sm text-ink-3">{nameOf(p.molecule, i18n.language)}</span>}</>}</li>)}
+      <Podium filled={[0, 1, 2].map((i) => month.podium[i] !== undefined)} label={t("game:arena.podium")} className="max-w-[36rem]" />
+      <ol className="mx-auto grid w-full max-w-[36rem] grid-cols-3 text-center">
+        {three.map((p, i) => <li key={p?.rank ?? `free-${i}`} className="min-w-0 px-1.5">{p && <><span className="game-display block truncate text-xl text-ink">{p.handle}</span><span className="block text-sm tabular-nums text-gold">{formatNumber(p.score, i18n.language, 0)}</span>{p.molecule && <span className="block text-sm text-ink-3">{nameOf(p.molecule, i18n.language)}</span>}</>}</li>)}
       </ol>
     </>
   );
@@ -111,6 +111,7 @@ export function Ceremony() {
   const { t, i18n } = useTranslation();
   const { ceremony, celebrating, board } = useSeason();
   const [step, setStep] = useState(0);
+  const onward = useRef<HTMLButtonElement>(null);
   // Which steps there are is settled when the curtain opens; choosing a molecule must not make its own step vanish.
   const [mayPick, setMayPick] = useState(false);
   useEffect(() => {
@@ -138,12 +139,12 @@ export function Ceremony() {
   return (
     <RadixDialog.Root open={celebrating} onOpenChange={(open) => !open && closeCeremony()}>
       <RadixDialog.Portal>
-        <RadixDialog.Content onEscapeKeyDown={keepOpenWhileComposing} className="game-sheet fixed inset-0 z-40 flex flex-col items-center overflow-y-auto px-6 py-8 outline-none max-md:px-4" style={{ background: "radial-gradient(circle at 50% 18%, color-mix(in srgb, var(--accent-prestige-gold) 26%, transparent), transparent 52%), var(--bg-stage-radial), var(--bg-stage-primary)" }} data-testid="ceremony" data-step={step}>
+        <RadixDialog.Content onEscapeKeyDown={keepOpenWhileComposing} onOpenAutoFocus={(e) => (e.preventDefault(), onward.current?.focus())} className="game-sheet fixed inset-0 z-40 flex flex-col items-center overflow-y-auto px-6 py-8 outline-none max-md:px-4" style={{ background: "radial-gradient(circle at 50% 18%, color-mix(in srgb, var(--accent-prestige-gold) 26%, transparent), transparent 52%), var(--bg-stage-radial), var(--bg-stage-primary)" }} data-testid="ceremony" data-step={step}>
           <RadixDialog.Close asChild><Button variant="ghost" className="absolute end-4 top-4" icon={<X className="size-4" />}>{t("action.close")}</Button></RadixDialog.Close>
           <RadixDialog.Title className="game-display mt-6 max-w-3xl text-center text-3xl text-ink max-md:mt-10 max-md:text-2xl">{at.title}</RadixDialog.Title>
           <RadixDialog.Description className="mt-2 max-w-prose text-center text-md text-ink-2">{at.note}</RadixDialog.Description>
           <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center py-6">{at.body}</div>
-          <Button variant={at.action && !last ? "ghost" : "primary"} size="lg" onClick={last ? closeCeremony : next} data-testid="ceremony-next">{at.action ?? t("game:ceremony.continue")}</Button>
+          <Button ref={onward} variant={at.action && !last ? "ghost" : "primary"} size="lg" onClick={last ? closeCeremony : next} data-testid="ceremony-next">{at.action ?? t("game:ceremony.continue")}</Button>
           <ol className="mt-5 flex gap-2" aria-hidden="true">{steps.map((s, i) => <li key={s.title} className={cx("size-2 rounded-full", i === step ? "bg-gold" : "bg-line-strong")} />)}</ol>
         </RadixDialog.Content>
       </RadixDialog.Portal>

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { LabItem } from "@shared/api.ts";
 import type { CosmeticId } from "@shared/rewards.ts";
 import type { AtomSkin } from "@shared/rewards.ts";
+import { studioLight } from "../bridge/skins";
 import { structureOf } from "../lib/chem";
 import { moleculeObject, reach } from "../scene/molecule";
 
@@ -236,9 +237,9 @@ export function decorObject(item: LabItem, all: readonly LabItem[], tools: Decor
 }
 
 /** Orbit in the room, dressed as its owner likes. */
-export function orbitObject(outfit: CosmeticId | null): Decor {
+export function orbitObject(outfit: CosmeticId | null, renderer: THREE.WebGLRenderer): Decor {
   const body = new THREE.Group();
-  const film = new THREE.MeshPhysicalMaterial({ color: "#d9f0ff", roughness: 0.12, metalness: 0, iridescence: 1, iridescenceIOR: 1.6, clearcoat: 1, emissive: "#7cc4f5", emissiveIntensity: 0.18 });
+  const film = new THREE.MeshStandardMaterial({ color: "#eaf6ff", roughness: 0.14, metalness: 0.05, envMap: studioLight(renderer, ["#ffffff", "#a9d6ff", "#d8b9f5"]), envMapIntensity: 0.85, emissive: "#8fcdf7", emissiveIntensity: 0.22 });
   body.add(ball(0.24, film, 0, 0, 0, 32));
   const dark = matte("#17233d", 0.3);
   for (const x of [-0.085, 0.085]) {
@@ -267,8 +268,9 @@ export function orbitObject(outfit: CosmeticId | null): Decor {
   const ring = new THREE.Group();
   const track = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.006, 8, 60), new THREE.MeshStandardMaterial({ color: "#c4b5fd", emissive: "#a78bfa", emissiveIntensity: 0.6 }));
   ring.add(track, ball(0.026, new THREE.MeshStandardMaterial({ color: "#7dd3fc", emissive: "#38bdf8", emissiveIntensity: 1 }), 0.34, 0, 0, 12));
-  ring.rotation.set(1.25, 0.3, 0);
+  ring.rotation.set(1.92, 0.3, 0);
   body.add(ring);
+  body.rotation.x = -0.24;
   return {
     object: body,
     update: (t) => {

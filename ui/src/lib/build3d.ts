@@ -372,17 +372,19 @@ function spreadHydrogens2D(d: Draft, centre: number): void {
   }
 }
 
-/** Where a new heavy atom bonded to `anchor` goes in 2D: one bond length into its most open space
- * between heavy neighbours (or, with none, along the hydrogen it replaces). */
-function grown2D(d: Draft, anchor: number, replaced: number | null): Vec2 {
+/** Where a new atom bonded to `anchor` goes in 2D: one bond length into its most open space between
+ * heavy neighbours (or, with none, along the hydrogen it replaces). With automatic hydrogens the
+ * anchor's own are laid out again around it afterwards; without, they stay put and take up room. */
+function grown2D(d: Draft, anchor: number, replaced: number | null, autoH: boolean): Vec2 {
   const c = d.layout[anchor]!;
   const heavy = neighboursIn(d, anchor).filter((n) => !isH(d, n));
+  const ignored = (n: number) => n === replaced || (autoH && isH(d, n));
   let dir: Vec2;
-  if (heavy.length || replaced === null || !d.layout[replaced]) dir = open2D(d, anchor, (n) => isH(d, n));
+  if (heavy.length || replaced === null || !d.layout[replaced]) dir = open2D(d, anchor, ignored);
   else {
     const q = d.layout[replaced]!;
     const len = Math.hypot(q[0] - c[0], q[1] - c[1]);
-    dir = len > 1e-6 ? [(q[0] - c[0]) / len, (q[1] - c[1]) / len] : open2D(d, anchor, (n) => isH(d, n));
+    dir = len > 1e-6 ? [(q[0] - c[0]) / len, (q[1] - c[1]) / len] : open2D(d, anchor, ignored);
   }
   return [c[0] + dir[0] * BOND_2D, c[1] + dir[1] * BOND_2D];
 }
@@ -676,7 +678,7 @@ export function growAtom(doc: Doc, anchor: number, el: string, order: BondOrderT
   const d = draftOf(doc);
   if (chosen.hydrogen !== null) d.removed.add(chosen.hydrogen);
   const p = add(posOf(a), scale(chosen.direction, idealBondLength(a.el, el, order)));
-  const i = addAtomTo(d, el, p, grown2D(d, anchor, chosen.hydrogen));
+  const i = addAtomTo(d, el, p, grown2D(d, anchor, chosen.hydrogen, autoH));
   addBondTo(d, anchor, i, order);
   if (autoH) {
     saturate(d, m, anchor);
@@ -986,7 +988,7 @@ export function attachFragment(doc: Doc, f: Fragment3D, target: number, autoH: b
   );
   // 2D: the attachment atom one bond out into the anchor's open space; the fragment's drawing
   // turned so that its attachment points back at the anchor (or its 3D shape seen down z).
-  const fa2D = grown2D(d, anchor, site.hydrogen);
+  const fa2D = grown2D(d, anchor, site.hydrogen, autoH);
   const a2D = d.layout[anchor]!;
   const back: Vec2 = [(a2D[0] - fa2D[0]) / BOND_2D, (a2D[1] - fa2D[1]) / BOND_2D];
   const sketch = fragmentSketch(f);

@@ -2,7 +2,7 @@
 import type { GameTheme } from "@shared/api.ts";
 import type { Snapshot } from "@shared/graph.ts";
 import type { AvatarFrame, MedalCode } from "@shared/rewards.ts";
-import { escapeXml, fitSize, textWidth } from "../lib/svg";
+import { escapeXml, fitSize, monogram, textWidth } from "../lib/svg";
 import { medalMarkup } from "../medals/medalSvg";
 import { moleculeMarkup } from "../scene/flat";
 import { backdrop, PALETTES } from "./palette";
@@ -51,7 +51,7 @@ export function idCardSvg(facts: IdCardFacts): string {
 <defs><linearGradient id="holo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6ee7b7"/><stop offset="0.3" stop-color="#7dd3fc"/><stop offset="0.55" stop-color="#c4b5fd"/><stop offset="0.8" stop-color="#f9a8d4"/><stop offset="1" stop-color="#fde68a"/></linearGradient></defs>
 <text x="64" y="76" font-size="26" font-weight="500" fill="${p.ink}">MoleculeForge</text><text x="1136" y="76" font-size="22" text-anchor="end" fill="${p.soft}">${escapeXml(words.title)}</text>
 <line x1="64" y1="100" x2="1136" y2="100" stroke="${p.line}" stroke-width="2"/>
-<g transform="translate(164 232)"><circle r="78" fill="${p.accent}" opacity="0.18"/><text text-anchor="middle" y="24" font-size="72" font-weight="500" fill="${p.accent}">${escapeXml([...handle][0]?.toUpperCase() ?? "?")}</text>${orbit}</g>
+<g transform="translate(164 232)"><circle r="78" fill="${p.accent}" opacity="0.18"/><text text-anchor="middle" y="24" font-size="72" font-weight="500" fill="${p.accent}">${escapeXml(monogram(handle))}</text>${orbit}</g>
 <text x="292" y="196" font-size="${nameSize}" font-weight="500" fill="${p.ink}">${escapeXml(handle)}</text>
 ${school ? `<text x="292" y="234" font-size="${fitSize(school, 480, 24)}" fill="${p.soft}">${escapeXml(school)}</text>` : ""}
 <text x="292" y="${school ? 266 : 238}" font-size="19" fill="${p.soft}">${escapeXml(words.since)}</text>${tags}

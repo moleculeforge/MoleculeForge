@@ -79,6 +79,7 @@ BONDS: dict[tuple[int, int, int], tuple[float, float]] = {
     (0, 4, 18): (3.43, 1.757),  # sulfonyl cyanides
     (0, 4, 19): (2.97, 1.819),  # silylacetylenes
     (0, 4, 26): (3.35, 1.775),  # ethynylphosphines
+    (0, 4, 35): (11.62, 1.226),  # cyanate ion drawn [O−]C≡N, ynolates
     (0, 4, 46): (5.41, 1.398),  # nitrosyl cyanide
     (0, 6, 14): (1.91, 1.991),  # hypoiodites
     (0, 6, 62): (5.64, 1.343),  # sydnones drawn with [n−]

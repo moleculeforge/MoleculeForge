@@ -342,6 +342,7 @@
       "TOO_LARGE_TO_BUILD": "O MoleculeForge constrói estruturas 3D de até {limit, number} átomos, incluindo os hidrogênios. Abra as maiores a partir de um arquivo com coordenadas 3D.",
       "TOO_MANY_ATOMS": "A estrutura tem {atomCount, plural, one {# átomo} many {# de átomos} other {# átomos}}; só é possível abrir estruturas de até {limit, number}.",
       "TOO_MANY_RECORDS": "O arquivo tem mais de {limit, number} moléculas. Divida-o em arquivos menores.",
+      "TOO_MANY_RINGS": "A estrutura contém uma rede de {rings, number} anéis ligados entre si com {atomCount, number} átomos, como um cristal ou uma folha de grafeno. Só é possível abrir redes de até {limit, number} anéis e {atomLimit, number} átomos.",
       "UNKNOWN_ELEMENT": "“{element}” não é um símbolo de elemento.",
       "UNKNOWN_ISOTOPE": "O átomo {atom} está marcado como {element}-{isotope}, um isótopo de massa desconhecida. Remova a marcação ou escolha um isótopo que exista.",
       "UNSUPPORTED_FORMAT": "O formato {format} não é compatível."

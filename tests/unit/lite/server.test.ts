@@ -489,6 +489,31 @@ describe("lite: RDKit crashes", () => {
   });
 });
 
+describe("lite: what RDKit throws", () => {
+  it("is reported as a calculation of its that failed, not as an object without a name", async () => {
+    const { Exception, Tag } = WebAssembly as unknown as { Exception: new (tag: unknown, values: unknown[]) => unknown; Tag: new (type: { parameters: string[] }) => unknown };
+    vi.spyOn(rdkit(), "use_legacy_stereo_perception").mockImplementation(() => { throw new Exception(new Tag({ parameters: ["i32"] }), [0]); });
+    try {
+      const { error } = await call("chem.convertFormat", { source: "smiles", target: "molecule", data: "CC(F)Cl", embed3d: false });
+      expect(error).toMatchObject({ message: "RDKit could not process this structure", data: { code: "ENGINE_FAILED", program: "RDKit" } });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+describe("lite: a structure of too many rings", () => {
+  it("is refused whatever is asked about it, before RDKit runs out of memory over it", async () => {
+    const atoms = Array.from({ length: 40 }, (_, i) => ({ i, el: "Fe", x: 5 * Math.cos(i), y: 5 * Math.sin(i), z: i / 7, charge: 0, isotope: null, hCount: null }));
+    const bonds = atoms.flatMap(({ i }) => atoms.slice(i + 1).map((other) => ({ a: i, b: other.i, order: "single", stereo: "none" })));
+    const [iron] = ((await call("chem.convertFormat", { source: "smiles", target: "molecule", data: "[Fe]", embed3d: false })).result as { molecules: Molecule[] }).molecules;
+    for (const method of ["chem.validateBonds", "chem.sanitize", "chem.descriptors", "library.save"]) {
+      const { error } = await call(method, { molecule: { ...iron, atoms, bonds } });
+      expect(error, method).toMatchObject({ data: { code: "TOO_MANY_RINGS", atomCount: 40, rings: 741 } });
+    }
+  });
+});
+
 describe("lite: RDKit's own complaint", () => {
   it("is given in its words, without the asterisks it puts around them", () => {
     const { prototype: log } = (rdkit() as unknown as { Log: { prototype: { get_buffer(): string } } }).Log;

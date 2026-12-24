@@ -90,6 +90,10 @@ export function rdkit(): RDKit {
 const crashed = (error: unknown): boolean =>
   (typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError) || (error instanceof Error && /call stack|recursion/i.test(error.message));
 
+/** Whether an error is an exception of RDKit's own that none of its functions caught. Such an object has no message, and says
+ * only that it is one. */
+export const thrownByRDKit = (error: unknown): boolean => Object.prototype.toString.call(error) === "[object WebAssembly.Exception]";
+
 /** For whoever does without what RDKit could not tell: after a crash there is no going on, and it is the server's to deal with. */
 export function unlessCrashed(error: unknown): void {
   if (crashed(error)) throw error;

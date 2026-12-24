@@ -342,6 +342,7 @@
       "TOO_LARGE_TO_BUILD": "MoleculeForge baut 3D-Strukturen mit höchstens {limit, number} Atomen, Wasserstoffatome eingeschlossen. Öffnen Sie größere aus einer Datei mit 3D-Koordinaten.",
       "TOO_MANY_ATOMS": "Die Struktur hat {atomCount, number} Atome; geöffnet werden können nur Strukturen mit höchstens {limit, number} Atomen.",
       "TOO_MANY_RECORDS": "Die Datei enthält mehr als {limit, number} Moleküle. Teilen Sie sie in kleinere Dateien auf.",
+      "TOO_MANY_RINGS": "Die Struktur enthält ein Netz aus {rings, number} verbundenen Ringen mit {atomCount, number} Atomen, wie ein Kristall oder eine Graphenschicht. Geöffnet werden können nur Netze mit höchstens {limit, number} Ringen und {atomLimit, number} Atomen.",
       "UNKNOWN_ELEMENT": "„{element}“ ist kein Elementsymbol.",
       "UNKNOWN_ISOTOPE": "Atom {atom} ist als {element}-{isotope} gekennzeichnet, ein Isotop mit unbekannter Masse. Entfernen Sie die Kennzeichnung oder wählen Sie ein existierendes Isotop.",
       "UNSUPPORTED_FORMAT": "Das Format {format} wird nicht unterstützt."

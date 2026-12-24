@@ -342,6 +342,7 @@
       "TOO_LARGE_TO_BUILD": "MoleculeForge chỉ dựng được cấu trúc 3D có tối đa {limit, number} nguyên tử, tính cả hydrogen. Hãy mở cấu trúc lớn hơn từ tệp có tọa độ 3D.",
       "TOO_MANY_ATOMS": "Cấu trúc này có {atomCount, number} nguyên tử; chỉ mở được cấu trúc có tối đa {limit, number} nguyên tử.",
       "TOO_MANY_RECORDS": "Tệp có hơn {limit, number} phân tử. Hãy chia thành các tệp nhỏ hơn.",
+      "TOO_MANY_RINGS": "Cấu trúc này có một mạng gồm {rings, number} vòng nối với nhau và {atomCount, number} nguyên tử, giống như tinh thể hoặc tấm graphene. Chỉ mở được mạng có tối đa {limit, number} vòng và {atomLimit, number} nguyên tử.",
       "UNKNOWN_ELEMENT": "“{element}” không phải là ký hiệu nguyên tố.",
       "UNKNOWN_ISOTOPE": "Nguyên tử {atom} được gán là {element}-{isotope}, một đồng vị chưa rõ khối lượng. Hãy bỏ nhãn này hoặc chọn một đồng vị có thật.",
       "UNSUPPORTED_FORMAT": "Không hỗ trợ định dạng {format}."

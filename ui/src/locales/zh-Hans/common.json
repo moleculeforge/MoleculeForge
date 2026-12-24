@@ -342,6 +342,7 @@
       "TOO_LARGE_TO_BUILD": "MoleculeForge 最多只能构建 {limit, number} 个原子（含氢原子）的 3D 结构。更大的结构请从包含 3D 坐标的文件中打开。",
       "TOO_MANY_ATOMS": "此结构有 {atomCount, number} 个原子，但只能打开不超过 {limit, number} 个原子的结构。",
       "TOO_MANY_RECORDS": "该文件包含超过 {limit, number} 个分子。请将其拆分为较小的文件。",
+      "TOO_MANY_RINGS": "此结构包含由 {rings, number} 个相连的环和 {atomCount, number} 个原子组成的网络，类似晶体或石墨烯片。只能打开不超过 {limit, number} 个环和 {atomLimit, number} 个原子的网络。",
       "UNKNOWN_ELEMENT": "“{element}”不是元素符号。",
       "UNKNOWN_ISOTOPE": "原子 {atom} 被标记为 {element}-{isotope}，该同位素的质量未知。请删除该标记，或选择一个存在的同位素。",
       "UNSUPPORTED_FORMAT": "不支持 {format} 格式。"

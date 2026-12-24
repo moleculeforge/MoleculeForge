@@ -31,6 +31,8 @@ from rdkit import Chem
 from rdkit.Chem import rdDetermineBonds
 
 from ..data import elements
+from ..rpc import CHEMISTRY_ERROR, RpcError
+from . import large
 from .lewis import CHALCOGENS, HALOGENS, TRIPLE, Lewis, Pair, Shape, Skeleton
 from .lewis import pair as _pair
 
@@ -51,6 +53,7 @@ VALENCE_ELECTRONS = {
 }
 S_BLOCK = {3, 11, 19, 37, 55, 4, 12, 20, 38, 56}
 GROUP_13 = {5, 13, 31, 49}
+MOST_BONDS = 8  # for each atom of a structure: seven where every one has fourteen neighbours, as in solid iron or sodium
 BRIDGE = 2.0  # Å: the longest bond of a bridging hydrogen (B-H 1.33, Al-H 1.75, Ga-H 1.71)
 LINE = 155.0  # degrees, from which an atom's two bonds are in a line
 #: How far from a single bond's length (0) to a double one's (1) a bond must be to be a multiple one, if not 0.4 (C–C 1.44 Å).
@@ -116,87 +119,133 @@ def _read_off(mol: Chem.Mol, atoms: list[int]) -> Lewis | None:
     except Exception:
         return None
     return Lewis(
-        orders={_pair(atoms[b.GetBeginAtomIdx()], atoms[b.GetEndAtomIdx()]): round(b.GetBondTypeAsDouble()) for b in mol.GetBonds()},
+        orders={_pair(atoms[b.GetBeginAtomIdx()], atoms[b.GetEndAtomIdx()]): round(b.GetBondTypeAsDouble()) for b in large.bonds(mol)},
         charges={atoms[a.GetIdx()]: a.GetFormalCharge() for a in mol.GetAtoms() if a.GetFormalCharge()},
         unpaired={atoms[a.GetIdx()]: a.GetNumRadicalElectrons() for a in mol.GetAtoms() if a.GetNumRadicalElectrons()},
     )
 
 
-def _divide_bridges(mol: Chem.RWMol, positions: np.ndarray) -> None:
+def refuse_crowds(mol: Chem.Mol | None, positions: np.ndarray) -> None:
+    """Atoms on top of each other are no structure, and to sort out what they are bonded to would take hours and all the memory
+    there is. ``mol`` has the bonds that the distances show; RDKit gives none for a file in which an atom has over 127."""
+    if mol is not None and mol.GetNumBonds() <= MOST_BONDS * mol.GetNumAtoms():
+        return
+    nearest = (np.inf, 0, 0)
+    for i in range(len(positions) - 1):
+        apart = np.linalg.norm(positions[i + 1:] - positions[i], axis=1)
+        nearest = min(nearest, (float(apart.min()), i, i + 1 + int(apart.argmin())))
+    distance, i, j = nearest
+    raise RpcError(CHEMISTRY_ERROR, f"atoms {i + 1} and {j + 1} are only {distance:.2f} Å apart",
+                   {"code": "QC_ATOMS_OVERLAP", "atoms": [i, j], "first": i + 1, "second": j + 1, "distance": round(distance, 2)})
+
+
+class _Bonds:
+    """Which atoms are bonded, in the order of the bonds, while that is sorted out. RDKit numbers its bonds anew whenever one goes,
+    which takes half a minute for the thousands of a crystal."""
+
+    def __init__(self, mol: Chem.Mol) -> None:
+        self.numbers: list[int] = [a.GetAtomicNum() for a in mol.GetAtoms()]
+        self.near: list[list[int]] = [[n.GetIdx() for n in a.GetNeighbors()] for a in mol.GetAtoms()]
+        self.pairs = {_pair(b.GetBeginAtomIdx(), b.GetEndAtomIdx()): (b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in large.bonds(mol)}
+
+    def part(self, a: int, b: int) -> None:
+        if self.pairs.pop(_pair(a, b), None):
+            self.near[a].remove(b)
+            self.near[b].remove(a)
+
+    def join(self, a: int, b: int) -> None:
+        self.pairs[_pair(a, b)] = a, b
+        self.near[a].append(b)
+        self.near[b].append(a)
+
+    def graph(self, *, across_metal: bool = True) -> Chem.Mol:
+        """The atoms with their bonds, or without those between two metals."""
+        out = Chem.RWMol()
+        for z in self.numbers:
+            out.AddAtom(Chem.Atom(z))
+        for a, b in self.pairs.values():
+            if across_metal or not METALS.issuperset((self.numbers[a], self.numbers[b])):
+                out.AddBond(a, b, Chem.BondType.SINGLE)
+        return out.GetMol()
+
+
+def _divide_bridges(bonds: _Bonds, positions: np.ndarray) -> None:
     """Two atoms of transition metals with one between them have a bond of their own only if they are as near as one makes them:
     those of Fe₂(CO)₉, not of a dichromate. Two atoms of boron, or of metals with at most three electrons for bonds, that other
     atoms hold together have none (diborane, Al₂Cl₆, (AlMe₃)₂, Li₂F₂). A hydrogen between two borons belongs to one of them, one
     between boron and sodium to the boron."""
-    for a, b in [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()]:
-        kinds = [mol.GetAtomWithIdx(i).GetAtomicNum() for i in (a, b)]
-        shared = {n.GetIdx() for n in mol.GetAtomWithIdx(a).GetNeighbors()} & {n.GetIdx() for n in mol.GetAtomWithIdx(b).GetNeighbors()}
+    numbers, near = bonds.numbers, bonds.near
+    hydrogens = np.array([i for i, z in enumerate(numbers) if z == 1], dtype=int)
+    for a, b in list(bonds.pairs.values()):
+        kinds = numbers[a], numbers[b]
+        shared = set(near[a]) & set(near[b])
         if any(z not in GROUP_13 | S_BLOCK for z in kinds):
             if shared and METALS.issuperset(kinds) and np.linalg.norm(positions[a] - positions[b]) > ACROSS_METALS * single_bond(*kinds):
-                mol.RemoveBond(a, b)
+                bonds.part(a, b)
             continue
-        apart = np.linalg.norm(positions - positions[a], axis=1), np.linalg.norm(positions - positions[b], axis=1)
-        between = [h.GetIdx() for h in mol.GetAtoms() if h.GetAtomicNum() == 1 and max(d[h.GetIdx()] for d in apart) < BRIDGE]
+        apart = [np.linalg.norm(positions[hydrogens] - positions[i], axis=1) for i in (a, b)]
+        between = [int(h) for h in hydrogens[np.maximum(*apart) < BRIDGE]]
         if between or shared:
-            mol.RemoveBond(a, b)
+            bonds.part(a, b)
         for h in between:
-            for n in list(mol.GetAtomWithIdx(h).GetNeighbors()):
-                mol.RemoveBond(h, n.GetIdx())
+            for n in list(near[h]):
+                bonds.part(h, n)
         for h in between:
-            mol.AddBond(h, min((a, b), key=lambda i: (mol.GetAtomWithIdx(i).GetAtomicNum() in S_BLOCK, mol.GetAtomWithIdx(i).GetDegree())), Chem.BondType.SINGLE)
+            bonds.join(h, min((a, b), key=lambda i: (numbers[i] in S_BLOCK, len(near[i]))))
 
 
 def single_bond(a: int, b: int) -> float:
     return sum(elements.covalent_radius(Chem.GetPeriodicTable().GetElementSymbol(z)) for z in (a, b))
 
 
-def _part_neighbours(mol: Chem.RWMol, positions: np.ndarray) -> None:
+def _part_neighbours(bonds: _Bonds, positions: np.ndarray) -> None:
     """Bonds RDKit sees between atoms that are only near each other: across a small ring, to a metal across the atom that holds it, or
     of an atom that has enough without its longest one."""
+    numbers, near = bonds.numbers, bonds.near
+
     def stretched(i: int, j: int) -> float:
-        return float(np.linalg.norm(positions[i] - positions[j])) / single_bond(*(mol.GetAtomWithIdx(k).GetAtomicNum() for k in (i, j)))
+        return float(np.linalg.norm(positions[i] - positions[j])) / single_bond(numbers[i], numbers[j])
 
-    for a, b in [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()]:
-        ends = [mol.GetAtomWithIdx(i) for i in (a, b)]
-        if len({e.GetAtomicNum() in METALS for e in ends}) > 1:  # carbon atoms side by side on a metal do have their bonds to it
-            metal = a if ends[0].GetAtomicNum() in METALS else b
-            between = [n for n in mol.GetAtomWithIdx(a + b - metal).GetNeighbors() if n.GetAtomicNum() not in {1, *METALS} and mol.GetBondBetweenAtoms(n.GetIdx(), metal)]
-            if any(stretched(a, b) > (BEYOND_CARBON if n.GetAtomicNum() == 6 else BEYOND) * stretched(metal, n.GetIdx()) for n in between):
-                mol.RemoveBond(a, b)
+    for a, b in list(bonds.pairs.values()):
+        if (numbers[a] in METALS) != (numbers[b] in METALS):  # carbon atoms side by side on a metal do have their bonds to it
+            metal, other = (a, b) if numbers[a] in METALS else (b, a)
+            between = [n for n in near[other] if numbers[n] not in {1, *METALS} and n in near[metal]]
+            if any(stretched(a, b) > (BEYOND_CARBON if numbers[n] == 6 else BEYOND) * stretched(metal, n) for n in between):
+                bonds.part(a, b)
             continue
-        crowded = max(e.GetDegree() for e in ends) > 4 and ends[0].GetAtomicNum() not in METALS
-        if stretched(a, b) > (ACROSS_FIFTH if crowded else ACROSS) and set.intersection(*({n.GetIdx() for n in e.GetNeighbors()} for e in ends)):
-            mol.RemoveBond(a, b)
-    for atom in mol.GetAtoms():
-        if atom.GetAtomicNum() in METALS:
+        crowded = max(len(near[a]), len(near[b])) > 4 and numbers[a] not in METALS
+        if stretched(a, b) > (ACROSS_FIFTH if crowded else ACROSS) and set(near[a]) & set(near[b]):
+            bonds.part(a, b)
+    for i, z in enumerate(numbers):
+        if z in METALS:
             continue  # how many ligands a metal takes is settled by Reader.complex: ferrocene has ten carbon atoms around its iron
-        i, most = atom.GetIdx(), MOST_NEIGHBOURS.get(atom.GetAtomicNum(), 9)
-        near = [n.GetIdx() for n in atom.GetNeighbors() if n.GetAtomicNum() not in METALS]
-        for j in sorted(near, key=lambda j: stretched(i, j))[most:]:
-            mol.RemoveBond(i, j)
+        for j in sorted((n for n in near[i] if numbers[n] not in METALS), key=lambda j, i=i: stretched(i, j))[MOST_NEIGHBOURS.get(z, 9):]:  # type: ignore[misc]
+            bonds.part(i, j)
 
 
-def _part_ions(mol: Chem.RWMol) -> None:
+def _part_ions(bonds: _Bonds) -> None:
     """The bonds RDKit sees between an ion of an s-block metal and what it touches. A bond of its own is one of lithium or magnesium
     to carbon (not a cyanide's, nor of a ring held side on) or to a hydrogen that has no other, and then its other bonds are
     left as well: a Grignard reagent has one to its halogen. The magnesium of chlorophyll is held by four nitrogens."""
-    for metal in [a for a in mol.GetAtoms() if a.GetAtomicNum() in S_BLOCK - {4}]:
-        near = list(metal.GetNeighbors())
-        around = {n.GetIdx() for n in near}
-        ring = [n for n in near if n.GetAtomicNum() == 7 and n.GetDegree() == 3 and all(x.GetAtomicNum() != 1 for x in n.GetNeighbors())]
-        if all(n.GetAtomicNum() in S_BLOCK for n in near) or len(ring) > 3:
+    numbers, near = bonds.numbers, bonds.near
+    for metal in [i for i, z in enumerate(numbers) if z in S_BLOCK - {4}]:
+        around = list(near[metal])
+        ring = [n for n in around if numbers[n] == 7 and len(near[n]) == 3 and all(numbers[x] != 1 for x in near[n])]
+        if all(numbers[n] in S_BLOCK for n in around) or len(ring) > 3:
             continue
-        if metal.GetAtomicNum() in CARBON_BOUND and any(_own_bond(n, around) for n in near):
+        if numbers[metal] in CARBON_BOUND and any(_own_bond(bonds, n, around) for n in around):
             continue
         for n in around:
-            mol.RemoveBond(metal.GetIdx(), n)
+            bonds.part(metal, n)
 
 
-def _own_bond(atom: Chem.Atom, around: set[int]) -> bool:
+def _own_bond(bonds: _Bonds, atom: int, around: Collection[int]) -> bool:
     """Whether an atom beside lithium or magnesium, whose neighbours are ``around``, is bound to it."""
-    others = [n for n in atom.GetNeighbors() if n.GetAtomicNum() not in S_BLOCK]
-    if atom.GetAtomicNum() == 1:
+    numbers = bonds.numbers
+    others = [n for n in bonds.near[atom] if numbers[n] not in S_BLOCK]
+    if numbers[atom] == 1:
         return not others
-    return atom.GetAtomicNum() == 6 and not around & {n.GetIdx() for n in others} and not (len(others) == 1 and others[0].GetAtomicNum() in {7, 8})
+    return numbers[atom] == 6 and not set(around) & set(others) and not (len(others) == 1 and numbers[others[0]] in {7, 8})
 
 
 @dataclass
@@ -218,21 +267,27 @@ class Reader:
     only stand for something else at the end of a single bond."""
 
     def __init__(self, mol: Chem.Mol, others: Collection[int] = ()) -> None:
-        skeleton = Chem.RWMol(mol)
-        self.numbers: list[int] = [a.GetAtomicNum() for a in mol.GetAtoms()]
         self.positions: np.ndarray = mol.GetConformer().GetPositions()
         self.bare = False  # whether the file leaves the hydrogens out
         self.others = others
-        if not mol.GetNumBonds():
-            rdDetermineBonds.DetermineConnectivity(skeleton)
-            _part_neighbours(skeleton, self.positions)
-            _divide_bridges(skeleton, self.positions)
-            _part_ions(skeleton)
+        if mol.GetNumBonds():
+            bonds = _Bonds(mol)
+        else:
+            seen = Chem.Mol(mol)
+            rdDetermineBonds.DetermineConnectivity(seen)
+            refuse_crowds(seen, self.positions)
+            bonds = _Bonds(seen)
+            _part_neighbours(bonds, self.positions)
+            _divide_bridges(bonds, self.positions)
+            _part_ions(bonds)
+        self.numbers, self.near = bonds.numbers, bonds.near
         self.centres: dict[int, Centre] = defaultdict(Centre)
-        self.near: list[list[int]] = [[n.GetIdx() for n in a.GetNeighbors()] for a in skeleton.GetAtoms()]
-        self.pieces: list[list[int]] = [sorted(piece) for piece in Chem.GetMolFrags(skeleton)]
+        self.pieces: list[list[int]] = [sorted(piece) for piece in Chem.GetMolFrags(bonds.graph())]
+        skeleton = bonds.graph(across_metal=False)  # rings through solid metal are none of a ligand's, and to find them takes minutes
+        large.refuse_networks(skeleton)
         self.rings: list[tuple[int, ...]] = [tuple(ring) for ring in Chem.GetSymmSSSR(skeleton)]
         self.in_fives = {i for ring in self.rings if len(ring) == 5 for i in ring}
+        self.ringed: tuple[list[int], Chem.Mol] = [], Chem.Mol()  # the piece last asked about, with its rings
 
     def part(self, atoms: list[int], charges: dict[int, int] | None = None) -> Chem.Mol:
         """These atoms and the bonds between them, all single."""
@@ -278,13 +333,20 @@ class Reader:
             triple = sum(order == 3 for order in form.orders.values()) if form.radical else 0  # HC≡C–CH₂•, not HC•=C=CH₂
             return (self.aromatic(form, atoms), -sum(q * q for q in form.charges.values()), -cyano - sum(self.unusual(form, i) for i, q in form.charges.items() if q < 0), triple)
 
+        value: tuple[int, int, float, int] | None = None
         starts = [(i, 0) for i, n in lewis.unpaired.items() if n]
         starts += [(i, 1 if q > 0 else -1) for i, q in lewis.charges.items() if q < 0 or (q > 0 and self.numbers[i] == 6)]
         for start, sign in starts:
             came = self.resonance(lewis, start)
             places = [x for x, by in came.items() if by is not None and self.is_place(lewis, start, x, by[0], sign)]
-            best = max((self.shifted(lewis, came, x, sign) for x in places), key=worth, default=lewis)
-            lewis = best if worth(best) > worth(lewis) else lewis
+            if not places:
+                continue
+            value = value or worth(lewis)
+            forms = [self.shifted(lewis, came, x, sign) for x in places]
+            values = [worth(form) for form in forms]
+            if max(values) > value:
+                value = max(values)
+                lewis = forms[values.index(value)]
         return lewis
 
     def is_place(self, lewis: Lewis, start: int, x: int, before: int, sign: int) -> bool:
@@ -311,16 +373,25 @@ class Reader:
 
     def aromatic(self, lewis: Lewis, atoms: list[int]) -> int:
         """How many of the atoms are aromatic; -1 if the structure is impossible. In a graphene flake that is asked ring by ring:
-        to try all rings joined to larger ones takes a second for each place of an electron."""
-        mol, inside = Chem.RWMol(self.part(atoms, {atoms.index(i): c for i, c in lewis.charges.items()})), {i: k for k, i in enumerate(atoms)}
+        to try all rings joined to larger ones takes a second for each place of an electron. The rings themselves are the same for
+        every place, and found once."""
+        if self.ringed[0] != atoms:
+            blank = self.part(atoms)
+            Chem.GetSymmSSSR(blank)
+            self.ringed = atoms, blank
+        mol, inside = Chem.RWMol(self.ringed[1]), {i: k for k, i in enumerate(atoms)}
+        for i, charge in lewis.charges.items():
+            mol.GetAtomWithIdx(inside[i]).SetFormalCharge(charge)
         for (a, b), order in lewis.orders.items():
             mol.GetBondBetweenAtoms(inside[a], inside[b]).SetBondType(BOND_TYPES[order])
         try:
-            Chem.SanitizeMol(mol, CHECKS ^ Chem.SanitizeFlags.SANITIZE_SETAROMATICITY)
+            Chem.Cleanup(mol)
+            mol.UpdatePropertyCache(strict=True)
         except Exception:
             return -1
-        large = mol.GetRingInfo().NumRings() > MANY_RINGS
-        Chem.SetAromaticity(mol, Chem.AromaticityModel.AROMATICITY_SIMPLE if large else Chem.AromaticityModel.AROMATICITY_RDKIT)
+        Chem.AssignRadicals(mol)
+        many = mol.GetRingInfo().NumRings() > MANY_RINGS
+        Chem.SetAromaticity(mol, Chem.AromaticityModel.AROMATICITY_SIMPLE if many else Chem.AromaticityModel.AROMATICITY_RDKIT)
         return sum(a.GetIsAromatic() for a in mol.GetAtoms())
 
     def resonance(self, lewis: Lewis, start: int) -> dict[int, Pair | None]:
@@ -366,12 +437,13 @@ class Reader:
 
     def twisted(self, i: int, j: int) -> bool:
         """Whether the neighbours of two atoms are turned out of a plane with them: across a single bond."""
-        along = self.positions[j] - self.positions[i]
-        sides = [[np.cross(along, self.positions[n] - self.positions[at]) for n in self.near[at] if n != other and self.numbers[n] not in METALS]
-                 for at, other in ((i, j), (j, i))]
         if self.in_line(i) or self.in_line(j):
             return False
-        return any(abs(u @ v) < TWIST * np.linalg.norm(u) * np.linalg.norm(v) for u in sides[0] for v in sides[1])
+        along = self.positions[j] - self.positions[i]
+        sides = [np.cross(along, self.positions[[n for n in self.near[at] if n != other and self.numbers[n] not in METALS]] - self.positions[at])
+                 for at, other in ((i, j), (j, i))]
+        u, v = (side / np.maximum(1e-9, np.linalg.norm(side, axis=1))[:, None] for side in sides)
+        return bool((np.abs(u @ v.T) < TWIST).any())
 
     def angle(self, a: int, i: int, b: int) -> float:
         u, v = self.positions[a] - self.positions[i], self.positions[b] - self.positions[i]

@@ -11,6 +11,7 @@ import { state, stateSmiles, type DonorGraph, type Order } from "./donors";
 import { get, isMetal } from "./elements";
 import type { Drawn } from "./embed";
 import { generate } from "./generate";
+import { refuseNetworks } from "./large";
 import { hydrogenPositions, type Vec3 } from "./ocl";
 import { isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, rdkit, readJson, REMOVE_HS, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
 import { isDrawing, toGraph, type Shown, type Stated } from "./shapes";
@@ -236,6 +237,7 @@ export function toRDKitStereo(m: Molecule): RDMol | null {
 }
 
 export function toRDKitStrict(m: Molecule): RDMol {
+  refuseNetworks(m.atoms.length, m.bonds);
   const parsed = parseWithLog(toMolfile(m));
   if (!parsed.ok) {
     const detail = parsed.errors.at(-1) ?? "RDKit rejected it";
@@ -255,10 +257,11 @@ interface MolfileAtom {
   z: number;
 }
 
-/** Atom symbols and coordinates from an RDKit-written molfile (V2000 or V3000). */
+/** Atom symbols and coordinates from a molfile (V2000 or V3000), and whether they are three-dimensional: as RDKit has it, where
+ * the second line says so or an atom is off the plane of the page, as many programs leave that line empty. */
 export function molfileAtoms(block: string): { atoms: MolfileAtom[]; wedges: Map<string, number>; threeD: boolean } {
   const lines = block.split("\n");
-  const threeD = (lines[1] ?? "").slice(20, 22) === "3D";
+  const threeD = () => /^3d$/i.test((lines[1] ?? "").slice(20, 22)) || atoms.some(({ z }) => Math.abs(z) > 1e-3);
   const atoms: MolfileAtom[] = [];
   const wedges = new Map(molfileBonds(block).flatMap(({ a, b, stereo }) => (stereo === 1 || stereo === 6 ? [[`${a}-${b}`, stereo] as const] : [])));
   const counts = lines[3] ?? "";
@@ -274,14 +277,14 @@ export function molfileAtoms(block: string): { atoms: MolfileAtom[]; wedges: Map
         atoms.push({ el: f[1]!, x: Number(f[2]), y: Number(f[3]), z: Number(f[4]) });
       }
     }
-    return { atoms, wedges, threeD };
+    return { atoms, wedges, threeD: threeD() };
   }
   const nAtoms = Number(counts.slice(0, 3));
   for (let i = 0; i < nAtoms; i++) {
     const line = lines[4 + i] ?? "";
     atoms.push({ x: Number(line.slice(0, 10)), y: Number(line.slice(10, 20)), z: Number(line.slice(20, 30)), el: line.slice(31, 34).trim() });
   }
-  return { atoms, wedges, threeD };
+  return { atoms, wedges, threeD: threeD() };
 }
 
 export interface FromRDKitOptions {
@@ -766,7 +769,9 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
     for (const record of records) {
       const end = record.indexOf("M  END") + 6;
       const block = record.slice(0, end);
-      const threeD = molfileAtoms(block).threeD && !block.split("\n").slice(4).every((l) => !/\S/.test(l.slice(20, 30)) || Number(l.slice(20, 30)) === 0);
+      const { atoms, threeD } = molfileAtoms(block);
+      atMostAtoms(atoms.length);
+      refuseNetworks(atoms.length, molfileBonds(block));
       const given = stateMolfile(block, threeD);
       const parsed = parseWithLog(given);
       if (!parsed.ok) throw failure(parsed.errors, fmt.toUpperCase());
@@ -784,8 +789,10 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
     if (entries.length > MAX_RECORDS) throw tooManyRecords(fmt);
     for (const line of entries) {
       const [smiles, ...rest] = line.split(/\s+/);
-      const bracket = readSmiles(smiles!)?.atoms.map((a) => a.bracket);
+      const read = readSmiles(smiles!)?.atoms;
+      const bracket = read?.map((a) => a.bracket);
       if (bracket) atMostAtoms(bracket.length); // RDKit's web build crashes on chains of some 5,000 atoms
+      if (read) refuseNetworks(read.length, read.flatMap(({ neighbours }, a) => neighbours.filter((b) => b > a).map((b) => ({ a, b }))));
       if (embed && bracket) canBeBuilt(bracket.length);
       const given = stateSmiles(smiles!);
       const parsed = parseWithLog(given, JSON.stringify({ removeHs: false }));

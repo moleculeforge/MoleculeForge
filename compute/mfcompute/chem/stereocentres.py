@@ -17,6 +17,7 @@ from typing import NamedTuple
 from rdkit import Chem
 
 from . import large, shapes
+from .xyz import METALS
 
 Unit = tuple[int, ...]
 
@@ -125,9 +126,7 @@ def _units(tied: dict[int, list[tuple[int, int]]], kinds: dict[int, list[int]]) 
     left = set(tied)
     for start in sorted(tied):
         if start in left:
-            unit = [start]
-            for i in unit:
-                unit += [k for k in dict(tied[i]) if k not in unit]
+            unit = _spread({start: 1}, tied, start)
             left.difference_update(unit)
             if any(max(map(kinds[i].count, kinds[i])) < 3 for i in unit):
                 units.append(tuple(sorted(unit)))
@@ -179,12 +178,12 @@ def _molecules(mol: Chem.Mol) -> Iterator[tuple[Chem.Mol, list[list[int]]]]:
     bare = Chem.RemoveHs(bare, sanitize=False)
     found: dict[str, tuple[Chem.Mol, list[list[int]]]] = {}
     for piece, atoms in large.pieces(bare):
-        if len(atoms) > 3:
+        if len(atoms) > 3 and any(a.GetAtomicNum() not in METALS for a in piece.GetAtoms()):
+            Chem.GetSymmSSSR(piece)  # for the SMILES and what is asked of the piece later: numbered anew, it keeps them
             smiles = Chem.MolToSmiles(piece)
             order = large.written_order(piece)
             if smiles not in found:
                 found[smiles] = Chem.RenumberAtoms(piece, order), []
-                Chem.GetSymmSSSR(found[smiles][0])
             found[smiles][1].append([bare.GetAtomWithIdx(atoms[i]).GetIntProp("_was") for i in order])
     yield from found.values()
 
@@ -216,13 +215,16 @@ def _own(mol: Chem.Mol, atoms: Iterable[int]) -> dict[int, int]:
 
 def _spread(label: dict[int, int], tied: dict[int, list[tuple[int, int]]], start: int) -> list[int]:
     """The centres that turn over with this one, which has a label, given the labels that follow from it where they have none."""
-    unit = [start]
-    for i in unit:
+    unit = {start: None}  # in the order they are reached
+    queue = collections.deque(unit)
+    while queue:
+        i = queue.popleft()
         for k, same in tied[i]:
             if k not in unit:
                 label.setdefault(k, same * label[i])
-                unit.append(k)
-    return unit
+                unit[k] = None
+                queue.append(k)
+    return list(unit)
 
 
 def _centres(mol: Chem.Mol) -> _Centres:
@@ -235,9 +237,11 @@ def _centres(mol: Chem.Mol) -> _Centres:
         return _Centres(copy, [], set(), set())
     label = _own(mol, found)
     tied = _cages(mol, set(found))
+    done: set[int] = set()
     for start in [*label, *found]:
-        label.setdefault(start, 1)
-        _spread(label, tied, start)
+        if start not in done:
+            label.setdefault(start, 1)
+            done.update(_spread(label, tied, start))
     for i, way in label.items():
         copy.GetAtomWithIdx(i).SetChiralTag(_CW if way > 0 else _CCW)
     idle = shapes.alike_from_both_sides(copy)
@@ -297,9 +301,13 @@ def settle_cages(mol: Chem.Mol) -> None:
             caged.update(place[i] for i in cages)
             telling.update(place[i] for i in said)
     tied, own = _cages(mol, caged), _own(mol, sorted(caged))
+    done: set[int] = set()
     for start in own:
+        if start in done:
+            continue
         label = {start: own[start]}
         unit = _spread(label, tied, start)
+        done.update(unit)
         if all(own.get(i, label[i]) == label[i] for i in unit):
             for i in unit:
                 mol.GetAtomWithIdx(i).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED if i not in telling else _CW if label[i] > 0 else _CCW)

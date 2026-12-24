@@ -105,6 +105,7 @@ def _rdkit_unsanitized(molecule: Molecule) -> Chem.Mol:
             rd_bond.SetIsAromatic(True)
             rw.GetAtomWithIdx(bond.a).SetIsAromatic(True)
             rw.GetAtomWithIdx(bond.b).SetIsAromatic(True)
+    large.refuse_networks(rw)
     return rw.GetMol()
 
 

@@ -143,8 +143,11 @@ runs the chemistry and simulation work.
   every bond and copies every atom per fragment, which is quadratic in size, so bonds are iterated
   through the atoms and SMILES and InChI are assembled piece by piece. A structure of more than 500
   atoms is "drawn" as its 3D shape seen from its widest side rather than laid out; 3D structures are
-  built from text up to 1,000 atoms, InChI is written up to 1,024, and a file may hold 20,000. Each
-  limit is refused with its own message and the number.
+  built from text up to 1,000 atoms, InChI is written up to 1,024, and a file may hold 20,000. RDKit's
+  search for the smallest rings needs memory that grows with the square of their number where they are
+  joined, so `large.refuse_networks` counts the rings of each network first, in linear time, and allows
+  2,500 (1,000 in the web edition, whose memory is 4 GB at most and is never given back). Each limit is
+  refused with its own message and the number.
 * **One-click repair (§7.4, `mfcompute/chem/geometry.py`).** The stages are: detect, fix chemistry,
   perceive hybridisation and VSEPR, add hydrogens, choose a start geometry (keep a usable one,
   otherwise build one), minimise with MMFF94 (UFF as fallback), then refine. Hydrides of one heavy atom

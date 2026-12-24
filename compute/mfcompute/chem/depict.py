@@ -12,7 +12,7 @@ from rdkit import Chem
 from rdkit.Chem import rdDepictor
 from scipy.spatial import cKDTree
 
-from . import convert, stereocentres
+from . import convert, large, stereocentres
 from .xyz import METALS
 
 FloatArray = NDArray[np.float64]
@@ -42,7 +42,7 @@ def _seen_from_the_side(rd: Chem.Mol) -> list[list[float]]:
 def _as_labelled(drawn: Chem.Mol) -> bool:
     """Whether a drawing has coordinates, and every double bond cis or trans as it is labelled."""
     at = drawn.GetConformer().GetPositions()[:, :2]
-    for bond in drawn.GetBonds():
+    for bond in large.bonds(drawn):
         if (label := convert.cis_or_trans(bond)) and len(ends := bond.GetStereoAtoms()) == 2:
             a, b = at[bond.GetBeginAtomIdx()], at[bond.GetEndAtomIdx()]
             across = np.array([a[1] - b[1], b[0] - a[0]])
@@ -215,7 +215,7 @@ def wedges(mol3d: Chem.Mol, layout: list[list[float]], explicit_h: bool = False)
         return []
     Chem.WedgeMolBonds(skeleton, skeleton.GetConformer())
     out: list[dict[str, object]] = []
-    for bond in skeleton.GetBonds():
+    for bond in large.bonds(skeleton):
         direction = bond.GetBondDir()
         if direction not in (Chem.BondDir.BEGINWEDGE, Chem.BondDir.BEGINDASH):
             continue

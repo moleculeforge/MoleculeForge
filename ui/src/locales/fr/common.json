@@ -342,6 +342,7 @@
       "TOO_LARGE_TO_BUILD": "MoleculeForge construit des structures 3D de {limit, number} atomes au plus, hydrogènes compris. Ouvrez les plus grandes depuis un fichier contenant des coordonnées 3D.",
       "TOO_MANY_ATOMS": "La structure compte {atomCount, plural, one {# atome} many {# d'atomes} other {# atomes}} ; seules les structures de {limit, number} atomes au plus peuvent être ouvertes.",
       "TOO_MANY_RECORDS": "Le fichier contient plus de {limit, number} molécules. Divisez-le en fichiers plus petits.",
+      "TOO_MANY_RINGS": "La structure contient un réseau de {rings, number} cycles reliés entre eux et de {atomCount, number} atomes, comme un cristal ou un feuillet de graphène. Seuls les réseaux de {limit, number} cycles et {atomLimit, number} atomes au plus peuvent être ouverts.",
       "UNKNOWN_ELEMENT": "« {element} » n'est pas un symbole d'élément.",
       "UNKNOWN_ISOTOPE": "L'atome {atom} est marqué comme {element}-{isotope}, un isotope dont la masse est inconnue. Retirez la marque ou choisissez un isotope qui existe.",
       "UNSUPPORTED_FORMAT": "Le format {format} n'est pas pris en charge."

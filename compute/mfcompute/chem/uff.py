@@ -27,7 +27,7 @@ from rdkit import Chem
 from rdkit.Chem import rdForceFieldHelpers, rdPartialCharges
 from rdkit.ForceField import rdForceField
 
-from . import conformers, reference, shapes
+from . import conformers, large, reference, shapes
 from .packing import COULOMB
 from .xyz import METALS
 
@@ -111,7 +111,7 @@ class Field:
             self._ff: Any = rdForceFieldHelpers.UFFGetMoleculeForceField(mol, vdwThresh=reach, ignoreInterfragInteractions=not between_molecules)
             self._ff.Initialize()
             self._at_rest = 0.0
-            for bond in mol.GetBonds():
+            for bond in large.bonds(mol):
                 i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
                 stretch = rdForceFieldHelpers.GetUFFBondStretchParams(mol, i, j)
                 if stretch is None or i in done or j in done:

@@ -342,6 +342,7 @@
       "TOO_LARGE_TO_BUILD": "MoleculeForgeが3D構造を組み立てられるのは、水素を含めて{limit, number}原子までです。それより大きい構造は、3D座標を含むファイルから開いてください。",
       "TOO_MANY_ATOMS": "この構造には{atomCount, number}個の原子があります。開けるのは{limit, number}原子までの構造です。",
       "TOO_MANY_RECORDS": "このファイルには{limit, number}個を超える分子が含まれています。小さなファイルに分割してください。",
+      "TOO_MANY_RINGS": "この構造には、結晶やグラフェンのシートのように{rings, number}個の環がつながった{atomCount, number}原子のネットワークがあります。開けるのは、環が{limit, number}個まで、原子が{atomLimit, number}個までのネットワークです。",
       "UNKNOWN_ELEMENT": "「{element}」は元素記号ではありません。",
       "UNKNOWN_ISOTOPE": "原子{atom}は{element}-{isotope}と指定されていますが、この同位体の質量は不明です。指定を外すか、実在する同位体を選んでください。",
       "UNSUPPORTED_FORMAT": "{format}形式には対応していません。"

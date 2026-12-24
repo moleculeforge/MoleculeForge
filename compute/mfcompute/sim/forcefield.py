@@ -13,7 +13,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolAlign, rdMolTransforms
 from rdkit.ForceField import rdForceField
 
-from ..chem import conformers, convert, shapes, uff
+from ..chem import conformers, convert, large, shapes, uff
 from ..chem.uff import settle
 from ..jobs import JobContext
 from ..progress import say
@@ -83,9 +83,9 @@ def choose_force_field(mol: Chem.Mol, preference: str = "auto") -> str:
 
 
 def _field(mol: Chem.Mol, method: str, *, between_molecules: bool = True, lengths: Mapping[tuple[int, int], float] | None = None) -> rdForceField.ForceField:
-    large = mol.GetNumAtoms() > LARGE_SYSTEM
-    ff = (uff.Field(mol, between_molecules=between_molecules, reach=4.0 if large else 10.0) if method == "UFF" else
-          mmff.Field(mol, method, between_molecules=between_molecules, reach=9.0 if large else 100.0, lengths=lengths))
+    many = mol.GetNumAtoms() > LARGE_SYSTEM
+    ff = (uff.Field(mol, between_molecules=between_molecules, reach=4.0 if many else 10.0) if method == "UFF" else
+          mmff.Field(mol, method, between_molecules=between_molecules, reach=9.0 if many else 100.0, lengths=lengths))
     return cast(rdForceField.ForceField, ff)  # they have the calls made of it here
 
 
@@ -144,7 +144,7 @@ def turned_over(before: Chem.Mol, after: Chem.Mol) -> tuple[list[Turn], bool]:
     seen = _as_placed(after)
     unsaid = (Chem.BondStereo.STEREONONE, Chem.BondStereo.STEREOANY)
     bonds = [(b.GetStereoAtoms()[0], b.GetBeginAtomIdx(), b.GetEndAtomIdx(), b.GetStereoAtoms()[1])
-             for b, now in zip(before.GetBonds(), seen.GetBonds(), strict=True) if b.GetStereo() not in unsaid and b.GetStereo() != now.GetStereo()]
+             for b, now in zip(large.bonds(before), large.bonds(seen), strict=True) if b.GetStereo() not in unsaid and b.GetStereo() != now.GetStereo()]
     centres = any(a.GetChiralTag() in HANDS and a.GetChiralTag() != now.GetChiralTag()
                   for a, now in zip(before.GetAtoms(), seen.GetAtoms(), strict=True))
     return bonds, centres
@@ -246,7 +246,7 @@ def torn(mol: Chem.Mol) -> bool:
     table, at = Chem.GetPeriodicTable(), mol.GetConformer().GetPositions()
     return any(
         float(np.linalg.norm(at[b.GetBeginAtomIdx()] - at[b.GetEndAtomIdx()])) > TORN * sum(table.GetRcovalent(a.GetAtomicNum()) for a in (b.GetBeginAtom(), b.GetEndAtom()))
-        for b in mol.GetBonds())
+        for b in large.bonds(mol))
 
 
 def _start_over(mol: Chem.Mol, before: Chem.Mol) -> bool:

@@ -342,6 +342,7 @@
       "TOO_LARGE_TO_BUILD": "MoleculeForge membangun struktur 3D hingga {limit, number} atom, termasuk hidrogen. Buka struktur yang lebih besar dari berkas yang memuat koordinat 3D.",
       "TOO_MANY_ATOMS": "Struktur ini memiliki {atomCount, number} atom; hanya struktur dengan paling banyak {limit, number} atom yang dapat dibuka.",
       "TOO_MANY_RECORDS": "Berkas ini berisi lebih dari {limit, number} molekul. Bagi menjadi beberapa berkas yang lebih kecil.",
+      "TOO_MANY_RINGS": "Struktur ini memuat jaringan {rings, number} cincin yang saling terhubung dengan {atomCount, number} atom, seperti kristal atau lembaran grafena. Hanya jaringan dengan paling banyak {limit, number} cincin dan {atomLimit, number} atom yang dapat dibuka.",
       "UNKNOWN_ELEMENT": "“{element}” bukan lambang unsur.",
       "UNKNOWN_ISOTOPE": "Atom {atom} diberi label {element}-{isotope}, isotop yang massanya tidak diketahui. Hapus label itu atau pilih isotop yang ada.",
       "UNSUPPORTED_FORMAT": "Format {format} tidak didukung."

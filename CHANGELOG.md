@@ -377,6 +377,14 @@ entry for its version (`scripts/release_assets.py`).
   all of the computer's memory. In the web edition large molecules open several times faster (a peptide of 30
   alanines in 12 s instead of 4 minutes), and a chain of more than about 550 atoms no longer overruns RDKit's
   internal stack, which could spoil every later result until the page was reloaded.
+* Pieces of crystals. A nanodiamond, a metal or oxide particle, a nanotube or a sheet of graphene could keep the
+  engine busy for minutes or use up the computer's memory, and with it the engine. Those of a few hundred atoms now
+  open in a second or two, a gold particle of 20,000 atoms in 13. A network of more joined rings than there is memory
+  for (2,500 on the desktop, a diamond of 2,900 atoms; 1,000 in the web edition) is refused at once with the reason,
+  and so is a file whose atoms lie on top of each other, with the two that are nearest. (This dates from 1.0.0.)
+* The web edition built a molecule anew, and lost its coordinates, when it came from a MOL or SDF file that holds a 3D
+  structure but does not say "3D" in its second line, as many programs' files do not. Whether a structure is flat is
+  now read off its coordinates, as in the desktop app. (This dates from 1.0.0.)
 * No force field has parameters for an unpaired electron, and nothing said so: Minimise gave a nitroxide's N–O
   1.44 Å where TEMPO's crystal structures have 1.285, a peroxyl radical's O–O 1.47 against 1.335 and chlorine
   dioxide's Cl–O 1.70 against 1.470. A radical on nitrogen, oxygen or a halogen is now minimised with GFN2-xTB,

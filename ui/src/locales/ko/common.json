@@ -342,6 +342,7 @@
       "TOO_LARGE_TO_BUILD": "MoleculeForge는 수소를 포함해 원자 {limit, number}개까지만 3D 구조를 만들 수 있습니다. 더 큰 구조는 3D 좌표가 있는 파일로 여세요.",
       "TOO_MANY_ATOMS": "이 구조에는 원자가 {atomCount, number}개 있습니다. 원자가 {limit, number}개 이하인 구조만 열 수 있습니다.",
       "TOO_MANY_RECORDS": "파일에 분자가 {limit, number}개보다 많습니다. 더 작은 파일로 나누세요.",
+      "TOO_MANY_RINGS": "이 구조에는 결정이나 그래핀 시트처럼 고리 {rings, number}개와 원자 {atomCount, number}개가 이어진 그물 구조가 있습니다. 고리 {limit, number}개, 원자 {atomLimit, number}개 이하인 그물 구조만 열 수 있습니다.",
       "UNKNOWN_ELEMENT": "“{element}”에 해당하는 원소 기호가 없습니다.",
       "UNKNOWN_ISOTOPE": "{atom}번 원자는 {element}-{isotope}(으)로 표시되어 있지만 이 동위 원소의 질량은 알려져 있지 않습니다. 표시를 지우거나 실제로 있는 동위 원소를 선택하세요.",
       "UNSUPPORTED_FORMAT": "{format} 형식은 지원하지 않습니다."

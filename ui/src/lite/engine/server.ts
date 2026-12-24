@@ -12,9 +12,10 @@ import * as elements from "./elements";
 import { CHEMISTRY_ERROR, ENGINE_UNAVAILABLE, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, JOB_CANCELLED, METHOD_NOT_FOUND, PARSE_ERROR, RpcFailure } from "./errors";
 import { quickRelax, repair } from "./geometry";
 import { JobContext } from "./jobs";
+import { refuseNetworks } from "./large";
 import { Library } from "./library";
 import { LITE_VERSION, minimizeJob, properties } from "./properties";
-import { recoverFromTrap, rdkit } from "./rdkit";
+import { recoverFromTrap, rdkit, thrownByRDKit } from "./rdkit";
 import { exportReport } from "./report";
 import { sanitize, validate } from "./validate";
 
@@ -40,6 +41,7 @@ function molecule(value: unknown, key = "molecule"): Molecule {
   for (const b of m.bonds) {
     if (b.a >= m.atoms.length || b.b >= m.atoms.length) throw new RpcFailure(INVALID_PARAMS, "Invalid params", { loc: key, msg: `bond ${b.a}-${b.b} references a missing atom` });
   }
+  refuseNetworks(m.atoms.length, m.bonds);
   return { ...m, atoms: m.atoms.map((a) => ({ ...a, el: a.el.trim().charAt(0).toUpperCase() + a.el.trim().slice(1).toLowerCase() })) };
 }
 
@@ -219,7 +221,8 @@ export class LiteServer {
         this.restarted = reload();
         this.error(id, new RpcFailure(INTERNAL_ERROR, "The chemistry engine hit an internal error and restarted; please try again", { code: "ENGINE_RESTARTED", method: name }));
         await this.restarted;
-      } else this.error(id, new RpcFailure(INTERNAL_ERROR, `${(err as Error)?.name ?? "Error"}: ${(err as Error)?.message ?? String(err)}`, { method: name }));
+      } else if (thrownByRDKit(err)) this.error(id, new RpcFailure(CHEMISTRY_ERROR, "RDKit could not process this structure", { code: "ENGINE_FAILED", engine: "rdkit", program: "RDKit", method: name }));
+      else this.error(id, new RpcFailure(INTERNAL_ERROR, `${(err as Error)?.name ?? "Error"}: ${(err as Error)?.message ?? String(err)}`, { method: name }));
     } finally {
       if (this.active.get(ownId) === ctx) this.active.delete(ownId);
     }

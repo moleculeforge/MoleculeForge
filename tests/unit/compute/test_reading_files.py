@@ -6,6 +6,7 @@
   search for bond orders ran for hours.
 * A file whose title is empty, with a line too many or too few, with a blank line at its end, or with old line ends.
 * Text for several molecules (a salt, a hydrate) put them all in one place.
+* A nanoparticle or a nanodiamond took a quarter of a minute and more to read, and atoms piled on each other hours.
 """
 
 from __future__ import annotations
@@ -13,16 +14,18 @@ from __future__ import annotations
 import itertools
 import math
 import time
+from typing import Any
 
 import numpy as np
 import pytest
 from rdkit import Chem
 from rdkit.Chem import AllChem
+from scipy.spatial import cKDTree
 from test_conformers import table
 
 from mfcompute.chem import convert, packing, validate
 from mfcompute.chem.xyz import stated_charge, title_line
-from mfcompute.models import Molecule
+from mfcompute.models import Atom, Bond, Molecule
 from mfcompute.rpc import RpcError
 
 Row = tuple[str, float, float, float]
@@ -326,6 +329,91 @@ def test_a_protonated_peptide_is_read_at_once() -> None:
     assert (net(molecule), found) == (1, Chem.MolToSmiles(mol, isomericSmiles=False))
 
 
+def crystal(cell: float, base: list[Row], radius: float) -> list[Row]:
+    """The atoms of a crystal of this cubic cell (Å) that are no farther than this from one of them."""
+    cells = range(-math.ceil(radius / cell) - 1, math.ceil(radius / cell) + 2)
+    atoms = [(el, (x + i) * cell, (y + j) * cell, (z + k) * cell) for i, j, k in itertools.product(cells, repeat=3) for el, x, y, z in base]
+    return [row for row in atoms if math.hypot(*row[1:]) <= radius]
+
+
+FACES = [(0.0, 0.0, 0.0), (0.0, 0.5, 0.5), (0.5, 0.0, 0.5), (0.5, 0.5, 0.0)]
+
+
+@pytest.mark.parametrize(("name", "cell", "base", "radius", "formula"), [
+    ("diamond", 3.567, [("C", x + d, y + d, z + d) for x, y, z in FACES for d in (0, 0.25)], 9.5, "C633H300"),
+    ("magnesium oxide", 4.211, [(el, x + d, y, z) for x, y, z in FACES for el, d in (("Mg", 0.0), ("O", 0.5))], 14.0, "Mg627O610+34"),
+    ("iron", 2.867, [("Fe", 0.0, 0.0, 0.0), ("Fe", 0.5, 0.5, 0.5)], 10.0, "Fe339"),
+], ids=lambda value: value if isinstance(value, str) else "")
+def test_a_piece_of_a_crystal_is_read_in_a_few_seconds(name: str, cell: float, base: list[Row], radius: float, formula: str) -> None:
+    start = time.monotonic()
+    molecule = read("xyz", xyz(crystal(cell, base, radius), name))
+    assert time.monotonic() - start < 10
+    assert (molecule.formula, unpaired(molecule) if name == "magnesium oxide" else 0) == (formula, 0)
+
+
+@pytest.mark.parametrize("fmt", ["xyz", "pdb"])
+def test_atoms_piled_on_each_other_are_refused_at_once(fmt: str) -> None:
+    rng = np.random.default_rng(1)
+    rows: list[Row] = [("C", *map(float, p)) for p in rng.uniform(0, 3, (150, 3))]
+    text = xyz(rows) if fmt == "xyz" else "".join(
+        f"HETATM{i:5d}  C   LIG A   1    {x:8.3f}{y:8.3f}{z:8.3f}  1.00  0.00           C\n" for i, (_, x, y, z) in enumerate(rows, 1)) + "END\n"
+    apart, first, second = min((math.dist(p[1:], q[1:]), i, k) for (i, p), (k, q) in itertools.combinations(enumerate(rows, 1), 2))
+    start = time.monotonic()
+    with pytest.raises(RpcError) as refused:
+        read(fmt, text)
+    assert time.monotonic() - start < 5
+    data = refused.value.data
+    assert (data["code"], data["first"], data["second"]) == ("QC_ATOMS_OVERLAP", first, second)
+    assert data["distance"] == pytest.approx(apart, abs=0.006)
+
+
+def net_of(atoms: list[Row], reach: float) -> str:
+    """A MOL file of these atoms, those bonded that are no farther apart than this."""
+    near = cKDTree(np.array([row[1:] for row in atoms])).query_pairs(reach)
+    lines = ["", "  0  0  0     0  0            999 V3000", "M  V30 BEGIN CTAB", f"M  V30 COUNTS {len(atoms)} {len(near)} 0 0 0", "M  V30 BEGIN ATOM"]
+    lines += [f"M  V30 {i} {el} {x:.4f} {y:.4f} {z:.4f} 0" for i, (el, x, y, z) in enumerate(atoms, 1)] + ["M  V30 END ATOM", "M  V30 BEGIN BOND"]
+    lines += [f"M  V30 {k} 1 {a + 1} {b + 1}" for k, (a, b) in enumerate(sorted(near), 1)]
+    return "\n\n" + "\n".join([*lines, "M  V30 END BOND", "M  V30 END CTAB", "M  END", ""])
+
+
+def refusal(fmt: str, text: str) -> dict[str, Any]:
+    start = time.monotonic()
+    with pytest.raises(RpcError) as refused:
+        read(fmt, text)
+    assert time.monotonic() - start < 5
+    return dict(refused.value.data)
+
+
+SHEET = [("C", 1.42 * (1.5 * i + d), 1.42 * math.sqrt(3) * (j + i / 2), 0.0) for i in range(70) for j in range(70) for d in (0, 1)]
+
+
+@pytest.mark.parametrize("fmt", ["xyz", "mol"])
+def test_a_network_of_too_many_rings_is_refused_before_it_takes_all_the_memory(fmt: str) -> None:
+    """A sheet of graphene of 9,800 atoms, all but the 142 at two of its edges and corners in rings."""
+    data = refusal(fmt, xyz(SHEET) if fmt == "xyz" else net_of(SHEET, 1.5))
+    assert (data["code"], data["rings"], data["limit"], data["atomLimit"]) == ("TOO_MANY_RINGS", 69 * 68, 2500, 10_000)
+    assert data["atomCount"] == len(SHEET) - 142
+
+
+def test_atoms_bonded_to_dozens_of_others_are_refused_before_their_rings_are_sought() -> None:
+    """Forty atoms of iron, each bonded to all others: as a MOL file, as SMILES, and as the app itself holds them."""
+    rng = np.random.default_rng(1)
+    atoms: list[Row] = [("Fe", *map(float, p)) for p in rng.uniform(0, 5, (40, 3))]
+    pairs = list(itertools.combinations(range(40), 2))
+    smiles = ".".join("[Fe]" + "".join(f"%({k})" for k, pair in enumerate(pairs, 1) if i in pair) for i in range(40))
+    too_many = {"code": "TOO_MANY_RINGS", "atomCount": 40, "rings": 40 * 39 // 2 - 40 + 1, "atomLimit": 10_000, "limit": 500}
+    assert refusal("mol", net_of(atoms, 99)) == refusal("smiles", smiles) == too_many
+    held = Molecule(id="net", atoms=[Atom(i=i, el=el, x=x, y=y, z=z) for i, (el, x, y, z) in enumerate(atoms)], bonds=[Bond(a=a, b=b) for a, b in pairs])
+    with pytest.raises(RpcError) as refused:
+        validate.validate(held, [], [], auto_fix=False)
+    assert refused.value.data == too_many
+
+
+def test_many_small_networks_of_rings_are_no_large_one() -> None:
+    """Nine hundred molecules of decalin: 1,800 rings, two at a time. A chain of rings that share no atoms is as harmless."""
+    assert [len(convert.parse("smiles", smiles, embed3d=False)[0].atoms) for smiles in (".".join(["C1CCC2CCCCC2C1"] * 900), "C1CC1" * 900)] == [9000, 2700]
+
+
 # ---------------------------------------------------------------------------
 # Headers, line ends, the end of the file
 # ---------------------------------------------------------------------------
@@ -349,6 +437,18 @@ def test_mol_headers(header: str, name: str) -> None:
     for ends in ("\n", "\r\n", "\r"):
         molecule = convert.parse("mol", (header + BODY).replace("\n", ends), embed3d=False)[0]
         assert (molecule.formula, molecule.name) == ("CH4O", name), repr(ends)
+
+
+@pytest.mark.parametrize("says", ["3D", "2D", "nothing"])
+@pytest.mark.parametrize("z", [0.0, 0.94, 0.0008])
+def test_the_coordinates_of_a_mol_file_are_kept_where_they_are_those_of_a_structure(says: str, z: float) -> None:
+    """Where the second line says so, or an atom is off the plane of the page (the same table as in reading.test.ts)."""
+    water: list[Row] = [("O", 0, 0, 0), ("H", 0.98, 0, 0), ("H", -0.27, 0 if z > 0.5 else 0.94, z)]
+    header = "name\n\n\n" if says == "nothing" else f"name\n  program 0101260101{says}\n\n"
+    molecule = read("mol", mol_file(water, [(1, 2, 1), (1, 3, 1)], header=header))
+    same = all(math.dist((a.x, a.y, a.z), row[1:]) < 0.001 for a, row in zip(molecule.atoms, water, strict=True))
+    kept = says == "3D" or z > 0.5
+    assert (same, molecule.meta.stereo) == (kept, "coordinates" if kept else "none")
 
 
 @pytest.mark.parametrize("end", ["$$$$\n", "$$$$\n\n", "$$$$\n\n\n\n", "$$$$", "$$$$  \n", "\n", "\n\n\n", ""])

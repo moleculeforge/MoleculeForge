@@ -5,8 +5,8 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Molecule } from "@/ipc/schema";
 import { parse, write } from "@/lite/engine/convert";
 import { compute } from "@/lite/engine/descriptors";
-import { rdkit, withMol, type RDMol } from "@/lite/engine/rdkit";
-import { count, defining, stated, structureOf } from "@/lite/engine/stereocentres";
+import { fromJson, rdkit, withMol, type JsonAtom, type RDMol } from "@/lite/engine/rdkit";
+import { count, defining, possible, stated, structureOf, type Structure } from "@/lite/engine/stereocentres";
 import { canonical, loadEngine, open, readJson, sketch } from "./helpers";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -61,6 +61,35 @@ describe("the stereocentres", () => {
   it.each(["saxagliptin", "decalin, not stated", "ATP"])("are counted among the properties of %s", (name) => {
     const [, smiles, , number] = ROWS.find((row) => row[0] === name)!;
     expect((compute(sketch(smiles))["stereocenters"] as { value: number }).value).toBe(number);
+  });
+});
+
+describe("the atoms that can be stereocentres", () => {
+  /** What RDKit finds with the labels a molecule has. It names each centre R or S for that, which can take it 15 s for a cage. */
+  function told(s: Structure): number[] {
+    const was = rdkit().use_legacy_stereo_perception(false);
+    try {
+      return withMol(fromJson(s.atoms, s.bonds)!, (mol) => (JSON.parse(mol.get_stereo_tags()) as { CIP_atoms: [number, string][] }).CIP_atoms.map(([i]) => i));
+    } finally {
+      rdkit().use_legacy_stereo_perception(was);
+    }
+  }
+
+  it.each([
+    "CC(O)C(O)C(C)O", "OCC(O)C(O)C(O)CO", "OCC(O)C(O)C(O)C(O)CO", "CC(F)C(C(C)F)C(C)F", "CC(O)P(=O)(C)C(C)O", "CC(O)S(=O)C(C)O", "CC(O)CC(O)CC(C)O", // between two groups
+    "CC(C=CC)C(O)C(C)C=CC", "CC(C=C(C)C)C(O)C(C)C=C(C)C", "CC(C1=CCCC1)C(O)C(C)C1=CCCC1", // that differ, or not, by a double bond too
+    "OC1CCCC(O)C1O", "CC1CC(C)CC(C)C1", "CC1CCC(C)CC1", "OC1C(O)C(O)C1O", "CC1CC1C1CC1C", "CC1CC2(C1)CC(C)C2", "C1CCC2CCCCC2C1", "C1CC2CCC1C2", "OC1C2CCC1CC2", // in rings
+    "CC1C(O)CC(=CC)CC1O", "CC1CCC(=C(C)C)CC1", "C1CC2CCC1C1CCC2C1",
+  ])("are those RDKit finds, whichever labels it has: %s", (smiles) => {
+    const bare = read(smiles, (mol) => structureOf(mol));
+    const some = possible(bare).slice(0, 5);
+    expect(possible(bare)).toEqual(told(bare));
+    for (let k = 1; k < 3 ** some.length; k++) {
+      const labels = new Map(some.map((i, n) => [i, (["", "cw", "ccw"] as const)[Math.floor(k / 3 ** n) % 3]!]));
+      const text = withMol(fromJson(bare.atoms.map((a, i): JsonAtom => ({ ...a, chirality: labels.get(i) ?? "" })), bare.bonds)!, (mol) => mol.get_smiles());
+      const labelled = read(text, (mol) => structureOf(mol)); // without those that say nothing
+      expect([text, possible(labelled)]).toEqual([text, told(labelled)]);
+    }
   });
 });
 

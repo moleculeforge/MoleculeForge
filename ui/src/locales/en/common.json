@@ -342,6 +342,7 @@
       "TOO_LARGE_TO_BUILD": "MoleculeForge builds 3D structures of at most {limit, number} atoms, hydrogens included. Open a larger one from a file with 3D coordinates.",
       "TOO_MANY_ATOMS": "The structure has {atomCount, number} atoms; only structures of at most {limit, number} atoms can be opened.",
       "TOO_MANY_RECORDS": "The file has more than {limit, number} molecules. Split it into smaller files.",
+      "TOO_MANY_RINGS": "The structure has a network of {rings, number} joined rings with {atomCount, number} atoms, like a crystal or a sheet of graphene. Only networks of at most {limit, number} rings and {atomLimit, number} atoms can be opened.",
       "UNKNOWN_ELEMENT": "“{element}” is not an element symbol.",
       "UNKNOWN_ISOTOPE": "Atom {atom} is labelled as {element}-{isotope}, an isotope with no known mass. Remove the label or choose an isotope that exists.",
       "UNSUPPORTED_FORMAT": "The {format} format is not supported."

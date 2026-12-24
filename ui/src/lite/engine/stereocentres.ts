@@ -331,16 +331,51 @@ function* telling(s: Structure, units: Unit[], others: Unit[], unsure = false): 
   for (const unit of left) if (smiles(unit) !== smiles() || others.some((other) => other !== unit && smiles(unit, other) !== smiles(other))) yield unit;
 }
 
-/** The atoms with up to four neighbours that RDKit's newer perception of stereochemistry finds to be stereocentres, or that
- * could be. It has those with five or six too. */
-function possible(s: Structure): number[] {
+/** Whether the groups at this end of a double bond are of two kinds, a hydrogen being one. */
+function uneven(s: Structure, end: number, other: number, kinds: number[]): boolean {
+  const groups = [...s.near[end]!.filter((n) => n !== other).map((n) => kinds[n]!), ...new Array<number>(s.atoms[end]!.hs).fill(-1)];
+  return groups.length > 0 && new Set(groups).size === groups.length;
+}
+
+/** These atoms without those that lie between two groups which the labels make alike (the middle carbon of D-arabinitol). Two
+ * groups may be alike in a ring where it has another atom between two that are, or that has a double bond out of the ring:
+ * then what the ring has on each is on one side of it or on both. */
+function leaveOut(s: Structure, found: number[]): number[] {
+  const plain = plainKinds(s);
+  const rings = s.rings.map((ring) => new Set(ring));
+  const twinsOf = (i: number, kinds: number[]) => s.near[i]!.filter((n) => s.near[i]!.some((m) => m !== n && kinds[m] === kinds[n]));
+  const twofold = s.bonds.filter(({ kind }) => kind === 2).flatMap(({ a, b }) => [[a, b], [b, a]] as [number, number][]);
+  const within = (a: number, b: number, size: number) => rings.some((ring) => ring.size < size && ring.has(a) && ring.has(b));
+  const unsaid = twofold.filter(([a, b]) => s.atoms[a]!.isotope < MARKS.cis && uneven(s, a, b, plain) && uneven(s, b, a, plain) && !within(a, b, 8)).map(([a]) => a);
+  const outward = twofold.filter(([a, b]) => uneven(s, b, a, plain) && !within(a, b, Infinity)).map(([a]) => a);
+  for (let left = found; ; ) {
+    const open = new Set([...unsaid, ...left.filter((i) => !s.atoms[i]!.chirality)]); // each may be unlike all the others
+    const kinds = labelledKinds({ ...s, atoms: s.atoms.map((a, i) => (open.has(i) ? { ...a, isotope: -1 - i } : a)) });
+    const between = new Set([...left, ...outward].filter((i) => twinsOf(i, plain).length));
+    const kept = left.filter((i) => {
+      const own = rings.filter((ring) => ring.has(i));
+      const paired = own.some((ring) => [...ring].some((k) => k !== i && between.has(k)));
+      return twinsOf(i, kinds).every((n) => paired && own.some((ring) => ring.has(n)));
+    });
+    if (kept.length === left.length) return kept;
+    left = kept;
+  }
+}
+
+/** The atoms with up to four neighbours that RDKit's newer perception of stereochemistry finds that could be stereocentres. It
+ * has those with five or six too. It is asked without the labels the structure has: with them it would name each centre R or S,
+ * which can take it 15 s for the thirty atoms of a cage, and on a nanodiamond it gives up. What the labels say is seen to by
+ * leaveOut. */
+export function possible(s: Structure): number[] {
   const was = rdkit().use_legacy_stereo_perception(false);
+  let found: number[] = [];
   try {
-    const mol = fromJson(s.atoms, s.bonds);
-    return mol ? withMol(mol, (m) => (JSON.parse(m.get_stereo_tags()) as { CIP_atoms: [number, string][] }).CIP_atoms.flatMap(([i]) => (s.near[i]!.length + s.atoms[i]!.hs < 5 ? [i] : []))) : [];
+    const mol = fromJson(s.atoms.map((a) => ({ ...a, chirality: "" as const })), s.bonds);
+    if (mol) found = withMol(mol, (m) => (JSON.parse(m.get_stereo_tags()) as { CIP_atoms: [number, string][] }).CIP_atoms.map(([i]) => i));
   } finally {
     rdkit().use_legacy_stereo_perception(was);
   }
+  return (s.atoms.some((a) => a.chirality) ? leaveOut(s, found) : found).filter((i) => s.near[i]!.length + s.atoms[i]!.hs < 5);
 }
 
 /** The labels that these atoms have. */
@@ -348,12 +383,12 @@ const ownLabels = (s: Structure, atoms: number[]) => new Map(atoms.flatMap((i) =
 
 /** The centres that turn over with this one, which has a label, given the labels that follow from it where they have none. */
 function spread(label: Map<number, Hand>, tied: Map<number, [number, number][]>, start: number): Unit {
-  const unit = [start];
-  for (const i of unit) for (const [k, same] of tied.get(i)!) if (!unit.includes(k)) {
+  const unit = new Set([start]); // it grows while it is gone through
+  for (const i of unit) for (const [k, same] of tied.get(i)!) if (!unit.has(k)) {
     if (!label.has(k)) label.set(k, same > 0 ? label.get(i)! : TURNED[label.get(i)!]);
-    unit.push(k);
+    unit.add(k);
   }
-  return unit;
+  return [...unit];
 }
 
 /** The atoms of a molecule that can be stereocentres, stated or not: it with a label on each, its own, or what follows from
@@ -363,9 +398,11 @@ function centresOf(s: Structure): { all: Structure; units: Unit[]; differ: Set<n
   if (!found.length) return { all: s, units: [], differ: new Set(), caged: new Set() };
   const label = ownLabels(s, found);
   const tied = cagesOf(s, new Set(found));
+  const done = new Set<number>();
   for (const start of [...label.keys(), ...found]) {
+    if (done.has(start)) continue;
     if (!label.has(start)) label.set(start, "cw");
-    spread(label, tied, start);
+    for (const i of spread(label, tied, start)) done.add(i);
   }
   const full = { ...s, atoms: s.atoms.map((a, i) => ({ ...a, chirality: label.get(i) ?? a.chirality })) };
   const idle = idleIn(full);
@@ -403,9 +440,12 @@ function settledCages(s: Structure & { spare: Set<number> }): Map<number, JsonAt
     const { all, units, caged } = centresOf(molecule);
     const said = new Set([...telling(all, units.filter((unit) => unit.length > 1), units, true)].flat());
     const [tied, own] = [cagesOf(molecule, caged), ownLabels(molecule, [...caged])];
+    const done = new Set<number>();
     return [...own.keys()].flatMap((start) => {
+      if (done.has(start)) return [];
       const label = new Map([[start, own.get(start)!]]);
       const unit = spread(label, tied, start);
+      unit.forEach((i) => done.add(i));
       if (unit.some((i) => own.has(i) && own.get(i) !== label.get(i))) return [];
       return unit.map((i) => [i, said.has(i) && all.atoms[i]!.chirality ? label.get(i)! : ""] as const);
     });

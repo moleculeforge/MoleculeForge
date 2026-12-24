@@ -28,7 +28,7 @@ from scipy.spatial import cKDTree
 from ..rpc import CHEMISTRY_ERROR, RpcError
 from . import large
 from .lewis import HALOGENS, Lewis, Pair, pair
-from .xyz import BOND_TYPES, CHECKS, METALS, S_BLOCK, Reader, single_bond
+from .xyz import BOND_TYPES, CHECKS, METALS, S_BLOCK, Reader, refuse_crowds, single_bond
 
 Residue = tuple[str, int, str, str, int]
 
@@ -157,6 +157,7 @@ def perceive(text: str) -> Chem.Mol | None:
                            for source, by_distance in ((atoms, False), (text, False), (atoms, True)))
     if alone is None or not alone.GetNumAtoms():
         return None
+    refuse_crowds(near, alone.GetConformer().GetPositions())
     entry = Entry(alone, listed, near)
     if entry.is_trace():
         raise RpcError(CHEMISTRY_ERROR, "The file has only one atom of each residue", {"code": "PDB_TRACE"})

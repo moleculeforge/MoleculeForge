@@ -426,9 +426,11 @@ per residue (a Cα trace) is refused with that as the reason, since it is a cour
 **How large a structure may be.** A file may hold at most 20,000 atoms. A structure built from text that
 has no coordinates of its own — a SMILES string, an InChI, a drawing — may have at most 1,000 atoms with
 its hydrogens, since building one takes minutes beyond that; open a larger molecule from a file that holds
-3D coordinates. An InChI covers at most 1,024 atoms, those of hydrogen aside. A structure of more than 500
-atoms is drawn in 2D as its 3D shape looks from its widest side, without wedges, instead of being laid out
-anew.
+3D coordinates. An InChI covers at most 1,024 atoms, those of hydrogen aside. In a crystal or a sheet of
+graphene every ring shares atoms with others; a structure may have at most 2,500 rings joined like that (a
+diamond of 2,900 atoms, a sheet of graphene of 5,000), in the web trial 1,000, because more would need more
+memory than most computers have. A structure of more than 500 atoms is drawn in 2D as its 3D shape looks from
+its widest side, without wedges, instead of being laid out anew.
 
 **Your work is kept.** The molecule on the canvas is kept on your computer or phone as you work (a
 moment after each change, and at once when you switch to another app), and it opens again the next

@@ -143,6 +143,7 @@ def to_rdkit(molecule: Molecule, *, sanitize: bool = True) -> Chem.Mol:
             elif spec.stereo == "hash":
                 bond.SetBondDir(Chem.BondDir.BEGINDASH)
     mol = rw.GetMol()
+    large.refuse_networks(mol)
     if sanitize:
         try:
             Chem.SanitizeMol(mol)
@@ -352,7 +353,7 @@ def inchikey_block(mol: Chem.Mol) -> str:
 
 def canonical_smiles(mol: Chem.Mol) -> str:
     """The SMILES of a structure, without hydrogens, the same wherever it comes from."""
-    bare = Chem.RemoveHs(mol)
+    bare = Chem.RemoveHs(mol) if mol.GetNumHeavyAtoms() < mol.GetNumAtoms() else Chem.Mol(mol)  # RDKit looks for the rings again
     stereocentres.settle_cages(bare)
     return large.smiles(bare)
 
@@ -597,6 +598,7 @@ def _sanitized(mol: Chem.Mol | None, what: str) -> Chem.Mol:
     if mol is None:
         raise RpcError(CHEMISTRY_ERROR, f"Could not parse {what}", {"code": "PARSE_FAILED", "format": what.lower()})
     _at_most_atoms(mol.GetNumAtoms())
+    large.refuse_networks(mol)
     mol = donors.state(mol)
     try:
         Chem.SanitizeMol(mol)
@@ -640,6 +642,28 @@ def _whole_header(record: str) -> str:
     return record if any(row.strip() for row in surplus) else "\n".join(rows[len(surplus):])
 
 
+def _refuse_networks(record: str) -> None:
+    """The same as ``large.refuse_networks`` for a MOL record that is still text: RDKit looks for the rings while it reads one."""
+    rows = record.split("\n")
+    counts = rows[3] if len(rows) > 3 else ""
+    if counts.rstrip().endswith("V3000"):
+        pairs = re.findall(r"^M  V30 +\d+ +\d+ +(\d+) +(\d+)(?= |-?$)", record[record.find("M  V30 BEGIN BOND"):].partition("M  V30 END BOND")[0], flags=re.MULTILINE)
+    elif counts[:6].replace(" ", "").isdigit():
+        atoms = int(counts[:3])
+        pairs = [(row[:3], row[3:6]) for row in rows[4 + atoms: 4 + atoms + int(counts[3:6] or 0)]]
+    else:
+        return
+    if len(pairs) <= large.MOST_DENSE_RINGS or not all(end.strip().isdigit() for pair in pairs for end in pair):
+        return
+    ends = [(int(a), int(b)) for a, b in pairs]
+    near: list[list[int]] = [[] for _ in range(min(MAX_ATOMS, max(map(max, ends))) + 1)]
+    for a, b in ends:
+        if max(a, b) <= MAX_ATOMS:
+            near[a].append(b)
+            near[b].append(a)
+    large.refuse_rings(near)
+
+
 def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: str = "") -> list[Molecule]:
     text = data.strip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")  # without the byte-order mark
     if not text.strip():
@@ -650,6 +674,8 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
         if len(records) > MAX_RECORDS + 1:
             raise _too_many_records(fmt)  # refused before any record is parsed
         records = [_whole_header(record) for record in records if record.strip()]
+        for record in records:
+            _refuse_networks(record)
         text = "$$$$\n".join(records)
         supplier = Chem.ForwardSDMolSupplier(io.BytesIO(text.encode("utf-8")), sanitize=False, removeHs=False, strictParsing=False)
         for record in supplier:

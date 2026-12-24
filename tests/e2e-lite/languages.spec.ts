@@ -14,6 +14,10 @@ for (const locale of LOCALES) {
     await startIn(page, locale);
     await page.getByTestId("template-benzene").click();
     const problems: string[] = [];
+    for (const category of await page.getByTestId("build-palette").getByRole("radio").all()) {
+      await category.click();
+      problems.push(...(await layoutProblems(page, `fragments, ${await category.textContent()}`)));
+    }
     for (const view of ["build", "elements", "library", "simulate", "quantum", "manual"] as const) {
       await page.getByTestId(`nav-${view}`).click();
       await expect(page.getByTestId(`nav-${view}`)).toHaveAttribute("aria-current", "page");

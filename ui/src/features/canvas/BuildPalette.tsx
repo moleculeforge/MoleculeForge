@@ -13,6 +13,7 @@ import { elementInk } from "@/lib/chemistry";
 import { bondSegments, bounds, labelled } from "@/lib/depict";
 import { fragmentAttachDirection, fragmentSketch, leavingHydrogenOf } from "@/lib/build3d";
 import { joinSentences, nameInSentence } from "@/lib/i18n";
+import { hyphenated, nameParts } from "@/lib/breaks";
 import type { Vec2 } from "@/lib/molecule";
 import { useEditor } from "@/state/editor";
 import { fragmentName } from "./build";
@@ -130,6 +131,22 @@ function FragmentDrawing({
   );
 }
 
+/** A fragment's name under its drawing, continued in the next line between its parts where it is too long for one. */
+function FragmentCaption({ name }: { name: string }) {
+  const parts = nameParts(name);
+  return (
+    <span className="line-clamp-3 w-full text-2xs text-ink-2 [overflow-wrap:break-word]">
+      {hyphenated(name)
+        ? parts.join("\u00ad")
+        : parts.map((part, i) => (
+            <span key={i} className="inline-block max-w-full">
+              {part}
+            </span>
+          ))}
+    </span>
+  );
+}
+
 export function BuildPalette({ className, onClose, onChosen }: { className?: string; onClose?: () => void; onChosen?: () => void }) {
   const { t } = useTranslation();
   const tool = useEditor((s) => s.tool);
@@ -187,6 +204,7 @@ export function BuildPalette({ className, onClose, onChosen }: { className?: str
             <li key={f.key}>
               <button
                 type="button"
+                aria-label={fragmentName(f)}
                 aria-pressed={on}
                 onClick={() => {
                   useEditor.getState().setFragment(f.key);
@@ -195,12 +213,12 @@ export function BuildPalette({ className, onClose, onChosen }: { className?: str
                 title={fragmentName(f)}
                 data-testid={`fragment-${f.key}`}
                 className={cx(
-                  "flex w-full flex-col items-center gap-0.5 rounded p-1 text-center transition-colors duration-1",
+                  "flex h-full w-full flex-col items-center gap-0.5 rounded px-0.5 py-1 text-center transition-colors duration-1",
                   on ? "bg-accent-soft hairline" : "hover:bg-surface-3",
                 )}
               >
                 <FragmentDrawing f={f} attach={attachAtomOf(f, null)} className="h-10 w-full" />
-                <span className="w-full truncate text-2xs leading-4 text-ink-2">{fragmentName(f)}</span>
+                <FragmentCaption name={fragmentName(f)} />
               </button>
             </li>
           );

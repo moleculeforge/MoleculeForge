@@ -36,6 +36,8 @@ entry for its version (`scripts/release_assets.py`).
 * Frequencies computed at a geometry that is not a stationary point are flagged.
 * DFT and the Quantum workspace are in the Windows installers too.
 * Animations follow the system's reduced-motion setting.
+* Long names of fragments in the build palette go on in the next line, between the parts they are made of,
+  instead of being cut short ("Cyclopr…"), and long element names in the periodic table are written smaller.
 
 ### Fixed
 

@@ -22,8 +22,9 @@ export async function startIn(page: Page, locale: string): Promise<void> {
 }
 
 /**
- * What does not fit on the screen as it is now: navigation labels wider than their button, a page
- * wider than the window, and message keys shown in place of text (a translation that is missing).
+ * What does not fit on the screen as it is now: navigation labels wider than their button, names cut
+ * short in the build palette, a page wider than the window, and message keys shown in place of text
+ * (a translation that is missing).
  */
 export function layoutProblems(page: Page, where: string): Promise<string[]> {
   return page.evaluate((where) => {
@@ -32,6 +33,12 @@ export function layoutProblems(page: Page, where: string): Promise<string[]> {
     for (const el of document.querySelectorAll<HTMLElement>("[data-testid^='nav-'], [data-testid^='nav-'] > span")) {
       if (shown(el) && el.scrollWidth > el.clientWidth + 1) {
         problems.push(`${where}: "${el.textContent?.trim()}" is cut off (${el.scrollWidth} px in ${el.clientWidth} px)`);
+      }
+    }
+    // Names under the drawings of the build palette go on in the next line; none is cut short.
+    for (const el of document.querySelectorAll<HTMLElement>("[data-testid='build-palette'] li span")) {
+      if (shown(el) && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) {
+        problems.push(`${where}: "${el.textContent?.trim()}" is cut off in the build palette`);
       }
     }
     const width = document.documentElement.scrollWidth;

@@ -10,16 +10,16 @@ makes: SMILES → `chem.convertFormat` → `chem.repairGeometry` (one-click repa
 | Molecule | Quantity | Reference | MoleculeForge | Tolerance | Method | |
 |---|---|---|---|---|---|---|
 | **Water** | Molecular weight | 18.015 g/mol | 18.015 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
-| | Bond H–O (single) | 0.958 Å | 0.9690 Å | ±0.03 Å | MMFF94s input geometry; B3LYP/def2-SVP: already optimal | ✅ |
-| | Angle H–O–H | 104.50° | 103.98° | ±2.0° | MMFF94s input geometry; B3LYP/def2-SVP: already optimal | ✅ |
-| | Dipole moment | 1.85 D | 1.848 D | ±0.3 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
+| | Bond H–O (single) | 0.958 Å | 0.9690 Å | ±0.03 Å | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
+| | Angle H–O–H | 104.50° | 103.98° | ±2.0° | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
+| | Dipole moment | 1.85 D | 1.849 D | ±0.3 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
 | **Methane** | Molecular weight | 16.043 g/mol | 16.043 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
-| | Bond C–H (single) | 1.087 Å | 1.0993 Å | ±0.03 Å | B3LYP/def2-SVP geometry | ✅ |
-| | Angle H–C–H | 109.47° | 109.47° | ±2.0° | B3LYP/def2-SVP geometry | ✅ |
+| | Bond C–H (single) | 1.087 Å | 1.0922 Å | ±0.03 Å | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
+| | Angle H–C–H | 109.47° | 109.47° | ±2.0° | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
 | **Ammonia** | Molecular weight | 17.031 g/mol | 17.031 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
-| | Bond H–N (single) | 1.012 Å | 1.0190 Å | ±0.03 Å | MMFF94s input geometry; B3LYP/def2-SVP: already optimal | ✅ |
-| | Angle H–N–H | 106.70° | 106.00° | ±2.0° | MMFF94s input geometry; B3LYP/def2-SVP: already optimal | ✅ |
+| | Bond H–N (single) | 1.012 Å | 1.0141 Å | ±0.03 Å | B3LYP/def2-TZVPD geometry | ✅ |
+| | Angle H–N–H | 106.70° | 107.15° | ±2.0° | B3LYP/def2-TZVPD geometry | ✅ |
 | | Dipole moment | 1.47 D | 1.506 D | ±0.3 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
 | **Benzene** | Molecular weight | 78.110 g/mol | 78.114 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
 | | Bond C–C (aromatic) | 1.390 Å | 1.3846 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
@@ -28,7 +28,7 @@ makes: SMILES → `chem.convertFormat` → `chem.repairGeometry` (one-click repa
 | | Angle C–C–H | 120.00° | 120.00° | ±2.0° | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
 | **Carbon dioxide** | Molecular weight | 44.009 g/mol | 44.009 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
-| | Bond C–O (double) | 1.160 Å | 1.1438 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
+| | Bond C–O (double) | 1.160 Å | 1.1436 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Angle O–C–O | 180.00° | 180.00° | ±2.0° | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
 | **Ethene** | Molecular weight | 28.054 g/mol | 28.054 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
@@ -46,7 +46,7 @@ makes: SMILES → `chem.convertFormat` → `chem.repairGeometry` (one-click repa
 | | Dipole moment (polar) | > 1 D (exp. 1.70 D) | 1.677 D | polar | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
 | **Ethanol** | Molecular weight | 46.069 g/mol | 46.069 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
 | | H-bond donors / acceptors | 1 / 1 | 1 / 1 | exact | RDKit Lipinski.NumHDonors | ✅ |
-| | Dipole moment (polar) | > 1 D (exp. 1.69 D) | 1.732 D | polar | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
+| | Dipole moment (polar) | > 1 D (exp. 1.69 D) | 1.588 D | polar | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
 | | logP | ≈ −0.14 | -0.001 | ±0.3 | Wildman–Crippen atomic contributions (RDKit) | ✅ |
 | **Caffeine** | Lipinski rule of five | passes | passes (0 violations) | — | RDKit descriptors | ✅ |
 | **Deca-alanine** | Lipinski rule of five | fails | fails (3 violations) | — | RDKit descriptors | ✅ |
@@ -59,7 +59,7 @@ the Gaussian 16 values that NIST CCCBDB lists for the same molecule, geometry, m
 (Release 22). Each case pins down one of the Gaussian conventions the engine follows; the tolerance is
 2 × 10⁻⁶ Eh where Gaussian defines the method and basis identically, a little more where its integration
 grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level (`docs/QUANTUM.md`,
-*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 65 s for all 28 cases.
+*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 42 s for all 28 cases.
 
 | Molecule | Level | What it checks | Gaussian 16 (Eh) | MoleculeForge (Eh) | Difference | Tolerance | |
 |---|---|---|---|---|---|---|---|
@@ -103,7 +103,7 @@ The relative difference is shown; Simulate optimises the two molecules separatel
 |---|---|---|---|---|---|---|---|---|
 | D₂O / H₂O | Quantum, HF/STO-3G at its minimum | 1584.8 / 2990.8 / 3211.2 (H₂O: 2170.0 / 4140.0 / 4391.1) | C2v, σ = 2 | 0.385834865 | 0.385834861 | +1.1e-08 | 1e-06 | ✅ |
 | HDO / H₂O | Quantum, HF/STO-3G at its minimum | 1900.9 / 3090.2 / 4276.3 (H₂O: 2170.0 / 4140.0 / 4391.1) | Cs, σ = 1 | 0.636748946 | 0.636748944 | +3.7e-09 | 1e-06 | ✅ |
-| D₂O / H₂O | Simulate, GFN2-xTB | 1127.4 / 2623.7 / 2678.9 (H₂O: 1538.8 / 3643.0 / 3651.6) | σ = 2 | 0.387091228 | 0.387105619 | -3.7e-05 | 2e-03 | ✅ |
+| D₂O / H₂O | Simulate, GFN2-xTB | 1128.0 / 2623.4 / 2678.0 (H₂O: 1539.7 / 3642.4 / 3650.5) | σ = 2 | 0.387080917 | 0.387109415 | -7.4e-05 | 2e-03 | ✅ |
 
 ## Thermochemistry against Gaussian 16
 
@@ -139,11 +139,11 @@ and rotational symmetry number: C2h, σ = 2 (Gaussian: C2h, σ = 2) ✅.
 
 ## Methods
 
-* **Geometry.** Repair embeds with RDKit ETKDGv3 (seed 0x5EED) when needed, minimises with MMFF94, then refines:
-  hydrides of a single heavy atom (H₂O, NH₃, CH₄) with B3LYP/def2-SVP (PySCF, PyBerny optimiser), larger
-  molecules with GFN2-xTB (xtb 6.8.0, tight convergence). A structure already within 0.005 Å RMSD or
-  0.05 kcal/mol of the refined minimum is reported as already optimal and returned unchanged; SMILES input
-  arrives with an ETKDGv3 + MMFF94s geometry, and the table says where that geometry was kept.
+* **Geometry.** SMILES input arrives in the lowest of up to 40 forms (RDKit ETKDGv3, seed 0x5EED, and MMFF94s).
+  Repair minimises it with MMFF94, then refines it: hydrides of a single heavy atom (H₂O, NH₃, CH₄) with
+  B3LYP/def2-TZVPD (PySCF, PyBerny optimiser), larger molecules with GFN2-xTB (xtb 6.8.0, tight convergence).
+  A structure already within 0.005 Å RMSD or 0.05 kcal/mol of the refined minimum is reported as already
+  optimal and returned unchanged; the table says where the force field's geometry was kept.
 * **Dipole moments.** B3LYP/def2-SVPD single point (PySCF) at the GFN2-xTB geometry of the property battery.
 * **Builds without PySCF.** PySCF 2.15 is published for Windows, macOS and Linux and every installer
   carries it. Should a build lack it, the three hydrides keep their force-field geometry and dipole moments
@@ -155,4 +155,4 @@ and rotational symmetry number: C2h, σ = 2 (Gaussian: C2h, σ = 2) ✅.
 ## Environment
 
 * MoleculeForge compute 2.0.0 on Linux x86_64, 4 physical cores; engines: xtb 6.8.0, MOPAC 23.2.5, AutoDock Vina 1.2.7; PySCF 2.15.0; OpenMM 8.6.1; RDKit 2026.09.2
-* Wall time per molecule (repair + standard properties): Water 10.9 s, Methane 13.1 s, Ammonia 13.2 s, Benzene 12.9 s, Carbon dioxide 9.9 s, Ethene 12.2 s, Ethyne 8.6 s, Ethane 19.5 s, Methanol 13.2 s, Ethanol 30.9 s
+* Wall time per molecule (repair + standard properties): Water 5.7 s, Methane 9.4 s, Ammonia 7.1 s, Benzene 8.8 s, Carbon dioxide 5.0 s, Ethene 7.9 s, Ethyne 4.3 s, Ethane 11.7 s, Methanol 8.0 s, Ethanol 19.6 s

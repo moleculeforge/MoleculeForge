@@ -18,7 +18,9 @@
  *     or has a form its language never uses;
  *  8. the languages offered in src/lib/locales.ts and the catalogues in src/locales differ;
  *  9. French text has an ordinary space where its typography needs a no-break one (before : ; ! ? and », after «),
- *     which lets a line break leave the punctuation alone at the start of a line.
+ *     which lets a line break leave the punctuation alone at the start of a line;
+ * 10. a text speaks to the reader another way than the language's other texts do (usted beside tú, Sie beside du),
+ *     or writes a unit in other letters (K beside К in Russian).
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -161,6 +163,22 @@ function checkFrenchSpacing(message, where) {
   if (bad) fail(`${where}: an ordinary space where French needs a no-break one: "${text.slice(Math.max(0, bad.index - 12), bad.index + 3)}"`);
 }
 
+// ---- 10: one way of speaking to the reader in each language, and its own letters for units --------
+const word = (list) => new RegExp(`(?<!\\p{L})(${list})(?!\\p{L})`, "iu");
+const SLIPS = {
+  es: [word("elija|seleccione|pulse|haga|compruebe|reinicie|cierre|abra|vuelva|intente|inténtelo|utilice|añada|guarde|escriba|desactive|espere|reduzca|usted"), "speaks to the reader as usted, the others as tú"],
+  fr: [word("tu|ton|toi|clique"), "speaks to the reader as tu, the others as vous"],
+  de: [word("du|dein|deine|deinen|deinem|deiner|wähle|klicke"), "speaks to the reader as du, the others as Sie"],
+  "zh-Hans": [/您/, "speaks to the reader as 您, the others as 你"],
+  id: [word("kamu|kau"), "speaks to the reader as kamu, the others as Anda"],
+  ru: [/[\d}] (K|kPa|MPa|fs|ps|ns|nm|eV|MB|GB)(?![A-Za-z])/, "has a unit in Latin letters, the others in Cyrillic ones"],
+};
+function checkOneVoice(message, lng, where) {
+  const [pattern, what] = SLIPS[lng] ?? [];
+  const found = pattern?.exec(message);
+  if (found) fail(`${where} ${what}: "${found[0].trim()}"`);
+}
+
 // ---- 1 + 2: locale parity and ICU validity ---------------------------------------------
 const catalog = {};
 for (const lng of LOCALES) {
@@ -170,6 +188,7 @@ for (const lng of LOCALES) {
 let total = 0;
 for (const lng of LOCALES) for (const ns of NAMESPACES) for (const [key, message] of Object.entries(catalog[lng][ns])) checkPlurals(message, lng, `${lng}/${ns}:${key}`);
 for (const ns of NAMESPACES) for (const [key, message] of Object.entries(catalog.fr?.[ns] ?? {})) checkFrenchSpacing(message, `fr/${ns}:${key}`);
+for (const lng of LOCALES) for (const ns of NAMESPACES) for (const [key, message] of Object.entries(catalog[lng][ns])) checkOneVoice(message, lng, `${lng}/${ns}:${key}`);
 for (const ns of NAMESPACES) {
   const en = catalog.en[ns];
   total += Object.keys(en).length;

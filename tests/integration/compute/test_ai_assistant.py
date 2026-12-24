@@ -9,6 +9,7 @@ import http.client
 import os
 import re
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -125,6 +126,9 @@ def test_the_next_sidecar_stops_the_model_server_a_killed_one_left_running(tmp_p
     second = Sidecar(tmp_path)
     try:
         server.wait(timeout=30)
+        deadline = time.time() + 10  # the note goes a moment after the server
+        while list((tmp_path / "run").glob("llama-server-*.json")) and time.time() < deadline:
+            time.sleep(0.1)
         assert not list((tmp_path / "run").glob("llama-server-*.json")), "the note went with the server"
     finally:
         second.close()
@@ -140,8 +144,6 @@ def test_assistant_refuses_unsafe_requests(sidecar: Any) -> None:
 
 def test_assistant_turn_can_be_cancelled(sidecar: Any) -> None:
     """§4.3 ai.cancel: a streaming answer stops promptly and the request reports cancellation."""
-    import time
-
     from conftest import RpcFailure
 
     def streamed() -> list[dict[str, Any]]:

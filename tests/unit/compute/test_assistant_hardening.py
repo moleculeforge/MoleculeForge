@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from pathlib import Path
@@ -175,6 +176,7 @@ def test_one_answer_runs_a_bounded_number_of_tools(monkeypatch: pytest.MonkeyPat
         return True, {"ok": True}, 1
 
     monkeypatch.setattr(llm, "ensure_running", lambda *a, **k: None)
+    monkeypatch.setattr(llm, "overflow", lambda *a: 0)
     monkeypatch.setattr(llm, "stream_chat", fake_chat)
     monkeypatch.setattr(tools, "execute", fake_execute)
     result = assistant.answer(AiQueryParams(prompt="Dock this molecule everywhere you can."), _context())
@@ -185,6 +187,88 @@ def test_one_answer_runs_a_bounded_number_of_tools(monkeypatch: pytest.MonkeyPat
     assert sum(1 for c in result["toolCalls"] if not c["ok"]) == len(calls) - assistant.MAX_TOOL_CALLS
     assert sum(1 for m in seen[-1] if m["role"] == "tool") == len(calls)
     assert result["answer"].startswith("Done")
+
+
+def test_a_turn_that_must_call_a_tool_names_one_by_schema(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit loop 57: the server's tool_choice="required" does not make the model call a tool, it only keeps it from ending: a
+    draft from memory was followed by minutes of filler. The reply is held to a schema of the tools instead."""
+    asked: dict[str, Any] = {}
+
+    def chat(reply: str) -> Any:
+        def stream_chat(messages: list[dict[str, Any]], given: Any, _ctx: Any, on_text: Any, **options: Any) -> dict[str, Any]:
+            asked.update(options, messages=messages, tools=given)
+            on_text(reply)
+            return {"content": reply, "tool_calls": [], "finish_reason": "stop", "usage": {}}
+        return stream_chat
+
+    monkeypatch.setattr(llm, "stream_chat", chat('{\n "name": "dock",\n "arguments": {"receptor": "crambin"}\n}'))
+    messages = [{"role": "user", "content": "Where does it bind?"}, {"role": "assistant", "content": "At 7.2."}, {"role": "user", "content": "Verification."}]
+    turn = llm.name_tool(messages, tools.schemas(), _context(), "Where does it bind?")
+
+    assert [(c["name"], json.loads(c["arguments"])) for c in turn["tool_calls"]] == [("dock", {"receptor": "crambin"})] and turn["content"] == ""
+    assert asked["tools"] is None  # with them the server ignores the schema
+    ways = {way["properties"]["name"]["const"]: way["properties"]["arguments"] for way in asked["schema"]["anyOf"]}
+    assert set(ways) == set(tools.TOOLS) and ways["dock"]["required"] == ["receptor"] and not ways["dock"]["additionalProperties"]
+    assert asked["messages"][:-1] == messages[:-1] and messages[-1]["content"] == "Verification."
+    told = asked["messages"][-1]["content"]
+    assert "- dock(smiles?, receptor): Dock the molecule" in told and "The question was: Where does it bind?" in told
+
+    monkeypatch.setattr(llm, "stream_chat", chat('{"name": "dock", "argum'))
+    assert llm.name_tool(messages, tools.schemas(), _context(), "Where does it bind?")["tool_calls"] == []
+
+
+def test_text_that_runs_away_is_cut_off_as_it_comes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit loop 57: the 1.7B model said one passage over and over for two and a half minutes, up to the limit of a turn, and wrote a
+    SMILES that did not end."""
+    passage = "O momento dipolar depende de como a carga está distribuída na molécula e também da forma que ela tem.\n"
+    table = "| Ligação | Comprimento |\n" + "| --- | --- |" * 30 + "".join(f"\n| C{i}–C{i + 1} | 1,39 Å | aromática |" for i in range(1, 40))
+    read = 0
+
+    class Connection:
+        def __init__(self, *_: Any, **__: Any) -> None:
+            self.status = 200
+
+        def request(self, *_: Any, **__: Any) -> None:
+            pass
+
+        def getresponse(self) -> Any:
+            return self
+
+        def close(self) -> None:
+            pass
+
+    def events(text: str) -> Any:
+        nonlocal read
+        for i in range(0, len(text), 7):
+            read = i + 7
+            yield json.dumps({"choices": [{"delta": {"content": text[i:i + 7]}, "finish_reason": None}]})
+        yield json.dumps({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+
+    monkeypatch.setattr(llm, "ensure_running", lambda *a, **k: None)
+    monkeypatch.setattr(llm, "overflow", lambda *a: 0)
+    monkeypatch.setattr(llm.http.client, "HTTPConnection", Connection)
+    monkeypatch.setattr(llm, "_sse", lambda _resp: events("Resposta: " + passage * 40))
+    turn = llm.stream_chat([], None, _context(), lambda _text: None)
+    assert turn["finish_reason"] == "runaway" and turn["content"].count("depende de como") == 1 and read < 5 * len(passage)
+
+    monkeypatch.setattr(llm, "_sse", lambda _resp: events("The SMILES is " + "".join(f"CC{i}(CC{i + 1})" for i in range(1, 400))))
+    turn = llm.stream_chat([], None, _context(), lambda _text: None)
+    assert (turn["finish_reason"], turn["content"]) == ("runaway", "The SMILES is ") and read < 340
+
+    monkeypatch.setattr(llm, "_sse", lambda _resp: events(table))
+    turn = llm.stream_chat([], None, _context(), lambda _text: None)
+    assert turn["finish_reason"] == "stop" and turn["content"] == table
+
+
+def test_a_draft_stays_marked_if_no_tool_can_be_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    draft = {"content": "It weighs 180.156 g/mol, as the tool confirmed.", "tool_calls": [], "finish_reason": "stop", "usage": {}}
+    turns = iter([draft])
+    monkeypatch.setattr(llm, "ensure_running", lambda *a, **k: None)
+    monkeypatch.setattr(llm, "overflow", lambda *a: 0)
+    monkeypatch.setattr(llm, "stream_chat", lambda *a, **k: next(turns))
+    monkeypatch.setattr(llm, "name_tool", lambda *a, **k: {"content": "", "tool_calls": [], "finish_reason": "length", "usage": {}})
+    result = assistant.answer(AiQueryParams(prompt="How much does aspirin weigh?"), _context())
+    assert (result["answer"], result["confidence"], result["unsupportedNumbers"]) == (draft["content"], "low", ["180.156"])
 
 
 def test_each_process_has_its_own_model_server_log(tmp_path: Path) -> None:

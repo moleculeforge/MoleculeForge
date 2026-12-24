@@ -165,6 +165,9 @@ def tool_get_element(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
 def tool_lookup_molecule(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
     query = str(args.get("query", "")).strip()
     items = library.STORE().list(LibraryListParams(query=query, limit=5))["items"]
+    if not items:  # asked in Spanish, a model looks up "cafeína", and gave up
+        return {"matches": [], "next": ("The library has English names only. If this was the name in another language, call lookupMolecule again "
+                                        "with the English one; otherwise call the other tools with the SMILES of the substance.")}
     return {"matches": [{"name": i["name"], "formula": i["formula"], "smiles": i["smiles"], "category": i["category"],
                          "source": i["source"], "descriptors": i["descriptors"]} for i in items]}
 
@@ -173,7 +176,7 @@ TOOLS: dict[str, tuple[ToolFn, str, dict[str, Any], list[str]]] = {
     "sanitize": (tool_sanitize, "Check valence, charges, aromaticity and radicals of a molecule.", _MOLECULE_ARG, []),
     "validateBonds": (tool_validate_bonds, "Validate every bond and propose minimal fixes for invalid ones.", _MOLECULE_ARG, []),
     "repairGeometry": (tool_repair_geometry,
-                       "Repair chemistry and optimise 3D geometry; returns bond/angle changes, methods, convergence and energy.",
+                       "Repair chemistry and optimise 3D geometry; returns bond lengths and angles by type, their changes, methods and energy.",
                        _MOLECULE_ARG, []),
     "descriptors": (tool_descriptors,
                     "Cheminformatics descriptors: MW, exact mass, logP, TPSA, H-bond donors/acceptors, Lipinski, Veber, QED, pKa estimates.",
@@ -186,8 +189,8 @@ TOOLS: dict[str, tuple[ToolFn, str, dict[str, Any], list[str]]] = {
              {**_MOLECULE_ARG, "receptor": {"type": "string", "description": "Library name of the receptor molecule."}}, ["receptor"]),
     "getElement": (tool_get_element, "Look up an element's data (mass, configuration, electronegativity, radii, physical properties, isotopes).",
                    {"element": {"type": "string", "description": "Symbol, name or atomic number."}}, ["element"]),
-    "lookupMolecule": (tool_lookup_molecule, "Search the molecule library by name, formula or SMILES.",
-                       {"query": {"type": "string", "description": "Name, formula or SMILES fragment."}}, ["query"]),
+    "lookupMolecule": (tool_lookup_molecule, "Look up a substance other than the open one by its English name: formula, SMILES and descriptors.",
+                       {"query": {"type": "string", "description": "English name, formula or SMILES fragment."}}, ["query"]),
 }
 
 

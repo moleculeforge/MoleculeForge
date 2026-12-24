@@ -217,13 +217,21 @@ runs the chemistry and simulation work.
 `mfcompute/ai/` starts `llama-server` on 127.0.0.1 with a random port and a random API key. The
 server runs in offline mode with no web UI. The assistant runs a tool loop over eight
 strictly-schematised tools (sanitize, validateBonds, repairGeometry, descriptors, simulate, dock,
-getElement, lookupMolecule) that call the real engines. Before an answer is shown, every number in it
-must match a tool result, the user's message or the retrieved references. Otherwise the draft is
-discarded and the next turn must call at least one tool (`tool_choice: required`) before answering
-again; numbers still unsupported after that are flagged and confidence drops to low. Requests
-outside chemistry or that are unsafe are refused. Tool calls stream to the UI as they happen. Any
-GGUF model can be chosen in the assistant (`ai.configure`); the choice is remembered in the user's
-data folder.
+getElement, lookupMolecule) that call the real engines. A question that asks for a quantity of the
+open molecule, or of a library molecule it names, is computed by the app before the model writes: the
+wording is matched in the 12 interface languages (`_QUANTITIES` in `assistant.py`), because small
+models choose tools badly in languages other than English. Before an answer is shown, every number in
+it must match a tool result, the user's message or a retrieved reference (one about another substance
+does not count while the open molecule has not been computed), and the structures computed must be the
+ones the question is about. Otherwise the draft is discarded and the model must call a tool before
+answering again: its reply is held to a JSON schema of the tools (`llm.name_tool`), as the server's
+own `tool_choice: required` does not make the model call one. Numbers still unsupported after that are
+flagged and confidence drops to low; numbers from a structure whose SMILES the model wrote from memory
+give medium at most. Text that repeats itself or never ends is cut off as it streams. A prompt longer
+than the model's context, by the server's own count, loses the oldest turns of the conversation, then
+the ends of the longest tool results. Requests outside chemistry or that are unsafe are refused. Tool
+calls stream to the UI as they happen. Any GGUF model can be chosen in the assistant
+(`ai.configure`); the choice is remembered in the user's data folder.
 
 ## User interface
 

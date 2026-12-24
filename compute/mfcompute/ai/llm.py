@@ -338,6 +338,36 @@ def _request(method: str, path: str, body: dict[str, Any] | None, timeout: float
         conn.close()
 
 
+#: The tokens that an answer may take.
+MAX_TOKENS = 1200
+
+
+def overflow(messages: list[dict[str, Any]], tools: list[dict[str, Any]], reserve: int = 0) -> int:
+    """By how many tokens a prompt is too long to leave room for an answer and for ``reserve`` more; negative if it fits, or if the
+    server does not say. In the model's own tokens, as scripts differ too much for a guess (2,000 characters are about 500 tokens in
+    English and 1,300 in Thai, and a digit is one), and of the context the server has: less than asked for if the model has less."""
+    replies = [_request("GET", "/props", None),
+               _request("POST", "/apply-template", {"messages": messages, "tools": tools, "chat_template_kwargs": {"enable_thinking": False}})]
+    if replies[1][0] == 200:
+        replies.append(_request("POST", "/tokenize", {"content": json.loads(replies[1][1])["prompt"]}))
+    if any(status != 200 for status, _ in replies):
+        return -1
+    context = int(json.loads(replies[0][1])["default_generation_settings"]["n_ctx"])
+    return len(json.loads(replies[2][1])["tokens"]) + MAX_TOKENS + reserve - context
+
+
+def _runaway(text: str) -> int | None:
+    """Where a text that has run away went wrong, or None. A small model can say one passage over and over, or write a SMILES without
+    end, up to the limit of a turn, which takes minutes: the end of the first of three runs of the passage the text ends with, or
+    the start of a word of 300 characters."""
+    if endless := re.search(r"[!-~]{300,}$", text):
+        return endless.start()
+    tail = text[-80:]
+    if len(text) < 3 * len(tail) or sum(c.isalpha() for c in tail) < 20 or text.count(tail) < 3:  # rules of tables may repeat
+        return None
+    return text.index(tail) + len(tail)
+
+
 def stream_chat(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None,
@@ -345,12 +375,13 @@ def stream_chat(
     on_text: Callable[[str], None],
     *,
     temperature: float = 0.2,
-    max_tokens: int = 1200,
-    tool_choice: str = "auto",
+    max_tokens: int = MAX_TOKENS,
+    schema: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Stream one assistant turn. Returns {"content", "tool_calls", "finish_reason", "usage"}.
+    """Stream one assistant turn. Returns {"content", "tool_calls", "finish_reason", "usage"}; text that runs away is cut off
+    ("finish_reason" says "runaway").
 
-    ``tool_choice="required"`` makes the model call at least one tool (grammar-constrained)."""
+    With a JSON ``schema`` the reply is an object of that kind; the server takes one only without ``tools``."""
     ensure_running(ctx)
     body: dict[str, Any] = {
         "messages": messages, "stream": True, "temperature": temperature, "top_p": 0.9,
@@ -361,8 +392,10 @@ def stream_chat(
     }
     if tools:
         body["tools"] = tools
-        body["tool_choice"] = tool_choice
+        body["tool_choice"] = "auto"
         body["parallel_tool_calls"] = True
+    if schema:
+        body["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "strict": True, "schema": schema}}
     conn = http.client.HTTPConnection("127.0.0.1", RUNTIME.port, timeout=900)
     content: list[str] = []
     calls: dict[int, dict[str, Any]] = {}
@@ -399,9 +432,40 @@ def stream_chat(
                         slot["arguments"] += fn["arguments"]
                 if choice.get("finish_reason"):
                     finish = choice["finish_reason"]
+            written = "".join(content)
+            if (end := _runaway(written)) is not None:
+                content, finish = [written[:end]], "runaway"
+                break  # closing the connection ends the turn on the server
     finally:
         conn.close()
     return {"content": "".join(content), "tool_calls": [calls[k] for k in sorted(calls)], "finish_reason": finish, "usage": usage}
+
+
+def name_tool(messages: list[dict[str, Any]], tools: list[dict[str, Any]], ctx: JobContext, question: str) -> dict[str, Any]:
+    """A turn in which the model must call a tool. Returns what ``stream_chat`` does, without a call only if the reply was cut off.
+
+    The server's own way (``tool_choice="required"``) forces nothing: it only keeps the model from ending before it has made a
+    call, and one that would rather answer in words writes filler up to its limit, for minutes. Here the tools are described in
+    the last message, and the reply is held to a JSON schema of their names and arguments. The question is put again after them:
+    without it the 1.7B model named the wrong tool for a dipole moment."""
+    functions = [tool["function"] for tool in tools]
+    schema = {"anyOf": [{
+        "type": "object", "required": ["name", "arguments"], "additionalProperties": False,
+        "properties": {"name": {"const": f["name"]}, "arguments": {**f["parameters"], "additionalProperties": False}},
+    } for f in functions]}
+    listed = "\n".join(
+        f"- {f['name']}({', '.join(key if key in f['parameters']['required'] else f'{key}?' for key in f['parameters']['properties'])}): {f['description']}"
+        for f in functions)
+    *before, last = messages
+    asked = {**last, "content": (f"{last['content']}\n\nThe tools:\n{listed}\n\nThe question was: {question}\n"
+                                 "First name the tool whose results answer it, as JSON with its name and arguments.")}
+    turn = stream_chat([*before, asked], None, ctx, lambda _text: None, temperature=0.0, max_tokens=300, schema=schema)
+    try:
+        call = json.loads(turn["content"])
+        named = [{"id": "", "name": call["name"], "arguments": json.dumps(call["arguments"], ensure_ascii=False)}]
+    except (ValueError, KeyError, TypeError):
+        named = []
+    return {**turn, "content": "", "tool_calls": named}
 
 
 def _sse(resp: http.client.HTTPResponse) -> Iterator[str]:

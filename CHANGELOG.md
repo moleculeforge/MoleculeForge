@@ -47,7 +47,23 @@ entry for its version (`scripts/release_assets.py`).
   castor oil) and misread numbers such as "3,657" when checking them against the tools' results.
 * The assistant could give another structure's values as the open molecule's, when the model ran a
   tool on a SMILES of its own (once ethane's, for ethanol). It now checks which structure each tool
-  computed, and has the model correct such an answer.
+  computed, and has the model correct such an answer. The other way round, it gave the open
+  molecule's values as those of another substance (aspirin's logP as ibuprofen's), or computed a
+  structure it had made up; it now looks substances up in the library, and shows "medium" at most
+  for a structure that only the model vouches for.
+* The assistant answers questions about a quantity of the open molecule (its mass, logP, pKa, dipole
+  moment, orbital energies, IR bands, heat of formation, bond lengths …) in all 12 languages. Asked in
+  another language than English, it often replied that no structure was given, computed something
+  else, or switched to English, above all with the smaller language model of the Windows version. The
+  app now runs the right tool itself before the model writes.
+* When a number in the assistant's answer came from no tool, the app told the model to call one, but
+  the model could go on without: it repeated its number and wrote for up to five minutes. It now has
+  to call a tool, text that repeats itself or never ends is cut off, a tool call written as plain
+  text is run instead of being shown, and a number from a reference note about another substance
+  (water's dipole moment, for aspirin) no longer passes for the open molecule's.
+* After a few long answers (four in Thai or Japanese), a question that needed more than one calculation
+  no longer fitted into the language model's memory and ended in an error. The oldest questions and
+  answers are now left out. A tool call that the model garbled no longer ends in an error either.
 * PDF repair reports printed the angle sign (∠) of each bond-angle row as an empty box.
 * A molecule's name, which can come from any file, reached the assistant as if it were the app's
   own instructions, and the check that declines requests to make hazardous substances did not read

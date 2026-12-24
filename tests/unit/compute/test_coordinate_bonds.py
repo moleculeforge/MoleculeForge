@@ -169,3 +169,32 @@ def test_the_checker_gives_a_lone_pair_instead_of_taking_a_hydrogen() -> None:
     assert [(f["fix"]["op"], f["fix"]["charge"]) for f in fixed["fixes"]] == [("setCharge", 1), ("setCharge", -1)]
     assert fixed["molecule"].atoms[nitrogen].charge == 1
     assert sum(a.el == "H" for a in fixed["molecule"].atoms) == 3
+
+
+@pytest.mark.parametrize(("text", "smiles"), [
+    ("O=Cl(=O)(=O)F", "[O-][Cl+3]([O-])([O-])F"),
+    ("O=Cl(=O)F", "[O-][Cl+2]([O-])F"),
+    ("O=Cl(F)(F)F", "[O-][Cl+](F)(F)F"),
+    ("O=Br(=O)(=O)F", "[O-][Br+3]([O-])([O-])F"),
+    ("O=Cl(=O)(=O)c1ccccc1", "[O-][Cl+3]([O-])([O-])c1ccccc1"),
+    ("O=I(F)(F)(F)(F)F", "[O-][I+](F)(F)(F)(F)F"),
+    ("O=[Xe](=O)(=O)=O", "[O-][Xe+4]([O-])([O-])[O-]"),
+    ("[O-][Xe]([O-])([O-])([O-])(=O)=O", "[O-][Xe+2]([O-])([O-])([O-])([O-])[O-]"),
+    # An electron is left over. As RDKit has the same molecule typed [O]Cl=O.
+    ("O=[Cl]=O", "[O][Cl+][O-]"),
+    ("O=Cl=O", "[O][Cl+][O-]"),
+    # These have room for their double bonds, and perchloric acid RDKit restates itself.
+    ("O=I(=O)c1ccccc1", "O=I(=O)c1ccccc1"),
+    ("O=[Xe](=O)=O", "O=[Xe](=O)=O"),
+    ("O=Cl(=O)(=O)O", "[O-][Cl+3]([O-])([O-])O"),
+])
+def test_oxygen_on_a_full_halogen_or_xenon_has_a_charge(text: str, smiles: str) -> None:
+    """Databases write these with double bonds, and all but the last were refused as "not chemically valid", from the positions of
+    their atoms too."""
+    typed = convert.parse("smiles", text)[0]
+    assert typed.meta.smiles == Chem.CanonSmiles(smiles)
+    from_file = read("\n".join(["", "", "", *Chem.MolToMolBlock(Chem.MolFromSmiles(text, sanitize=False), kekulize=False).splitlines()[3:], ""]), "mol")
+    assert from_file.meta.smiles == typed.meta.smiles
+    rows = [f"{a.el} {a.x} {a.y} {a.z}" for a in typed.atoms]
+    from_places = read("\n".join([str(len(rows)), f"charge={charge(typed)}", *rows]), "xyz")
+    assert Chem.MolToSmiles(Chem.MolFromSmiles(from_places.meta.smiles), isomericSmiles=False) == typed.meta.smiles

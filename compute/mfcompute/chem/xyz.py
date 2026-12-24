@@ -1,5 +1,7 @@
 """The molecules behind an XYZ file, which holds elements and positions and nothing else.
 
+Every program writes these files in its own way, and a file can hold many structures, as an optimisation's path does (``frames``).
+
 Bonds follow from the distances (RDKit's ``DetermineConnectivity``, without those it sees across a small ring). Bond orders and
 formal charges follow from the bonds: of all structures that give every atom a normal valence, the likeliest one (see ``lewis``).
 Where the file states its total charge, it is the likeliest one of that charge. Where it does not, each molecule (each set of
@@ -20,9 +22,10 @@ left for the reader of the molecule to add.
 
 from __future__ import annotations
 
+import math
 import re
 from collections import defaultdict, deque
-from collections.abc import Collection
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from itertools import combinations
 
@@ -32,7 +35,7 @@ from rdkit.Chem import rdDetermineBonds
 
 from ..data import elements
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import large
+from . import donors, large
 from .lewis import CHALCOGENS, HALOGENS, TRIPLE, Lewis, Pair, Shape, Skeleton
 from .lewis import pair as _pair
 
@@ -61,9 +64,9 @@ SHORT_FROM = {(6, 7): 0.3, (6, 8): 0.55, (7, 7): 0.25, (7, 8): 0.1, (6, 16): 0.3
 #: How much longer than a single bond the distance of two atoms with a common neighbour is when they have no bond: those across a
 #: ring of four (1.87 Å in bicyclo[1.1.1]pentane, 1.60 with a bond in propellane). Less where it would be an atom's fifth bond.
 ACROSS, ACROSS_FIFTH = 1.2, 1.05
-#: How much more stretched than its bond to a carboxylate's oxygen a metal's distance to the carbon behind that is; and to the
-#: second carbon of an alkyl group. Of an alkene's two carbon atoms neither is.
-BEYOND, BEYOND_CARBON = 1.08, 1.2
+#: How much more stretched than its bond to a carboxylate's oxygen a metal's distance to the carbon behind that is; to the second
+#: carbon of an alkyl group; and, the least, to the sulfur behind a sulfinate's oxygen. Of an alkene's two carbon atoms neither is.
+BEYOND, BEYOND_CARBON, BEYOND_LIGHTER = 1.08, 1.2, 1.0
 ACROSS_METALS = 1.12  # the same for two transition metals: Fe–Fe is 1.09 in Fe₂(CO)₉, 1.16 in an iron–sulfur cluster
 MOST_NEIGHBOURS = {1: 1, 6: 4, 7: 4, 8: 3}
 #: Flat rings: the mean turn about their bonds (degrees) by size, how far what is bound to them may be from their plane (Å), the
@@ -113,6 +116,7 @@ CHECKS = Chem.SanitizeFlags.SANITIZE_ALL ^ Chem.SanitizeFlags.SANITIZE_CLEANUP_O
 
 def _read_off(mol: Chem.Mol, atoms: list[int]) -> Lewis | None:
     """The structure RDKit holds, in the file's numbering; None where a valence is impossible."""
+    donors.oxides(mol)
     try:
         Chem.SanitizeMol(mol, CHECKS)
         Chem.Kekulize(mol, clearAromaticFlags=True)
@@ -199,8 +203,8 @@ def single_bond(a: int, b: int) -> float:
 
 
 def _part_neighbours(bonds: _Bonds, positions: np.ndarray) -> None:
-    """Bonds RDKit sees between atoms that are only near each other: across a small ring, to a metal across the atom that holds it, or
-    of an atom that has enough without its longest one."""
+    """Bonds RDKit sees between atoms that are only near each other: across a small ring, to a metal across the atom that holds it, of
+    an atom that has enough without its longest one, or to a metal of one that has none left for it: the sulfur of a sulfate."""
     numbers, near = bonds.numbers, bonds.near
 
     def stretched(i: int, j: int) -> float:
@@ -210,7 +214,8 @@ def _part_neighbours(bonds: _Bonds, positions: np.ndarray) -> None:
         if (numbers[a] in METALS) != (numbers[b] in METALS):  # carbon atoms side by side on a metal do have their bonds to it
             metal, other = (a, b) if numbers[a] in METALS else (b, a)
             between = [n for n in near[other] if numbers[n] not in {1, *METALS} and n in near[metal]]
-            if any(stretched(a, b) > (BEYOND_CARBON if numbers[n] == 6 else BEYOND) * stretched(metal, n) for n in between):
+            if any(stretched(a, b) > (BEYOND_CARBON if numbers[n] == 6 else BEYOND_LIGHTER if numbers[n] < 10 < numbers[other] else BEYOND) * stretched(metal, n)
+                   for n in between):
                 bonds.part(a, b)
             continue
         crowded = max(len(near[a]), len(near[b])) > 4 and numbers[a] not in METALS
@@ -219,7 +224,8 @@ def _part_neighbours(bonds: _Bonds, positions: np.ndarray) -> None:
     for i, z in enumerate(numbers):
         if z in METALS:
             continue  # how many ligands a metal takes is settled by Reader.complex: ferrocene has ten carbon atoms around its iron
-        for j in sorted((n for n in near[i] if numbers[n] not in METALS), key=lambda j, i=i: stretched(i, j))[MOST_NEIGHBOURS.get(z, 9):]:  # type: ignore[misc]
+        others = sorted((n for n in near[i] if numbers[n] not in METALS), key=lambda j, i=i: stretched(i, j))  # type: ignore[misc]
+        for j in others[MOST_NEIGHBOURS.get(z, 9):] + ([n for n in near[i] if numbers[n] in METALS] if len(others) > 3 and z != 5 else []):
             bonds.part(i, j)
 
 
@@ -797,10 +803,9 @@ class Reader:
         others = [(atoms, lewis) for atoms, lewis in parts if atoms[0] not in lone or len(atoms) > 1]
         if not (metals and halogens) and not any(len(atoms) > 1 or (metals and self.numbers[atoms[0]] in CHALCOGENS | PNICTOGENS) for atoms, _ in others):
             return
-        loose = {self.numbers[i] for _, lewis in others for i, n in lewis.unpaired.items() if n}
+        loose = any(n for _, lewis in others for n in lewis.unpaired.values())
         for i, lewis in metals:
-            if not (self.numbers[i] in CARBON_BOUND and loose & {1, 6}):  # a bond of lithium that is being broken
-                lewis.charges, lewis.unpaired = {i: VALENCE_ELECTRONS[self.numbers[i]]}, {}
+            lewis.charges, lewis.unpaired = {i: VALENCE_ELECTRONS[self.numbers[i]]}, {}
         if not loose or sum(lewis.charge for atoms, lewis in parts if atoms[0] not in {i for i, _ in halogens}) > 0:
             for i, lewis in halogens:
                 lewis.charges, lewis.unpaired = {i: -1}, {}
@@ -951,6 +956,99 @@ def stated_charge(title: str) -> tuple[int | None, str]:
         return None, title
     match = matches[-1]
     return int(match.group(1)), " ".join((title[: match.start()] + title[match.end() :]).split())
+
+
+#: A coordinate: 1.5, .5, 1.0E-05, Fortran's 1.0D-05 and, from programs of many countries, 1,5.
+NUMBER = re.compile(r"[+-]?(?:\d+[.,]?\d*|[.,]\d+)(?:[eEdD][+-]?\d{1,3})?")
+SYMBOL = re.compile(r"([A-Za-z]{1,2})(?![A-Za-z])")
+#: What extended XYZ says of its columns: a name, a kind and a width for each, as in ``species:S:1:pos:R:3:forces:R:3``.
+PROPERTIES = re.compile(r"(?<!\w)Properties\s*=\s*\"?([^\s\"]+)", re.IGNORECASE)
+FARTHEST = 1e6  # Å from the origin
+
+
+@dataclass(frozen=True)
+class Frame:
+    """One structure of an XYZ file: its second line, and of each atom the element, the isotope (0: none stated) and the position."""
+
+    title: str
+    elements: list[tuple[str, int]]
+    positions: list[tuple[float, float, float]]
+
+    @property
+    def block(self) -> str:
+        rows = (f"{el} {x:.10f} {y:.10f} {z:.10f}" for (el, _), (x, y, z) in zip(self.elements, self.positions, strict=True))
+        return "\n".join([str(len(self.elements)), "", *rows, ""])
+
+    def perceive(self, charge: int | None) -> Chem.Mol | None:
+        mol = perceive(self.block, charge)
+        for i, (_, isotope) in enumerate(self.elements if mol is not None else ()):
+            mol.GetAtomWithIdx(i).SetIsotope(isotope)  # type: ignore[union-attr]
+        return mol
+
+
+def _unreadable() -> RpcError:
+    return RpcError(CHEMISTRY_ERROR, "Could not parse XYZ", {"code": "PARSE_FAILED", "format": "xyz"})
+
+
+def _element(token: str) -> tuple[str, int]:
+    """The element and isotope an atom's line names: a symbol in any case, with or without a label (C1), D or T, or an atomic
+    number."""
+    symbol: str | None
+    if token.isdecimal():
+        z = int(token[:4])
+        symbol = Chem.GetPeriodicTable().GetElementSymbol(z) if 0 < z < 119 else None
+    else:
+        letters = SYMBOL.match(token)
+        name = letters.group().capitalize() if letters else token
+        if name in ("D", "T"):
+            return "H", 2 if name == "D" else 3
+        symbol = elements.known_symbol(name)
+    if symbol is None:
+        raise RpcError(CHEMISTRY_ERROR, f"Unknown element symbol '{token[:20]}'", {"code": "UNKNOWN_ELEMENT", "element": token[:20]})
+    return symbol, 0
+
+
+def _columns(title: str, rows: list[list[str]]) -> tuple[int, int]:
+    """In which columns the atoms have their element and their first coordinate. Beside what extended XYZ says of them, there is
+    Gaussian's column between the two, 0 or -1 for every atom."""
+    stated = PROPERTIES.search(title)
+    if stated:
+        fields, start, at = stated.group(1).split(":"), 0, dict[str, int]()
+        for name, width in zip(fields[::3], fields[2::3], strict=False):
+            at[name.lower()] = start
+            start += int(width) if width.isdecimal() and len(width) < 4 else 1
+        return at.get("species", at.get("z", 0)), at.get("pos", 1)
+    frozen = all(len(row) > 4 and row[1] in ("0", "-1") and all("." in field for field in row[2:5]) for row in rows)
+    return 0, 2 if frozen else 1
+
+
+def _coordinate(field: str) -> float:
+    value = float(re.sub("[dD]", "e", field.replace(",", "."))) if NUMBER.fullmatch(field) else math.inf
+    if not abs(value) < FARTHEST:
+        raise _unreadable()
+    return value
+
+
+def frames(text: str, check: Callable[[int], None]) -> Iterator[Frame]:
+    """The structures of an XYZ file: each a number of atoms, for ``check`` to refuse, a line of text and a line for each atom,
+    whose columns after the coordinates (charges, forces) are left out."""
+    lines, at = text.splitlines(), 0
+    while True:
+        while at < len(lines) and not lines[at].strip():
+            at += 1
+        if at == len(lines):
+            return
+        count, title = lines[at].strip(), lines[at + 1].strip() if at + 1 < len(lines) else ""
+        size = int(count) if count.isdecimal() and len(count) < 10 else 0
+        check(size)
+        rows = [line.split() for line in lines[at + 2 : at + 2 + size]]
+        if not size or len(rows) < size:
+            raise _unreadable()
+        el, first = _columns(title, rows)
+        if any(len(row) <= max(el, first + 2) for row in rows):
+            raise _unreadable()
+        yield Frame(title, [_element(row[el]) for row in rows], [tuple(map(_coordinate, row[first : first + 3])) for row in rows])  # type: ignore[misc]
+        at += 2 + size
 
 
 def title_line(name: str, charge: int, *, odd: bool = False) -> str:

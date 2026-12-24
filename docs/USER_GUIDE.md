@@ -405,7 +405,9 @@ same formats. MOL and SDF keep everything the molecule holds: connectivity, char
 coordinates. SMILES and InChI keep the structure but not the coordinates. XYZ and PDB keep the coordinates but have
 no place for isotope labels (the app says so when an export leaves them out), and PDB none for radicals.
 
-An XYZ file lists elements and positions, no bonds. The app works these out from the distances: which atoms
+An XYZ file lists elements and positions, no bonds. Files of other programs are read too: with further columns
+(charges, forces, extended XYZ), atomic numbers or labels for the elements, powers of ten or decimal commas; D and T
+are hydrogen's isotopes. The app works the bonds out from the distances: which atoms
 are bonded, and which bonds are double or triple, so that every atom has a full shell and the structure
 carries as few charges as possible. A nitro group, a carboxylate, an aromatic ring and an amide come out
 right even in a file that leaves the hydrogens out, as X-ray structures do; two tautomers that only a
@@ -415,7 +417,8 @@ metal complex as the ion in which its metal has a usual oxidation number: iron(I
 copper(II) with four ammonias. For an ion that this cannot tell (ferrocyanide, or methoxide in a file of its own),
 write the charge on the file's second line, as in `charge=-1`; the app writes it there too, and also for a
 molecule with an odd number of electrons, so that a radical is not read as an ion. Several molecules in one
-file or text (a salt, a drug and its hydrochloride) open side by side.
+structure or text (a salt, a drug and its hydrochloride) open side by side; of a file that holds several structures,
+such as an SDF library or the path of an optimisation, the first opens, and the notice says how many there are.
 
 A PDB file from the Protein Data Bank opens with its residues bonded by name, its ligands and cofactors
 with their real bond orders, and its metals bonded to what holds them. Where an atom is in two places, the

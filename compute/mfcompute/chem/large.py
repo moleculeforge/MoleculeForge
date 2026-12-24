@@ -85,8 +85,6 @@ def inchi(mol: Chem.Mol, options: str = "") -> str:
     if mol.GetNumHeavyAtoms() > INCHI_LIMIT:
         return ""
     named = mol if mol.GetNumAtoms() <= INCHI_LIMIT else Chem.RemoveHs(mol)
-    if named.GetNumAtoms() > INCHI_LIMIT:
-        return ""
     return str(Chem.MolToInchi(named, options=options) or "")  # type: ignore[no-untyped-call]
 
 

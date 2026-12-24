@@ -8,8 +8,9 @@ import type { Molecule } from "@/ipc/schema";
 import { quickRelax, repair } from "@/lite/engine/geometry";
 import { completeBonds } from "@/lite/engine/ocl";
 import { MMFF_BONDS } from "@/lite/engine/tables.generated";
+import { geometryIssues } from "@/lite/engine/validate";
 import { distance } from "@/lite/engine/vectors";
-import { job, lengths, loadEngine, mean, minimised, near, open, places, readJson, relaxed, sketch, turn } from "./helpers";
+import { atomsOf, job, lengths, loadEngine, mean, minimised, near, open, places, readJson, relaxed, sketch, turn } from "./helpers";
 
 vi.setConfig({ testTimeout: 60_000 });
 beforeAll(loadEngine);
@@ -109,6 +110,18 @@ describe("rings of three with a double bond", () => {
   it("those that MMFF94 folds are not given to it", async () => {
     for (const smiles of ["FC1=CC1", "COC1=CC1", "CN1C=C1"]) await expect(minimised(open(smiles)), smiles).rejects.toMatchObject({ data: { code: "DESKTOP_ONLY" } });
     for (const smiles of ["CC1=CC1", "OC(=O)C1=CC1", "C1=CCC1", "FC1CC1"]) expect((await minimised(open(smiles))).converged, smiles).toBe(true);
+  });
+});
+
+describe("radicals", () => {
+  // OpenChemLib fills an open valence with a hydrogen of its own, and then has no energy for a molecule in which that is missing.
+  it.each([["ethyl", "C[CH2]"], ["benzyl", "[CH2]c1ccccc1"], ["phenyl", "c1cc[c]cc1"], ["methoxyl", "C[O]"], ["dimethyl nitroxide", "CN(C)[O]"]])("%s has a force field as it is", async (_, smiles) => {
+    const m = open(smiles);
+    const { converged, geometry, properties } = await minimised(m);
+    expect(converged).toBe(true);
+    expect(Object.keys(properties)).toContain("potentialEnergy");
+    expect(atomsOf(geometry, "H")).toHaveLength(atomsOf(m, "H").length);
+    expect(geometryIssues(geometry)).toEqual([]);
   });
 });
 

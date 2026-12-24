@@ -334,7 +334,7 @@ def _corners(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> np.nda
         if n == 2 and z in HALOGENS and (own := own_angle(atom, *atom.GetNeighbors())) is not None:
             return _spread(2, own)
         if z in HALOGENS | NOBLE_GASES and pairs <= 4:
-            return None if (z, n) == (17, 4) else BY_COUNT[pairs][:n]  # MMFF94 has perchlorate
+            return BY_COUNT[pairs][:n]
         if pairs <= 4 and z not in METALS:
             return TRIANGLE if trigonal(atom) else None  # any other is an ordinary atom
         if pairs <= 4 and pairs > n > 1:
@@ -875,7 +875,7 @@ def distance_bounds(mol: Chem.Mol, found: list[Shape]) -> np.ndarray | None:
     for shape in found:
         if shape.stated:
             continue
-        middle, aside = (matrix + matrix.T) / 2, shape.give()
+        middle = (matrix + matrix.T) / 2
         flat = {a for site in shape.side_on for a in site}
         turned = _angles(shape.directions)
         ring_of = {k: ring for ring in shape.rings() for k in ring}
@@ -907,8 +907,7 @@ def distance_bounds(mol: Chem.Mol, found: list[Shape]) -> np.ndarray | None:
             if mol.GetBondBetweenAtoms(shape.neighbours[a], shape.neighbours[b]) is not None:
                 continue
             theta = math.radians(angle)
-            slack = 0.0 if (a, b) in shape.bites else aside.get(a, 0.0) + aside.get(b, 0.0)
-            near, far = (third_side(shape.lengths[a], shape.lengths[b], x) for x in (max(0.0, angle - slack), min(180.0, angle + slack)))
+            near = far = third_side(shape.lengths[a], shape.lengths[b], angle)
             if ring_of.get(a) != ring_of.get(b):  # however a ring turns about its axis
                 turns = [third_side(shape.lengths[a], shape.lengths[b], float(turned[i, j]))
                          for i in ring_of.get(a, [a]) for j in ring_of.get(b, [b])]
@@ -921,8 +920,7 @@ def distance_bounds(mol: Chem.Mol, found: list[Shape]) -> np.ndarray | None:
                         continue
                     along = shape.lengths[there] - shape.lengths[here] * math.cos(theta) - arm * cosine
                     up, down = shape.lengths[here] * math.sin(theta), arm * math.sqrt(1 - cosine**2)
-                    more = 0.1 + math.radians(slack) * shape.lengths[here]
-                    _bound(matrix, shape.neighbours[here], x, max(1.5, math.hypot(along, up - down) - more), math.hypot(along, up + down) + more)
+                    _bound(matrix, shape.neighbours[here], x, max(1.5, math.hypot(along, up - down) - 0.1), math.hypot(along, up + down) + 0.1)
     return matrix if DistanceGeometry.DoTriangleSmoothing(matrix) else None
 
 

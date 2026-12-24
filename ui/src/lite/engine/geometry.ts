@@ -272,10 +272,11 @@ export function geometryTables(m: Molecule, perception: Perception) {
     around[b.b]!.push({ atom: b.a, order: orders[k]! });
   });
   const graph = toGraph(perception.atoms, m.bonds.map((b, k) => ({ a: b.a, b: b.b, order: perception.kekule[k] ?? 1 })), perception.rings);
+  const atoms = m.atoms.map(({ el, charge }, i) => ({ el, charge, hs: perception.atoms[i]!.hs }));
   const bonds = new Map<string, { type: string; aromatic: boolean; refs: BondRef[]; values: number[] }>();
   for (const bond of data.bonds) {
     const [a, b] = bond.atoms as [number, number];
-    const kind = typeOfBond(m.atoms, around, [a, b], bond.order!);
+    const kind = typeOfBond(atoms, around, [a, b], bond.order!);
     const key = `${kind.type} ${kind.aromatic}`;
     if (!bonds.has(key)) bonds.set(key, { type: kind.type, aromatic: kind.aromatic, refs: [], values: [] });
     bonds.get(key)!.values.push(bond.value);

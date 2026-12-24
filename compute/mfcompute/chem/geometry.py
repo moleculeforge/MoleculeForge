@@ -464,9 +464,6 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
             elif long := xtb.stretched(rd_h):
                 methods.append(_method("refine", name="xtbOpt", details=("stretched", {"bond": long.bond, "length": long.length, "usual": long.usual})))
             rd_h, xtb_result, final_method = before, None, without_xtb
-            if not embedded and (shapes.strayed(before) or xtb.stretched(before)):  # as an earlier run of it may have left them
-                rebuild()
-                ff_result = None
             if ff_name is None:
                 tidied = uff.tidy(rd_h, shapes.shapes(rd_h)) is not None
             elif ff_result is None:

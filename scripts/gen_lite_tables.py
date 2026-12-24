@@ -135,6 +135,7 @@ def render() -> str:
         "/** Typical, shortest and longest usual length (Å) of a bond, by elements and order; then of the double bonds of an atom with two. "
         "From compute/mfcompute/chem/reference.py, as are the angles. */",
         f"export const BOND_REFERENCES: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.BOND_REFS.items()})};",
+        f"export const OXIDES: Record<string, [double: number, single: number, loose: number]> = {json.dumps(reference.OXIDES)};",
         f"export const CUMULATED_BONDS: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.CUMULATED.items()})};",
         "/** Those of a boron with four neighbours. */",
         f"export const FOUR_ON_BORON: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.FOUR_ON_BORON.items()})};",

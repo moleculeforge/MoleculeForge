@@ -210,6 +210,11 @@ CUMULATED: dict[tuple[str, str], BondRef] = {
     ("N", "O"): BondRef(1.18, 1.15, 1.20),
 }
 
+#: Oxygen on a halogen or xenon: the length (Å) of a double bond, of a single one, and of a single one to a halogen with two
+#: lone pairs or more. HOClO₃ has 1.41 and 1.64, HOCl 1.70, HOBr 1.83, HOI 1.99, XeO₄ 1.74. The bonds of an ion lie between
+#: these as their order does (``_oxide``): ClO₄⁻ 1.45, ClO₃⁻ 1.49, ClO₂⁻ 1.56, BrO₄⁻ 1.61, BrO₃⁻ 1.65, BrO₂⁻ 1.72, IO₄⁻ 1.78.
+OXIDES: dict[str, tuple[float, float, float]] = {"Cl": (1.41, 1.64, 1.70), "Br": (1.58, 1.75, 1.83), "I": (1.75, 1.89, 1.99), "Xe": (1.74, 1.86, 1.86)}
+
 #: How far outside its range (as a share of it) a bond may lie, and an angle (degrees), before the report marks it.
 BOND_MARGIN = 0.05
 ANGLE_MARGIN = 2.0
@@ -263,6 +268,30 @@ def bond_order(bond: Chem.Bond) -> str:
     return "aromatic" if bond.GetIsAromatic() else {2.0: "double", 3.0: "triple"}.get(bond.GetBondTypeAsDouble(), "single")
 
 
+def _oxide(halogen: Chem.Atom, oxygen: Chem.Atom) -> BondRef | None:
+    """The length of a halogen's or xenon's bond to an oxygen. Those that hold nothing else, or only a metal, share the ion's
+    charge: by a bond of order 1¾ each in ClO₄⁻, 1⅔ in ClO₃⁻. An unpaired electron counts half (ClO₂ 1.47, IO 1.87)."""
+    if oxygen.GetAtomicNum() != 8 or halogen.GetSymbol() not in OXIDES:
+        return None
+    double, single, loose = OXIDES[halogen.GetSymbol()]
+    mol, x = halogen.GetOwningMol(), halogen.GetIdx()
+    share: dict[int, float] = {}
+    for o in (n for n in halogen.GetNeighbors() if n.GetAtomicNum() == 8 and not n.GetTotalNumHs()):
+        others = [n for n in o.GetNeighbors() if n.GetIdx() != x]
+        if all(elements.is_metal(n.GetSymbol()) for n in others):
+            twice = mol.GetBondBetweenAtoms(x, o.GetIdx()).GetBondTypeAsDouble() == 2.0
+            share[o.GetIdx()] = 0.0 if twice else 1.0 if others or o.GetFormalCharge() else 0.5
+    unshared = halogen.GetFormalCharge() + sum(b.GetBondTypeAsDouble() for b in halogen.GetBonds()) < 4  # of its 7 electrons 4 or more
+    if oxygen.GetIdx() not in share:
+        length = loose if halogen.GetDegree() == 1 else single
+    else:
+        missing = min(1.0, max(0.0, (sum(share.values()) - halogen.GetFormalCharge()) / len(share)))
+        if unshared and 0.5 not in share.values():
+            missing = max(0.5, missing)
+        length = double + missing * ((loose if unshared else single) - double)
+    return BondRef(round(length, 3), round(length * 0.96, 3), round(length * 1.06, 3), "NIST CCCBDB")
+
+
 def bond_type(bond: Chem.Bond) -> tuple[str, bool, BondRef]:
     """How the report names a bond, whether it is aromatic, and its expected length. A double bond of an atom with two shows
     that (``=C=O``); one drawn single to an anion whose charge is shared shows the charge (``N–O⁻`` in a nitro group)."""
@@ -273,13 +302,14 @@ def bond_type(bond: Chem.Bond) -> tuple[str, bool, BondRef]:
         for x in ends:
             if x.GetAtomicNum() in (6, 7) and x.GetDegree() == 2 and all(n.GetBondType() == Chem.BondType.DOUBLE for n in x.GetBonds()):
                 return f"={x.GetSymbol()}={bond.GetOtherAtom(x).GetSymbol()}", False, bond_reference(a, b, order, cumulated=True)
+    oxide = _oxide(*ends) or _oxide(*ends[::-1])
     anion = [x for x in ends if x.GetFormalCharge() < 0 and x.GetDegree() == 1]
     if order == "single" and len(anion) == 1:
         centre = bond.GetOtherAtom(anion[0])
         if centre.GetFormalCharge() > 0 or any(bond_order(x) != "single" for x in centre.GetBonds()):
-            return f"{centre.GetSymbol()}–{anion[0].GetSymbol()}⁻", False, bond_reference(a, b, order, anion=True)
+            return f"{centre.GetSymbol()}–{anion[0].GetSymbol()}⁻", False, oxide or bond_reference(a, b, order, anion=True)
     four = order == "single" and any(x.GetAtomicNum() == 5 and x.GetDegree() == 4 for x in ends)
-    return f"{a}{BOND_SIGN[order]}{b}", order == "aromatic", bond_reference(a, b, order, four=four)
+    return f"{a}{BOND_SIGN[order]}{b}", order == "aromatic", oxide or bond_reference(a, b, order, four=four)
 
 
 def vsepr_class(steric_bonds: int, lone_pairs: int) -> str:

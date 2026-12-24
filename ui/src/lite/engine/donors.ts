@@ -2,7 +2,8 @@
  * Bonds in which an atom gives a metal both electrons, as ammonia's nitrogen does in cisplatin: a port of
  * compute/mfcompute/chem/donors.py, which gives the reasons for the rules. Molecules here hold such a bond as a single one
  * with + on the donor and - on the metal, a carbonyl as M=C=O and a double bond held side on as a single one with a bond to
- * the metal from each end. Files and SMILES write all of them as they please.
+ * the metal from each end. Files and SMILES write all of them as they please. So they do with oxygen on chlorine, bromine, iodine
+ * or xenon: where RDKit allows these no more bonds, it has a single one and a charge.
  */
 import type { Molecule } from "@/ipc/schema";
 import { isMetal } from "./elements";
@@ -14,14 +15,18 @@ import { SYMBOLS, VALENCE_LISTS } from "./tables.generated";
 export type Order = "single" | "double" | "triple" | "aromatic" | "dative" | "any" | "hydrogen";
 
 export interface DonorGraph {
-  /** `hydrogens`: those the source states, beside the atoms drawn. */
-  atoms: { z: number; charge: number; hydrogens: number }[];
+  /** `hydrogens`: those the source states, beside the atoms drawn. `radical`: whether it was given an unpaired electron here. */
+  atoms: { z: number; charge: number; hydrogens: number; radical?: boolean }[];
   /** Of a dative bond, `a` is the donor. */
   bonds: { a: number; b: number; order: Order; gone?: boolean }[];
 }
 
 const WEIGHT: Record<Order, number> = { single: 1, double: 2, triple: 3, aromatic: 1.5, dative: 1, any: 0, hydrogen: 0 };
-const [HYDROGEN, BORON, CARBON, NITROGEN] = [1, 5, 6, 7];
+const [HYDROGEN, BORON, CARBON, NITROGEN, OXYGEN, XENON] = [1, 5, 6, 7, 8, 54];
+const CROWDED = new Set([17, 35, 53, 54, 85]);
+
+/** Whether an atom may have a bond that is held here in another way than files and SMILES write it. */
+export const concerned = (z: number, neighbours: number): boolean => z === BORON || isMetal(SYMBOLS[z]!) || (CROWDED.has(z) && neighbours > 1);
 
 class Rules {
   /** Each atom's bonds, by their places. */
@@ -107,6 +112,31 @@ class Rules {
     return valence === undefined ? { count: 0, bonds: [] } : { count: Math.max(0, bonds.length - Math.trunc(valence - used)), bonds };
   }
 
+  /** X=O of chlorine, bromine, iodine or xenon with more bonds than RDKit allows it becomes X⁺–O⁻, as in RDKit's own HClO₄:
+   * FClO₃, C₆H₅ClO₃, IOF₅, XeO₄. Of chlorine dioxide, which has an electron too many, one becomes X–O•. Whether there was any. */
+  oxides(): boolean {
+    const { atoms, bonds } = this.g;
+    let found = false;
+    atoms.forEach((atom, i) => {
+      if (!CROWDED.has(atom.z) || atom.charge) return;
+      const count = this.weight(this.bonds(i)) + atom.hydrogens;
+      if (count <= Math.max(...VALENCE_LISTS[atom.z]!)) return;
+      const end = (k: number) => atoms[this.other(k, i)]!;
+      const doubled = this.bonds(i).filter((k) => bonds[k]!.order === "double" && end(k).z === OXYGEN && !end(k).charge && this.bonds(this.other(k, i)).length === 1);
+      doubled.forEach((k, n) => {
+        bonds[k]!.order = "single";
+        if (n === 0 && count % 2 === (atom.z === XENON ? 1 : 0)) {
+          end(k).radical = true;
+          return;
+        }
+        end(k).charge = -1;
+        atom.charge += 1;
+      });
+      found ||= doubled.length > 0;
+    });
+    return found;
+  }
+
   /** Bonds of any kind to a metal are coordinate ones, for which not every format has a sign; hydrogen bonds are not kept. */
   unstated(): void {
     for (const b of this.g.bonds) {
@@ -187,8 +217,9 @@ export const beyondValence = (g: DonorGraph, i: number) => new Rules(g).beyondVa
 
 /** Puts a structure's bonds to metals as molecules here hold them, in place; false where it has nothing they apply to. */
 export function state(g: DonorGraph): boolean {
-  if (!g.atoms.some(({ z }) => z === BORON || isMetal(SYMBOLS[z]!)) && !g.bonds.some((b) => b.order === "hydrogen")) return false;
   const rules = new Rules(g);
+  const oxides = rules.oxides();
+  if (!g.atoms.some(({ z }) => z === BORON || isMetal(SYMBOLS[z]!)) && !g.bonds.some((b) => b.order === "hydrogen")) return oxides;
   rules.unstated();
   rules.sideOn();
   rules.carbonyls();
@@ -218,11 +249,12 @@ export function stateSmiles(text: string): string {
   const aromatic = new Set(left.filter((b) => b.order === "aromatic").flatMap((b) => [b.a, b.b]));
   smiles.atoms.forEach((atom, i) => {
     const flat = isAromatic(atom) && !aromatic.has(i);
-    if (atom.charge === g.atoms[i]!.charge && !flat) return;
+    const { charge, radical } = g.atoms[i]!;
+    if (atom.charge === charge && !flat && !radical) return;
     if (flat) atom.symbol = atom.symbol[0]!.toUpperCase() + atom.symbol.slice(1);
-    const plain = !atom.bracket && atom.charge === g.atoms[i]!.charge;
-    atom.hydrogens = atom.bracket ? atom.hydrogens : implicitHydrogens(molecule, i);
-    atom.charge = g.atoms[i]!.charge;
+    const plain = !atom.bracket && atom.charge === charge && !radical;
+    atom.hydrogens = atom.bracket ? atom.hydrogens : radical ? 0 : implicitHydrogens(molecule, i);
+    atom.charge = charge;
     tokens[atom.token] = plain ? atom.symbol : bracketed(atom);
   });
   smiles.bonds.forEach((bond, k) => {

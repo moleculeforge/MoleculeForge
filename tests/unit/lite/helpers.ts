@@ -99,6 +99,7 @@ export const FORMS = readJson<{
   chairs: Rows<[name: string, smiles: string]>;
   sites: Rows<[name: string, smiles: string, expected: Record<string, "equatorial" | "axial">]>;
   turns: Rows<[smiles: string, four: [number, number, number, number], expected: number]>;
+  lowest: Rows<[name: string, smiles: string, energy: number]>;
   fused: Rows<[name: string, smiles: string]>;
   strained: Rows<[name: string, smiles: string]>;
   cis: Rows<[name: string, smiles: string]>;

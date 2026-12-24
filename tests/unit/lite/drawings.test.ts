@@ -57,6 +57,12 @@ describe("a sketch", () => {
     expect([...wedges(m, layout, true), ...wedges(m, layout, false)]).toEqual([]);
   });
 
+  // The coordinates give the bridgeheads of adamantane and the phosphorus of a phosphate a label each, which is no isomer's.
+  it.each([["an adamantane", "C[C@H](O)CC12CC3CC(CC(C3)C1)C2"], ["a phosphate", "C[C@H](N)C(=O)OP(=O)(O)O"]])("has wedges at the stereocentre alone, with %s beside it", (_, smiles) => {
+    const m = open(smiles);
+    for (const explicitH of [true, false]) expect(new Set(wedges(m, layout2d(m), explicitH).map((w) => w.from))).toEqual(new Set([1]));
+  });
+
   it.each(DRAWINGS.apart)("of %s has its atoms apart", (_, smiles) => {
     const { m, at } = laidOut(smiles);
     const piece = new Map(moleculesOf(m.atoms.map((a) => near(m, a.i).map((atom) => ({ atom })))).flatMap((atoms, k) => atoms.map((i) => [i, k] as const)));

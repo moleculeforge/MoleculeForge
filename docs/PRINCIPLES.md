@@ -246,7 +246,7 @@ as possible:
 | 4 | Tetrahedral, 109.5° | CH₄; NH₃ and H₂O, with one and two of the four domains lone pairs |
 | 5 | Trigonal bipyramidal | PCl₅ |
 | 6 | Octahedral | SF₆ |
-| 7 | Pentagonal bipyramidal | IF₇ |
+| 7 | Pentagonal bipyramidal | ReF₇ |
 
 The number of lone pairs comes from the atom's valence electrons, its charge and its bonds. Bond
 lengths come from the additive covalent radii of Pyykkö and Atsumi for the bond order (C–C 1.50 Å,
@@ -254,6 +254,10 @@ C=C 1.34 Å, C≡C 1.20 Å from radii alone). A new hydrogen is turned about its
 farthest from the atoms around it, which gives, for example, the staggered conformation of ethane.
 
 A transition metal's d electrons do not count as lone pairs here, so the number of ligands alone decides.
+
+RDKit, which checks every structure, allows chlorine and bromine one bond, iodine one, three or five, xenon up to six and the
+other noble gases none, unless the atom has a charge, as in perchlorate. ClF₃, BrF₅, IF₇ and KrF₂ exist all the same, but
+the app cannot build or open them.
 
 VSEPR gives a sound starting structure, not an optimised one. **Live physics** relaxes the structure
 with a force field after each edit; a quantum-chemistry optimisation gives an accurate one.

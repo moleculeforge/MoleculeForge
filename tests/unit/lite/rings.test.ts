@@ -11,7 +11,7 @@ import { quickRelax } from "@/lite/engine/geometry";
 import { settleBy } from "@/lite/engine/generate";
 import { geometryIssues } from "@/lite/engine/validate";
 import { distance, type Vec3 } from "@/lite/engine/vectors";
-import { angle, atomsOf, FORMS, GLUCOSE, job, loadEngine, minimised, near, open, places, relaxed, sketch, turn } from "./helpers";
+import { angle, atomsOf, energy, FORMS, GLUCOSE, job, loadEngine, minimised, near, open, places, relaxed, sketch, turn } from "./helpers";
 
 vi.setConfig({ testTimeout: 60_000 });
 beforeAll(loadEngine);
@@ -91,6 +91,9 @@ describe("chains and groups", () => {
   it.each(FORMS.turns.rows)("%s has its best known form", (smiles, four, expected) => {
     const at = places(open(smiles));
     expect(Math.abs(Math.abs(turn(at[four[0]]!, at[four[1]]!, at[four[2]]!, at[four[3]]!)) - expected)).toBeLessThan(20);
+  });
+  it.each(FORMS.lowest.rows)("%s opens in its lowest form", (_, smiles, lowest) => {
+    expect(energy(open(smiles))).toBeLessThan(lowest + 0.4);
   });
   it("hydrogens of neighbouring hydroxyl groups do not point at each other", () => {
     const m = open("Oc1ccccc1O"); // catechol: 17 kcal/mol too high with both turned in

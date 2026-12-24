@@ -79,6 +79,26 @@ def test_threads_of_the_workers(monkeypatch: pytest.MonkeyPatch) -> None:
     assert os.environ["OPENBLAS_NUM_THREADS"] == "2"
 
 
+def test_the_threads_are_set_before_anything_else_is_loaded() -> None:
+    """By the server as it starts. Its methods bring the libraries in."""
+    watch = """
+import os, sys
+from mfcompute import server
+
+class Watch:
+    def find_spec(self, name, path=None, target=None):
+        if name == "mfcompute.handlers":
+            print(os.environ.get("OMP_NUM_THREADS"), os.environ.get("OPENBLAS_NUM_THREADS"), "numpy" in sys.modules, file=sys.stderr, flush=True)
+            os._exit(0)
+
+sys.meta_path.insert(0, Watch())
+server.main()
+"""
+    env = {name: value for name, value in os.environ.items() if name not in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS")}
+    seen = subprocess.run([sys.executable, "-c", watch], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True, timeout=60, env=env).stderr
+    assert seen.split()[-3:] == [str(max(1, (os.cpu_count() or 2) - 1)), "1", "False"]
+
+
 def test_numpy_is_not_loaded_before_the_threads_are_set() -> None:
     """The library starts its threads as it is loaded, so the server's module must not bring it in."""
     code = "import json, sys, mfcompute.server; print(json.dumps([m for m in ('numpy', 'scipy', 'pyscf') if m in sys.modules]))"

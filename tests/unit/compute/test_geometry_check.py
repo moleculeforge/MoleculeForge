@@ -50,6 +50,20 @@ def test_right_structures_are_not_marked(smiles: str) -> None:
     assert not marked(tables(read(smiles)))
 
 
+def test_an_oxygen_beside_silicon_bends_easily() -> None:
+    """A siloxane's angle is 150° and an ether's 112°."""
+    siloxane, ether = (next(row for row in tables(read(smiles))["angleTable"] if row["element"] == "O") for smiles in ("C[Si](C)(C)O[Si](C)(C)C", "COC"))
+    assert siloxane["mean"] > 135 and siloxane["withinRange"] and siloxane["range"][1] == 180
+    assert ether["withinRange"] and ether["range"][1] < 130
+
+
+@pytest.mark.parametrize(("smiles", "bond", "length"), [("Cl[Ti](Cl)(Cl)Cl", "Cl–Ti", 2.17), ("[NH3+][Pt-2]([NH3+])(Cl)Cl", "N–Pt", 2.05), ("[NH3+][Pt-2]([NH3+])(Cl)Cl", "Cl–Pt", 2.33)])
+def test_the_usual_length_of_a_metals_bond(smiles: str, bond: str, length: float) -> None:
+    """That of its oxidation number and its ligand. The sum of the radii is 2.35 Å for titanium chloride and 1.94 for platinum's ammonia."""
+    usual = next(row for row in tables(read(smiles))["bondTable"] if row["type"] == bond)["reference"]["typical"]
+    assert usual == pytest.approx(length, abs=0.04)
+
+
 def test_wrong_structures_are_marked() -> None:
     propane = convert.to_rdkit(read("CCC"))
     conf = propane.GetConformer()

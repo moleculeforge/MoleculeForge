@@ -7,13 +7,13 @@
 import { type Atom, type Bond, MAX_NAME_LENGTH, type Molecule } from "@/ipc/schema";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import { gasteigerCharges } from "./charges";
-import { state, stateSmiles, type DonorGraph, type Order } from "./donors";
-import { get, isMetal } from "./elements";
+import { concerned, state, stateSmiles, type DonorGraph, type Order } from "./donors";
+import { get } from "./elements";
 import type { Drawn } from "./embed";
 import { generate } from "./generate";
 import { refuseNetworks } from "./large";
 import { hydrogenPositions, type Vec3 } from "./ocl";
-import { isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, rdkit, readJson, REMOVE_HS, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
+import { atomicNumber, isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, rdkit, readJson, REMOVE_HS, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
 import { isDrawing, toGraph, type Shown, type Stated } from "./shapes";
 import { readSmiles } from "./smiles";
 import { relabelled, stated as statedIn, structureOf, withSettledLabels, type Hand } from "./stereocentres";
@@ -533,7 +533,9 @@ function statedValences(block: string): boolean[] {
 function stateMolfile(block: string, threeD: boolean): string {
   const { atoms: at, wedges } = molfileAtoms(block);
   const bonds = molfileBonds(block).map((b) => ({ a: b.a, b: b.b, order: MOL_ORDER[b.type]! }));
-  if (!at.some(({ el }) => el === "B" || isMetal(el)) && !bonds.some((b) => b.order === "hydrogen")) return block;
+  const neighbours = new Uint32Array(at.length);
+  for (const { a, b } of bonds) for (const i of [a, b]) neighbours[i]!++;
+  if (!at.some(({ el }, i) => concerned(atomicNumber(el) ?? 0, neighbours[i]!)) && !bonds.some((b) => b.order === "hydrogen")) return block;
   const raw = parseWithLog(block, JSON.stringify({ sanitize: false, removeHs: false }));
   if (!raw.ok) return block;
   const { atoms } = withMol(raw.mol, readJson);
@@ -542,7 +544,7 @@ function stateMolfile(block: string, threeD: boolean): string {
   if (atoms.length !== at.length || bonds.some((b) => !b.order) || !state(g)) return block;
   return toMolfile(ofParts(
     atoms.map((a, i) => ({
-      i, el: SYMBOLS[a.z]!, x: at[i]!.x, y: at[i]!.y, z: at[i]!.z, charge: g.atoms[i]!.charge, isotope: a.isotope || null, hCount: stated[i] || a.radicals ? a.hs : null,
+      i, el: SYMBOLS[a.z]!, x: at[i]!.x, y: at[i]!.y, z: at[i]!.z, charge: g.atoms[i]!.charge, isotope: a.isotope || null, hCount: g.atoms[i]!.radical ? 0 : stated[i] || a.radicals ? a.hs : null,
     })),
     g.bonds.filter((b) => !b.gone).map(({ a, b, order }) => ({ a, b, order: order === "any" ? ("single" as const) : (order as Bond["order"]), stereo: mark(wedges.get(`${a}-${b}`)) })),
   ), { dimension: threeD ? "3D" : "2D" });

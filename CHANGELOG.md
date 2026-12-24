@@ -263,6 +263,10 @@ entry for its version (`scripts/release_assets.py`).
   a wrong charge could occupy the engine for hours. The bonds and charges are now worked out molecule by
   molecule and metal by metal: a salt is neutral, its ions apart, and a complex gets the charge that leaves its metal
   with a usual oxidation number. The charge can be written on the file's second line (`charge=-1`), as exports now do.
+* XYZ files as many programs write them could not be opened: numbers like 1.0E-05 or Fortran's 1.0D-05, columns of
+  charges or forces behind the coordinates (extended XYZ), atomic numbers, labels or small letters for the elements, D
+  for deuterium, and files of several structures, which the app itself writes for a library. Decimal commas were read
+  as other positions without a word. All of these are read now. (This dates from 1.0.0.)
 * Some MOL and SDF files could not be opened: those with an empty title line in the web edition (1.0.x's too),
   those that end with a blank line in the desktop app. Old Macintosh line ends, a header with a line too few or
   too many, and the bond types for coordinate and "any" bonds are read now as well.
@@ -306,6 +310,11 @@ entry for its version (`scripts/release_assets.py`).
   shapes now follow VSEPR and the metal's d electrons, and the angles of chelate rings (EDTA, bipyridine) the ligand's
   own size. The web edition opens complexes too. The bonds of XeF₂, triiodide, PhI(OAc)₂ and others with ligands
   opposite each other were up to 0.3 Å too short, and NO₂, SO₂, ClO₂, NF₃ and OF₂ had angles 6 to 26° off.
+* Oxygen on chlorine, bromine, iodine and xenon was built too far away: 1.79 to 1.85 Å in chlorate (measured 1.49), 2.5 Å
+  in bromate (1.65), 2.05 Å in iodate (1.81), up to 1.84 Å in perchloryl compounds and perchlorates bound to a metal
+  (1.40 to 1.45). Perchloryl and chloryl fluoride, xenon tetroxide, perchlorylbenzene, iodine oxide pentafluoride and
+  chlorine dioxide could not be opened at all where they are written with double bonds, as in most databases. (This dates
+  from 1.0.0.)
 * Opening, minimising or repairing caffeine, 2-pyridone, coumarin, azulene and many others turned their aromatic bonds
   into alternating single and double ones (desktop, also in 1.0.x), and bonds in the rings of tropone, colchicine,
   porphyrins and benzisothiazole dioxides came out up to 0.17 Å too long. The desktop app now also gives azulene, the
@@ -401,6 +410,8 @@ entry for its version (`scripts/release_assets.py`).
   molecules.
 * The translations into the ten new languages have not yet been reviewed by native speakers, and
   the manual is in English in every language.
+* ClF₃, ClF₅, BrF₃, BrF₅, IF₇, KrF₂ and RnF₂ cannot be opened or built: RDKit, which reads and checks every
+  structure, allows these atoms fewer bonds.
 
 ## 1.0.1
 

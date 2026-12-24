@@ -364,7 +364,7 @@ class Entry:
         rw.AddConformer(conformer)
         reader = Reader(rw.GetMol(), others=range(len(group), rw.GetNumAtoms()))
         stated = [self.charges[i] for i in group if i in self.charges]
-        complete = None if 1 in self.numbers or all(self.numbers[i] != 6 for i in group) else False
+        complete = None if 1 in self.numbers else False
         lewis = self.cofactor(group, reader) or reader.likeliest(sum(stated) if stated else None, complete)
         for a, i in enumerate(group):
             for b in (b for b in reader.near[a] if a < b < len(group)):

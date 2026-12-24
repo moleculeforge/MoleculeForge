@@ -103,7 +103,6 @@ const STRAINED = 4;
 /** What a chelate ring of so many atoms looks like: the angle (degrees) at an atom of the ligand's chain that is flat, that at
  * any other, and the turn about a bond between two of the others. */
 const IN_RING: Record<number, [atFlat: number, atOther: number, turn: number]> = { 5: [115, 109, 48], 6: [124, 112, 67] };
-export const AT_FLAT = IN_RING[5]![0];
 /** How much wider those angles are beside sulfur, selenium or tellurium in a ring of five, whose own angle is narrow. */
 const BESIDE_SULFUR = 4;
 
@@ -381,7 +380,7 @@ function cornersOf(g: Graph, i: number, sites: Site[], chelation: Chelation): Ve
     const count = electronPairs(g, i, sites);
     const own = n === 2 && HALOGENS.has(z) ? ownAngle(g, i, sites[0]![0]!, sites[1]![0]!) : null;
     if (own !== null) return spread(2, own);
-    if ((HALOGENS.has(z) || [36, 54, 86].includes(z)) && count <= 4) return z === 17 && n === 4 ? null : BY_COUNT[count]!.slice(0, n); // MMFF94 has perchlorate
+    if ((HALOGENS.has(z) || [36, 54, 86].includes(z)) && count <= 4) return BY_COUNT[count]!.slice(0, n);
     if (count <= 4 && !METALS.has(z)) return trigonal(g, i) ? TRIANGLE : null; // any other is an ordinary atom
     if (count <= 4 && count > n && n > 1) return UNDER_PAIR[n]!;
     if (n === 4 && count === 6) return SQUARE;

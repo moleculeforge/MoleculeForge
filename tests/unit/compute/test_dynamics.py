@@ -56,9 +56,11 @@ def test_the_thermostat_holds_the_temperature(smiles: str, steps: int) -> None:
 
 
 def test_a_fast_vibration_is_as_warm_as_the_rest() -> None:
-    """In H₂ at 1 fs the speeds at the end of a step are 17% too low in energy, those in its middle are right."""
-    result = simulate("[H][H]", steps=150_000)
-    assert value(result, "averageTemperature") == pytest.approx(300, abs=20)
+    """In H₂ at 1 fs the speeds at the end of a step are 17% too low in energy, those in its middle are right. The vibration
+    is a third of its motion: 283 K for 300. With so much friction the mean is good to 3 K."""
+    result = simulate("[H][H]", steps=150_000, frictionPerPs=50.0)
+    assert result["forceField"] == "UFF"
+    assert value(result, "averageTemperature") == pytest.approx(300, abs=9)
 
 
 def test_the_molecule_does_not_wander_off() -> None:

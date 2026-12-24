@@ -10,7 +10,7 @@ import { flatLonePairs, formsOf, lonePairs, rotors, saturatedRings, toChairs, tu
 import { expectedBondLength, vdwRadius } from "./elements";
 import { angleReference, vseprClass } from "./reference";
 import { COULOMB } from "./packing";
-import { AT_FLAT, besidePair, heldBond, METALS, shapeOf, typicalLengths, type Graph, type Shape, type Shown, type Stated } from "./shapes";
+import { besidePair, heldBond, METALS, shapeOf, typicalLengths, type Graph, type Shape, type Shown, type Stated } from "./shapes";
 import { SYMBOLS } from "./tables.generated";
 import { centroid, cross, DEGREE, dihedral, dot, rng, sub, thirdSide, unit, type Vec3 } from "./vectors";
 
@@ -137,7 +137,7 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
     const rest = !set.length ? ideal : flat[i] && list.length === 3 ? (360 - set.reduce((s, x) => s + x, 0)) / Math.max(1, open) : ideal + set.reduce((s, x) => s + 0.17 * Math.max(0, 109.5 - x), 0);
     pairs.forEach(([a, b], k) => {
       const chelate = !inRing[k] && ringOf(a, i, b);
-      const own = inRing[k] ?? (chelate && chelate.length === 5 && flat[i] ? AT_FLAT : set.length ? null : besidePair(d, i, a, b)) ?? rest;
+      const own = inRing[k] ?? (set.length ? null : besidePair(d, i, a, b)) ?? rest;
       opened([a], [b], i, own, chelate ? 25 : special(a) || special(b) ? 50 : 110);
     });
   });

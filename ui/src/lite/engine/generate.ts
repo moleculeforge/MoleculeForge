@@ -8,9 +8,7 @@ import { formsOf, lonePairs, placeHydrogens, rotors, saturatedRings, toChairs, t
 import { asDrawn, asItself, embed, rules, shapesOf, withTurns, type Drawn } from "./embed";
 import { build, closeValences, enough, ForceField, LARGE, mmffCovers, minimiseFully, positions, ROUGHLY, type Variant } from "./ocl";
 import { setApart } from "./packing";
-import { bondReference } from "./reference";
-import { metalBond, METALS } from "./shapes";
-import { SYMBOLS } from "./tables.generated";
+import { METALS, typicalLengths } from "./shapes";
 import { breakSymmetry, type Vec3 } from "./vectors";
 
 /** The separate molecules of a structure, each as its atoms in their order. */
@@ -149,17 +147,15 @@ function lowest(d: Drawn, seed: number): Vec3[] | null {
 /** The element above in the periodic table, or the one above that. */
 const LIGHTER = new Map([[34, 16], [52, 16], [33, 15], [51, 15], [83, 15], [32, 14], [50, 14], [82, 14], [31, 13], [49, 13]]);
 
-/** Whether MMFF94 covers a molecule. */
+/** Whether MMFF94 covers a molecule. The one halogen it knows with more than one neighbour is that of perchlorates. */
 const covered = (d: Drawn) =>
-  !shapesOf(d).length && mmffCovers(build(d.z.map((z, i) => ({ z, charge: d.charge[i]!, isotope: 0, pos: [...d.at[i]!, 0] })), d.bonds), "MMFF94s");
+  shapesOf(d).every((s) => d.z[s.atom] === 17 && d.near[s.atom]!.length === 4) && mmffCovers(build(d.z.map((z, i) => ({ z, charge: d.charge[i]!, isotope: 0, pos: [...d.at[i]!, 0] })), d.bonds), "MMFF94s");
 
 function generateOne(d: Drawn, partial: number[], seed: number): Vec3[] | null {
   const n = d.z.length;
   if (n === 1) return [[0, 0, 0]];
   if (n === 2) {
-    const metal = d.z.findIndex((z) => METALS.has(z));
-    const order = ["", "single", "double", "triple"][d.bonds[0]!.order]!;
-    return [[0, 0, 0], [metal >= 0 ? metalBond(d, metal, 1 - metal) : bondReference(SYMBOLS[d.z[0]!]!, SYMBOLS[d.z[1]!]!, order).typical, 0, 0]];
+    return [[0, 0, 0], [typicalLengths(d, d.bonds)[0]!, 0, 0]];
   }
   if (covered(d)) return lowest(d, seed);
   const standIns = new Set(d.z.flatMap((z, i) => (LIGHTER.has(z) ? [i] : [])));

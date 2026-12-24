@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 import pytest
 from rdkit import Chem
-from rdkit.Chem import AllChem
+from rdkit.Chem import AllChem, rdMolTransforms
 from test_shapes import OCTAHEDRON, ROOT, TETRAHEDRON, angle, angles, job, neighbours, places, read
 
 from mfcompute.chem import conformers, convert, geometry, shapes, validate
@@ -162,6 +162,11 @@ def energy(molecule: Molecule) -> float:
     return float(AllChem.MMFFGetMoleculeForceField(rd, AllChem.MMFFGetMoleculeProperties(rd, mmffVariant="MMFF94s")).CalcEnergy())
 
 
+@pytest.mark.parametrize(("name", "smiles", "lowest"), table("lowest"))
+def test_it_opens_in_its_lowest_form(name: str, smiles: str, lowest: float) -> None:
+    assert energy(read(smiles)) < lowest + 0.4
+
+
 def test_flexible_molecules_open_near_their_lowest_form() -> None:
     """One random form was 4 kcal/mol above the lowest of many on average."""
     above = {}
@@ -248,6 +253,42 @@ def test_a_rigid_molecule_is_not_built_twenty_times() -> None:
     made = []
     assert conformers.lowest(rd, lambda n: made.append(n) or AllChem.EmbedMolecule(rd, randomSeed=n + 1) == 0, forcefield.shaper(rd, []), 20)
     assert len(made) == conformers.ENOUGH
+
+
+def test_the_bonds_of_the_best_form_are_turned() -> None:
+    """Every form that is built of this butane is gauche, and its energy is that of the torsion alone."""
+    rd, four = Chem.AddHs(Chem.MolFromSmiles("CCCC")), (0, 1, 2, 3)
+
+    def build(n: int) -> bool:
+        rd.RemoveAllConformers()
+        AllChem.EmbedMolecule(rd, randomSeed=1)
+        rdMolTransforms.SetDihedralDeg(rd.GetConformer(), *four, 60.0 if n % 2 else -60.0)
+        return True
+
+    def settle(turns: object) -> float:
+        return 5 * (1 + math.cos(math.radians(rdMolTransforms.GetDihedralDeg(rd.GetConformer(), *four))))
+
+    assert conformers.lowest(rd, build, settle, 20)
+    assert abs(rdMolTransforms.GetDihedralDeg(rd.GetConformer(), *four)) == pytest.approx(180, abs=0.1)
+
+
+def between_lone_pairs(molecule: Molecule, one: int, other: int) -> float:
+    """The angle between the lone pairs of two bonded atoms as seen along their bond (degrees). Each points away from its atom's bonds."""
+    p = places(molecule)
+    axis = (p[other] - p[one]) / np.linalg.norm(p[other] - p[one])
+    across = []
+    for i in (one, other):
+        away = -sum((p[n] - p[i]) / np.linalg.norm(p[n] - p[i]) for n in neighbours(molecule, i))
+        across.append(away - away.dot(axis) * axis)
+    return angle(across[0], across[1])
+
+
+@pytest.mark.parametrize("smiles", ["NN", "CNN", "CNNC", "CN(C)N", "CCNNCC", "C1CCNNC1"])
+def test_the_lone_pairs_of_a_hydrazine_are_crossed(smiles: str) -> None:
+    """MMFF94 likes them opposite each other best, which is the top of the barrier (hydrazine: 91° by electron diffraction)."""
+    molecule = read(smiles)
+    one, other = (i for i, a in enumerate(molecule.atoms) if a.el == "N")
+    assert 60 < between_lone_pairs(molecule, one, other) < 110
 
 
 # ---------------------------------------------------------------------------

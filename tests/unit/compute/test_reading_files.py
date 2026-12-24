@@ -179,6 +179,7 @@ def test_xyz_files_that_say_nothing_of_their_charge(smiles: str) -> None:
     ("ferrocene", [("Fe", 0, 0, 0), *ring(1.66), *ring(-1.66)], "[CH]12[CH]3[CH]4[CH]5[CH]1[Fe]23451678[CH]2[CH]1[CH]6[CH]7[CH]28"),
     ("diborane", [("B", 0.885, 0, 0), ("B", -0.885, 0, 0), ("H", 0, 0, 0.975), ("H", 0, 0, -0.975),
                   *(("H", 1.46 * a, 1.04 * b, 0) for a in (1, -1) for b in (1, -1))], "B.B"),
+    ("cyanide on lithium", [("Li", 0, 0, 0), ("C", 2.0, 0, 0), ("N", 3.16, 0, 0)], "[C-]#N.[Li+]"),
     ("Na+ and water", [("Na", 0, 0, 0), ("O", 2.4, 0, 0), ("H", 2.99, 0.76, 0), ("H", 2.99, -0.76, 0)], "O.[Na+]"),
 ])
 def test_xyz_files_of_ions_and_metal_compounds(name: str, rows: list[Row], smiles: str) -> None:
@@ -202,6 +203,7 @@ TEMPO = "CC1(C)CCCC(C)(C)N1[O]"
 @pytest.mark.parametrize("smiles", [
     # ions of one atom, and what has bonds of its own to lithium and magnesium
     "[Na+].[Cl-]", "[Mg+2].[Cl-].[Cl-]", "[Na+].[Na+].[O-2]", "[Li+].[Li+].[Li+].[N-3]", "[Li]CCCC", "C[Mg]Br", "C[Mg]C", "[Li+].F[P-](F)(F)(F)(F)F", "[Na+].[BH4-]", "[Li+].[AlH4-]",
+    "[Li+].c1cc[cH-]c1", "[Mg+2].c1cc[cH-]c1.c1cc[cH-]c1",
     # an anion that would be a radical on its own
     "[Na+].[OH-]", "[Na+].C[O-]", "[K+].CC(C)(C)[O-]", "[Na+].CC[S-]", "[Li+].CC(C)[N-]C(C)C", "[Na+].[C-]#C", "[Na+].[O-]O", "[Na+].[O-]Cl", "[Na+].[O-]Cl=O", "[Na+].[O-]c1ccc(cc1)[N+](=O)[O-]",
     "[Na+].O=C1[N-]C(=O)c2ccccc12", "[Na+].c1cc[cH-]c1", "[Na+].[Cl-]." + TEMPO,
@@ -217,6 +219,8 @@ TEMPO = "CC1(C)CCCC(C)(C)N1[O]"
     "[K+].[O-][Mn](=O)(=O)=O", "[K+].[K+].[O-][Mn](=O)(=O)[O-]", "[K+].[K+].[O-][Cr](=O)(=O)O[Cr](=O)(=O)[O-]", "[Na+].[Na+].[O-][Mo](=O)(=O)[O-]", "[K+].[K+].[O-][Fe](=O)(=O)[O-]",
     "[K+].[K+].[K+].N#C[Fe-3](C#N)(C#N)(C#N)(C#N)C#N", "[K+].[K+].[K+].[K+].N#C[Fe-4](C#N)(C#N)(C#N)(C#N)C#N", "[Na+].O=C=[Co-](=C=O)(=C=O)=C=O",
     "[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+].[Cl-].[Cl-].[Cl-]", "[NH3+][Cu-2]([NH3+])([NH3+])[NH3+].[O-]S(=O)(=O)[O-]",
+    # with a metal compound beside them: the electron is the anion's first, and a radical that is one as it is stays one
+    "[K+].C[O-].Cl[Cu]Cl", "[Na+].[O-]c1ccccc1.Cl[Cu]Cl", "[K+].Cl[Cu-]Cl." + TEMPO,
 ])
 def test_a_salt_without_a_stated_charge_is_neutral(smiles: str) -> None:
     """They came with an ion's charge left out (CH₃O• and Na⁺), or with bonds between the ions."""
@@ -232,6 +236,8 @@ def test_a_salt_without_a_stated_charge_is_neutral(smiles: str) -> None:
     "[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]", "[NH2+]1CC[NH2+][Ni-4]123([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3", "F[Pt](F)(F)(F)(F)F", "F[Cr](F)(F)(F)F", "F[Cr-3](F)(F)(F)(F)F", "F[Al-3](F)(F)(F)(F)F",
     # oxo ions
     "[O-][Cr](=O)(=O)[O-]", "O=[Cr](=O)(Cl)Cl", "Cl[V](Cl)(Cl)=O", "O=[Os](=O)(=O)=O", "[OH2+][V-3](=O)([OH2+])([OH2+])([OH2+])[OH2+]", "[OH2+][U-3](=O)(=O)([OH2+])([OH2+])([OH2+])[OH2+]",
+    # where no other state is known: samarium(II)
+    "I[Sm-2](I)([O+](C)C)[O+](C)C",
     # carbonyls, by their 18 electrons
     "O=C=[Ni](=C=O)(=C=O)=C=O", "O=C=[Co-](=C=O)(=C=O)=C=O", "O=C=[Mn+](=C=O)(=C=O)(=C=O)(=C=O)=C=O", "O=C=[V](=C=O)(=C=O)(=C=O)(=C=O)=C=O",
     # alkyls and carbenes
@@ -241,6 +247,11 @@ def test_a_salt_without_a_stated_charge_is_neutral(smiles: str) -> None:
     "c1ccc2c(c1)S[Ni-2]1(S2)Sc2ccccc2S1", "c1ccc2c(c1)O[Ti-2]13(O2)(Oc2ccccc2O1)Oc1ccccc1O3", "CC1=[N+]([O-])[Ni-2]2([N+](O)=C1C)[N+]([O-])=C(C)C(C)=[N+]2O", "CC(=O)O[Zn]OC(C)=O",
     "C[P+](C)(C)[Ir-2]1([Cl])(=C=O)(OO1)[P+](C)(C)C", "CS(=O)(=O)[Pd-]([Cl])[P+](C)(C)C", "[O-][N+](=O)[Co-3]([N+](=O)[O-])([N+](=O)[O-])([N+](=O)[O-])([N+](=O)[O-])[N+](=O)[O-]",
     "O=C1C[N+]23CC[N+]45CC(=O)[O][Fe-3]24([O]1)([O]C(=O)C3)[O]C(=O)C5", "c1cc[n+]2c(c1)-c1cccc[n+]1[Ir-3]213(c2ccccc2-c2cccc[n+]21)c1ccccc1-c1cccc[n+]13",
+    "C1=CC2=[N+]3C1=Cc1ccc4[n]1[Mg-2]31[n]3c(ccc3=CC3=[N+]1C(=C4)C=C3)=C2",
+    # an acid's anion on the metal: with one bond to it, the second charge stays; with two, the metal is no neighbour of the atom between
+    "[NH3+][Co-4]([NH3+])([NH3+])([NH3+])([NH3+])OC(=O)[O-]", "[NH3+][Pt-2]([NH3+])([NH3+])OC(=O)C(=O)[O-]", "[O-]S(=O)(=O)O[Zn]Cl",
+    "O=C1O[Cu-2]2(O1)OC(=O)O2", "CS1=[O+][Pt-2]([NH3+])([NH3+])O1", "O=S1(=O)O[Pt-2]([NH3+])([NH3+])O1", "O=P1(O)O[Pt-2]([NH3+])([NH3+])O1",
+    "O=[Se]1(=O)O[Pt-2]([NH3+])([NH3+])O1", "S=P1(C)[S][Pt-2]([NH3+])([NH3+])O1", "[O-][Cl+3]1([O-])O[Pd-2]2(O1)[NH2+]CC[NH2+]2",
 ])
 def test_a_lone_complex_has_its_metals_usual_oxidation_number(smiles: str) -> None:
     typed, back = without_its_charge(smiles)
@@ -271,6 +282,20 @@ def bent(ends: str, middle: str, length: float, degrees: float) -> list[Row]:
 def test_what_lengths_and_angles_say_of_a_charge(rows: list[Row], smiles: str) -> None:
     back = read("xyz", xyz(rows)).meta.smiles
     assert Chem.MolToSmiles(Chem.MolFromSmiles(back, sanitize=False), isomericSmiles=False) == Chem.MolToSmiles(Chem.MolFromSmiles(smiles, sanitize=False), isomericSmiles=False)
+
+
+def test_metals_are_given_no_strange_oxidation_number() -> None:
+    """A sodium or ammonium ion beside zinc chloride: zinc(I) would make the file neutral, but that is not what it holds."""
+    for smiles, charge in (("[Na+].Cl[Zn]Cl", 1), ("[NH4+].Cl[Zn]Cl", 1), ("[Na+].Cl[Cu-]Cl", 0)):
+        typed, back = without_its_charge(smiles)
+        assert (back, Chem.GetFormalCharge(Chem.MolFromSmiles(back, sanitize=False))) == (typed, charge)
+
+
+def test_the_charges_of_an_oxo_ion_are_on_its_long_bonds() -> None:
+    """Chromate, two of whose oxygens are held in a crystal: Cr–O 1.62 and 1.72 Å."""
+    lengths = [1.62, 1.72, 1.62, 1.72]
+    molecule = read("xyz", xyz([("Cr", 0, 0, 0), *(("O", *(r * c / math.sqrt(3) for c in corner)) for r, corner in zip(lengths, CORNERS, strict=True))]))
+    assert [a.charge for a in molecule.atoms] == [0, 0, -1, 0, -1]
 
 
 def test_a_charge_that_nothing_can_take_stays() -> None:
@@ -395,6 +420,17 @@ def test_a_network_of_too_many_rings_is_refused_before_it_takes_all_the_memory(f
     assert data["atomCount"] == len(SHEET) - 142
 
 
+def test_a_ring_of_ten_thousand_atoms_is_the_largest_searched() -> None:
+    """RDKit goes round it from every atom of it: of twice as many that takes four times as long."""
+    assert refusal("smiles", f"C1{'C' * 9999}C1") == {"code": "TOO_MANY_RINGS", "atomCount": 10_001, "rings": 1, "atomLimit": 10_000, "limit": 2500}
+
+
+@pytest.mark.parametrize("counts", ["  2     0  0  0  0  0  0999 V2000", "     1", "  2", "2 1", "  2  \N{SUPERSCRIPT TWO}  0", "  2 -1", "  2  x", ""])
+def test_a_mol_file_without_its_numbers_of_atoms_and_bonds_is_refused_politely(counts: str) -> None:
+    atoms = [f"{x:10.4f}{0:10.4f}{0:10.4f} {el}   0  0" for x, el in ((0, "C"), (1.4, "O"))]
+    assert refusal("mol", "\n".join(["name", "  made", "", counts, *atoms, "  1  2  1  0", "M  END", ""]))["code"] == "PARSE_FAILED"
+
+
 def test_atoms_bonded_to_dozens_of_others_are_refused_before_their_rings_are_sought() -> None:
     """Forty atoms of iron, each bonded to all others: as a MOL file, as SMILES, and as the app itself holds them."""
     rng = np.random.default_rng(1)
@@ -412,6 +448,94 @@ def test_atoms_bonded_to_dozens_of_others_are_refused_before_their_rings_are_sou
 def test_many_small_networks_of_rings_are_no_large_one() -> None:
     """Nine hundred molecules of decalin: 1,800 rings, two at a time. A chain of rings that share no atoms is as harmless."""
     assert [len(convert.parse("smiles", smiles, embed3d=False)[0].atoms) for smiles in (".".join(["C1CCC2CCCCC2C1"] * 900), "C1CC1" * 900)] == [9000, 2700]
+
+
+# ---------------------------------------------------------------------------
+# XYZ files as other programs write them
+# ---------------------------------------------------------------------------
+
+WATER = ["O 0.0 0.0 0.119", "H 0.0 0.763 -0.477", "H 0.0 -0.763 -0.477"]
+LATTICE = 'Lattice="9 0 0 0 9 0 0 0 9" Properties='
+PLAIN = [("O", 0.0, 0.0, 0.119), ("H", 0.0, 0.763, -0.477), ("H", 0.0, -0.763, -0.477)]
+
+
+@pytest.mark.parametrize(("rows", "title"), [
+    (WATER, "water"),
+    (["O 0.0 0.0 1.19E-01", "H 1.2e-17 .763 -4.77e-1", "H -1.2E-17 -.763 -477.e-3"], "powers of ten"),
+    (["O 0.0 0.0 1.19D-01", "H 0.0D+00 7.63d-1 -0.477", "H 0.0 -0.763 -0.477"], "Fortran's"),
+    (["O 0,0 0,0 0,119", "H 0,0 0,763 -0,477", "H 0,0 -0,763 -0,477"], "decimal commas"),
+    (["8 0.0 0.0 0.119", "1 0.0 0.763 -0.477", "1 0.0 -0.763 -0.477"], "atomic numbers"),
+    (["O1 0.0 0.0 0.119", "H1a 0.0 0.763 -0.477", "H(2) 0.0 -0.763 -0.477"], "labels"),
+    (["o\t0.0\t0.0\t+0.119", "  h  0.0 0.763 -0.477  ", "h 0.0 -0.763 -0.477"], "lower case, tabs"),
+    (["O 0.0 0.0 0.119 -0.834", "H 0.0 0.763 -0.477 0.417", "H 0.0 -0.763 -0.477 0.417"], "charges behind"),
+    (["O 0 0.0 0.0 0.119", "H -1 0.0 0.763 -0.477", "H 0 0.0 -0.763 -0.477"], "Gaussian's column of 0 and -1"),
+    (["O 0 0 0.119 0.5", "H 0 0.763 -0.477 0.5", "H 0 -0.763 -0.477 0.5"], "zeros without a point, a column behind"),
+    (["O 0.0 0.0 0.119 1 2 3", "H 0.0 0.763 -0.477 1 2 3", "H 0.0 -0.763 -0.477 1 2 3"], LATTICE + "species:S:1:pos:R:3:forces:R:3"),
+    (["7 0.0 0.0 0.119 O", "8 0.0 0.763 -0.477 H", "9 0.0 -0.763 -0.477 H"], LATTICE + "id:I:1:pos:R:3:species:S:1"),
+    (["0.0 0.0 0.119 8", "0.0 0.763 -0.477 1", "0.0 -0.763 -0.477 1"], LATTICE + '"pos:R:3:Z:I:1"'),
+    (["O 0 0.0 0.0 0.119", "H 1 0.0 0.763 -0.477", "H 1 0.0 -0.763 -0.477"], LATTICE + "species:S:1:molecule:I:1:pos:R:3"),
+])
+def test_xyz_files_in_the_ways_programs_write_them(rows: list[str], title: str) -> None:
+    """All but the first were refused; decimal commas were read as 0 or cut off, which put the atoms elsewhere."""
+    for end in ("\n", "\r\n"):
+        for lines in (["3", title, *rows], ["", "  3  ", title, *rows, "", " "]):
+            molecule = read("xyz", end.join([*lines, ""]))
+            assert [(a.el, a.x, a.y, a.z) for a in molecule.atoms] == PLAIN
+            assert (molecule.name, molecule.meta.smiles, molecule.formula) == (title, "O", "H2O")
+
+
+def test_an_xyz_file_of_several_structures() -> None:
+    """The path of an optimisation, or a library as the app exports it: refused, with the app's own export of two molecules."""
+    path = [line for k in range(3) for line in ("3", f"step {k} charge=0", f"O 0.0 0.0 {0.119 + k / 100}", *WATER[1:], *[""] * k)]
+    steps = convert.parse("xyz", "\n".join(path))
+    assert [(m.name, m.meta.smiles, m.atoms[0].z) for m in steps] == [("step 0", "O", 0.119), ("step 1", "O", 0.129), ("step 2", "O", 0.139)]
+    several = [convert.parse("smiles", smiles, name=smiles)[0] for smiles in ("CCO", "CC(=O)[O-]", "[CH3]", "C[NH3+]", "[Cl-].[Na+]")]
+    again = convert.parse("xyz", convert.write("xyz", several))
+    assert [(m.name, Chem.CanonSmiles(m.meta.smiles)) for m in again] == [(m.name, Chem.CanonSmiles(m.name)) for m in several]
+
+
+def test_heavy_hydrogen_in_an_xyz_file() -> None:
+    molecule = read("xyz", "\n".join(["3", "", WATER[0], "D" + WATER[1][1:], "t" + WATER[2][1:], ""]))
+    assert ([a.isotope for a in molecule.atoms], molecule.meta.smiles) == ([None, 2, 3], "[2H]O[3H]")
+
+
+@pytest.mark.parametrize(("lines", "data"), [
+    (["2", "", *WATER], None),
+    (["4", "", *WATER], None),
+    (["three", "", *WATER], None),
+    (["-3", "", *WATER], None),
+    (["\N{SUPERSCRIPT THREE}", "", *WATER], None),
+    (["0", "nothing"], None),
+    (["3"], None),
+    (["3", "", *WATER[:2], "H 0.0 -0.763"], None),
+    (["3", "", *WATER[:2], ""], None),
+    (["3", "", *WATER[:2], "H 0.0 -0.763 x"], None),
+    (["3", "", *WATER[:2], "H 0.0 -0.763 nan"], None),
+    (["3", "", *WATER[:2], "H 0.0 -0.763 -inf"], None),
+    (["3", "", *WATER[:2], "H 0.0 -0.763 1e300"], None),
+    (["3", "", *WATER[:2], "H 0.0 -0.763 1_0"], None),
+    (["3", "", *WATER[:2], "H 0.0 -0.763 1.000,5"], None),
+    (["3", LATTICE + "species:S:1:pos:R:3:charge", *WATER[:2], "H 0.0 -0.763"], None),
+    (["3", LATTICE + "species:S:999999:pos:R:3", *WATER[:2], "H 0.0 -0.763"], None),
+    (["3", "", *WATER[:2], "Bq 0.0 -0.763 -0.477"], "Bq"),
+    (["3", "", *WATER[:2], "Hx1 0.0 -0.763 -0.477"], "Hx1"),
+    (["3", "", *WATER[:2], "0 0.0 -0.763 -0.477"], "0"),
+    (["3", "", *WATER[:2], "119 0.0 -0.763 -0.477"], "119"),
+    (["3", "", *WATER[:2], "10001 0.0 -0.763 -0.477"], "10001"),
+    (["3", "", *WATER[:2], "\N{DIGIT ONE}\N{SUPERSCRIPT TWO} 0.0 -0.763 -0.477"], "1\N{SUPERSCRIPT TWO}"),
+    (["3", "", *WATER[:2], "Hydrogen 0.0 -0.763 -0.477"], "Hydrogen"),
+    (["3", "", *WATER[:2], "X" * 5000 + " 0.0 -0.763 -0.477"], "X" * 20),
+])
+def test_what_is_no_xyz_file_is_refused(lines: list[str], data: str | None) -> None:
+    expected = {"code": "PARSE_FAILED", "format": "xyz"} if data is None else {"code": "UNKNOWN_ELEMENT", "element": data}
+    assert refusal("xyz", "\n".join([*lines, ""])) == expected
+
+
+def test_an_xyz_file_that_holds_too_much_is_refused_before_it_is_read() -> None:
+    few = "1\n\nAr 0 0 0\n"
+    assert refusal("xyz", few * (convert.MAX_RECORDS + 1)) == {"code": "TOO_MANY_RECORDS", "format": "xyz", "limit": convert.MAX_RECORDS}
+    assert refusal("xyz", few + "20001\n\n" + "Ar 0 0 0\n" * 20001) == {"code": "TOO_MANY_ATOMS", "limit": 20_000, "atomCount": 20_001}
+    assert refusal("xyz", "99999999\n\nAr 0 0 0\n")["code"] == "TOO_MANY_ATOMS"
 
 
 # ---------------------------------------------------------------------------

@@ -241,7 +241,10 @@ def tidy(mol: Chem.Mol, found: list[shapes.Shape], turns: Sequence[conformers.Tu
     ff = Field(work, original=mol, done=[s.atom for s in found])
     for shape in found:
         for n, length in zip(shape.neighbours, shape.lengths, strict=True):
-            ff.UFFAddDistanceConstraint(shape.atom, n, False, length, length, 20000.0 if shape.side_on else 5000.0)
+            spring = 20000.0 if shape.side_on else 5000.0
+            own, by_uff = rdForceFieldHelpers.GetUFFBondStretchParams(work, shape.atom, n) or (0.0, 0.0)
+            start = length + (length - by_uff) * own / spring  # from where it and UFF's own rest at the right length
+            ff.UFFAddDistanceConstraint(shape.atom, n, False, start, start, spring)
         if not shape.side_on:
             aside = shape.give()
             for (a, b), angle in shape.held.items():

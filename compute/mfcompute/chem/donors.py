@@ -10,6 +10,9 @@ A methyl group or a hydrogen between two metals, as in (AlMe₃)₂ and diborane
 structure of two-electron bonds shows that, so it keeps its bond to one of them.
 
 A format without coordinate bonds has them as bonds of any kind (MDL's type 8). Hydrogen bonds (type 10) are not kept.
+
+Oxygen on chlorine, bromine, iodine or xenon with more bonds than RDKit allows these has a single bond and a charge here, as RDKit
+itself writes perchloric acid: databases have FClO₃ and XeO₄ with double bonds.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ SINGLE, DOUBLE, TRIPLE, AROMATIC, DATIVE = (
     Chem.BondType.SINGLE, Chem.BondType.DOUBLE, Chem.BondType.TRIPLE, Chem.BondType.AROMATIC, Chem.BondType.DATIVE)
 HYDROGEN, BORON, CARBON, NITROGEN = 1, 5, 6, 7
 UNSTATED = {Chem.BondType.UNSPECIFIED, Chem.BondType.ZERO, Chem.BondType.HYDROGEN}
+OXYGEN, XENON, CROWDED = 8, 54, {17, 35, 53, 54, 85}
 
 
 def is_metal(atom: Chem.Atom) -> bool:
@@ -84,6 +88,33 @@ def beyond_valence(atom: Chem.Atom, plain: set[int] | None = None) -> tuple[int,
     return (0, []) if valence is None else (max(0, len(bonds) - int(valence - used)), bonds)
 
 
+def _overfull(atom: Chem.Atom) -> float:
+    """How many bonds chlorine, bromine, iodine or xenon has where RDKit allows it fewer; else 0."""
+    z = atom.GetAtomicNum()
+    if z not in CROWDED or atom.GetDegree() < 2 or atom.GetFormalCharge():
+        return 0
+    count = sum(b.GetBondTypeAsDouble() for b in atom.GetBonds()) + atom.GetNumExplicitHs()
+    return count if count > max(TABLE.GetValenceList(z)) else 0
+
+
+def oxides(mol: Chem.Mol) -> None:
+    """X=O of such an atom becomes X⁺–O⁻, in place: FClO₃, C₆H₅ClO₃, IOF₅, XeO₄. Of chlorine dioxide, which has an electron too
+    many, one becomes X–O•."""
+    for atom in mol.GetAtoms():
+        count = _overfull(atom)
+        doubled = [b for b in atom.GetBonds() if b.GetBondType() == DOUBLE and b.GetOtherAtom(atom).GetAtomicNum() == OXYGEN
+                   and b.GetOtherAtom(atom).GetDegree() == 1 and not b.GetOtherAtom(atom).GetFormalCharge()] if count else []
+        for k, bond in enumerate(doubled):
+            oxygen = bond.GetOtherAtom(atom)
+            bond.SetBondType(SINGLE)
+            if k == 0 and count % 2 == (0 if atom.GetAtomicNum() != XENON else 1):
+                oxygen.SetNumRadicalElectrons(1)
+                oxygen.SetNoImplicit(True)
+                continue
+            oxygen.SetFormalCharge(-1)
+            atom.SetFormalCharge(atom.GetFormalCharge() + 1)
+
+
 def _unstated(mol: Chem.RWMol) -> None:
     for bond in [b for b in large.bonds(mol) if b.GetBondType() in UNSTATED]:
         a, b, kind = bond.GetBeginAtom(), bond.GetEndAtom(), bond.GetBondType()
@@ -136,11 +167,13 @@ def _carbonyls(mol: Chem.RWMol) -> None:
 
 
 def state(mol: Chem.Mol) -> Chem.Mol:
-    """The molecule with its bonds to metals as molecules here hold them (see above). It need not be sanitised."""
-    if not (any(is_metal(a) or a.GetAtomicNum() == BORON for a in mol.GetAtoms())
+    """The molecule with its bonds to metals, and of oxygen to halogens and xenon, as molecules here hold them (see above). It
+    need not be sanitised."""
+    if not (any(is_metal(a) or a.GetAtomicNum() == BORON or _overfull(a) for a in mol.GetAtoms())
             or any(b.GetBondType() == Chem.BondType.HYDROGEN for b in large.bonds(mol))):
         return mol
     rw = Chem.RWMol(mol)
+    oxides(rw)
     _unstated(rw)
     _side_on(rw)
     _carbonyls(rw)

@@ -3,7 +3,7 @@
  * tests/unit/compute/test_stereocentres.py). */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Molecule } from "@/ipc/schema";
-import { parse, write } from "@/lite/engine/convert";
+import { canonicalSmiles, parse, write } from "@/lite/engine/convert";
 import { compute } from "@/lite/engine/descriptors";
 import { fromJson, rdkit, withMol, type JsonAtom, type RDMol } from "@/lite/engine/rdkit";
 import { count, defining, possible, stated, structureOf, type Structure } from "@/lite/engine/stereocentres";
@@ -41,12 +41,18 @@ describe("the stereocentres", () => {
     ["a chain of rings", `C${"C1CCC(CC1)".repeat(60)}C`, "partial", 120, 0],
     ["a chain with cages", `C${"CC(C(=O)OC12CC3CC(C1)CC(C3)C2)".repeat(40)}C`, "partial", 40, 0],
     ["a chain with cages that are left- or right-handed", `C${"CC(C(=O)O[C@H]1C[C@H]2CC[C@]1(C)C2(C)C)".repeat(30)}C`, "partial", 120, 90],
+    ["a chain of silicon", `C${"[SiH2]".repeat(80)}C`, "none", 0, 0],
   ])("of %s are found in time", (_, smiles, state, number, wedged) => {
     read(smiles, (mol) => {
       const start = performance.now();
       expect([stated(mol), count(mol), defining(structureOf(mol)).size]).toEqual([state, number, wedged]);
       expect(performance.now() - start).toBeLessThan(10_000); // 0.5 s
     });
+  });
+
+  it("of the cages in a long chain, too many to try each, keep what they state: the two isomers of a 5-hydroxy-2-adamantyl ester", () => {
+    const names = ["[C@H]1", "[C@@H]1"].map((ester) => read(`C${`CC(C(=O)O${ester}[C@@H]2C[C@@H]3C[C@H]1C[C@@](O)(C3)C2)`.repeat(40)}C`, canonicalSmiles));
+    expect(new Set(names).size).toBe(2);
   });
 
   it("have their numbers in the whole structure", () => {
@@ -116,7 +122,7 @@ describe("a molecule", () => {
 
   it("keeps labels that no cage can have together, and is refused in 3D for them", () => {
     const impossible = "CC1(C)[C@@H]2CC[C@]1(C)C(=O)C2";
-    expect(sketch(impossible).meta.smiles).toBe(canonical(impossible));
+    expect(sketch(impossible).meta.smiles).toBe(impossible);
     expect(() => open(impossible)).toThrow(expect.objectContaining({ data: { code: "EMBED_STEREO_FAILED" } }));
   });
 

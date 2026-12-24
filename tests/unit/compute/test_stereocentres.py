@@ -45,7 +45,8 @@ DECALIN, ADAMANTANE = "C1CC[C@H]2CCCC[C@H]2C1", "C1C2CC3CC1CC(C2)C3"
     ("C" + "C1CCC(CC1)" * 60 + "C", "partial", 120, 0),
     ("C" + "CC(C(=O)OC12CC3CC(C1)CC(C3)C2)" * 40 + "C", "partial", 40, 0),
     ("C" + "CC(C(=O)O[C@H]1C[C@H]2CC[C@]1(C)C2(C)C)" * 30 + "C", "partial", 120, 90),
-], ids=["many molecules", "one of them not stated", "a chain of rings", "a chain with cages", "a chain with cages that are left- or right-handed"])
+    ("C" + "[SiH2]" * 80 + "C", "none", 0, 0),
+], ids=["many molecules", "one of them not stated", "a chain of rings", "a chain with cages", "a chain with cages that are left- or right-handed", "a chain of silicon"])
 def test_of_a_large_structure(smiles: str, state: str, count: int, wedged: int) -> None:
     """A hundred molecules of decalin took 90 s, each centre being compared with every other: they are looked at one by one. In a
     chain too long for that, bridgeheads with four different neighbours still count (bornyl), those with three alike do not."""
@@ -53,6 +54,12 @@ def test_of_a_large_structure(smiles: str, state: str, count: int, wedged: int) 
     start = time.perf_counter()
     assert (stereocentres.stated(mol), stereocentres.count(mol), len(stereocentres.defining(mol))) == (state, count, wedged)
     assert time.perf_counter() - start < 5  # 0.5 s
+
+
+def test_the_cages_of_a_long_chain_keep_what_they_state() -> None:
+    """The two isomers of a 5-hydroxy-2-adamantyl ester, in a chain with too many of them to try each."""
+    names = {convert.canonical_smiles(Chem.MolFromSmiles("C" + f"CC(C(=O)O{ester}[C@@H]2C[C@@H]3C[C@H]1C[C@@](O)(C3)C2)" * 40 + "C")) for ester in ("[C@H]1", "[C@@H]1")}
+    assert len(names) == 2
 
 
 def test_a_centre_has_its_number_in_the_whole() -> None:

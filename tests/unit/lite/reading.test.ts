@@ -98,6 +98,8 @@ describe("networks of rings", () => {
     expect(refused(() => parse("sdf", molfile(iron.elements, iron.at, iron.bonds, SAYS["3D"], false)))).toEqual(all);
     const smiles = iron.at.map((_, i) => `[Fe]${iron.bonds.map(([a, b], k) => (a === i || b === i ? `%(${k + 1})` : "")).join("")}`).join(".");
     expect(refused(() => parse("smiles", smiles, { embed3d: false }))).toEqual(all);
+    const round = `C1${"C".repeat(9_999)}C1`;
+    expect(refused(() => parse("smiles", round, { embed3d: false }))).toEqual({ code: "TOO_MANY_RINGS", atomCount: 10_001, rings: 1, atomLimit: 10_000, limit: 1000 });
   });
 
   it("of common sizes are opened, and many small ones are no large one", () => {

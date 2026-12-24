@@ -166,7 +166,7 @@ def layout_2d(rd: Chem.Mol) -> list[list[float]]:
         with contextlib.suppress(Exception):  # what is not chemically valid gets a drawing all the same
             Chem.DetectBondStereochemistry(tagged)
             Chem.AssignStereochemistry(tagged, cleanIt=True, force=True)
-    skeleton = Chem.RemoveHs(tagged, updateExplicitCount=True, sanitize=False)
+    skeleton = Chem.RemoveHs(tagged, sanitize=False)
     skeleton.UpdatePropertyCache(strict=False)
     drawn = draw(skeleton).GetConformer().GetPositions()
     if not np.all(np.isfinite(drawn)):

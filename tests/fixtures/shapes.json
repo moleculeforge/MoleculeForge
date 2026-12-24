@@ -66,7 +66,9 @@
       ["C[Si+](C)C", "Si", [120.0, 120.0, 120.0], 4],
       ["C=[Si](C)C", "Si", [120.0, 120.0, 120.0], 8],
       ["[CH3-]", "C", [109.5, 109.5, 109.5], 8],
-      ["F[C-](F)F", "C", [109.5, 109.5, 109.5], 12]
+      ["F[C-](F)F", "C", [109.5, 109.5, 109.5], 12],
+      ["FN(F)c1ccccc1", "N", [109.5, 109.5, 109.5], 12],
+      ["[O-][Cl+3]([O-])([O-])O[Cu]Br", "Cl", [109.5, 109.5, 109.5, 109.5, 109.5, 109.5], 4]
     ]
   },
   "middles": {
@@ -91,6 +93,7 @@
     "rows": [
       ["tris(bipyridine)ruthenium", "c1cc[n+]2c(c1)-c1cccc[n+]1[Ru-4]213([n+]2ccccc2-c2cccc[n+]21)[n+]1ccccc1-c1cccc[n+]13", "Ru", [1.95, 2.2]],
       ["nickel salen", "C1=[N+]2CC[N+]3=Cc4ccccc4[O][Ni-2]23[O]c2ccccc21", "Ni", [1.78, 2.02]],
+      ["magnesium porphine", "C1=CC2=[N+]3C1=Cc1ccc4[n]1[Mg-2]31[n]3c(ccc3=CC3=[N+]1C(=C4)C=C3)=C2", "Mg", [2.0, 2.25]],
       ["zinc porphine", "C1=CC2=CC3=CC=C4N3[Zn-2]35[N+]2=C1C=C1C=CC(=[N+]13)C=C1C=CC(=C4)N15", "Zn", [1.95, 2.12]],
       ["potassium in 18-crown-6", "C1C[O+]2CC[O+]3CC[O+]4CC[O+]5CC[O+]6CC[O+]1[K-5]26354", "K", [2.6, 3.0]],
       ["chloro(terpyridine)palladium", "[Cl][Pd-2]12[n+]3ccccc3-c3cccc([n+]31)-c1cccc[n+]12", "Pd", [1.9, 2.4]],
@@ -100,7 +103,7 @@
     ]
   },
   "bites": {
-    "$comment": "Name, molecule, metal, and the angle (degrees) at the metal between two donors in a chelate ring of five atoms: the ligand sets it, not the metal. Those of cobalt, chromium and ruthenium with bipyridine are measured (BUILD_LOG.md, loop 57), the others what such a ligand usually has. It was 88 for all of them.",
+    "$comment": "Name, molecule, metal, and the angle (degrees) at the metal between two donors in a chelate ring of five atoms: the ligand sets it, not the metal. Those of cobalt, chromium, nickel and ruthenium with bipyridine are measured (BUILD_LOG.md, loop 57), the others what such a ligand usually has. It was 88 for all of them.",
     "rows": [
       ["tris(ethylenediamine)cobalt(III)", "C1C[NH2+][Co-3]23([NH2+]1)([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3", "Co", 85],
       ["dichloro(ethylenediamine)platinum(II)", "[Cl][Pt-2]1([Cl])[NH2+]CC[NH2+]1", "Pt", 83],
@@ -108,6 +111,7 @@
       ["dichloro(bipyridine)zinc(II)", "[Cl][Zn-2]1([Cl])[n+]2ccccc2-c2cccc[n+]12", "Zn", 80],
       ["bis(terpyridine)ruthenium(II)", "c1cc[n+]2c(c1)-c1cccc3-c4cccc[n+]4[Ru-4]245([n+]13)[n+]1ccccc1-c1cccc(-c3cccc[n+]43)[n+]15", "Ru", 79],
       ["trioxalatochromate(III)", "O=C1O[Cr-3]23(OC1=O)(OC(=O)C(=O)O2)OC(=O)C(=O)O3", "Cr", 82],
+      ["bis(benzene-1,2-dithiolato)nickel(II)", "c1ccc2c(c1)S[Ni-2]1(S2)Sc2ccccc2S1", "Ni", 91.7],
       ["bis(glycinato)copper(II)", "O=C1C[NH2+][Cu-2]2(O1)[NH2+]CC(=O)O2", "Cu", 85],
       ["dichloro(dppe)palladium(II)", "[Cl][Pd-2]1([Cl])[P+](c2ccccc2)(c2ccccc2)CC[P+]1(c1ccccc1)c1ccccc1", "Pd", 86],
       ["tris(catecholato)titanium(IV)", "c1ccc2O[Ti-2]34(Oc2c1)(Oc1ccccc1O3)Oc1ccccc1O4", "Ti", 80],
@@ -263,6 +267,28 @@
       ["a shared pair shows less the more electrons the atom has lost", "F[Xe](F)(F)(F)(F)F", "Xe", "F", 1.89],
       ["the least electronegative ligands keep a pair each", "Cl[Te](Cl)(c1ccccc1)c1ccccc1", "Te", "C", 2.12],
       ["an ion's many ligands show less without a lone pair", "F[Ge-2](F)(F)(F)(F)F", "Ge", "F", 1.77]
+    ]
+  },
+  "oxides": {
+    "$comment": "Molecule, a halogen or xenon in it, and the lengths of that atom's bonds to oxygen (Å), the shortest first: measured (BUILD_LOG.md, loop 57), but for the last two, where a perchlorate on a metal is taken for the ion and one on carbon for FClO₃.",
+    "rows": [
+      ["O[Cl+3]([O-])([O-])[O-]", "Cl", [1.404, 1.414, 1.414, 1.641]],
+      ["F[Cl+3]([O-])([O-])[O-]", "Cl", [1.4, 1.4, 1.4]],
+      ["[O][Cl]=O", "Cl", [1.47, 1.47]],
+      ["[O-][Cl+][O-]", "Cl", [1.56, 1.56]],
+      ["[O-][Cl+2]([O-])[O-]", "Cl", [1.49, 1.49, 1.49]],
+      ["OCl", "Cl", [1.697]],
+      ["OBr", "Br", [1.834]],
+      ["[O-]Br", "Br", [1.81]],
+      ["[O-][Br+][O-]", "Br", [1.72, 1.72]],
+      ["[O-][Br+2]([O-])[O-]", "Br", [1.65, 1.65, 1.65]],
+      ["[O-][Br+3]([O-])([O-])[O-]", "Br", [1.61, 1.61, 1.61, 1.61]],
+      ["OI", "I", [1.994]],
+      ["[O-][I+3]([O-])([O-])[O-]", "I", [1.78, 1.78, 1.78, 1.78]],
+      ["[O-][Xe+4]([O-])([O-])[O-]", "Xe", [1.736, 1.736, 1.736, 1.736]],
+      ["O=[Xe](=O)(F)F", "Xe", [1.714, 1.714]],
+      ["[O-][Cl+3]([O-])([O-])O[Cu]Br", "Cl", [1.45, 1.45, 1.45, 1.45]],
+      ["[O-][Cl+3]([O-])([O-])c1ccccc1", "Cl", [1.4, 1.4, 1.4]]
     ]
   },
   "arrangements": {

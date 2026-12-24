@@ -225,29 +225,37 @@ def run_descriptors(mol: Molecule) -> dict[str, Any] | None:
     return out
 
 
+def run_library(molecule: dict[str, Any]) -> dict[str, Any]:
+    mol = Molecule.model_validate(molecule)
+    sanitized = validate.sanitize(mol)
+    return {
+        "molecule": molecule,
+        "sanitize": {"valid": sanitized["valid"], "codes": sorted({i.code for i in sanitized["issues"]}),
+                     "smiles": sanitized["molecule"].meta.smiles, "inchikey": sanitized["molecule"].meta.inchikey,
+                     "formula": sanitized["molecule"].formula,
+                     "hybridization": [a["hybridization"] for a in sanitized["atoms"]]},
+        "descriptors": run_descriptors(mol),
+        "category": categorize(convert.to_rdkit(mol)),
+        "geometry": run_geometry(mol),
+    }
+
+
+def record(part: str) -> list[dict[str, Any]]:
+    """What the engine answers now for one of the three parts of the file: "validation", "library" or "texts"."""
+    if part == "validation":
+        return [{**case, "expected": run_validate(case)} for case in scenarios() + random_cases(400)]
+    if part == "library":
+        entries = json.loads((ROOT / "data" / "molecules" / "library.json").read_text(encoding="utf-8"))["molecules"]
+        return [run_library(entry["molecule"]) for entry in entries]
+    return [run_text(fmt, text) for _, fmt, text in json.loads((ROOT / "tests" / "fixtures" / "texts.json").read_text(encoding="utf-8"))["rows"]]
+
+
 def main() -> int:
-    library = json.loads((ROOT / "data" / "molecules" / "library.json").read_text(encoding="utf-8"))["molecules"]
-    texts = json.loads((ROOT / "tests" / "fixtures" / "texts.json").read_text(encoding="utf-8"))["rows"]
-    payload: dict[str, Any] = {"validation": [], "library": [], "texts": [run_text(fmt, text) for _, fmt, text in texts]}
-    for case in scenarios() + random_cases(400):
-        payload["validation"].append({**case, "expected": run_validate(case)})
-    for entry in library:
-        mol = Molecule.model_validate(entry["molecule"])
-        sanitized = validate.sanitize(mol)
-        payload["library"].append({
-            "molecule": entry["molecule"],
-            "sanitize": {"valid": sanitized["valid"], "codes": sorted({i.code for i in sanitized["issues"]}),
-                         "smiles": sanitized["molecule"].meta.smiles, "inchikey": sanitized["molecule"].meta.inchikey,
-                         "formula": sanitized["molecule"].formula,
-                         "hybridization": [a["hybridization"] for a in sanitized["atoms"]]},
-            "descriptors": run_descriptors(mol),
-            "category": categorize(convert.to_rdkit(mol)),
-            "geometry": run_geometry(mol),
-        })
+    payload = {part: record(part) for part in ("validation", "library", "texts")}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"wrote {OUT.relative_to(ROOT)}: {len(payload['validation'])} validation cases, {len(payload['library'])} library molecules, "
-          f"{len(texts)} texts ({OUT.stat().st_size / 1e6:.2f} MB)")
+          f"{len(payload['texts'])} texts ({OUT.stat().st_size / 1e6:.2f} MB)")
     return 0
 
 

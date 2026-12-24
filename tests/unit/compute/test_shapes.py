@@ -132,14 +132,14 @@ def test_a_chelate_ring_sets_its_own_angle(name: str, smiles: str, element: str,
     assert rings
     for ring in rings:
         k = ring.index(i)
-        assert angle(p[ring[k - 1]] - p[i], p[ring[(k + 1) % len(ring)]] - p[i]) == pytest.approx(measured, abs=9 if element == "Ca" else 5)
+        assert angle(p[ring[k - 1]] - p[i], p[ring[(k + 1) % len(ring)]] - p[i]) == pytest.approx(measured, abs={"Ca": 9, "Ni": 2.5}.get(element, 5))
     carbon = [np.linalg.norm(p[b.a] - p[b.b]) for b in molecule.bonds if molecule.atoms[b.a].el == molecule.atoms[b.b].el == "C"]
     assert min(carbon) > 1.36 and max(carbon) < 1.57
     assert not [i.code for i in validate.geometry_issues(molecule)]
 
 
 def test_planar_macrocycles_and_opposite_donors() -> None:
-    for name, element in (("zinc porphine", "Zn"), ("nickel salen", "Ni"), ("chloro(terpyridine)palladium", "Pd")):
+    for name, element in (("zinc porphine", "Zn"), ("magnesium porphine", "Mg"), ("nickel salen", "Ni"), ("chloro(terpyridine)palladium", "Pd")):
         found = angles(read(COMPLEXES[name]), element)
         assert found[-2] > 155, (element, [round(a) for a in found])  # four in a plane: two pairs opposite each other
         assert sum(found[:4]) == pytest.approx(360, abs=3)
@@ -272,6 +272,17 @@ def test_each_rule_for_a_bond_s_length_is_needed(rule: str, smiles: str, element
     p, i = places(molecule), centre_of(molecule, element)
     found = [float(np.linalg.norm(p[a] - p[i])) for a in neighbours(molecule, i) if molecule.atoms[a].el == ligand]
     assert np.mean(found) == pytest.approx(measured, abs=0.05), rule
+
+
+@pytest.mark.parametrize(("smiles", "element", "measured"), rows("oxides"))
+def test_oxygen_on_a_halogen_or_on_xenon(smiles: str, element: str, measured: list[float]) -> None:
+    """A perchlorate on copper opened with Cl–O bonds of 1.90 to 1.96 Å; those of chlorate, bromate, periodate and xenon trioxide
+    were 0.1 Å too long, in the reports as well."""
+    molecule = read(smiles)
+    p, i = places(molecule), centre_of(molecule, element)
+    found = sorted(float(np.linalg.norm(p[a] - p[i])) for a in neighbours(molecule, i) if molecule.atoms[a].el == "O")
+    assert found == pytest.approx(measured, abs=0.045)
+    assert all(row["withinRange"] for row in geometry.geometry_tables(convert.to_rdkit(molecule))["bondTable"])
 
 
 @pytest.mark.parametrize(("smiles", "element", "ligand", "measured"), rows("opposite"))

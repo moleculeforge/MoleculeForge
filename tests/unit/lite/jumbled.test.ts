@@ -9,8 +9,8 @@ import { layout2d, wedges } from "@/lite/engine/depict";
 import { quickRelax, repair } from "@/lite/engine/geometry";
 import { properties } from "@/lite/engine/properties";
 import { geometryIssues, validate } from "@/lite/engine/validate";
-import { folded, jumbled, type Vec3 } from "@/lite/engine/vectors";
-import { job, loadEngine, minimised, near, open, places, readJson, sketch } from "./helpers";
+import { add, dot, folded, jumbled, scale, sub, unit, type Vec3 } from "@/lite/engine/vectors";
+import { angle, atomsOf, job, loadEngine, minimised, near, open, places, readJson, sketch } from "./helpers";
 
 vi.setConfig({ testTimeout: 60_000 });
 beforeAll(loadEngine);
@@ -76,6 +76,21 @@ describe.each(MOLECULES)("%s", (_, smiles) => {
       for (const format of ["smiles", "inchi", "mol", "sdf", "xyz", "pdb"]) expect(write(format, [m]).length).toBeGreaterThan(0);
     }
   });
+});
+
+it("a hydrogen folded onto the bond beside it is put right where MMFF94 does not know the molecule either", async () => {
+  const m = open("C[Hg]C");
+  const [carbon, metal] = [0, atomsOf(m, "Hg")[0]!];
+  const hydrogen = near(m, carbon).find((i) => i !== metal)!;
+  const at = places(m);
+  const along = unit(sub(at[metal]!, at[carbon]!));
+  const aside = unit(sub(sub(at[hydrogen]!, at[carbon]!), scale(along, dot(sub(at[hydrogen]!, at[carbon]!), along))));
+  const eight = (8 * Math.PI) / 180;
+  at[hydrogen] = add(at[carbon]!, scale(add(scale(along, Math.cos(eight)), scale(aside, Math.sin(eight))), 1.09));
+  const wrong = put(m, at);
+  expect(geometryIssues(wrong)).toEqual([]); // no two atoms are too near each other
+  const now = places(await quickRelax(wrong, job(), 300, true));
+  expect(angle(now[hydrogen]!, now[carbon]!, now[metal]!)).toBeGreaterThan(100);
 });
 
 it("a sulfoxide with an atom in the place of its sulfur is one all the same, and is saved where it is", () => {

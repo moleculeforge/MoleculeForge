@@ -14,7 +14,9 @@ from typing import Any
 
 import numpy as np
 import pytest
+from test_shapes import job, read
 
+from mfcompute.chem import convert
 from mfcompute.qc import analysis, gaussian_io
 from mfcompute.qc.worker import _orbitals
 from mfcompute.sim import dft, xtb
@@ -68,6 +70,16 @@ def test_dft_levels_of_one_spin() -> None:
     assert dft._level_set([-0.5, 0.1], [1.0, 0.0]) == {
         "energiesEv": pytest.approx([-0.5 * dft.HARTREE_TO_EV, 0.1 * dft.HARTREE_TO_EV]), "occupations": [1.0, 0.0], "homo": 0}
     assert dft._level_set([0.1], [0.0])["homo"] is None
+
+
+def test_the_lowest_empty_level_of_a_radical_is_the_other_spins() -> None:
+    """In the methyl radical it is the place beside the unpaired electron, 5 eV below the first empty level of that one's spin."""
+    pytest.importorskip("pyscf")
+    found = dft.single_point(convert.to_rdkit(read("[CH3]")), job(), polarizability=False, threads=1, percent_from=0, percent_to=100)
+    alpha, beta = found["orbitals"]
+    assert (alpha["homo"], beta["homo"]) == (4, 3)
+    empty = [s["energiesEv"][s["homo"] + 1] for s in (alpha, beta)]
+    assert found["homo"] == alpha["energiesEv"][4] and found["lumo"] == empty[1] < empty[0] - 1
 
 
 def test_an_imported_open_shell_has_its_unpaired_electrons_alone() -> None:

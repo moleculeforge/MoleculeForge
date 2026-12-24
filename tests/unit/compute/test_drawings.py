@@ -17,9 +17,11 @@ import numpy as np
 import pytest
 from rdkit import Chem
 from rdkit.Chem import rdDepictor
+from test_shapes import job
 
+from mfcompute import handlers
 from mfcompute.chem import convert, depict
-from mfcompute.models import Atom, Bond, Molecule
+from mfcompute.models import Atom, Bond, Molecule, MoleculeParams
 
 DRAWINGS = json.loads((Path(__file__).resolve().parents[2] / "fixtures" / "drawings.json").read_text(encoding="utf-8"))
 
@@ -94,6 +96,23 @@ def test_the_hydrogens_of_an_atom_are_drawn_around_it(smiles: str, angles: list[
     assert sorted((after - way) % 360 for way, after in zip(ways, [*ways[1:], ways[0]], strict=True)) == pytest.approx(angles, abs=0.5)
 
 
+@pytest.mark.parametrize("smiles", ["C[C@H](O)CC12CC3CC(CC(C3)C1)C2", "C[C@H](N)C(=O)OP(=O)(O)O"], ids=["an adamantane beside it", "a phosphate beside it"])
+def test_only_what_says_something_has_a_wedge(smiles: str) -> None:
+    """The coordinates give the bridgeheads of adamantane and the phosphorus of a phosphate a label each, which is no isomer's."""
+    rd = convert.to_rdkit(opened(smiles))
+    for explicit_h in (True, False):
+        assert {w["from"] for w in depict.wedges(rd, depict.layout_2d(rd), explicit_h=explicit_h)} == {1}
+
+
+@pytest.mark.parametrize("smiles", ["OC(=O)/C=C\\C(=O)O", "C/C=C\\C", "c1ccccc1/N=N\\c1ccccc1", "C/C=N\\O", "C1=C/CCCCCC/1", "C1=C\\CCCCCC/1", "CCCCCCCC/C=C\\CCCCCCCC(=O)O"])
+def test_the_app_is_given_a_double_bond_as_it_is(smiles: str) -> None:
+    """Its request comes with coordinates only, in which nothing says cis or trans."""
+    molecule = opened(smiles)
+    layout = handlers.chem_layout_2d(MoleculeParams(molecule=molecule), job())["layout2d"]
+    flat = molecule.model_copy(update={"atoms": [a.model_copy(update={"x": x, "y": y, "z": 0.0}) for a, (x, y) in zip(molecule.atoms, layout, strict=True)]})
+    assert as_read(flat) == Chem.CanonSmiles(smiles)
+
+
 def test_hydrogens_are_drawn_outside_a_ring_and_along_a_chain() -> None:
     mol, at = laid_out("C1CCCCC1")
     centre = at[:6].mean(axis=0)
@@ -102,6 +121,14 @@ def test_hydrogens_are_drawn_outside_a_ring_and_along_a_chain() -> None:
         mol, at = laid_out(smiles)
         hydrogen = next(n.GetIdx() for n in mol.GetAtomWithIdx(oxygen).GetNeighbors() if n.GetAtomicNum() == 1)
         assert np.linalg.norm(at[hydrogen] - at[methyl]) == pytest.approx(math.sqrt(7), abs=0.01)
+
+
+def test_a_molecule_opened_flat_is_drawn_like_a_sketch() -> None:
+    """By the same engine, its bonds one unit long. RDKit's own drawings have 1.5."""
+    for smiles in ("CC(=O)Oc1ccccc1C(=O)O", "C1CCC2CCCCC2C1", "[H][H]"):
+        flat = convert.parse("smiles", smiles, embed3d=False)[0]
+        lengths = [math.dist((flat.atoms[b.a].x, flat.atoms[b.a].y), (flat.atoms[b.b].x, flat.atoms[b.b].y)) for b in flat.bonds]
+        assert lengths == pytest.approx([1.0] * len(lengths), abs=0.03)
 
 
 def test_a_layout_changes_nothing_for_the_next_one() -> None:

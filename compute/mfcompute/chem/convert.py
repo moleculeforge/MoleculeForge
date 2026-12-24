@@ -353,7 +353,9 @@ def inchikey_block(mol: Chem.Mol) -> str:
 
 def canonical_smiles(mol: Chem.Mol) -> str:
     """The SMILES of a structure, without hydrogens, the same wherever it comes from."""
-    bare = Chem.RemoveHs(mol) if mol.GetNumHeavyAtoms() < mol.GetNumAtoms() else Chem.Mol(mol)  # RDKit looks for the rings again
+    # This also takes the labels off atoms that are flat, such as phosphorus with two double bonds, and looks for the rings again.
+    # A crystal, in which that takes long, has neither.
+    bare = Chem.RemoveHs(mol) if mol.GetNumHeavyAtoms() < max(mol.GetNumAtoms(), large.MANY) else Chem.Mol(mol)
     stereocentres.settle_cages(bare)
     return large.smiles(bare)
 
@@ -524,6 +526,8 @@ def _build(mol: Chem.Mol, seed: int, most: int) -> None:
     from ..sim import forcefield
 
     special = shapes.shapes(mol)
+    if special and all(mol.GetAtomWithIdx(s.atom).GetAtomicNum() == 17 and len(s.neighbours) == 4 for s in special) and forcefield.covers(mol, "MMFF94s"):
+        special = []  # the one halogen with more than one neighbour that MMFF94 knows is that of perchlorates
     forms = conformers.count(mol.GetNumAtoms(), most)
     build = _with_shapes(mol, special, seed) if special else _plain(mol, seed, forms)
     if not conformers.lowest(mol, build, forcefield.shaper(mol, special), forms):
@@ -648,12 +652,12 @@ def _refuse_networks(record: str) -> None:
     counts = rows[3] if len(rows) > 3 else ""
     if counts.rstrip().endswith("V3000"):
         pairs = re.findall(r"^M  V30 +\d+ +\d+ +(\d+) +(\d+)(?= |-?$)", record[record.find("M  V30 BEGIN BOND"):].partition("M  V30 END BOND")[0], flags=re.MULTILINE)
-    elif counts[:6].replace(" ", "").isdigit():
-        atoms = int(counts[:3])
-        pairs = [(row[:3], row[3:6]) for row in rows[4 + atoms: 4 + atoms + int(counts[3:6] or 0)]]
-    else:
+    elif counts[:3].strip().isdecimal() and counts[3:6].strip().isdecimal():
+        bonds = 4 + int(counts[:3])
+        pairs = [(row[:3], row[3:6]) for row in rows[bonds: bonds + int(counts[3:6])]]
+    else:  # RDKit says what is wrong with it
         return
-    if len(pairs) <= large.MOST_DENSE_RINGS or not all(end.strip().isdigit() for pair in pairs for end in pair):
+    if len(pairs) <= large.MOST_DENSE_RINGS or not all(end.strip().isdecimal() for pair in pairs for end in pair):
         return
     ends = [(int(a), int(b)) for a, b in pairs]
     near: list[list[int]] = [[] for _ in range(min(MAX_ATOMS, max(map(max, ends))) + 1)]
@@ -708,11 +712,14 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
                 raise RpcError(CHEMISTRY_ERROR, "Could not parse InChI", {"code": "PARSE_FAILED", "format": "inchi"})
             out.append(_finish(mol, name, embed3d, len(lines)))
     elif fmt == "xyz":
-        lines = text.splitlines()
-        _at_most_atoms(len(lines) - 2)
-        stated, title = xyz.stated_charge(lines[1].strip() if len(lines) > 1 else "")
-        mol = xyz.perceive(text if text.endswith("\n") else text + "\n", charge or stated)
-        out.append(_finish(_sanitized(mol, "XYZ"), title or name, embed3d=False))
+        structures: list[xyz.Frame] = []
+        for frame in xyz.frames(text, _at_most_atoms):
+            structures.append(frame)
+            if len(structures) > MAX_RECORDS:
+                raise _too_many_records(fmt)  # refused before any is worked out
+        for frame in structures:
+            stated, title = xyz.stated_charge(frame.title)
+            out.append(_finish(_sanitized(frame.perceive(charge or stated), "XYZ"), title or name, embed3d=False))
     elif fmt == "pdb":
         text = pdb.one_place(text)
         _at_most_atoms(pdb.count(text))

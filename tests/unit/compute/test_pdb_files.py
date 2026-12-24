@@ -261,6 +261,15 @@ def test_an_atom_alone_on_a_metal_is_ammonia_or_water(residue: str, metal: str, 
     assert Chem.MolToSmiles(Chem.RemoveHs(found), isomericSmiles=False) == Chem.MolToSmiles(Chem.RemoveHs(wanted), isomericSmiles=False)
 
 
+def test_the_far_oxygen_on_a_haems_iron_is_not_bound_to_it() -> None:
+    """Oxygen stands on iron with one of its atoms. The records of some files list a bond to both, which made a ring of three."""
+    lines: list[Line] = [("FE", "FE2", "A", 2, (0.0, 0.0, 0.0), 1.0, " "), ("O1", "OXY", "A", 1, (0.0, 0.0, 1.85), 1.0, " "),
+                         ("O2", "OXY", "A", 1, (1.05, 0.0, 2.55), 1.0, " ")]
+    records = "CONECT    1    2    3\nCONECT    2    1    3\nCONECT    3    1    2"
+    assert read(pdb_text(lines, records, dict.fromkeys(range(3), "HETATM"))).meta.smiles == read(pdb_text(lines, "", dict.fromkeys(range(3), "HETATM"))).meta.smiles
+    assert sorted(rdkit_of(pdb_text(lines, records, dict.fromkeys(range(3), "HETATM"))).GetAtomWithIdx(k).GetDegree() for k in range(3)) == [1, 1, 2]
+
+
 def test_oxalate_has_its_double_bonds_to_oxygen() -> None:
     """It came as ethenetetrol, C=C between its carbon atoms: they lie in one plane with their oxygens."""
     atoms = named("O=C([O-])C(=O)[O-]", ["O1", "C1", "O2", "C2", "O3", "O4"], "OXL")

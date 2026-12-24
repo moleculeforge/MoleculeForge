@@ -17,7 +17,6 @@ from typing import NamedTuple
 from rdkit import Chem
 
 from . import large, shapes
-from .xyz import METALS
 
 Unit = tuple[int, ...]
 
@@ -145,7 +144,7 @@ def _telling(mol: Chem.Mol, units: list[Unit], others: list[Unit], *, unsure: bo
         ways: collections.Counter[int] = collections.Counter()
         for atom in map(mol.GetAtomWithIdx, unit):
             around = [*(rank[n.GetIdx()] for n in atom.GetNeighbors()), -1][:4]
-            if len(set(around)) == 4 and atom.GetTotalNumHs() < 2:
+            if len(set(around)) == 4:
                 ways[rank[atom.GetIdx()]] += _parity(around) * (1 if atom.GetChiralTag() == _CW else -1)
         return any(ways.values())
 
@@ -178,7 +177,7 @@ def _molecules(mol: Chem.Mol) -> Iterator[tuple[Chem.Mol, list[list[int]]]]:
     bare = Chem.RemoveHs(bare, sanitize=False)
     found: dict[str, tuple[Chem.Mol, list[list[int]]]] = {}
     for piece, atoms in large.pieces(bare):
-        if len(atoms) > 3 and any(a.GetAtomicNum() not in METALS for a in piece.GetAtoms()):
+        if len(atoms) > 3:
             Chem.GetSymmSSSR(piece)  # for the SMILES and what is asked of the piece later: numbered anew, it keeps them
             smiles = Chem.MolToSmiles(piece)
             order = large.written_order(piece)

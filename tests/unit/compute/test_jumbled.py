@@ -59,6 +59,14 @@ def test_two_molecules_in_one_place_are_no_structure() -> None:
     assert not shapes.jumbled(convert.to_rdkit(read("O.O")))
 
 
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("name", MOLECULES)
+def test_no_structure_has_the_shape_it_should(name: str, way: str) -> None:
+    for molecule in (read(MOLECULES[name]), sketch(MOLECULES[name])):
+        assert shapes.misshapen(convert.to_rdkit(jumble(molecule, way)))
+        assert not shapes.misshapen(convert.to_rdkit(read(MOLECULES[name])))
+
+
 @pytest.mark.parametrize("smiles", ["C1CC1", "P12P3P1P23", "C1=CC1", "[Ni]1C=C1", "O=C=O", "[Na+].[Cl-]", "[He]", *COMPLEXES.values()])
 def test_real_structures_are_not_called_jumbled(smiles: str) -> None:
     assert not shapes.jumbled(convert.to_rdkit(read(smiles)))

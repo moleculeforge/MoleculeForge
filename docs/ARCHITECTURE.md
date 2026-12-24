@@ -125,7 +125,8 @@ runs the chemistry and simulation work.
   Undo and redo check the structure they restore without fixing it (`undoEdit`, `redoEdit`), so its
   hydrogens, hybridisation and issues are its own, and an undone fix stays undone.
 * **Structures that arrive without bonds** (XYZ, quantum-output and PDB files, `chem/xyz.py`,
-  `chem/lewis.py`, `chem/pdb.py`). Bonds come from the distances; their orders from a Lewis-structure
+  `chem/lewis.py`, `chem/pdb.py`). `xyz.frames` reads XYZ files, which every program writes in its own
+  way. Bonds come from the distances; their orders from a Lewis-structure
   solver that scores every place a further bond or a lone pair could take (short bonds, flat atoms, flat
   rings, groups that are always charged) and picks the cheapest complete assignment, a vertex-weighted
   maximum matching. It is checked against exhaustive search on random graphs and against 986 real
@@ -375,10 +376,12 @@ that import to a stub, so none of it is in the installers.
   linear angle in some orientations, so atoms are moved by about 0.001 Å before minimising, and
   whether MMFF covers a structure is decided by atom typing alone.
 * **Parity.** `scripts/gen_lite_parity.py` runs the sidecar's own functions on 38 scenarios, 400
-  random structures, 390 texts (`tests/fixtures/texts.json`: SMILES, MOL and SDF) and the 187
+  random structures, 406 texts (`tests/fixtures/texts.json`: SMILES, MOL and SDF) and the 187
   library molecules and stores the results; `tests/unit/lite/` checks the browser engine against
   them field by field (messages, fixes, atom maps, formulas, SMILES, InChIKeys, categories, every
   descriptor, the shape each atom is given in 3D and the tables of Repair's geometry check).
+  `tests/unit/compute/test_lite_parity.py` runs the same script, so that a change to the sidecar's
+  answers fails until they are recorded again.
 * **Desktop-only methods** (molecular dynamics, docking, xtb/MOPAC/PySCF levels, the assistant, PDF
   reports, InChI/XYZ/PDB import) answer `ENGINE_UNAVAILABLE` with `data.code = "DESKTOP_ONLY"` and
   the feature; the UI never offers them (`IS_LITE` in `ui/src/lib/edition.ts`) and explains them

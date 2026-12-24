@@ -17,7 +17,7 @@ from rdkit import Chem
 from test_conformers import energy, turn
 from test_shapes import angles, job, neighbours, places, read
 
-from mfcompute.chem import convert, geometry, reference, shapes, uff, validate
+from mfcompute.chem import conformers, convert, geometry, reference, shapes, uff, validate
 from mfcompute.chem.symmetry import point_group
 from mfcompute.models import MdParams, MinimizeParams, Molecule
 from mfcompute.sim import forcefield, md, minimize
@@ -47,7 +47,8 @@ def test_bonds_open_at_the_measured_length(smiles: str, a: str, b: str, order: s
     assert np.mean(found) == pytest.approx(length, abs=0.045)
 
 
-@pytest.mark.parametrize(("smiles", "a", "b", "length"), [("I[I-]I", "I", "I", 2.92), ("Cl[I-](Cl)(Cl)Cl", "I", "Cl", 2.51), ("Br[I-]Br", "I", "Br", 2.71)])
+@pytest.mark.parametrize(("smiles", "a", "b", "length"), [
+    ("I[I-]I", "I", "I", 2.92), ("Cl[I-](Cl)(Cl)Cl", "I", "Cl", 2.51), ("Br[I-]Br", "I", "Br", 2.71), ("c1ccccc1[I-]c1ccccc1", "I", "C", 2.39)])
 def test_ligands_opposite_each_other_stay_apart(smiles: str, a: str, b: str, length: float) -> None:
     """Minimise drew them in to UFF's own length: triiodide's from 2.92 to 2.76 Å."""
     found = lengths(by_uff(smiles), a, b)
@@ -176,6 +177,14 @@ def test_lone_pairs_beside_boron_lie_flat(name: str) -> None:
 def test_a_flat_sketch_of_a_boronic_acid() -> None:
     sketch = convert.parse("smiles", "OB(O)c1ccccc1", embed3d=False)[0]
     assert out_of_plane(geometry.quick_relax(sketch, job(), add_hydrogens=True)) < 12
+
+
+def test_the_molecule_is_as_it_was_afterwards() -> None:
+    """To UFF the oxygens of boric acid are flat ones, for as long as it looks at them."""
+    rd = convert.to_rdkit(read("OB(O)O"))
+    before = [a.GetHybridization() for a in rd.GetAtoms()]
+    assert conformers.flat_lone_pairs(rd) == [0, 2, 3] and uff.has_types(rd)
+    assert [a.GetHybridization() for a in rd.GetAtoms()] == before and conformers.flat_lone_pairs(rd) == [0, 2, 3]
 
 
 def test_a_boron_with_four_neighbours_is_another_matter() -> None:

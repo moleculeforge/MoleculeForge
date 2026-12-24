@@ -69,6 +69,17 @@ def test_a_structure_held_by_symmetry_goes_on(smiles: str, four: tuple[int, int,
     assert forcefield.minimize(again, "MMFF94s", job(), stream=False).energy_final == pytest.approx(result.energy_final, abs=0.01)
 
 
+@pytest.mark.parametrize(("smiles", "at"), [
+    ("O", [(0, 0, 0), (0.97, 0, 0), (-0.97, 0, 0)]), ("N", [(0, 0, 0), (1, 0, 0), (-0.5, 0.75**0.5, 0), (-0.5, -(0.75**0.5), 0)]),
+], ids=["water in a line", "flat ammonia"])
+def test_a_structure_held_exactly_goes_on(smiles: str, at: list[tuple[float, float, float]]) -> None:
+    """No force at all leads out of a line or a plane where every coordinate says so to the last digit."""
+    rd = convert.to_rdkit(read(smiles))
+    rd.GetConformer().SetPositions(np.array(at, dtype=float))
+    assert forcefield.minimize(rd, "MMFF94s", job(), stream=False).converged
+    assert max(angles(convert.from_rdkit(rd), rd.GetAtomWithIdx(0).GetSymbol())) < 110
+
+
 def test_a_molecule_at_its_minimum_stays_there() -> None:
     rd = convert.to_rdkit(read("CC(=O)Oc1ccccc1C(=O)O"))
     forcefield.minimize(rd, "MMFF94s", job(), stream=False)
@@ -262,6 +273,38 @@ def test_bridging_chlorines_stay_apart() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Repair of what cannot be kept
+# ---------------------------------------------------------------------------
+
+
+def moved_to(molecule: Molecule, at: np.ndarray) -> Molecule:
+    return molecule.model_copy(update={"atoms": [a.model_copy(update=dict(zip("xyz", map(float, p), strict=True))) for a, p in zip(molecule.atoms, at, strict=True)]})
+
+
+def test_two_molecules_in_one_place_are_built_anew() -> None:
+    """All their bonds and angles are right."""
+    pair = read("c1ccccc1.c1ccccc1")
+    first, second = Chem.GetMolFrags(convert.to_rdkit(pair))
+    at = places(pair)
+    at[list(second)] = at[list(first)] + [0.3, 0.3, 0.2]
+    result = geometry.repair(moved_to(pair, at), refine="fast", force_field="auto", ctx=job())
+    assert "CLASH" in {i.code for i in result["issuesFound"]}
+    assert "RDKit ETKDGv3 distance geometry" in [m["method"] for m in result["methods"]]
+    assert not validate.geometry_issues(result["molecule"])
+
+
+def test_a_drawing_with_the_right_lengths_is_a_drawing_whichever_way_it_lies() -> None:
+    """Decalin, flat, its bonds 1.53 Å long, tilted in space: pressed out of that plane it became the cis one, 2 kcal/mol higher."""
+    drawn = convert.parse("smiles", "C1CCC2CCCCC2C1", embed3d=False)[0]
+    at = places(drawn)
+    at *= 1.53 / np.mean([np.linalg.norm(at[b.a] - at[b.b]) for b in drawn.bonds])
+    tilted = moved_to(drawn, at @ np.linalg.qr(np.array([[1, 2, 0.5], [0.3, 1, 2], [2, 0.1, 1.0]]))[0].T + 1)
+    assert convert.is_3d(tilted) and not validate.geometry_issues(tilted)
+    result = geometry.repair(tilted, refine="fast", force_field="auto", ctx=job())
+    assert result["residualEnergy"]["value"] == pytest.approx(forcefield.energy(convert.to_rdkit(read("C1CCC2CCCCC2C1")), "MMFF94"), abs=0.5)
+
+
+# ---------------------------------------------------------------------------
 # Repair, when GFN2-xTB fails or gives a shape that is not so
 # ---------------------------------------------------------------------------
 
@@ -321,6 +364,25 @@ def test_a_shape_that_is_not_so_is_not_taken_from_xtb(monkeypatch: pytest.Monkey
     assert max(abs(a - b) for a, b in zip(angles(result["molecule"], "Se"), [90.0] * 4 + [120.0, 180.0], strict=True)) < 6
     minimised = minimize.run(MinimizeParams(molecule=read("F[Se](F)(F)F"), method="GFN2-xTB"), job())
     assert [(note["code"], note["params"]["atom"]) for note in minimised["warningCodes"]] == [("otherShape", "Se2")]
+
+
+def test_without_xtb_and_a_force_field_the_lengths_are_put_right(monkeypatch: pytest.MonkeyPatch) -> None:
+    """XeF₄, square and planar as it should be, its bonds 8% too long: Repair said that nothing was to be done."""
+    def wrong(mol: Chem.Mol, *_: Any, **__: Any) -> xtb.XtbResult:
+        square_pyramid(mol)
+        return xtb.XtbResult(method="GFN2-xTB", version="6.8.0", converged=True, energy_hartree=-20.0)
+
+    monkeypatch.setattr(xtb, "available", lambda: True)
+    monkeypatch.setattr(xtb, "optimize", wrong)
+    fluoride = read("F[Xe](F)(F)F")
+    centre = next(a.i for a in fluoride.atoms if a.el == "Xe")
+    at = places(fluoride)
+    for factor, status in ((1.0, "already-optimal"), (1.08, "repaired")):
+        result = geometry.repair(moved_to(fluoride, (at - at[centre]) * factor), refine="gfn2-xtb", force_field="auto", ctx=job())
+        assert result["status"] == status
+        p = places(result["molecule"])
+        assert [float(np.linalg.norm(p[n] - p[centre])) for n in neighbours(fluoride, centre)] == pytest.approx([1.935] * 4, abs=0.02)
+        assert angles(result["molecule"], "Xe") == pytest.approx([90] * 4 + [180] * 2, abs=1)
 
 
 def folded(smiles: str, degrees: float, stretch: float = 1.0) -> Molecule:
@@ -471,6 +533,35 @@ def test_the_search_goes_on_from_a_saddle_point(monkeypatch: pytest.MonkeyPatch)
     surface.calls = 0
     assert not xtb.optimize(two_atoms(0.9), job()).from_saddle
     assert surface.calls == 1
+
+
+class Stairs:
+    """Two atoms, best 3 Å apart: from a saddle point at 5 the way leads down to another at 4, and on from there to the minimum.
+    On the landing the second atom moves the most, so the direction of that vibration is given the other way round."""
+
+    def __init__(self) -> None:
+        self.apart: list[float] = []
+
+    def run(self, mol: Chem.Mol, *_: Any, **__: Any) -> xtb.XtbResult:
+        first, second = mol.GetConformer().GetPositions()[:, 0]
+        apart = float(second - first)
+        rest = apart if apart in (5.0, 4.0) else 4.0 if apart > 4 else 3.0
+        self.apart.append(rest)
+        result = xtb.XtbResult(method="GFN2-xTB", version="6.8.0", converged=True, cycles=1, energy_hartree=0.01 * rest)
+        middle = (first + second) / 2
+        result.coordinates = [[middle - rest / 2, 0.0, 0.0], [middle + rest / 2, 0.0, 0.0]]
+        result.frequencies = [-200.0 if rest > 3 else 100.0]
+        result.normal_modes = [[[1.0, 0.0, 0.0], [-0.5, 0.0, 0.0]] if rest > 4 else [[0.5, 0.0, 0.0], [-1.0, 0.0, 0.0]]]
+        return result
+
+
+def test_the_search_goes_on_the_way_it_came(monkeypatch: pytest.MonkeyPatch) -> None:
+    """From a second saddle point, not back over the first."""
+    surface = Stairs()
+    monkeypatch.setattr(xtb, "run", surface.run)
+    result = xtb.optimize(two_atoms(0.0), job())
+    assert surface.apart == [5.0, 4.0, 3.0]
+    assert result.energy_hartree == pytest.approx(0.03) and result.from_saddle
 
 
 def test_the_search_ends_where_nothing_is_gained(monkeypatch: pytest.MonkeyPatch) -> None:

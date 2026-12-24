@@ -29,6 +29,7 @@ const SHAPES = readJson<{
   oxo: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
   opposite: Rows<[smiles: string, atom: string, ligand: string, length: number]>;
   rules: Rows<[rule: string, smiles: string, atom: string, ligand: string, length: number]>;
+  oxides: Rows<[smiles: string, atom: string, lengths: number[]]>;
   arrangements: Rows<[smiles: string, chlorides: number]>;
   drawings: Rows<[name: string, text: string, opposite: [number, number][]]>;
 }>("tests/fixtures/shapes.json");
@@ -104,14 +105,14 @@ describe("complexes", () => {
     for (const ring of rings) {
       const k = ring.indexOf(i);
       const found = angle(at[ring.at(k - 1)!]!, at[i]!, at[ring[(k + 1) % ring.length]!]!);
-      expect(Math.abs(found - measured), `${found}`).toBeLessThan(el === "Ca" ? 9 : 5);
+      expect(Math.abs(found - measured), `${found}`).toBeLessThan({ Ca: 9, Ni: 2.5 }[el] ?? 5);
     }
     const carbon = m.bonds.filter((b) => m.atoms[b.a]!.el === "C" && m.atoms[b.b]!.el === "C").map((b) => distance(at[b.a]!, at[b.b]!));
     if (carbon.length) expect([Math.min(...carbon) > 1.36, Math.max(...carbon) < 1.57]).toEqual([true, true]);
     expect(faults(m)).toEqual([]);
   });
   it("macrocycles and pincers hold their metal in a plane, a crown its potassium in the middle", () => {
-    for (const [name, el] of [["zinc porphine", "Zn"], ["nickel salen", "Ni"], ["chloro(terpyridine)palladium", "Pd"]] as const) {
+    for (const [name, el] of [["zinc porphine", "Zn"], ["magnesium porphine", "Mg"], ["nickel salen", "Ni"], ["chloro(terpyridine)palladium", "Pd"]] as const) {
       const found = anglesAt(open(COMPLEXES[name]!), el);
       expect(found.at(-2), name).toBeGreaterThan(155);
       expect(Math.abs(found.slice(0, 4).reduce((s, x) => s + x, 0) - 360), name).toBeLessThan(3);
@@ -205,6 +206,13 @@ describe("ligands that lie opposite each other on a main-group atom", () => {
   });
   it.each(SHAPES.rules.rows)("%s: %s", (_, smiles, el, ligand, measured) => {
     expect(Math.abs(mean(lengths(open(smiles), el, ligand)) - measured)).toBeLessThan(0.05);
+  });
+  it.each(SHAPES.oxides.rows)("%s: oxygen on %s", (smiles, el, measured) => {
+    const m = open(smiles);
+    const found = lengths(m, el, "O").sort();
+    expect(found).toHaveLength(measured.length);
+    measured.forEach((length, k) => expect(Math.abs(found[k]! - length)).toBeLessThan(0.045));
+    expect(geometryTables(m, withMol(toRDKitStrict(m), perceive)).bondTable.every((row) => row.withinRange)).toBe(true);
   });
   it.each(SHAPES.opposite.rows)("%s: the measured length of %s–%s, %d Å, is in the range for its kind", (smiles, el, ligand, measured) => {
     const m = open(smiles);

@@ -49,7 +49,9 @@ English (`en`) is the reference. A language is shipped only when it is complete.
 
    It fails if any key is missing or extra, if a message is not valid ICU, if French text has an
    ordinary space where its typography needs a no-break one (U+00A0 before ":" and inside « », U+202F
-   before ";", "!" and "?"), if placeholders differ
+   before ";", "!" and "?"), if a text speaks to the reader in another way than the rest of its
+   language does (*usted* among *tú*; add your language's words to `SLIPS` in
+   `ui/scripts/check-i18n.mjs`), if placeholders differ
    from English in name or in kind (plain, number, plural, select, date, time; a plural may stand
    for a number), if an engine's decimal (a name in `DECIMAL_PARAMS`, `compute/mfcompute/chem/issues.py`)
    is written without `, number`, or if any value produced by the data or the compute engine (element symbols,
@@ -72,7 +74,9 @@ English (`en`) is the reference. A language is shipped only when it is complete.
    (full-width in Chinese and Japanese). Two codes have no message: `DESKTOP_ONLY`, which the web
    edition shows with `lite.error.*`, and `NO_MOLECULE`, which only the assistant's model reads.
 5. Run the unit tests (`pnpm --dir ui test`), then switch to the new language in the app and walk
-   through every view. Long words can wrap differently; check the toolbar and the inspector.
+   through every view. Long words can wrap differently; check the toolbar and the inspector. Names of
+   fragments and elements that do not fit break between their parts (cyclo|propane): add your
+   language's to `ui/src/lib/breaks.ts`.
 
 The PDF repair report embeds IBM Plex Sans (Latin with Vietnamese, Greek, Cyrillic), IBM Plex Sans
 Thai, and IBM Plex Sans JP, KR and SC for Japanese, Korean and Chinese, each read only when a report

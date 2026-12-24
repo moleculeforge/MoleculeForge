@@ -307,7 +307,7 @@ function* telling(s: Structure, units: Unit[], others: Unit[], unsure = false): 
     const ways = new Map<number, number>();
     for (const i of unit) {
       const around = [...s.near[i]!.map((n) => kinds[n]!), -1].slice(0, 4);
-      if (new Set(around).size < 4 || s.atoms[i]!.hs > 1) continue;
+      if (new Set(around).size < 4) continue;
       ways.set(kinds[i]!, (ways.get(kinds[i]!) ?? 0) + parity(around) * (s.atoms[i]!.chirality === "cw" ? 1 : -1));
     }
     return [...ways.values()].some(Boolean);

@@ -42,6 +42,17 @@ interface Own {
 /** Bytes. The stack of RDKit's build holds 64 KB, which it needs for the SMILES of a chain of some 500 atoms, such as a protein's
  * of 170 residues. What does not fit there it writes over its own data. */
 const STACK = 2 * 1024 * 1024;
+/** Bytes. Compiled code takes the top of its stack for a multiple of this, and puts two variables in one place where it is not. */
+const STACK_ALIGNMENT = 16;
+
+/**
+ * Give RDKit a stack of STACK bytes. The memory it hands out starts at a multiple of 8 bytes, not of 16: at which depends on what
+ * it was given before, such as the name of the browser's language ("zh-Hans-CN" makes the difference) or, in Node, the program's path.
+ */
+function enlargeStack(own: Own): void {
+  const top = own.$(STACK) + STACK;
+  own.fa(top - (top % STACK_ALIGNMENT));
+}
 
 export function loadRDKit(): Promise<RDKit> {
   modulePromise ??= new Promise<RDKit>((resolve, reject) => {
@@ -55,7 +66,7 @@ export function loadRDKit(): Promise<RDKit> {
         return {};
       },
     }).then((mod) => {
-      own!.fa(own!.$(STACK) + STACK);
+      enlargeStack(own!);
       instance = mod;
       errorLog = instance.set_log_capture("rdApp.*") as unknown as typeof errorLog;
       resolve(instance);
@@ -359,7 +370,7 @@ export function parseWithLog(input: string, options: string = MOL_OPTIONS): Pars
   const errors = (errorLog?.get_buffer() ?? "")
     .split("\n")
     .map((l) => l.replace(/^\[[\d:]+\]\s*/, "").trim())
-    .filter(Boolean);
+    .filter((l) => /\w/.test(l)); // it puts lines of asterisks around some
   return { ok: false, errors };
 }
 

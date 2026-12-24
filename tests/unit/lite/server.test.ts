@@ -14,7 +14,7 @@ import { moleculeName, singleLine, write as writeFormat } from "@/lite/engine/co
 import { DETAILS, METHOD_NAMES } from "@/lite/engine/geometry";
 import { Library } from "@/lite/engine/library";
 import { loadOCL } from "@/lite/engine/ocl";
-import { loadRDKit, rdkit } from "@/lite/engine/rdkit";
+import { loadRDKit, parseWithLog, rdkit } from "@/lite/engine/rdkit";
 import { LiteServer, setReload, setStoragePersistent } from "@/lite/engine/server";
 import { MemoryStore, openStore } from "@/lite/engine/storage";
 import { startRDKit } from "./helpers";
@@ -485,6 +485,19 @@ describe("lite: RDKit crashes", () => {
       expect((next.result as { molecules: Molecule[] }).molecules[0]!.meta.smiles).toBe("CCO");
     } finally {
       setReload(async () => undefined);
+    }
+  });
+});
+
+describe("lite: RDKit's own complaint", () => {
+  it("is given in its words, without the asterisks it puts around them", () => {
+    const { prototype: log } = (rdkit() as unknown as { Log: { prototype: { get_buffer(): string } } }).Log;
+    vi.spyOn(log, "get_buffer").mockReturnValue("[00:26:39] \n\n****\nPre-condition Violation\nbad index\nFailed Expression: i < n\n****\n\n");
+    vi.spyOn(rdkit(), "get_mol").mockReturnValue(null);
+    try {
+      expect(parseWithLog("C")).toEqual({ ok: false, errors: ["Pre-condition Violation", "bad index", "Failed Expression: i < n"] });
+    } finally {
+      vi.restoreAllMocks();
     }
   });
 });

@@ -607,7 +607,12 @@ halogen either: a nitroxide's N–O came out 1.44 Å where TEMPO's crystal struc
 the measured lengths.
 
 **Large structures, Quantum and docking.** A structure of more than about 2,000 atoms took minutes to draw and its InChI longer
-still; the 3D view, the stereocentre count and the 2D drawing now have limits that say what they are (`chem/large.py`). The Quantum
+still; the 3D view, the stereocentre count and the 2D drawing now have limits that say what they are (`chem/large.py`). RDKit's web
+build has a stack of 64 KB, which following a chain of some 500 atoms fills, and it wrote what did not fit over its own data; the
+web edition gives it 2 MB. That stack has to end at a multiple of 16 bytes, and at first did so only by chance: the memory RDKit
+hands out starts at a multiple of 8, depending on the length of the program's path or, in a browser, of its language's name
+(`zh-Hans-CN`). Where it did not, molecules came out as others or with their atoms in the wrong places. GitHub's runner has such a
+path (302 tests failed there and none here); `large.test.ts` now starts RDKit from paths that give both. The Quantum
 workspace started every job at charge 0 and multiplicity 1 whatever the molecule was, so an anion or a radical was computed as
 something else; it now follows the structure. Docking into a receptor of more than one piece failed outright, and a receptor's
 water blocked its own site: the water is left out, with a note saying how many, and the receptor is typed piece by piece.

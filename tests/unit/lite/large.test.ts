@@ -8,7 +8,7 @@ import { layout2d, wedges } from "@/lite/engine/depict";
 import { compute, descriptorsOf } from "@/lite/engine/descriptors";
 import type { RpcFailure } from "@/lite/engine/errors";
 import { quickRelax } from "@/lite/engine/geometry";
-import { withMol } from "@/lite/engine/rdkit";
+import { loadRDKit, recoverFromTrap, withMol } from "@/lite/engine/rdkit";
 import { validate } from "@/lite/engine/validate";
 import { job, lengths, loadEngine, mean, nameOf } from "./helpers";
 
@@ -87,6 +87,27 @@ describe("a long chain", () => {
     expect(chain.meta.smiles).toBe(smiles);
     expect(parse("sdf", write("sdf", [chain]), { embed3d: false })[0]!.meta.smiles).toBe(smiles);
     expect(parse("smiles", "C[C@H](N)C(=O)O", { embed3d: false })[0]!.meta).toMatchObject({ smiles: "C[C@H](N)C(=O)O", inchikey: "QNAYBMKLOCPYGJ-REOHCLBHSA-N" });
+  });
+});
+
+describe("the stack RDKit is given", () => {
+  // It has to end at a multiple of 16 bytes, and the memory RDKit hands out starts at one of 8: whether that is one of 16 as well
+  // depends on the length of the program's path, in a browser on that of its language's name. Where it was not, RDKit wrote over
+  // its own data: molecules came out as others, were refused, or had their atoms in the wrong places. These lengths make both.
+  it.each([24, 32, 40, 48])("is where it can use it, started from a path of %i characters", async (length) => {
+    const program = process.argv[1]!;
+    process.argv[1] = "/".padEnd(length, "p");
+    try {
+      recoverFromTrap(new WebAssembly.RuntimeError()); // as after a crash: the next loadRDKit() starts a fresh one
+      await loadRDKit();
+    } finally {
+      process.argv[1] = program;
+    }
+    expect(nameOf(parse("smiles", "C[C@@H](C(=O)O)N")[0]!)).toBe("C[C@H](N)C(=O)O");
+    expect(nameOf(parse("smiles", "F[C@](Cl)(Br)I")[0]!)).toBe("F[C@](Cl)(Br)I");
+    const sulfur = parse("smiles", "FS(F)(F)(F)(F)F")[0]!;
+    expect(spread(lengths(sulfur, "S", "F"))).toBeLessThan(0.01);
+    expect(layout2d(parse("smiles", "C".repeat(12), { embed3d: false })[0]!)).toHaveLength(12);
   });
 });
 

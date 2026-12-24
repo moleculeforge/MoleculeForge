@@ -8,10 +8,12 @@ nothing in amantadine or tropane, but in camphor, where both turned over give th
 
 from __future__ import annotations
 
+import collections
 import functools
 import itertools
 import json
 from collections.abc import Iterable, Iterator
+from typing import NamedTuple
 
 from rdkit import Chem
 
@@ -25,9 +27,9 @@ TETRAHEDRAL = _CW, _CCW = Chem.ChiralType.CHI_TETRAHEDRAL_CW, Chem.ChiralType.CH
 #: of ingenol, which has nine, one points in.
 SMALL_CAGE = 8
 
-#: The most work of turning units over: their number by that of those turned over with them, by that of the atoms (about 1 s).
-#: In a larger molecule, as a polymer of cyclohexane rings is, RDKit's word is taken: each such centre defines an isomer, and
-#: the bridgeheads of a cage do not.
+#: The most work of turning units over where nothing simpler says whether they define an isomer: their number by that of those
+#: turned over with them, by that of the atoms (about 1 s). In a larger molecule, as a polymer of cyclohexane rings is, RDKit's
+#: word is taken: each such centre defines an isomer, and the bridgeheads of a cage do not.
 MOST_WORK = 50_000
 
 #: Atoms of these elements at the end of a bond pass protons and charges to each other: N, O, S, Se, Te.
@@ -42,12 +44,16 @@ def exchanges(atom: Chem.Atom) -> bool:
     return len(set(ends)) < len(ends)
 
 
+def _parity(numbers: list[int]) -> int:
+    """1 where it takes an even number of exchanges to sort these numbers, -1 where it takes an odd one."""
+    return -1 if sum(p > q for p, q in itertools.combinations(numbers, 2)) % 2 else 1
+
+
 def _turn(atom: Chem.Atom, inside: list[int]) -> int:
     """1 where these three neighbours and what is left, seen in this order, go round an atom as those it has do in RDKit's own
     order, else −1. A hydrogen that is no atom, or a lone pair, is the last in RDKit's."""
     order = [n.GetIdx() for n in atom.GetNeighbors()]
-    places = [order.index(i) for i in inside] + [next((k for k, i in enumerate(order) if i not in inside), 3)]
-    return -1 if sum(p > q for p, q in itertools.combinations(places, 2)) % 2 else 1
+    return _parity([order.index(i) for i in inside] + [next((k for k, i in enumerate(order) if i not in inside), 3)])
 
 
 def _braced(near: dict[int, set[int]], i: int, k: int) -> tuple[list[int], list[int]] | None:
@@ -101,9 +107,14 @@ def _cages(mol: Chem.Mol, centres: set[int]) -> dict[int, list[tuple[int, int]]]
     return tied
 
 
+def _ranks(mol: Chem.Mol) -> list[int]:
+    """Of what kind each atom is, those alike that nothing but a label could tell apart."""
+    return list(Chem.CanonicalRankAtoms(mol, breakTies=False, includeChirality=False))
+
+
 def _kinds(mol: Chem.Mol, centres: Iterable[int]) -> dict[int, list[int]]:
-    """Of what kind the neighbours of each centre are, those alike that nothing but a label could tell apart."""
-    rank = list(Chem.CanonicalRankAtoms(mol, breakTies=False, includeChirality=False))
+    """Of what kind the neighbours of each centre are."""
+    rank = _ranks(mol)
     return {i: [rank[n.GetIdx()] for n in mol.GetAtomWithIdx(i).GetNeighbors()] for i in centres}
 
 
@@ -124,10 +135,21 @@ def _units(tied: dict[int, list[tuple[int, int]]], kinds: dict[int, list[int]]) 
     return units
 
 
-def _telling(mol: Chem.Mol, units: list[Unit], others: list[Unit]) -> Iterator[Unit]:
-    """Those of these units whose labels define an isomer: turned over, they make the molecule another compound, by its canonical
-    SMILES. In a ring with three such centres (1,3,5-cyclohexanetriol) turning one over can give the same compound seen from
-    another side, but not when one of the ``others`` is turned over as well."""
+def _telling(mol: Chem.Mol, units: list[Unit], others: list[Unit], *, unsure: bool = False) -> Iterator[Unit]:
+    """Those of these units whose labels define an isomer: turned over, they make the molecule another compound. A centre with
+    four different neighbours always does, unless one of its kind that goes the other way round turns over with it (tropane).
+    For the rest the canonical SMILES says so. In a ring with three such centres (1,3,5-cyclohexanetriol) turning one over can
+    give the same compound seen from another side, but not when one of the ``others`` is turned over as well. ``unsure``: what
+    is said of the cages of a molecule that is too large for this."""
+    rank = _ranks(mol)
+
+    def differs(unit: Unit) -> bool:
+        ways: collections.Counter[int] = collections.Counter()
+        for atom in map(mol.GetAtomWithIdx, unit):
+            around = [*(rank[n.GetIdx()] for n in atom.GetNeighbors()), -1][:4]
+            if len(set(around)) == 4 and atom.GetTotalNumHs() < 2:
+                ways[rank[atom.GetIdx()]] += _parity(around) * (1 if atom.GetChiralTag() == _CW else -1)
+        return any(ways.values())
 
     @functools.cache
     def smiles(*turned: Unit) -> str:
@@ -137,9 +159,15 @@ def _telling(mol: Chem.Mol, units: list[Unit], others: list[Unit]) -> Iterator[U
         Chem.AssignStereochemistry(copy, cleanIt=True, force=True)
         return Chem.MolToSmiles(copy)
 
-    small = len(units) * len(others) * mol.GetNumAtoms() <= MOST_WORK
+    left = []
     for unit in units:
-        if (smiles(unit) != smiles() or any(smiles(unit, other) != smiles(other) for other in others if other != unit)) if small else len(unit) == 1:
+        if differs(unit):
+            yield unit
+        else:
+            left.append(unit)
+    small = len(left) * len(others) * mol.GetNumAtoms() <= MOST_WORK
+    for unit in left:
+        if (smiles(unit) != smiles() or any(smiles(unit, other) != smiles(other) for other in others if other != unit)) if small else unsure or len(unit) == 1:
             yield unit
 
 
@@ -172,25 +200,45 @@ def defining(mol: Chem.Mol) -> set[int]:
     return out
 
 
-def _labelled(mol: Chem.Mol) -> tuple[Chem.Mol, list[Unit], set[int]]:
-    """A copy with a label on every atom that can be a stereocentre, its own, or what follows from those in a cage, or any; its
-    units of centres; and the centres with four different neighbours, a lone pair being one."""
+class _Centres(NamedTuple):
+    #: A copy with a label on every atom that can be a stereocentre, its own, or what follows from those in a cage, or any.
+    mol: Chem.Mol
+    units: list[Unit]
+    #: Those with four different neighbours, a lone pair being one.
+    differ: set[int]
+    #: Those of cages.
+    caged: set[int]
+
+
+def _own(mol: Chem.Mol, atoms: Iterable[int]) -> dict[int, int]:
+    """The labels that these atoms have, 1 or -1."""
+    return {i: 1 if tag == _CW else -1 for i in atoms if (tag := mol.GetAtomWithIdx(i).GetChiralTag()) in TETRAHEDRAL}
+
+
+def _spread(label: dict[int, int], tied: dict[int, list[tuple[int, int]]], start: int) -> list[int]:
+    """The centres that turn over with this one, which has a label, given the labels that follow from it where they have none."""
+    unit = [start]
+    for i in unit:
+        for k, same in tied[i]:
+            if k not in unit:
+                label.setdefault(k, same * label[i])
+                unit.append(k)
+    return unit
+
+
+def _centres(mol: Chem.Mol) -> _Centres:
+    """The atoms of a molecule that can be stereocentres, stated or not."""
     copy = Chem.Mol(mol)
     every = Chem.FindMolChiralCenters(mol, includeUnassigned=True, includeCIP=False, useLegacyImplementation=False)  # type: ignore[no-untyped-call]
     # RDKit offers silicon and phosphorus for one even where they have two hydrogens that are no atoms, or four (SiH₄).
     found = [i for i, _ in every if (atom := mol.GetAtomWithIdx(i)).GetTotalNumHs() < 2 and not exchanges(atom)]
     if not found:
-        return copy, [], set()
-    label = {i: 1 if tag == _CW else -1 for i in found if (tag := mol.GetAtomWithIdx(i).GetChiralTag()) in TETRAHEDRAL}
+        return _Centres(copy, [], set(), set())
+    label = _own(mol, found)
     tied = _cages(mol, set(found))
     for start in [*label, *found]:
         label.setdefault(start, 1)
-        spread = [start]
-        for i in spread:
-            for k, same in tied[i]:
-                if k not in label:
-                    label[k] = same * label[i]
-                    spread.append(k)
+        _spread(label, tied, start)
     for i, way in label.items():
         copy.GetAtomWithIdx(i).SetChiralTag(_CW if way > 0 else _CCW)
     idle = shapes.alike_from_both_sides(copy)
@@ -198,7 +246,8 @@ def _labelled(mol: Chem.Mol) -> tuple[Chem.Mol, list[Unit], set[int]]:
         copy.GetAtomWithIdx(i).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
     kinds = _kinds(mol, found)
     differ = {i for i in found if len(set(kinds[i])) == len(kinds[i]) and mol.GetAtomWithIdx(i).GetTotalNumHs(includeNeighbors=True) < 2}
-    return copy, [unit for unit in _units(tied, kinds) if not set(idle).issuperset(unit)], differ.difference(idle)
+    units = [unit for unit in _units(tied, kinds) if not set(idle).issuperset(unit)]
+    return _Centres(copy, units, differ.difference(idle), {i for i, others in tied.items() if others})
 
 
 def count(mol: Chem.Mol) -> int:
@@ -206,13 +255,13 @@ def count(mol: Chem.Mol) -> int:
     isomer though two of their neighbours are alike (the decalins, inositol)."""
     total = 0
     for piece, places in _molecules(mol):
-        copy, units, differ = _labelled(piece)
+        copy, units, differ, _ = _centres(piece)
         total += len(places) * len(differ.union(*_telling(copy, [unit for unit in units if not differ.issuperset(unit)], units)))
     return total
 
 
 def _state(mol: Chem.Mol) -> str:
-    copy, units, differ = _labelled(mol)
+    copy, units, differ, _ = _centres(mol)
     alone = {unit for unit in units if len(unit) == 1 and differ.issuperset(unit)}  # each of these defines an isomer
     rest = [unit for unit in units if unit not in alone]
 
@@ -230,3 +279,29 @@ def stated(mol: Chem.Mol) -> str:
     is nothing to say."""
     states = {_state(piece) for piece, _ in _molecules(mol)}
     return next((state for state in ("partial", "defined") if state in states), "none")
+
+
+def settle_cages(mol: Chem.Mol) -> None:
+    """Label the bridgeheads of a small cage together: all of them where the label of one defines an isomer (camphor, quinine),
+    none where there is nothing to choose (norbornane, amantadine). RDKit has them as they were typed, or on all that it finds in
+    coordinates, so that one molecule had several SMILES. Labels that no cage can have together stay as they are."""
+    rings = mol.GetRingInfo()
+    if not any(a.GetChiralTag() in TETRAHEDRAL and rings.NumAtomRings(a.GetIdx()) > 1 for a in mol.GetAtoms()):
+        return
+    caged: set[int] = set()
+    telling: set[int] = set()
+    for piece, places in _molecules(mol):
+        copy, units, _, cages = _centres(piece)
+        said = {i for i in itertools.chain(*_telling(copy, [unit for unit in units if len(unit) > 1], units, unsure=True))
+                if copy.GetAtomWithIdx(i).GetChiralTag() in TETRAHEDRAL}
+        for place in places:
+            caged.update(place[i] for i in cages)
+            telling.update(place[i] for i in said)
+    tied, own = _cages(mol, caged), _own(mol, sorted(caged))
+    for start in own:
+        label = {start: own[start]}
+        unit = _spread(label, tied, start)
+        if all(own.get(i, label[i]) == label[i] for i in unit):
+            for i in unit:
+                mol.GetAtomWithIdx(i).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED if i not in telling else _CW if label[i] > 0 else _CCW)
+    Chem.AssignStereochemistry(mol, cleanIt=True, force=True)

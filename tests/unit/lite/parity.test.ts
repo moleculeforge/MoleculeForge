@@ -138,13 +138,9 @@ describe("library molecules: sanitisation, category and descriptors match the de
       if (!c.descriptors) return;
       const d = compute(c.molecule);
       const want = c.descriptors;
-      for (const key of ["formula", "atomCount", "heavyAtomCount", "netCharge", "radicalElectrons", "hBondDonors", "hBondAcceptors", "rotatableBonds", "ringCount", "aromaticRingCount"]) {
+      for (const key of ["formula", "atomCount", "heavyAtomCount", "netCharge", "radicalElectrons", "hBondDonors", "hBondAcceptors", "rotatableBonds", "ringCount", "aromaticRingCount", "stereocenters"]) {
         expect([key, d[key]!.value]).toEqual([key, want[key]]);
       }
-      // Stereocentre counts come from RDKit's descriptor (legacy perception) in the WebAssembly build
-      // and from FindMolChiralCenters' newer perception on the desktop; they differ only for cage
-      // bridgeheads such as adamantane's, which are not stereogenic.
-      if (c.molecule.name !== "Adamantane") expect(["stereocenters", d["stereocenters"]!.value]).toEqual(["stereocenters", want["stereocenters"]]);
       for (const [key, tol] of [["molecularWeight", 1e-4], ["exactMass", 1e-6], ["logP", 1e-3], ["molarRefractivity", 1e-3], ["tpsa", 1e-2], ["fractionCsp3", 1e-4]] as const) {
         expect([key, close(d[key]!.value as number, want[key] as number, tol)]).toEqual([key, true]);
       }

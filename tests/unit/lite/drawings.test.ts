@@ -2,15 +2,29 @@
 /** The web edition's 2D sketch shows the molecule it was made from (the same table as tests/unit/compute/test_drawings.py). */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Bond, Molecule } from "@/ipc/schema";
-import { annotate, parse, write } from "@/lite/engine/convert";
+import { annotate, draw, fromRDKit, parse, write } from "@/lite/engine/convert";
 import { layout2d, wedges } from "@/lite/engine/depict";
-import { canonical, loadEngine, open, readJson, sketch } from "./helpers";
+import { moleculesOf } from "@/lite/engine/generate";
+import { rdkit, withMol } from "@/lite/engine/rdkit";
+import { atomsOf, canonical, loadEngine, mean, near, open, readJson, sketch } from "./helpers";
 
 vi.setConfig({ testTimeout: 60_000 });
 beforeAll(loadEngine);
 
 type Point = [number, number];
-const DRAWINGS = readJson<Record<"read back" | "no wedges", [string, string][]>>("tests/fixtures/drawings.json");
+const DRAWINGS = readJson<{
+  "read back": [name: string, smiles: string][];
+  "no wedges": [name: string, smiles: string][];
+  apart: [name: string, smiles: string][];
+  around: [name: string, smiles: string, angles: number[]][];
+}>("tests/fixtures/drawings.json");
+
+/** A molecule with all its hydrogens, and where the sketch has its atoms. */
+function laidOut(smiles: string): { m: Molecule; at: Point[] } {
+  const m = withMol(rdkit().get_mol(smiles, JSON.stringify({ removeHs: false }))!, (mol) => (mol.add_hs_in_place(), draw(mol), fromRDKit(mol)));
+  return { m, at: layout2d(m) };
+}
+const between = (p: Point, q: Point) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 
 /** The sketch, as a molecule of its own: without the hydrogens that it does not show, and with nothing said about them. */
 function drawn(m: Molecule, explicitH: boolean, layout: Point[] = layout2d(m)): Molecule {
@@ -41,6 +55,39 @@ describe("a sketch", () => {
     const m = open(smiles);
     const layout = layout2d(m);
     expect([...wedges(m, layout, true), ...wedges(m, layout, false)]).toEqual([]);
+  });
+
+  it.each(DRAWINGS.apart)("of %s has its atoms apart", (_, smiles) => {
+    const { m, at } = laidOut(smiles);
+    const piece = new Map(moleculesOf(m.atoms.map((a) => near(m, a.i).map((atom) => ({ atom })))).flatMap((atoms, k) => atoms.map((i) => [i, k] as const)));
+    const nearest = (apart: boolean) => at.reduce((least, p, i) => at.reduce((far, q, k) => (k > i && (piece.get(i) !== piece.get(k)) === apart ? Math.min(far, between(p, q)) : far), least), 9);
+    expect(nearest(false)).toBeGreaterThan(0.6);
+    expect(nearest(true)).toBeGreaterThan(0.98);
+    for (const { a, b } of m.bonds) if (m.atoms[a]!.el === "H" || m.atoms[b]!.el === "H") expect(between(at[a]!, at[b]!)).toBeCloseTo(1, 2);
+  });
+
+  it.each(DRAWINGS.around)("of %s has the hydrogens of its first atom around it", (_, smiles, angles) => {
+    const { m, at } = laidOut(smiles);
+    const ways = near(m, 0).map((i) => ((Math.atan2(at[i]![1] - at[0]![1], at[i]![0] - at[0]![0]) * 180) / Math.PI + 360) % 360).sort((p, q) => p - q);
+    const gaps = ways.map((way, k) => (ways[(k + 1) % ways.length]! - way + 360) % 360).sort((p, q) => p - q);
+    expect(gaps).toHaveLength(angles.length);
+    gaps.forEach((gap, k) => expect(Math.abs(gap - angles[k]!)).toBeLessThan(0.5));
+  });
+
+  it("has its hydrogens outside a ring and along a chain, whatever the order of the atoms", () => {
+    const { m, at } = laidOut("C1CCCCC1");
+    const centre = [0, 1].map((k) => mean(at.slice(0, 6).map((p) => p[k]!))) as Point;
+    for (const h of atomsOf(m, "H")) expect(between(at[h]!, centre)).toBeGreaterThan(1.3);
+    for (const [smiles, oxygen, methyl] of [["OCC", 0, 2], ["CCO", 2, 0]] as const) {
+      const ethanol = laidOut(smiles);
+      const hydrogen = near(ethanol.m, oxygen).find((i) => ethanol.m.atoms[i]!.el === "H")!;
+      expect(between(ethanol.at[hydrogen]!, ethanol.at[methyl]!)).toBeCloseTo(Math.sqrt(7), 2);
+    }
+  });
+
+  it("has a pyrrole's double bonds as they are: RDKit has to know of the hydrogen that is left out", () => {
+    const m = open("C/C=C\\c1ccc[nH]1");
+    expect(asRead(drawn(m, true))).toBe(m.meta.smiles);
   });
 
   it("has its wedges wherever its atoms are: RDKit cannot read a whole number written without a decimal point", () => {

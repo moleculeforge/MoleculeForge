@@ -23,7 +23,17 @@ from rdkit import Chem, RDLogger
 from rdkit.Chem import AllChem, rdMolAlign, rdMolDescriptors, rdMolTransforms
 from rdkit.Geometry import Point3D
 
-from ..models import MAX_ATOMS, Atom, Bond, Molecule, MoleculeMeta, single_line
+from ..models import (
+    MAX_ATOMS,
+    MAX_CHARGE,
+    MAX_HYDROGENS,
+    MAX_ISOTOPE,
+    Atom,
+    Bond,
+    Molecule,
+    MoleculeMeta,
+    single_line,
+)
 from ..rpc import CHEMISTRY_ERROR, RpcError
 from . import conformers, donors, large, packing, pdb, shapes, stereocentres, xyz
 
@@ -51,6 +61,22 @@ def _at_most_atoms(atoms: int) -> None:
     if atoms > MAX_ATOMS:
         raise RpcError(CHEMISTRY_ERROR, f"The structure has {atoms:,} atoms; the most is {MAX_ATOMS:,}",
                        {"code": "TOO_MANY_ATOMS", "limit": MAX_ATOMS, "atomCount": atoms})
+
+
+def _only_elements(mol: Chem.Mol) -> None:
+    """Refuse an atom that stands for others (an attachment point, an R group, the elements of a search), and a charge, a mass
+    number or a number of hydrogens that no atom has."""
+    for atom in mol.GetAtoms():
+        i, symbol, charge, isotope, hydrogens = atom.GetIdx(), atom.GetSymbol(), atom.GetFormalCharge(), atom.GetIsotope(), atom.GetTotalNumHs()
+        if atom.GetAtomicNum() == 0 or atom.HasProp("_MolFileAtomQuery"):
+            symbol = "L" if atom.HasProp("_MolFileAtomQuery") else atom.GetQueryType() or symbol  # as the file has it
+            raise RpcError(CHEMISTRY_ERROR, f"Unknown element symbol '{symbol}'", {"code": "UNKNOWN_ELEMENT", "element": symbol})
+        if isotope > MAX_ISOTOPE:
+            raise RpcError(CHEMISTRY_ERROR, f"Atom {i + 1} is labelled {symbol}-{isotope}, an isotope with no known mass",
+                           {"code": "UNKNOWN_ISOTOPE", "atom": i + 1, "element": symbol, "isotope": isotope})
+        if abs(charge) > MAX_CHARGE or hydrogens > MAX_HYDROGENS:
+            detail = f"{symbol} atom # {i} has " + (f"the charge {charge:+d}" if abs(charge) > MAX_CHARGE else f"{hydrogens} hydrogens")
+            raise RpcError(CHEMISTRY_ERROR, f"The structure is not chemically valid: {detail}", {"code": "SANITIZE_FAILED", "detail": detail})
 
 
 def element_number(symbol: str) -> int:
@@ -324,6 +350,13 @@ def inchikey_block(mol: Chem.Mol) -> str:
         return ""
 
 
+def canonical_smiles(mol: Chem.Mol) -> str:
+    """The SMILES of a structure, without hydrogens, the same wherever it comes from."""
+    bare = Chem.RemoveHs(mol)
+    stereocentres.settle_cages(bare)
+    return large.smiles(bare)
+
+
 def annotate(molecule: Molecule, mol: Chem.Mol | None = None) -> Molecule:
     """Fill formula, SMILES, InChI and InChIKey from the structure (best effort)."""
     try:
@@ -336,8 +369,7 @@ def annotate(molecule: Molecule, mol: Chem.Mol | None = None) -> Molecule:
         formula = ""
     smiles = inchi = inchikey = ""
     try:
-        heavy = Chem.RemoveHs(rd, sanitize=True)
-        smiles = large.smiles(heavy)
+        smiles = canonical_smiles(rd)
     except Exception:
         smiles = ""
     try:
@@ -521,6 +553,7 @@ MANY_RECORDS = 50
 
 def _finish(mol: Chem.Mol, name: str, embed3d: bool, records: int = 1) -> Molecule:
     """A molecule as it was read: with 3D coordinates of its own, or new ones, or as a drawing, whose wedges show what is stated."""
+    _only_elements(mol)
     origin = stereo_origin(mol)
     if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D():
         if embed3d:
@@ -531,6 +564,7 @@ def _finish(mol: Chem.Mol, name: str, embed3d: bool, records: int = 1) -> Molecu
             mol = depict.draw(mol)
             Chem.WedgeMolBonds(mol, mol.GetConformer())
             shapes.keep_wedges(mol)
+            Chem.SetDoubleBondNeighborDirections(mol)  # a wedge took the place of the one that said cis or trans
     molecule = from_rdkit(mol, name=name)
     return molecule.model_copy(update={"meta": molecule.meta.model_copy(update={"stereo": origin})})
 
@@ -616,7 +650,10 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
     elif fmt == "inchi":
         lines = _limited(_lines(text), fmt)
         for line in lines:
-            mol = Chem.MolFromInchi(line.split()[0], sanitize=True, removeHs=True)
+            try:
+                mol = Chem.MolFromInchi(line.split()[0], sanitize=True, removeHs=True)
+            except RuntimeError:  # an element that is none: the Zz with which a polymer's ends are written
+                mol = None
             if mol is None:
                 raise RpcError(CHEMISTRY_ERROR, "Could not parse InChI", {"code": "PARSE_FAILED", "format": "inchi"})
             out.append(_finish(mol, name, embed3d, len(lines)))
@@ -665,7 +702,7 @@ def write(fmt: str, molecules: list[Molecule]) -> str:
                 buf.write("$$$$\n")
         return buf.getvalue()
     if fmt == "smiles":
-        return "".join(f"{large.smiles(Chem.RemoveHs(to_rdkit(m)))} {single_line(m.name)}".rstrip() + "\n" for m in molecules)
+        return "".join(f"{canonical_smiles(to_rdkit(m))} {single_line(m.name)}".rstrip() + "\n" for m in molecules)
     if fmt == "inchi":
         names = [large.inchi(to_rdkit(m)) for m in molecules]
         if not all(names):

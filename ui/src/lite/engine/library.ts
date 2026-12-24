@@ -112,7 +112,7 @@ const ImportedAtom = z.object({
   z: z.number(),
   charge: z.number().int().min(-8).max(8).default(0),
   isotope: z.number().int().min(1).max(350).nullable().default(null),
-  hCount: z.number().int().min(0).max(8).nullable().default(null),
+  hCount: z.number().int().min(0).max(12).nullable().default(null),
 });
 const label = (max: number) => z.string().max(max).default("").transform(singleLine);
 const ImportedMeta = z.object({

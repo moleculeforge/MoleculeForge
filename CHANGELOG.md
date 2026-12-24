@@ -277,6 +277,20 @@ entry for its version (`scripts/release_assets.py`).
   swapped for one that can. Both editions now keep each of about 800 stereoisomers tested, and refuse an impossible
   one with that as the reason. A force field that turns an isomer over (*cis* azo compounds became *trans*) is
   reported, and the isomer kept.
+* The sketch hid all wedges of some molecules whose isomer is known, because atoms that are no stereocentres counted
+  as centres left open: the bridgeheads of small cages (saxagliptin, rimantadine, tropane) and the phosphorus atoms
+  of phosphates (ATP, NAD⁺, phospholipids). The web edition did not know the centres of the decalins or of inositol,
+  and no sketch showed those of a molecule from an XYZ or PDB file. Both editions now follow one rule, and count by it
+  too: ATP has 4 stereocentres, not 6, adamantane and cubane have none, not 4 and 8.
+* A molecule had two SMILES, one as typed and another once it was saved and opened again: norbornane, amantadine,
+  tropane, camphor and others with small cages, and phosphates. It has one now, wherever it comes from.
+* The wedge at a selenium or arsenic atom with a double bond (a selenoxide's) was not read from a flat drawing.
+* In the desktop app's sketch of small molecules (methane, ammonia, urea, cyclohexane) hydrogens lay on other atoms or
+  pointed into the ring, and in either edition's of salts and of many molecules at once, the molecules lay on one
+  another.
+* A text or file with something that is no atom (an attachment point, an R group, the "any atom" or the list of
+  elements of a search), or with a charge or a mass number that no atom has, ended in an internal error on the desktop
+  or opened with an atom in its place. It is refused now, and the message names the atom.
 * Separate molecules in one text or drawing, such as the ions of a salt or a drug and its hydrochloride, lay on top
   of each other in 3D. They are now set side by side, where their charges hold them. The web edition could not
   open many salts at all.

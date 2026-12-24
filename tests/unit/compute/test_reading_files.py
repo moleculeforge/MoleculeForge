@@ -286,6 +286,47 @@ def test_a_broken_record_is_still_an_error() -> None:
         convert.parse("sdf", "a\n     TEST\n\n" + BODY + "$$$$\nb\n     TEST\n\n  9  9  0\n$$$$\n", embed3d=False)
 
 
+def ended(symbol: str, extra: str = "") -> str:
+    """Ethane, its third atom being this one."""
+    return mol_file([("C", 0, 0, 0), ("C", 1.299, 0.75, 0), (symbol, 2.598, 0, 0)], [(1, 2, 1), (2, 3, 1)], extra)
+
+
+UNKNOWN = "UNKNOWN_ELEMENT"
+
+
+@pytest.mark.parametrize(("fmt", "text", "data"), [
+    ("smiles", "*CC", {"code": UNKNOWN, "element": "*"}),
+    ("smiles", "CC[*:1]", {"code": UNKNOWN, "element": "*"}),
+    ("mol", ended("R1"), {"code": UNKNOWN, "element": "R1"}),
+    ("mol", ended("R#", "M  RGP  1   3   1\n"), {"code": UNKNOWN, "element": "R1"}),
+    ("mol", ended("A"), {"code": UNKNOWN, "element": "A"}),
+    ("mol", ended("Q"), {"code": UNKNOWN, "element": "Q"}),
+    ("mol", ended("Pol"), {"code": UNKNOWN, "element": "Pol"}),
+    ("mol", ended("Du"), {"code": UNKNOWN, "element": "Du"}),
+    ("mol", ended("L", "M  ALS   3  2 F N   O   \n"), {"code": UNKNOWN, "element": "L"}),
+    ("mol", ended("L", "  3 F    2   7   8\n"), {"code": UNKNOWN, "element": "L"}),  # as files of before 1990 have a list
+    ("xyz", "2\n\nC 0 0 0\n* 0 0 1.1\n", {"code": UNKNOWN, "element": "*"}),
+    ("inchi", "InChI=1B/C2H5Zz/c1-2-3/h2H2,1H3", {"code": "PARSE_FAILED", "format": "inchi"}),
+    ("smiles", "[351C]", {"code": "UNKNOWN_ISOTOPE", "atom": 1, "element": "C", "isotope": 351}),
+    ("mol", ended("C", "M  ISO  1   3 400\n"), {"code": "UNKNOWN_ISOTOPE", "atom": 3, "element": "C", "isotope": 400}),
+    ("smiles", "C.[Fe+9]", {"code": "SANITIZE_FAILED", "detail": "Fe atom # 1 has the charge +9"}),
+    ("mol", ended("Fe", "M  CHG  1   3 -12\n"), {"code": "SANITIZE_FAILED", "detail": "Fe atom # 2 has the charge -12"}),
+    ("smiles", "[FeH13]", {"code": "SANITIZE_FAILED", "detail": "Fe atom # 0 has 13 hydrogens"}),
+])
+def test_what_is_no_atom_is_refused(fmt: str, text: str, data: dict[str, object]) -> None:
+    """An attachment point, an R group, an atom of a search or one with a charge that no atom has ended as an internal error; Du,
+    Pol and a list of elements opened as an atom."""
+    for embed3d in (True, False):
+        with pytest.raises(RpcError) as error:
+            convert.parse(fmt, text, embed3d=embed3d)
+        assert error.value.data == data
+
+
+@pytest.mark.parametrize("smiles", ["[Fe+8]", "[350C]", "[ReH9-2]"])
+def test_what_an_atom_can_have_at_most_is_read(smiles: str) -> None:
+    assert convert.parse("smiles", smiles, embed3d=False)[0].meta.smiles == smiles
+
+
 # ---------------------------------------------------------------------------
 # What an SDF file calls its molecule, and stereochemistry through the checks
 # ---------------------------------------------------------------------------

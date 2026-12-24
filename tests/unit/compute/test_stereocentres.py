@@ -15,6 +15,7 @@ import pytest
 from rdkit import Chem
 
 from mfcompute.chem import convert, descriptors, stereocentres
+from mfcompute.rpc import RpcError
 
 DRAWINGS = json.loads((Path(__file__).resolve().parents[2] / "fixtures" / "drawings.json").read_text(encoding="utf-8"))
 
@@ -43,9 +44,11 @@ DECALIN, ADAMANTANE = "C1CC[C@H]2CCCC[C@H]2C1", "C1C2CC3CC1CC(C2)C3"
     (".".join([DECALIN] * 300 + [DECALIN.replace("@", "")]), "partial", 602, 600),
     ("C" + "C1CCC(CC1)" * 60 + "C", "partial", 120, 0),
     ("C" + "CC(C(=O)OC12CC3CC(C1)CC(C3)C2)" * 40 + "C", "partial", 40, 0),
-], ids=["many molecules", "one of them not stated", "a chain of rings", "a chain with cages"])
+    ("C" + "CC(C(=O)O[C@H]1C[C@H]2CC[C@]1(C)C2(C)C)" * 30 + "C", "partial", 120, 90),
+], ids=["many molecules", "one of them not stated", "a chain of rings", "a chain with cages", "a chain with cages that are left- or right-handed"])
 def test_of_a_large_structure(smiles: str, state: str, count: int, wedged: int) -> None:
-    """A hundred molecules of decalin took 90 s, each centre being compared with every other: they are looked at one by one."""
+    """A hundred molecules of decalin took 90 s, each centre being compared with every other: they are looked at one by one. In a
+    chain too long for that, bridgeheads with four different neighbours still count (bornyl), those with three alike do not."""
     mol = Chem.MolFromSmiles(smiles)
     start = time.perf_counter()
     assert (stereocentres.stated(mol), stereocentres.count(mol), len(stereocentres.defining(mol))) == (state, count, wedged)
@@ -71,12 +74,34 @@ DRAWN = [row for row in DRAWINGS["stated"] if can_be_drawn(row[1])]
 
 @pytest.mark.parametrize("smiles", [row[1] for row in DRAWN], ids=[row[0] for row in DRAWN])
 def test_a_molecule_opened_flat_keeps_what_it_states(smiles: str) -> None:
-    """It had no wedges of its own: saved as a file, it was any isomer."""
+    """It had no wedges of its own: saved as a file, it was any isomer. And the wedge of a bond beside a double bond took the
+    place of what said on which side its group lies."""
     flat = convert.parse("smiles", smiles, embed3d=False)[0]
     again = convert.parse("mol", convert.write("mol", [flat]), embed3d=False)[0]
-    assert again.meta.smiles == flat.meta.smiles
+    assert again.meta.smiles == flat.meta.smiles == convert.canonical_smiles(Chem.MolFromSmiles(smiles))
     if "@" in smiles:
         assert again.meta.stereo == flat.meta.stereo != "none"
+
+
+@pytest.mark.parametrize("texts", [row[1:] for row in DRAWINGS["one name"]], ids=[row[0] for row in DRAWINGS["one name"]])
+def test_a_molecule_has_one_name(texts: list[str]) -> None:
+    """Saved and opened again, amantadine and tropane had another SMILES, with a label on every bridgehead that said nothing, and
+    camphor or quinine typed with a label on one of its two had two."""
+    for text in texts:
+        built = convert.parse("smiles", text)[0]
+        flat = convert.parse("smiles", text, embed3d=False)[0]
+        again = [convert.parse("mol", convert.write("mol", [molecule]))[0] for molecule in (built, flat)]
+        names = [molecule.meta.smiles for molecule in (built, flat, *again)] + convert.write("smiles", [built, flat]).split()
+        assert set(names) == {Chem.CanonSmiles(texts[0])}
+
+
+def test_labels_that_no_cage_can_have_together_stay() -> None:
+    """Such a camphor, with its bridge across the outside of the cage, is refused in 3D: it must not become one that can be."""
+    impossible = "CC1(C)[C@@H]2CC[C@]1(C)C(=O)C2"
+    assert convert.parse("smiles", impossible, embed3d=False)[0].meta.smiles == Chem.CanonSmiles(impossible)
+    with pytest.raises(RpcError) as error:
+        convert.parse("smiles", impossible)
+    assert error.value.data == {"code": "EMBED_STEREO_FAILED"}
 
 
 @pytest.mark.parametrize(("labelled", "plain"), [

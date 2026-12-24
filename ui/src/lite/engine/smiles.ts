@@ -4,9 +4,6 @@
  * charges be changed with all else, stereochemistry included, left as written.
  */
 
-import { METALS, sitesOf, toGraph } from "./shapes";
-import { SYMBOLS } from "./tables.generated";
-
 export interface SmilesAtom {
   token: number;
   /** As written: in lower case for an aromatic atom. */
@@ -145,101 +142,5 @@ export function without(smiles: Smiles, gone: SmilesBond[]): string {
     if (tokens[from - 1] === "(" && tokens[from] === ")") tokens.splice(from - 1, 2);
     tokens.push(".", ...part);
   }
-  return tokens.join("");
-}
-
-/** Sites around a square-planar, trigonal-bipyramidal and octahedral centre. */
-const SITES: Record<string, number> = { SP: 4, TB: 5, OH: 6 };
-
-interface Near {
-  atom: number;
-  symbol: string;
-}
-
-/** Whether a substituent with a labelled atom is joined to a ring or chain in two places, as the CH(CH₃)–CH₂–CH(CH₃) of an
- * indane is: its groups then point to the metal or away from it. */
-function tiedTwice(atoms: SmilesAtom[], near: Near[][], metals: Set<number>, site: number[]): boolean {
-  const seen = new Set(site);
-  for (const start of site.flatMap((a) => near[a]!.map((n) => n.atom))) {
-    if (seen.has(start) || metals.has(start)) continue;
-    const part = [start];
-    seen.add(start);
-    let joined = 0;
-    for (const i of part) for (const { atom } of near[i]!) {
-      if (site.includes(atom)) joined += 1;
-      if (seen.has(atom) || metals.has(atom)) continue;
-      seen.add(atom);
-      part.push(atom);
-    }
-    if (joined > 1 && part.some((i) => atoms[i]!.label)) return true;
-  }
-  return false;
-}
-
-/**
- * RDKit labels every centre with a square, five or six ligands (@SP, @TB, @OH), and the carbons a metal holds side on as if
- * they were tetrahedral. In SF₆, IF₅ or PF₅, whose ligands can be arranged in one way only, and in ferrocene the labels say
- * nothing, and one molecule would have as many SMILES as there are labels: here the text without those. The desktop's
- * rules are in _clear_idle_tags of convert.py and alike_from_both_sides of shapes.py.
- */
-export function withoutIdleLabels(text: string): string {
-  const smiles = text.includes("@") ? readSmiles(text) : null;
-  if (!smiles) return text;
-  const { atoms, bonds, tokens } = smiles;
-  const near = atoms.map((): Near[] => []);
-  for (const { a, b, symbol } of bonds) {
-    near[a]!.push({ atom: b, symbol });
-    near[b]!.push({ atom: a, symbol });
-  }
-  const corners = (atom: SmilesAtom) => SITES[atom.label.slice(1, 3)];
-  const g = toGraph(atoms.map((a) => ({ z: SYMBOLS.indexOf(a.symbol), charge: a.charge })), bonds.map(({ a, b }) => ({ a, b, order: 1 })));
-  const metals = new Set(atoms.flatMap((_, i) => (METALS.has(g.z[i]!) ? [i] : [])));
-  const sideOn = [...metals].flatMap((metal) => (sitesOf(g, metal) ?? []).filter((site) => site.length > 1).map((site) => ({ metal, site })));
-  if (!sideOn.length && !atoms.some(corners)) return text;
-  // Atoms are of one kind while nothing around them tells them apart.
-  const unsaid = new Set(sideOn.flatMap(({ metal, site }) => (site.length > 2 ? [metal, ...site] : [metal])));
-  const kinds = (names: string[]) => {
-    const known = new Map([...new Set(names)].sort().map((name, k) => [name, k]));
-    return names.map((name) => known.get(name)!);
-  };
-  let kind = kinds(atoms.map((a, i) => bracketed(corners(a) || unsaid.has(i) ? { ...a, label: "" } : a)));
-  for (let count = 0; ; ) {
-    const next = kinds(kind.map((k, i) => [k, ...near[i]!.map((n) => `${n.symbol}${kind[n.atom]}`).sort()].join(" ")));
-    if (Math.max(...next) === count) break;
-    count = Math.max(...next);
-    kind = next;
-  }
-  const clear = (i: number) => {
-    atoms[i]!.label = "";
-    tokens[atoms[i]!.token] = bracketed(atoms[i]!);
-  };
-  const twoOfAKind = (site: number[], end: number) => {
-    const groups = near[end]!.filter((n) => !site.includes(n.atom) && !metals.has(n.atom)).map((n) => kind[n.atom]!);
-    return new Set(atoms[end]!.hydrogens ? [...groups, -1] : groups).size <= 1;
-  };
-  const idle = sideOn.filter(({ site }) => {
-    if (site.length < 3) return false;
-    const way = site.map((i) => kind[i]!);
-    const back = [...way].reverse();
-    const closed = near[site[0]!]!.some((n) => n.atom === site.at(-1));
-    const alike = closed
-      ? way.some((_, turn) => way.every((k, i) => k === back[(i + turn) % back.length]))
-      : way.every((k, i) => k === back[i]) && twoOfAKind(site, site[0]!) && twoOfAKind(site, site.at(-1)!);
-    return alike && !tiedTwice(atoms, near, metals, site);
-  });
-  for (const { metal } of sideOn) if (atoms[metal]!.label) clear(metal);
-  for (const { site } of idle) for (const i of site) if (atoms[i]!.label) clear(i);
-  const inRing = (i: number) => near[i]!.some(({ atom: start }) => {
-    const seen = new Set([i, start]);
-    for (const at of seen) if (at !== i) for (const { atom } of near[at]!) seen.add(atom);
-    return near[i]!.some(({ atom }) => atom !== start && seen.has(atom));
-  });
-  atoms.forEach((atom, i) => {
-    if (!corners(atom) || inRing(i)) return; // a chelate's ligands keep an order
-    const ligands = [...near[i]!.map((n) => kind[n.atom]!), ...new Array<number>(atom.hydrogens).fill(-1)];
-    const most = Math.max(...ligands.map((k) => ligands.filter((other) => other === k).length));
-    if (most < ligands.length && !(corners(atom)! - most === 1 && corners(atom) !== SITES["TB"])) return;
-    clear(i);
-  });
   return tokens.join("");
 }

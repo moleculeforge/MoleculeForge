@@ -15,7 +15,7 @@ export const AtomSchema = z.object({
   z: z.number(),
   charge: z.number().int().min(-8).max(8),
   isotope: z.number().int().positive().nullable(),
-  hCount: z.number().int().min(0).max(8).nullable(),
+  hCount: z.number().int().min(0).max(12).nullable(),
 });
 
 export const BondSchema = z.object({

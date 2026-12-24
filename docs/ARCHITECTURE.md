@@ -175,7 +175,13 @@ runs the chemistry and simulation work.
   fully specified SMILES or InChI, partially specified, none, or unknown. Wedge and hash bonds are
   drawn only when the source specified the stereo. They are computed by `chem.wedges` from the 3D
   structure and the current 2D layout, only for genuinely stereogenic centres. Any structural edit
-  clears the claim.
+  clears the claim. What a stereocentre is, `chem/stereocentres.py` decides for all of this and for
+  the number under Properties (in the web edition its port, `stereocentres.ts`): the atoms RDKit
+  offers, without those whose labels say nothing. Those are the bridgeheads of a small cage, which can
+  only turn over together, where turning them over gives the same compound, and atoms with two
+  neighbours that pass a proton to each other (P=O and P–OH). The same rule settles which labels the
+  canonical SMILES has, so that a molecule has one SMILES whether it was typed, drawn or read from
+  coordinates.
 
 * **Threads.** The engines get as many OpenMP threads as the computer has cores, less one. Their maths
   library (OpenBLAS) starts threads of its own inside each of those, and the two kinds wait for one another:
@@ -366,7 +372,7 @@ that import to a stub, so none of it is in the installers.
   linear angle in some orientations, so atoms are moved by about 0.001 Å before minimising, and
   whether MMFF covers a structure is decided by atom typing alone.
 * **Parity.** `scripts/gen_lite_parity.py` runs the sidecar's own functions on 38 scenarios, 400
-  random structures, 376 texts (`tests/fixtures/texts.json`: SMILES, MOL and SDF) and the 187
+  random structures, 390 texts (`tests/fixtures/texts.json`: SMILES, MOL and SDF) and the 187
   library molecules and stores the results; `tests/unit/lite/` checks the browser engine against
   them field by field (messages, fixes, atom maps, formulas, SMILES, InChIKeys, categories, every
   descriptor, the shape each atom is given in 3D and the tables of Repair's geometry check).

@@ -6,10 +6,11 @@
  */
 import type { Molecule } from "@/ipc/schema";
 import { gasteigerCharges, graphOf, type Graph } from "./charges";
-import { formulaOf, REMOVE_HS, toRDKitStrict } from "./convert";
+import { formulaOf, toRDKitStrict } from "./convert";
 import { moleculesOf } from "./generate";
-import { perceive, pyRound, rdkit, substructMatches, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
+import { perceive, pyRound, rdkit, REMOVE_HS, substructMatches, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
 import { unpaired } from "./spin";
+import { count } from "./stereocentres";
 import { QED_PARAMS, SYMBOLS } from "./tables.generated";
 
 type PV = { value: unknown; unit: string; method: string; uncertainty?: number };
@@ -23,7 +24,7 @@ const round = pyRound;
  * that grows with the square of their number. */
 const AT_ONCE = 500;
 /** The descriptors in use. Those of separate molecules add up, but for the share of sp³ carbon atoms. */
-const USED = ["amw", "exactmw", "CrippenClogP", "CrippenMR", "NumHBD", "NumHBA", "lipinskiHBD", "lipinskiHBA", "tpsa", "NumRotatableBonds", "NumRings", "NumAromaticRings", "NumAtomStereoCenters", "FractionCSP3"] as const;
+const USED = ["amw", "exactmw", "CrippenClogP", "CrippenMR", "NumHBD", "NumHBA", "lipinskiHBD", "lipinskiHBA", "tpsa", "NumRotatableBonds", "NumRings", "NumAromaticRings", "FractionCSP3"] as const;
 type Descriptors = Record<(typeof USED)[number], number>;
 
 /** RDKit's descriptors of a molecule, or of what is left of it without its hydrogen atoms (`bare`). */
@@ -221,7 +222,7 @@ export function computeRDKit(m: Molecule, mol: RDMol): Record<string, PV> {
     ringCount: pv(d.NumRings, "", "SSSR ring count"),
     aromaticRingCount: pv(d.NumAromaticRings, "", "RDKit aromaticity model"),
     fractionCsp3: pv(round(d.FractionCSP3, 4), "", "RDKit"),
-    stereocenters: pv(d.NumAtomStereoCenters, "", "RDKit stereocentre perception"),
+    stereocenters: pv(count(mol), "", "Atoms with four different neighbours, or that define an isomer (RDKit)"),
     gasteigerCharges: pv(gasteigerCharges(m, p), "e", "Gasteiger–Marsili PEOE"),
     lipinski: pv(
       { checks: lipinskiChecks, violations, passes: violations <= 1, values: { molecularWeight: round(mw, 3), logP: round(logp, 3), nhOhCount: nhoh, noCount } },

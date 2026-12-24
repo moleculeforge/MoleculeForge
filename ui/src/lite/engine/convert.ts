@@ -12,9 +12,10 @@ import { get, isMetal } from "./elements";
 import type { Drawn } from "./embed";
 import { generate } from "./generate";
 import { hydrogenPositions, type Vec3 } from "./ocl";
-import { isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, rdkit, readJson, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
+import { isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, rdkit, readJson, REMOVE_HS, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
 import { isDrawing, toGraph, type Shown, type Stated } from "./shapes";
-import { readSmiles, withoutIdleLabels } from "./smiles";
+import { readSmiles } from "./smiles";
+import { relabelled, stated as statedIn, structureOf, withSettledLabels, type Hand } from "./stereocentres";
 import { SYMBOLS } from "./tables.generated";
 import { cross, dot, jumbled, sub, unit } from "./vectors";
 
@@ -38,6 +39,29 @@ function atMostAtoms(atoms: number): void {
   if (atoms > MAX_ATOMS) {
     throw new RpcFailure(CHEMISTRY_ERROR, `The structure has ${inEnglish(atoms)} atoms; the most is ${inEnglish(MAX_ATOMS)}`, { code: "TOO_MANY_ATOMS", limit: MAX_ATOMS, atomCount: atoms });
   }
+}
+
+/** The most an atom has of a charge, of either sign, of a mass number, and of hydrogens that are no atoms of their own (models.py). */
+const MOST = { charge: 8, isotope: 350, hydrogens: 12 };
+
+/** Refuse an atom that stands for others (an attachment point, an R group, the elements of a search), and a charge, a mass number
+ * or a number of hydrogens that no atom has. `file`: the molfile that was read, if one was. */
+function onlyElements(mol: RDMol, file?: string): void {
+  const symbols = file ? molfileAtoms(file).atoms.map((a) => a.el) : [];
+  readJson(mol).atoms.forEach(({ z, charge, isotope, hs }, i) => {
+    const element = SYMBOLS[z]!;
+    if (!z || symbols[i] === "L") { // a list, as older files have it, RDKit takes for its first element
+      const symbol = symbols[i] || element;
+      throw new RpcFailure(CHEMISTRY_ERROR, `Unknown element symbol '${symbol}'`, { code: "UNKNOWN_ELEMENT", element: symbol });
+    }
+    if (isotope > MOST.isotope) {
+      throw new RpcFailure(CHEMISTRY_ERROR, `Atom ${i + 1} is labelled ${element}-${isotope}, an isotope with no known mass`, { code: "UNKNOWN_ISOTOPE", atom: i + 1, element, isotope });
+    }
+    if (Math.abs(charge) > MOST.charge || hs > MOST.hydrogens) {
+      const detail = `${element} atom # ${i} has ${Math.abs(charge) > MOST.charge ? `the charge ${charge > 0 ? "+" : ""}${charge}` : `${hs} hydrogens`}`;
+      throw new RpcFailure(CHEMISTRY_ERROR, `The structure is not chemically valid: ${detail}`, { code: "SANITIZE_FAILED", detail });
+    }
+  });
 }
 
 let counter = 0;
@@ -74,17 +98,6 @@ export function formulaOf(m: Molecule, perception: Perception): string {
   return formula;
 }
 
-/**
- * RDKit's own RemoveHsParameters defaults, as Chem.RemoveHs uses them on the desktop (MinimalLib's
- * remove_hs would otherwise also drop isotopic hydrogens and H2).
- */
-export const REMOVE_HS = JSON.stringify({
-  removeDegreeZero: false, removeHigherDegrees: false, removeOnlyHNeighbors: false, removeIsotopes: false,
-  removeAndTrackIsotopes: false, removeDummyNeighbors: false, removeDefiningBondStereo: false, removeWithWedgedBond: true,
-  removeWithQuery: false, removeMapped: true, removeInSGroups: false, showWarnings: false, removeNonimplicit: true,
-  updateExplicitCount: false, removeHydrides: true, removeNontetrahedralNeighbors: false,
-});
-
 /** Puts a molecule into 2D coordinates, by CoordGen, or by RDKit's own depictor where CoordGen gives none (H₂) or draws another
  * isomer, as it does of a trans double bond in a ring of eight or nine atoms. Returns the drawing as a molfile. */
 export function draw(mol: RDMol): string {
@@ -100,8 +113,8 @@ export function draw(mol: RDMol): string {
   });
   if (asLabelled && at.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))) return drawing;
   mol.set_new_coords(false);
-  mol.normalize_depiction(0, 2 / 3); // CoordGen's bonds are 1 long, RDKit's 1.5
-  return block();
+  const large = block(); // CoordGen's bonds are 1 long, RDKit's 1.5; its own way to make them shorter loses H₂
+  return setMolfileCoords(large, molfileAtoms(large).atoms.map(({ x, y }) => [(x * 2) / 3, (y * 2) / 3, 0]), "2D");
 }
 
 /** Atoms that RDKit takes for stereocentres in a text or by a drawing's wedges, but not by coordinates in space: the phosphorus
@@ -138,7 +151,7 @@ export function labelledAsPlaced(mol: RDMol): RDMol | null {
   const drawing = lines.join("\n");
   const flat = molfileAtoms(drawing).atoms;
   const bonds = molfileBonds(drawing);
-  const marks = new Map<number, { line: number; wedge: number }>();
+  const marks = new Map<number, { line: number; other: number; wedge: number }>();
   for (const [i, wanted] of placed) {
     const cost = (k: number) => {
       const other = bonds[k]!.a === i ? bonds[k]!.b : bonds[k]!.a;
@@ -149,12 +162,10 @@ export function labelledAsPlaced(mol: RDMol): RDMol | null {
     if (k === undefined) continue;
     const other = bonds[k]!.a === i ? bonds[k]!.b : bonds[k]!.a;
     const up = volume(flat.map((a, j): Vec3 => [a.x, a.y, j === other ? 1 : 0]), i, near(bonds, i));
-    marks.set(i, { line: k, wedge: up * wanted > 0 ? 1 : 6 });
-    const row = lines[4 + flat.length + k]!;
-    lines[4 + flat.length + k] = String(i + 1).padStart(3) + String(other + 1).padStart(3) + row.slice(6);
+    marks.set(i, { line: k, other, wedge: up * wanted > 0 ? 1 : 6 });
   }
   const read = () => {
-    for (const { line, wedge } of marks.values()) lines[4 + flat.length + line] = lines[4 + flat.length + line]!.slice(0, 9) + String(wedge).padStart(3) + lines[4 + flat.length + line]!.slice(12);
+    for (const [i, { line, other, wedge }] of marks) setWedge(lines, 4 + flat.length + line, i, other, wedge);
     const parsed = parseWithLog(lines.join("\n"));
     return parsed.ok ? parsed.mol : null;
   };
@@ -176,9 +187,10 @@ export function canonicalSmiles(mol: RDMol): string {
     try {
       c.remove_hs_in_place(REMOVE_HS);
       const smiles = c.get_smiles();
-      const plain = withoutIdleLabels(smiles);
-      const again = plain === smiles ? null : parseWithLog(plain);
-      return again?.ok ? withMol(again.mol, (m) => m.get_smiles()) : smiles;
+      const settled = withSettledLabels(c, smiles);
+      const again = settled === smiles ? null : parseWithLog(settled);
+      // The hydrogens of SH₆ or PH₅ stay as long as a label says how they are arranged.
+      return again?.ok ? withMol(again.mol, (m) => (m.remove_hs_in_place(REMOVE_HS), m.get_smiles())) : smiles;
     } catch (error) {
       unlessCrashed(error);
       return "";
@@ -210,11 +222,8 @@ export function annotate(m: Molecule, mol?: RDMol | null): Molecule {
   const rd = mol ?? own;
   if (!rd) return m;
   try {
-    const perception = perceive(rd);
-    const formula = formulaOf(m, perception);
-    const smiles = canonicalSmiles(rd);
-    const { inchi, inchikey } = inchiOf(rd);
-    return { ...m, formula, meta: { ...m.meta, smiles, inchi, inchikey } };
+    const formula = formulaOf(m, perceive(rd));
+    return asNamed(m, rd, (named) => ({ ...m, formula, meta: { ...m.meta, smiles: canonicalSmiles(named), ...inchiOf(named) } }));
   } finally {
     own?.delete();
   }
@@ -251,36 +260,26 @@ export function molfileAtoms(block: string): { atoms: MolfileAtom[]; wedges: Map
   const lines = block.split("\n");
   const threeD = (lines[1] ?? "").slice(20, 22) === "3D";
   const atoms: MolfileAtom[] = [];
-  const wedges = new Map<string, number>();
+  const wedges = new Map(molfileBonds(block).flatMap(({ a, b, stereo }) => (stereo === 1 || stereo === 6 ? [[`${a}-${b}`, stereo] as const] : [])));
   const counts = lines[3] ?? "";
   if (counts.includes("V3000")) {
-    let section = "";
+    let inAtoms = false;
     for (const line of lines) {
       if (!line.startsWith("M  V30 ")) continue;
       const body = line.slice(7).trim();
-      if (body.startsWith("BEGIN ")) section = body.slice(6);
-      else if (body.startsWith("END ")) section = "";
-      else if (section === "ATOM") {
+      if (body === "BEGIN ATOM") inAtoms = true;
+      else if (body === "END ATOM") inAtoms = false;
+      else if (inAtoms) {
         const f = body.split(/\s+/);
         atoms.push({ el: f[1]!, x: Number(f[2]), y: Number(f[3]), z: Number(f[4]) });
-      } else if (section === "BOND") {
-        const f = body.split(/\s+/);
-        const cfg = /CFG=(\d)/.exec(body);
-        if (cfg) wedges.set(`${Number(f[2]) - 1}-${Number(f[3]) - 1}`, cfg[1] === "1" ? 1 : 6);
       }
     }
     return { atoms, wedges, threeD };
   }
   const nAtoms = Number(counts.slice(0, 3));
-  const nBonds = Number(counts.slice(3, 6));
   for (let i = 0; i < nAtoms; i++) {
     const line = lines[4 + i] ?? "";
     atoms.push({ x: Number(line.slice(0, 10)), y: Number(line.slice(10, 20)), z: Number(line.slice(20, 30)), el: line.slice(31, 34).trim() });
-  }
-  for (let i = 0; i < nBonds; i++) {
-    const line = lines[4 + nAtoms + i] ?? "";
-    const stereo = Number(line.slice(9, 12));
-    if (stereo === 1 || stereo === 6) wedges.set(`${Number(line.slice(0, 3)) - 1}-${Number(line.slice(3, 6)) - 1}`, stereo);
   }
   return { atoms, wedges, threeD };
 }
@@ -293,13 +292,14 @@ export interface FromRDKitOptions {
   category?: string;
   /** Atoms whose hydrogens the source states (bracket atoms in SMILES, a molfile's valence field). */
   noImplicit?: boolean[];
+  /** The molfile of a drawing whose coordinates and wedges it is to have. */
+  drawing?: string;
 }
 
 const r6 = (x: number) => pyRound(x, 6);
 
 export function fromRDKit(mol: RDMol, options: FromRDKitOptions = {}): Molecule {
-  const block = mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock();
-  const { atoms: raw, wedges } = molfileAtoms(block);
+  const { atoms: raw, wedges } = molfileAtoms(options.drawing ?? (mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock()));
   const perception = perceive(mol);
   // A coordinate bond (NH₃→Pt), which molecules here have no kind of their own for: + on the donor and - on the metal.
   const given = new Array<number>(raw.length).fill(0);
@@ -318,11 +318,12 @@ export function fromRDKit(mol: RDMol, options: FromRDKitOptions = {}): Molecule 
     };
   });
   const bonds: Bond[] = perception.ends.map(([a, c], i) => {
-    const wedge = wedges.get(`${a}-${c}`);
-    const stereo: Bond["stereo"] = wedge === 1 ? "wedge" : wedge === 6 ? "hash" : perception.cisTrans[i] || "none";
+    const turned = wedges.has(`${c}-${a}`); // RDKit writes a wedge from the centre it is about
+    const wedge = mark(wedges.get(turned ? `${c}-${a}` : `${a}-${c}`));
+    const stereo = wedge === "none" ? perception.cisTrans[i] || "none" : wedge;
     const kek = perception.kekule[i] ?? 1;
     const order: Bond["order"] = perception.aromaticBonds.has(i) ? "aromatic" : kek === 2 ? "double" : kek === 3 ? "triple" : "single";
-    return { a, b: c, order, stereo };
+    return turned ? { a: c, b: a, order, stereo } : { a, b: c, order, stereo };
   });
   const molecule: Molecule = {
     id: options.id ?? newId(), name: moleculeName(options.name ?? ""), formula: "", atoms, bonds, props: { ...(options.props ?? {}) },
@@ -395,10 +396,10 @@ export function molfileBonds(block: string): { a: number; b: number; type: numbe
   return out;
 }
 
-/** Replace the coordinates in an RDKit-written molfile and mark it 3D. */
-export function setMolfileCoords(block: string, coords: Vec3[]): string {
+/** Replace the coordinates in an RDKit-written molfile. */
+export function setMolfileCoords(block: string, coords: Vec3[], dimension: "2D" | "3D" = "3D"): string {
   const lines = block.split("\n");
-  lines[1] = (lines[1] ?? "").padEnd(22).slice(0, 20) + "3D" + (lines[1] ?? "").slice(22);
+  lines[1] = (lines[1] ?? "").padEnd(22).slice(0, 20) + dimension + (lines[1] ?? "").slice(22);
   if ((lines[3] ?? "").includes("V3000")) {
     let inAtoms = false;
     return lines
@@ -424,12 +425,12 @@ export function setMolfileCoords(block: string, coords: Vec3[]): string {
   return lines.join("\n");
 }
 
-/** How the source says the ligands of a centre with more than four of them, or a square, are arranged, and the labels of a text
- * that RDKit leaves out. */
+/** How the source says the ligands of a centre with more than four of them, or a square, are arranged, and the labels of a
+ * drawing that RDKit does not read. */
 export interface Arrangement {
   stated?: Map<number, Stated>;
   shown?: Map<number, Shown>;
-  hands?: Map<number, "cw" | "ccw">;
+  hands?: Map<number, Hand>;
 }
 
 /** A structure as the 3D generator takes it: a drawing, and the partial charge of each atom. */
@@ -488,8 +489,9 @@ export function embedDrawing({ drawing, partial }: Sketch, seed = EMBED_SEED): V
  * itself: hydrogens put around the atoms of a flat drawing would give it others by chance. */
 export function drawingOf(m: Molecule): Sketch {
   return withMol(toRDKitStrict(m), (mol) => {
+    const arrangement = shownBy(m, mol);
     mol.add_hs_in_place();
-    return drawn(mol, shownBy(m));
+    return drawn(mol, arrangement);
   });
 }
 
@@ -535,62 +537,94 @@ function stateMolfile(block: string, threeD: boolean): string {
   const stated = statedValences(block);
   const g: DonorGraph = { atoms: atoms.map((a, i) => ({ z: a.z, charge: a.charge, hydrogens: stated[i] ? a.hs : 0 })), bonds };
   if (atoms.length !== at.length || bonds.some((b) => !b.order) || !state(g)) return block;
-  const molecule: Molecule = {
-    id: "", name: "", formula: "", props: {}, meta: { smiles: "", inchi: "", inchikey: "", category: "", source: "user", created: "", stereo: "" },
-    atoms: atoms.map((a, i) => ({
+  return toMolfile(ofParts(
+    atoms.map((a, i) => ({
       i, el: SYMBOLS[a.z]!, x: at[i]!.x, y: at[i]!.y, z: at[i]!.z, charge: g.atoms[i]!.charge, isotope: a.isotope || null, hCount: stated[i] || a.radicals ? a.hs : null,
     })),
-    bonds: g.bonds.filter((b) => !b.gone).map(({ a, b, order }) => {
-      const wedge = wedges.get(`${a}-${b}`);
-      return { a, b, order: order === "any" ? ("single" as const) : (order as Bond["order"]), stereo: wedge === 1 ? "wedge" : wedge === 6 ? "hash" : "none" };
-    }),
-  };
-  return toMolfile(molecule, { dimension: threeD ? "3D" : "2D" });
+    g.bonds.filter((b) => !b.gone).map(({ a, b, order }) => ({ a, b, order: order === "any" ? ("single" as const) : (order as Bond["order"]), stereo: mark(wedges.get(`${a}-${b}`)) })),
+  ), { dimension: threeD ? "3D" : "2D" });
 }
 
-function stereoOrigin(mol: RDMol, threeD: boolean): Molecule["meta"]["stereo"] {
-  if (threeD) return "coordinates";
-  try {
-    const d = JSON.parse(mol.get_descriptors()) as Record<string, number>;
-    const centres = d["NumAtomStereoCenters"] ?? 0;
-    if (!centres) return "none";
-    return (d["NumUnspecifiedAtomStereoCenters"] ?? 0) > 0 ? "partial" : "defined";
-  } catch (error) {
-    unlessCrashed(error);
-    return "";
-  }
+/** A molfile's mark on a bond. */
+const mark = (wedge?: number): Bond["stereo"] => (wedge === 1 ? "wedge" : wedge === 6 ? "hash" : "none");
+
+const ofParts = (atoms: Atom[], bonds: Bond[]): Molecule => ({
+  id: "", name: "", formula: "", props: {}, meta: { smiles: "", inchi: "", inchikey: "", category: "", source: "user", created: "", stereo: "" }, atoms, bonds,
+});
+
+/**
+ * The labels that a flat molfile's wedges give to selenium and arsenic atoms with a double bond: RDKit reads those of sulfoxides
+ * and phosphine oxides, but not of selenoxides and arsine oxides. It reads them where the bond is drawn as a single one, with
+ * charges.
+ */
+function oxides(mol: RDMol, block: string): Map<number, Hand> {
+  const { atoms: at, wedges, threeD } = molfileAtoms(block);
+  const none = new Map<number, Hand>();
+  if (threeD || !wedges.size || !matchAtoms(mol, "[#33,#34;$(*=*)]").length) return none;
+  const { atoms, ends, orders } = readJson(mol);
+  const heavy = (i: number) => atoms[i]!.z === 33 || atoms[i]!.z === 34;
+  const moved = ends.map(([a, b], k) => orders[k] === 2 && heavy(a) !== heavy(b));
+  const charge = (i: number) => ends.reduce((sum, pair, k) => sum + (moved[k] && pair.includes(i) ? (heavy(i) ? 1 : -1) : 0), atoms[i]!.charge);
+  const names: Record<number, Bond["order"]> = { 2: "double", 3: "triple" };
+  const parsed = parseWithLog(toMolfile(ofParts(
+    atoms.map((a, i) => ({ i, el: SYMBOLS[a.z]!, x: at[i]!.x, y: at[i]!.y, z: 0, charge: charge(i), isotope: a.isotope || null, hCount: a.hs })),
+    ends.map(([a, b], k) => ({ a, b, order: (!moved[k] && names[orders[k]!]) || "single", stereo: mark(wedges.get(`${a}-${b}`)) })),
+  ), { dimension: "2D" }));
+  if (!parsed.ok) return none;
+  return new Map(withMol(parsed.mol, readJson).atoms.flatMap((a, i) => (heavy(i) && a.chirality && !atoms[i]!.chirality ? [[i, a.chirality] as const] : [])));
 }
 
-function finish(mol: RDMol, name: string, embed: boolean, threeD: boolean, noImplicit?: boolean[], arrangement?: Arrangement): Molecule {
+/** What `look` finds of a structure held in the app where it is about its name: with the labels of a drawing that RDKit does not
+ * read. */
+function asNamed<T>(m: Molecule, mol: RDMol, look: (mol: RDMol) => T): T {
+  const hands = isWedgeSketch(m) ? oxides(mol, toMolfile(m)) : new Map<number, Hand>();
+  const smiles = hands.size ? readSmiles(mol.get_smiles()) : null;
+  const named = smiles ? parseWithLog(relabelled(mol, smiles, structureOf(mol), hands)) : null;
+  return named?.ok ? withMol(named.mol, look) : look(mol);
+}
+
+/** RDKit's molfile of a structure held in the app, with those labels. */
+function molfileOf(m: Molecule, mol: RDMol): string {
+  const large = mol.get_num_atoms() > 999;
+  const block = large ? mol.get_v3Kmolblock() : mol.get_molblock();
+  const hands = isWedgeSketch(m) && !large ? oxides(mol, toMolfile(m)) : new Map<number, Hand>();
+  if (!hands.size) return block;
+  const lines = block.split("\n");
+  m.bonds.forEach(({ a, b, stereo }, k) => {
+    if (hands.has(a) && (stereo === "wedge" || stereo === "hash")) setWedge(lines, 4 + m.atoms.length + k, a, b, stereo === "wedge" ? 1 : 6);
+  });
+  return lines.join("\n");
+}
+
+/** Write a bond of a V2000 molfile as a wedge (1) or hash (6) that starts at its first atom. */
+function setWedge(lines: string[], row: number, from: number, to: number, wedge: number): void {
+  lines[row] = String(from + 1).padStart(3) + String(to + 1).padStart(3) + lines[row]!.slice(6, 9) + String(wedge).padStart(3) + lines[row]!.slice(12);
+}
+
+/** A molecule as it was read: with 3D coordinates of its own, or new ones, or as a drawing, whose wedges show what is stated. */
+function finish(mol: RDMol, name: string, embed: boolean, threeD: boolean, { noImplicit, arrangement, file }: { noImplicit?: boolean[]; arrangement?: Arrangement; file?: string }): Molecule {
   atMostAtoms(mol.get_num_atoms());
+  onlyElements(mol, file);
   if (!threeD && embed) withMol(mol.copy()!, (whole) => (whole.add_hs_in_place(), canBeBuilt(whole.get_num_atoms())));
-  const origin = stereoOrigin(mol, threeD);
-  if (!embed && !mol.has_coords()) draw(mol);
-  let molecule = fromRDKit(mol, { name, noImplicit });
+  const origin = threeD ? "coordinates" : statedIn(mol, arrangement?.hands);
+  const drawing = threeD || embed ? undefined : (file ?? draw(mol));
+  let molecule = fromRDKit(mol, { name, noImplicit, drawing });
   if (!threeD && embed) molecule = embedMolecule(mol, { name, noImplicit, keepIds: molecule, arrangement });
   return { ...molecule, meta: { ...molecule.meta, stereo: origin } };
 }
 
 /** The arrangements a SMILES states (@SP1, @TB5, @OH12), by the atom, with its neighbours as they are numbered once every
- * hydrogen is an atom: RDKit adds those after all others, atom by atom. And the label of an aziridine's nitrogen, which RDKit's
- * WebAssembly build drops: here for its neighbours in the order of its bonds. */
+ * hydrogen is an atom: RDKit adds those after all others, atom by atom. */
 function statedArrangements(smiles: string, mol: RDMol): Arrangement {
   const atoms = readSmiles(smiles)?.atoms ?? [];
-  if (!atoms.some((a) => /^@[STO]/.test(a.label) || (a.label && a.symbol === "N"))) return {};
-  const { atoms: read, ends } = readJson(mol);
+  if (!atoms.some((a) => /^@[STO]/.test(a.label))) return {};
+  const { atoms: read } = readJson(mol);
   const stated = new Map(atoms.flatMap((atom, i) => {
     if (!/^@(SP|TB|OH)/.test(atom.label)) return [];
     let next = atoms.length + read.slice(0, i).reduce((sum, a) => sum + a.hs, 0);
     return [[i, { label: atom.label.slice(1), neighbours: atom.neighbours.map((n) => (n < 0 ? next++ : n)) }] as [number, Stated]];
   }));
-  const hands = new Map(matchAtoms(mol, PYRAMIDS[1]!).flatMap((i) => {
-    const [label, inText] = [atoms[i]!.label, atoms[i]!.neighbours];
-    if (!/^@@?$/.test(label) || read[i]!.chirality) return [];
-    const [p, q, r] = ends.flatMap(([a, b]) => (a === i ? [b] : b === i ? [a] : [])).map((n) => inText.indexOf(n)) as [number, number, number];
-    const even = [p > q, p > r, q > r].filter(Boolean).length % 2 === 0;
-    return [[i, (label === "@") === even ? "ccw" : "cw"] as [number, "cw" | "ccw"]];
-  }));
-  return { stated, hands };
+  return { stated };
 }
 
 /** The direction in which a flat drawing shows each atom's neighbours. A wedge's narrow end is at the centre it is about. */
@@ -608,8 +642,9 @@ function shownIn(atoms: { x: number; y: number }[], bonds: { a: number; b: numbe
 }
 
 /** The same for a structure held in the app, if it is flat. */
-export function shownBy(m: Molecule): Arrangement {
-  return m.atoms.every((a) => Math.abs(a.z - m.atoms[0]!.z) < 1e-3) ? { shown: shownIn(m.atoms, m.bonds) } : {};
+export function shownBy(m: Molecule, mol: RDMol): Arrangement {
+  if (m.atoms.some((a) => Math.abs(a.z - m.atoms[0]!.z) >= 1e-3)) return {};
+  return { shown: shownIn(m.atoms, m.bonds), hands: isWedgeSketch(m) ? oxides(mol, toMolfile(m)) : undefined };
 }
 
 /** Whether a structure held in the app has a drawing's coordinates only (see isDrawing). */
@@ -624,7 +659,7 @@ export function withHydrogens(m: Molecule): Molecule {
   const perception = withMol(toRDKitStrict(m), (mol) => perceive(mol));
   const explicit = withExplicitHydrogens(m, perception);
   const unusable = !isThreeD(m) || heldFlat(m, explicit, perception) || jumbled(m.bonds, m.atoms.map((a) => [a.x, a.y, a.z]));
-  if (unusable) return withMol(toRDKitStrict(m), (mol) => embedMolecule(mol, { keepIds: m, arrangement: shownBy(m) }));
+  if (unusable) return withMol(toRDKitStrict(m), (mol) => embedMolecule(mol, { keepIds: m, arrangement: shownBy(m, mol) }));
   return explicit.parents.length ? moleculeFromExplicit(m, explicit, explicit.atoms.map((a) => a.pos), { keepHCount: true }) : m;
 }
 
@@ -736,7 +771,9 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
       const parsed = parseWithLog(given);
       if (!parsed.ok) throw failure(parsed.errors, fmt.toUpperCase());
       const title = block.split("\n")[0]?.trim() ?? "";
-      const molecule = withMol(parsed.mol, (mol) => finish(mol, title || name, embed, threeD, statedValences(block), { shown: shownIn(molfileAtoms(given).atoms, molfileBonds(given)) }));
+      const molecule = withMol(parsed.mol, (mol) => finish(mol, title || name, embed, threeD, {
+        noImplicit: statedValences(block), arrangement: { shown: shownIn(molfileAtoms(given).atoms, molfileBonds(given)), hands: oxides(mol, given) }, file: given,
+      }));
       // The category a library export wrote (">  <CATEGORY>"); the library keeps it when it is one of its own.
       const category = Array.from(sdfField(record.slice(end), "CATEGORY")).slice(0, 64).join("");
       out.push(category ? { ...molecule, meta: { ...molecule.meta, category } } : molecule);
@@ -753,7 +790,7 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
       const given = stateSmiles(smiles!);
       const parsed = parseWithLog(given, JSON.stringify({ removeHs: false }));
       if (!parsed.ok) throw failure(parsed.errors, "SMILES");
-      out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, bracket, statedArrangements(given, mol))));
+      out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, { noImplicit: bracket, arrangement: statedArrangements(given, mol) })));
     }
   } else {
     throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported input format ${fmt}`, { code: "UNSUPPORTED_FORMAT", format: fmt });
@@ -807,7 +844,7 @@ export function write(fmt: string, molecules: Molecule[]): string {
     for (const molecule of fmt === "sdf" ? molecules : molecules.slice(0, 1)) {
       buf += withMol(toRDKitStrict(molecule), (mol) => {
         mol.set_prop("_Name", singleLine(molecule.name || molecule.id));
-        let block = mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock();
+        let block = molfileOf(molecule, mol);
         if (!block.endsWith("\n")) block += "\n";
         if (fmt === "sdf") {
           const named = annotate(molecule, mol).meta; // of the structure written: what it was opened with may since have been edited
@@ -823,11 +860,11 @@ export function write(fmt: string, molecules: Molecule[]): string {
     return buf;
   }
   if (fmt === "smiles") {
-    return molecules.map((m) => withMol(toRDKitStrict(m), (mol) => `${canonicalSmiles(mol)} ${singleLine(m.name)}`.trimEnd() + "\n")).join("");
+    return molecules.map((m) => withMol(toRDKitStrict(m), (mol) => `${asNamed(m, mol, canonicalSmiles)} ${singleLine(m.name)}`.trimEnd() + "\n")).join("");
   }
   if (fmt === "inchi") {
     return molecules.map((m) => {
-      const { inchi } = withMol(toRDKitStrict(m), (mol) => inchiOf(mol, ""));
+      const { inchi } = withMol(toRDKitStrict(m), (mol) => asNamed(m, mol, (named) => inchiOf(named, "")));
       if (!inchi) throw new RpcFailure(CHEMISTRY_ERROR, `InChI covers at most ${inEnglish(INCHI_LIMIT)} atoms`, { code: "INCHI_TOO_LARGE", limit: INCHI_LIMIT });
       return inchi + "\n";
     }).join("");

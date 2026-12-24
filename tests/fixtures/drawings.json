@@ -1,5 +1,5 @@
 {
-  "$comment": "Molecules for the 2D sketch of both editions, and for their stereocentres. 'read back': a name and its SMILES; the sketch, wedges included, saved as a MOL file and read again must have that SMILES. A SMILES with [H]/N=C is read back with its hydrogens only. 'no wedges': some of their atoms look like stereocentres, but turning any of them over changes nothing. 'apart': no two atoms of the sketch are nearer than 0.6 of a bond, each hydrogen is one bond from its atom, and separate molecules are a bond apart. 'around': the angles between the bonds of the first atom, one after the other round it, in order of size. 'stated': whether the SMILES says which isomer it is ('defined'), leaves a centre open ('partial') or has nothing to say ('none'), and the number of stereocentres: atoms with four different neighbours, a lone pair being one, and those that define an isomer though two of their neighbours are alike.",
+  "$comment": "Molecules for the 2D sketch of both editions, and for their stereocentres. 'read back': a name and its SMILES; the sketch, wedges included, saved as a MOL file and read again must have that SMILES. A SMILES with [H]/N=C is read back with its hydrogens only. 'no wedges': some of their atoms look like stereocentres, but turning any of them over changes nothing. 'apart': no two atoms of the sketch are nearer than 0.6 of a bond, each hydrogen is one bond from its atom, and separate molecules are a bond apart. 'around': the angles between the bonds of the first atom, one after the other round it, in order of size. 'stated': whether the SMILES says which isomer it is ('defined'), leaves a centre open ('partial') or has nothing to say ('none'), and the number of stereocentres: atoms with four different neighbours, a lone pair being one, and those that define an isomer though two of their neighbours are alike. 'one name': a name and one molecule's SMILES in several ways, more or fewer of the bridgeheads of its cage having a label. Whichever it is opened from, in 2D or 3D, and saved and opened again, it has the first of them.",
   "read back": [
     ["maleic acid", "O=C(O)/C=C\\C(=O)O"],
     ["fumaric acid", "O=C(O)/C=C/C(=O)O"],
@@ -177,10 +177,29 @@
     ["the same, not stated", "C/C=C\\C(O)/C=C/C", "partial", 1],
     ["with two trans arms it is none", "C/C=C/C(O)/C=C/C", "none", 0],
     ["with a trans arm and one that is not stated", "C/C=C/C(O)C=CC", "partial", 1],
+    ["a ring with a trans arm", "C/C=C/[C@@H]1C[C@@H]1C", "defined", 2],
+    ["a ring with two cis arms", "C/C=C\\[C@@H]1C[C@@H]1/C=C\\C", "defined", 2],
     ["ribitol, whose middle carbon is one", "OC[C@@H](O)[C@@H](O)[C@@H](O)CO", "defined", 3],
     ["D-arabinitol, whose middle carbon is none", "OC[C@@H](O)C(O)[C@H](O)CO", "defined", 2],
     ["pentitol, not stated", "OCC(O)C(O)C(O)CO", "partial", 3],
     ["two molecules, one not stated", "C[C@H](N)C(=O)O.CC(O)C(=O)O", "partial", 2],
     ["two alike and an ion", "C[C@H](N)C(=O)[O-].C[C@H](N)C(=O)[O-].[Ca+2]", "defined", 2]
+  ],
+  "one name": [
+    ["norbornane", "C1CC2CCC1C2", "C1C[C@H]2CC[C@@H]1C2"],
+    ["tropane", "CN1C2CCCC1CC2", "CN1[C@@H]2CCC[C@H]1CC2"],
+    ["amantadine", "NC12CC3CC(CC(C3)C1)C2", "N[C@]12C[C@H]3C[C@H](C[C@H](C3)C1)C2"],
+    ["memantine", "CC12CC3CC(C)(C1)CC(N)(C3)C2", "C[C@]12C[C@@H]3C[C@](C)(C1)C[C@@](N)(C3)C2"],
+    ["(S)-rimantadine", "C[C@H](N)C12CC3CC(CC(C3)C1)C2", "C[C@H](N)[C@]12C[C@H]3C[C@H](C[C@H](C3)C1)C2"],
+    ["saxagliptin", "N#C[C@@H]1C[C@@H]2C[C@@H]2N1C(=O)[C@@H](N)C12CC3CC(CC(O)(C3)C1)C2", "N#C[C@@H]1C[C@@H]2C[C@@H]2N1C(=O)[C@@H](N)[C@@]12C[C@@H]3C[C@@H](C[C@@](O)(C3)C1)C2"],
+    ["cubanecarboxylic acid", "O=C(O)C12C3C4C5C3C1C5C24", "O=C(O)[C@]12[C@H]3[C@@H]4C5[C@H]3[C@H]1[C@@H]5[C@@H]42"],
+    ["(R)-3-quinuclidinol", "O[C@@H]1CN2CCC1CC2", "O[C@@H]1C[N@]2CC[C@H]1CC2"],
+    ["camphor", "CC1(C)[C@@H]2CC[C@@]1(C)C(=O)C2", "CC1(C)[C@@H]2CCC1(C)C(=O)C2", "CC1(C)C2CC[C@@]1(C)C(=O)C2"],
+    ["tropine", "CN1[C@H]2CC[C@@H]1C[C@@H](O)C2", "CN1[C@H]2CCC1C[C@@H](O)C2"],
+    ["quinine", "C=C[C@H]1C[N@]2CC[C@H]1C[C@H]2[C@H](O)c1ccnc2ccc(OC)cc12", "COc1ccc2nccc([C@@H](O)[C@@H]3C[C@@H]4CCN3C[C@@H]4C=C)c2c1"],
+    ["1,cis-2,trans-3-trimethylaziridine", "C[C@@H]1[C@H](C)[N@]1C", "C[N@]1[C@H](C)[C@@H]1C", "[C@H]1(C)[C@@H](C)[N@@]1C"],
+    ["sulfur hexahydride", "[SH6]", "[H]S([H])([H])([H])([H])[H]"],
+    ["hydridopentacarbonylmanganese", "O=[C]=[MnH](=[C]=O)(=[C]=O)(=[C]=O)=[C]=O", "[H][Mn]([C-]#[O+])([C-]#[O+])([C-]#[O+])([C-]#[O+])[C-]#[O+]", "O=C=[MnH](=C=O)(=C=O)(=C=O)=C=O"],
+    ["nonahydridorhenate(2-)", "[ReH9-2]", "[H][Re-2]([H])([H])([H])([H])([H])([H])([H])[H]"]
   ]
 }

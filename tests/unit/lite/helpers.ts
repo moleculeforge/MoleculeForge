@@ -110,7 +110,9 @@ export const FORMS = readJson<{
 export const GLUCOSE = FORMS.chairs.rows.find(([name]) => name === "beta-D-glucose")![1];
 
 export const nameOf = (m: Molecule) => annotate(m).meta.smiles;
-export const canonical = (smiles: string) => withMol(rdkit().get_mol(smiles)!, canonicalSmiles);
+/** The SMILES of a text's molecule. As the engine does, with its hydrogens: where RDKit takes them away as it reads, an
+ * aziridine's nitrogen loses its label. */
+export const canonical = (smiles: string) => withMol(rdkit().get_mol(smiles, JSON.stringify({ removeHs: false }))!, canonicalSmiles);
 /** What live physics and Minimise make of a molecule. */
 export const relaxed = (m: Molecule) => quickRelax(m, job(), 300, true);
 export const minimised = async (m: Molecule) =>

@@ -3,10 +3,12 @@
  * compute/mfcompute/chem/depict.py on RDKit's WebAssembly build (CoordGen, WedgeMolBonds).
  */
 import type { Molecule } from "@/ipc/schema";
-import { draw, labelledAsPlaced, molfileAtoms, molfileBonds, REMOVE_HS, toRDKitStrict } from "./convert";
+import { draw, labelledAsPlaced, molfileAtoms, molfileBonds, toRDKitStrict } from "./convert";
 import { moleculesOf } from "./generate";
-import { isThreeD, isWedgeSketch, parseWithLog, pyRound, rdkit, readJson, toMolfile, withMol, type RDMol } from "./rdkit";
-import { centroid, dot, eigen, sub, type Vec3 } from "./vectors";
+import { fromJson, isThreeD, isWedgeSketch, parseWithLog, pyRound, roundHalfEven, toMolfile, withMol, type RDMol } from "./rdkit";
+import { METALS } from "./shapes";
+import { defining, partsOf, structureOf, type Structure } from "./stereocentres";
+import { centroid, closePairs, dot, eigen, sub, type Vec3 } from "./vectors";
 
 type XY = [number, number];
 
@@ -43,15 +45,111 @@ function seenFromTheSide(m: Molecule): XY[] {
   return around.map((p) => [r4(dot(p, wide!)), r4(dot(p, high!))]);
 }
 
-/** The molecule as RDKit reads it, its double bonds labelled as its coordinates, or these, have them. What is not chemically
- * valid gets a drawing all the same. */
-function read(m: Molecule, drawing?: XY[]): RDMol | null {
-  const block = toMolfile(m, drawing && { coords: drawing.map(([x, y]) => [x, y, 0]), dimension: "2D" });
+/** The molecule as RDKit reads it, its double bonds labelled as its coordinates have them. What is not chemically valid gets a
+ * drawing all the same. */
+function read(m: Molecule): RDMol | null {
+  const block = toMolfile(m);
   for (const sanitize of [true, false]) {
     const parsed = parseWithLog(block, JSON.stringify({ removeHs: false, sanitize }));
     if (parsed.ok) return parsed.mol;
   }
   return null;
+}
+
+/** Between the hydrogens of a methyl or methylene group, in degrees: at 90° those of two methyl groups on one atom would meet. */
+const BESIDE = 65;
+/** Hydrogens nearer than this to another atom, in bonds, are turned aside if there is more room, by the least of these angles. */
+const [NEAR, TURNS] = [0.6, [0, 15, -15, 30, -30, 45, -45]];
+
+const between = (p: XY, q: XY) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+
+/** The first of the largest, by one number or by several, the first of them first. */
+function best<T>(all: T[], by: (one: T) => number[]): T {
+  const values = all.map(by);
+  const less = (p: number[], q: number[]) => {
+    const k = p.findIndex((x, i) => x !== q[i]);
+    return k >= 0 && p[k]! < q[k]!;
+  };
+  return all[values.reduce((top, value, i) => (less(values[top]!, value) ? i : top), 0)]!;
+}
+
+/**
+ * Places for so many hydrogens of an atom drawn `here`, one bond away, in the widest gaps between the bonds to the atoms it is
+ * `bonded` to. With two bonds in all it is bent, as water is, unless it is `straight`, and with three they are 120° apart. Of
+ * two places that are equally good the one farther from the `skeleton` is taken: outside a ring rather than in it, and along a
+ * chain rather than back over it. The `others` are all atoms that have a place already.
+ */
+function around(straight: boolean, count: number, here: XY, bonded: XY[], skeleton: XY[], others: XY[]): XY[] {
+  const places = (ways: number[]) => ways.map((way): XY => [here[0] + Math.cos((way * Math.PI) / 180), here[1] + Math.sin((way * Math.PI) / 180)]);
+  /** How far the nearest atom is from hydrogens in these directions, up to a bond's length, and the skeleton's together. */
+  const room = (...ways: number[]) => {
+    const at = places(ways);
+    const near = Math.min(1, ...at.map((h) => others.reduce((least, p) => Math.min(least, between(p, h)), 1)));
+    return [pyRound(near, 3), pyRound(at.reduce((sum, h) => sum + skeleton.reduce((far, p) => far + between(p, h), 0), 0), 3)];
+  };
+  const bonds = bonded.map(([x, y]) => ((Math.atan2(y - here[1], x - here[0]) * 180) / Math.PI + 360) % 360).sort((p, q) => p - q);
+  let ways: number[];
+  if (bonds.length + count === 2 && !straight) {
+    ways = bonds.length ? [best([bonds[0]! + 120, bonds[0]! - 120], (way) => room(way))] : [210, 330];
+  } else if (!bonds.length) {
+    ways = Array.from({ length: count }, (_, k) => (count > 2 ? 90 : 0) + (360 * k) / count);
+  } else {
+    const gaps = bonds.map((way, k) => ({ way, wide: (bonds[(k + 1) % bonds.length]! - way + 360) % 360 || 360, many: 0 }));
+    const rooms = new Map(gaps.map((gap) => [gap, room(gap.way + gap.wide / 2)]));
+    for (let k = 0; k < count; k++) best(gaps, (gap) => [roundHalfEven(gap.wide / (gap.many + 2)), ...rooms.get(gap)!]).many += 1;
+    ways = gaps.flatMap(({ way, wide, many }) => {
+      const apart = bonds.length + count < 4 ? wide / (many + 1) : Math.min(BESIDE, wide / (many + 1));
+      return Array.from({ length: many }, (_, k) => way + wide / 2 + (k - (many - 1) / 2) * apart);
+    });
+  }
+  return places(best(TURNS.map((turn) => ways.map((way) => way + turn)), (turned) => [Math.min(room(...turned)[0]!, NEAR)]));
+}
+
+/** Places for the hydrogens that the drawing of a molecule, these `atoms`, leaves out. */
+function addHydrogens(s: Structure, atoms: number[], at: (XY | undefined)[]): void {
+  const drawn = new Set(atoms.filter((i) => at[i]));
+  const skeleton = [...drawn].map((i) => at[i]!);
+  const bonded = new Map([...drawn].map((i) => [i, s.near[i]!.filter((n) => drawn.has(n))]));
+  const triple = new Set(s.bonds.flatMap(({ a, b, order }) => (order === 3 ? [a, b] : [])));
+  for (const [i, near] of [...bonded].sort((p, q) => q[1].length - p[1].length)) { // those with least choice first
+    const left = s.near[i]!.filter((n) => !drawn.has(n)).sort((p, q) => p - q);
+    if (!left.length) continue;
+    const straight = METALS.has(s.atoms[i]!.z) || s.atoms[i]!.z === 5 || triple.has(i);
+    const others = atoms.flatMap((n) => (n !== i && at[n] ? [at[n]] : []));
+    around(straight, left.length, at[i]!, near.map((n) => at[n]!), skeleton, others).forEach((place, k) => (at[left[k]!] = place));
+  }
+}
+
+/** Separate molecules, set in rows with a gap as wide as a bond is long, where they would be nearer to each other: CoordGen
+ * leaves no room for their hydrogens, and beyond some hundred molecules it draws them on top of each other. */
+function setApart(pieces: number[][], at: XY[]): XY[] {
+  const piece = new Map(pieces.flatMap((atoms, k) => atoms.map((i) => [i, k] as const)));
+  if (!closePairs(at.map(([x, y]) => [x, y, 0]), 0.99).some(([p, q]) => piece.get(p) !== piece.get(q))) return at;
+  const boxes = pieces.map((atoms) => {
+    const [xs, ys] = [atoms.map((i) => at[i]![0]), atoms.map((i) => at[i]![1])];
+    const [x, y] = [Math.min(...xs), Math.min(...ys)];
+    return { atoms, x, y, wide: Math.max(...xs) - x + 1, high: Math.max(...ys) - y + 1 };
+  });
+  const across = Math.max(...boxes.map((box) => box.wide), 2 * Math.sqrt(boxes.reduce((sum, box) => sum + box.wide * box.high, 0)));
+  const rows: (typeof boxes)[] = [[]];
+  for (const box of boxes) {
+    const row = rows.at(-1)!;
+    if (row.length && row.reduce((sum, { wide }) => sum + wide, 0) + box.wide > across) rows.push([box]);
+    else row.push(box);
+  }
+  const out = [...at];
+  let down = 0;
+  for (const row of rows) {
+    const high = Math.max(...row.map((box) => box.high));
+    let right = 0;
+    for (const box of row) {
+      const [x, y] = [right - box.x, down - (high + box.high) / 2 - box.y];
+      for (const i of box.atoms) out[i] = [at[i]![0] + x, at[i]![1] + y];
+      right += box.wide;
+    }
+    down -= high;
+  }
+  return out;
 }
 
 /**
@@ -61,121 +159,45 @@ function read(m: Molecule, drawing?: XY[]): RDMol | null {
  * molecule exactly. A protein is shown as its 3D structure looks from one side.
  */
 export function layout2d(m: Molecule): XY[] {
-  const n = m.atoms.length;
   if (isThreeD(m) && !isWedgeSketch(m) && tooLarge(m)) return seenFromTheSide(m);
   const whole = read(m);
-  if (!whole) return m.atoms.map((_, i) => [r4(1.5 * i), 0]);
-  return withMol(whole, (mol) => {
-    // A hydrogen that says whether a double bond is cis or trans (HN=C) is part of the skeleton.
-    const { cisTrans, labelled } = readJson(mol);
-    const telling = new Set(labelled.flatMap((ends, k) => (ends && cisTrans[k] ? ends : [])));
-    const heavy = m.atoms.flatMap((a, i) => (a.el !== "H" || telling.has(i) ? [i] : []));
-    const layout = heavy.length < n && m.atoms.some((a) => a.el !== "H") ? around(m, heavy) : null;
-    if (layout) return layout;
-    const points = molfileAtoms(draw(mol)).atoms.map((a): XY => [r4(a.x), r4(a.y)]);
-    return finite(points) ? points : m.atoms.map((_, i) => [r4(1.5 * i), 0]);
-  });
-}
-
-/** The drawing of these atoms, and the hydrogens around them; null where RDKit would put another number of those. */
-function around(m: Molecule, heavy: number[]): XY[] | null {
-  const index = new Map(heavy.map((i, k) => [i, k]));
-  const taken = new Map<number, number[]>();
-  for (const { a, b } of m.bonds) {
-    for (const [atom, h] of [[a, b], [b, a]] as const) if (index.has(atom) && !index.has(h)) taken.set(atom, [...(taken.get(atom) ?? []), h]);
-  }
-  const skeleton: Molecule = {
+  const s = whole && withMol(whole, (mol) => structureOf(mol));
+  const shown = m.atoms.flatMap((_, i) => (s?.spare.has(i) ? [] : [i]));
+  const index = new Map(shown.map((i, k) => [i, k]));
+  const skeleton = s && read({
     ...m,
-    atoms: heavy.map((i, k) => {
-      const a = m.atoms[i]!;
-      const off = taken.get(i)?.length ?? 0; // as many are put back, also on an atom with too many bonds
-      return { ...a, i: k, hCount: off ? (a.hCount ?? 0) + off : a.hCount };
-    }),
+    // As many hydrogens as are left out, so that RDKit can tell where the double bonds of a pyrrole go.
+    atoms: shown.map((i, k) => ({ ...m.atoms[i]!, i: k, hCount: s.near[i]!.some((n) => s.spare.has(n)) ? (m.atoms[i]!.hCount ?? 0) + s.near[i]!.filter((n) => s.spare.has(n)).length : m.atoms[i]!.hCount })),
     bonds: m.bonds.filter((b) => index.has(b.a) && index.has(b.b)).map((b) => ({ ...b, a: index.get(b.a)!, b: index.get(b.b)! })),
-  };
-  const mol = read(skeleton);
-  if (!mol) return null;
-  const points = withMol(mol, (s) => molfileAtoms(draw(s)).atoms.map((a) => [a.x, a.y] as XY));
-  const placed = finite(points) ? read(skeleton, points) : null;
-  if (!placed) return null;
-  const block = withMol(placed, (p) => {
-    p.add_hs_in_place();
-    return p.get_num_atoms() > 999 ? p.get_v3Kmolblock() : p.get_molblock();
   });
-  const all = molfileAtoms(block).atoms;
-  const coords = new Map(heavy.map((i, k): [number, XY] => [i, [r4(points[k]![0]), r4(points[k]![1])]]));
-  for (const b of molfileBonds(block)) {
-    const [h, parent] = b.a >= heavy.length ? [b.a, b.b] : [b.b, b.a];
-    if (h < heavy.length || parent >= heavy.length) continue;
-    const original = taken.get(heavy[parent]!)?.sort((p, q) => p - q).find((i) => !coords.has(i));
-    if (original !== undefined) coords.set(original, [r4(all[h]!.x), r4(all[h]!.y)]);
-  }
-  return coords.size === m.atoms.length && finite([...coords.values()]) ? m.atoms.map((_, i) => coords.get(i)!) : null;
-}
-
-type JsonAtom = Record<string, unknown>;
-
-interface JsonMol {
-  molecules: { atoms: JsonAtom[]; bonds: { atoms: [number, number]; stereo?: string }[]; conformers?: unknown }[];
-}
-
-/** The atoms of a molecule given as RDKit's JSON whose tetrahedral label defines an isomer: inverting it gives another compound.
- * In a ring with three such centres (1,3,5-cyclohexanetriol) inverting one can give the same compound seen from another side,
- * but not when another one is inverted as well. The bridgeheads of a cage such as adamantane's never matter. */
-function stereogenic(json: JsonMol): JsonAtom[] {
-  const tagged = json.molecules[0]!.atoms.filter((a) => a["stereo"] === "cw" || a["stereo"] === "ccw");
-  const invert = (atoms: JsonAtom[]) => atoms.forEach((a) => (a["stereo"] = a["stereo"] === "cw" ? "ccw" : "cw"));
-  const smiles = (...inverted: JsonAtom[]) => {
-    invert(inverted);
-    const mol = rdkit().get_mol(JSON.stringify(json), JSON.stringify({ removeHs: false }));
-    invert(inverted);
-    if (!mol) return "";
-    return withMol(mol, (m) => {
-      m.remove_hs_in_place(REMOVE_HS);
-      return m.get_smiles();
-    });
-  };
-  const reference = smiles();
-  const alone = new Map(tagged.map((a) => [a, smiles(a)]));
-  return tagged.filter((a) => alone.get(a) !== reference || tagged.some((b) => b !== a && smiles(a, b) !== alone.get(b)));
+  const points = skeleton ? withMol(skeleton, (mol) => molfileAtoms(draw(mol)).atoms.map((a): XY => [a.x, a.y])) : [];
+  if (!s || !points.length || !finite(points)) return m.atoms.map((_, i) => [r4(1.5 * i), 0]);
+  const at = new Array<XY | undefined>(m.atoms.length);
+  shown.forEach((i, k) => (at[i] = points[k]!));
+  const pieces = moleculesOf(s.near.map((near) => near.map((atom) => ({ atom }))));
+  for (const atoms of pieces) addHydrogens(s, atoms, at);
+  return (pieces.length > 1 ? setApart(pieces, at as XY[]) : (at as XY[])).map(([x, y]) => [r4(x), r4(y)]);
 }
 
 /**
- * Wedge/hash bonds showing the 3D structure's tetrahedral stereocentres in a 2D layout. Chirality is
- * read from the 3D coordinates; RDKit's WedgeMolBonds then picks the bonds using the given layout,
- * on the hydrogen-suppressed skeleton unless hydrogens are drawn. A structure too large to be drawn gets none.
+ * Wedge/hash bonds showing the 3D structure's tetrahedral stereocentres in a 2D layout, those that define an isomer. Chirality
+ * is read from the 3D coordinates; RDKit's WedgeMolBonds then picks the bonds using the given layout, on the
+ * hydrogen-suppressed skeleton unless hydrogens are drawn. A structure too large to be drawn gets none.
  */
 export function wedges(m: Molecule, layout: XY[], explicitH = false): { bond: number; kind: "wedge" | "hash"; from: number }[] {
   const n = m.atoms.length;
   if (!n || layout.length !== n || tooLarge(m)) return [];
-  const json = withMol(toRDKitStrict(m), (mol) => withMol(labelledAsPlaced(mol) ?? mol.copy()!, (labelled) => JSON.parse(labelled.get_json()) as JsonMol));
-  const record = json.molecules[0]!;
-  // On reading this back, RDKit drops the labels of double bonds: the atoms of a cis one get an isotope that no atom has, so
-  // that a cis and a trans group on one centre stay two different ones.
-  for (const { atoms, stereo } of record.bonds) if (stereo === "cis") for (const i of atoms) record.atoms[i]!["isotope"] = 900;
-  delete record.conformers;
-  const centres = new Set(stereogenic(json));
+  const s = withMol(toRDKitStrict(m), (mol) => withMol(labelledAsPlaced(mol) ?? mol.copy()!, (labelled) => structureOf(labelled)));
+  const centres = defining(s);
   if (!centres.size) return [];
-  for (const atom of record.atoms) if (!centres.has(atom)) delete atom["stereo"];
-  // RDKit refuses a coordinate without a decimal point, as JavaScript writes a whole number. A name cannot hold the text that is
-  // replaced: its quotation marks would be escaped.
-  record.conformers = "drawing";
-  const drawing = `[{"dim":2,"coords":[${layout.map(([x, y]) => `[${x.toFixed(6)},${y.toFixed(6)}]`).join(",")}]}]`;
-  const flat = rdkit().get_mol(JSON.stringify(json).replace('"conformers":"drawing"', `"conformers":${drawing}`), JSON.stringify({ removeHs: false }));
+  const shown = m.atoms.flatMap((_, i) => (explicitH || !s.spare.has(i) ? [i] : []));
+  const [part] = partsOf({ ...s, atoms: s.atoms.map((a, i) => (centres.has(i) ? a : { ...a, chirality: "" })) }, [shown]);
+  const flat = fromJson(part!.atoms, part!.bonds, shown.map((i) => layout[i]!));
   if (!flat) return [];
-  return withMol(flat, (f) => {
-    if (!explicitH) f.remove_hs_in_place(REMOVE_HS);
-    const block = f.get_num_atoms() > 999 ? f.get_v3Kmolblock() : f.get_molblock();
-    // Some hydrogens stay (isotopes, for one). The atoms left are in their old order, and where they were.
-    let i = -1;
-    const original = molfileAtoms(block).atoms.map(({ x, y }) => {
-      do i += 1; while (i < n && Math.hypot(x - layout[i]![0], y - layout[i]![1]) > 1e-3);
-      return i;
-    });
-    return molfileBonds(block).flatMap((b) => {
-      const [from, to] = [original[b.a]!, original[b.b]!];
-      const bond = m.bonds.findIndex((x) => (x.a === from && x.b === to) || (x.a === to && x.b === from));
-      return (b.stereo === 1 || b.stereo === 6) && bond >= 0 ? [{ bond, kind: b.stereo === 1 ? "wedge" : "hash", from } as const] : [];
-    });
+  const drawn = withMol(flat, (mol) => molfileBonds(mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock()));
+  return drawn.flatMap((b) => {
+    const [from, to] = [shown[b.a]!, shown[b.b]!];
+    const bond = m.bonds.findIndex((x) => (x.a === from && x.b === to) || (x.a === to && x.b === from));
+    return (b.stereo === 1 || b.stereo === 6) && bond >= 0 ? [{ bond, kind: b.stereo === 1 ? "wedge" : "hash", from } as const] : [];
   });
 }

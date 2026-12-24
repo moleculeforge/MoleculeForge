@@ -50,15 +50,19 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
+#: The most an atom has of a charge, of either sign, of a mass number, and of hydrogens that are no atoms of their own.
+MAX_CHARGE, MAX_ISOTOPE, MAX_HYDROGENS = 8, 350, 12
+
+
 class Atom(Strict):
     i: int = Field(ge=0)
     el: str = Field(min_length=1, max_length=3)
     x: float
     y: float
     z: float
-    charge: int = Field(default=0, ge=-8, le=8)
-    isotope: int | None = Field(default=None, ge=1, le=350)
-    hCount: int | None = Field(default=None, ge=0, le=8)
+    charge: int = Field(default=0, ge=-MAX_CHARGE, le=MAX_CHARGE)
+    isotope: int | None = Field(default=None, ge=1, le=MAX_ISOTOPE)
+    hCount: int | None = Field(default=None, ge=0, le=MAX_HYDROGENS)
 
     @field_validator("el")
     @classmethod

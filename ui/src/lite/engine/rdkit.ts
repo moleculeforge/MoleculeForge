@@ -354,6 +354,17 @@ export interface ParseSuccess {
 
 const MOL_OPTIONS = JSON.stringify({ removeHs: false });
 
+/**
+ * RDKit's own RemoveHsParameters defaults, as Chem.RemoveHs uses them on the desktop (MinimalLib's
+ * remove_hs would otherwise also drop isotopic hydrogens and H2).
+ */
+export const REMOVE_HS = JSON.stringify({
+  removeDegreeZero: false, removeHigherDegrees: false, removeOnlyHNeighbors: false, removeIsotopes: false,
+  removeAndTrackIsotopes: false, removeDummyNeighbors: false, removeDefiningBondStereo: false, removeWithWedgedBond: true,
+  removeWithQuery: false, removeMapped: true, removeInSGroups: false, showWarnings: false, removeNonimplicit: true,
+  updateExplicitCount: false, removeHydrides: true, removeNontetrahedralNeighbors: false,
+});
+
 /** Parse a molfile/SMILES/InChI with sanitisation; on failure return RDKit's error log. */
 export function parseWithLog(input: string, options: string = MOL_OPTIONS): ParseSuccess | ParseFailure {
   const R = rdkit();
@@ -460,7 +471,7 @@ export function substructMatches(mol: RDMol, smarts: string): number[][] {
 /** A coordinate bond in RDKit's JSON. */
 const DATIVE = 17;
 
-type JsonAtom = Pick<AtomPerception, "z" | "charge" | "isotope" | "hs" | "radicals" | "chirality">;
+export type JsonAtom = Pick<AtomPerception, "z" | "charge" | "isotope" | "hs" | "radicals" | "chirality">;
 
 /** What RDKit's JSON says of a molecule, sanitised or not: its atoms, and the atoms, order and label of each bond. */
 export function readJson(mol: RDMol): Pick<Perception, "ends" | "cisTrans" | "labelled"> & { atoms: JsonAtom[]; orders: number[]; ext: Record<string, unknown> } {
@@ -482,6 +493,21 @@ export function readJson(mol: RDMol): Pick<Perception, "ends" | "cisTrans" | "la
     labelled: record.bonds.map((b) => b.stereoAtoms),
     ext: (record.extensions ?? []).find((e) => e["name"] === "rdkitRepresentation") ?? {},
   };
+}
+
+/** What RDKit's JSON takes an atom and a bond for where it does not say; it reads none without this. */
+const DEFAULTS = JSON.stringify({ atom: { z: 6, impHs: 0, chg: 0, nRad: 0, isotope: 0, stereo: "unspecified" }, bond: { bo: 1, stereo: "unspecified" } });
+
+/** The way back: a molecule of these atoms and bonds, in one plane where a drawing is given. RDKit drops the labels of double
+ * bonds here. */
+export function fromJson(atoms: JsonAtom[], bonds: { a: number; b: number; order: number }[], drawing?: [number, number][]): RDMol | null {
+  const record = JSON.stringify({
+    atoms: atoms.map((a) => ({ z: a.z, impHs: a.hs, chg: a.charge, nRad: a.radicals, isotope: a.isotope, stereo: a.chirality || "unspecified" })),
+    bonds: bonds.map(({ a, b, order }) => ({ bo: order, atoms: [a, b] })),
+  });
+  // RDKit refuses a coordinate without a decimal point, as JavaScript writes a whole number.
+  const conformers = drawing ? `,"conformers":[{"dim":2,"coords":[${drawing.map(([x, y]) => `[${x.toFixed(6)},${y.toFixed(6)}]`).join(",")}]}]` : "";
+  return rdkit().get_mol(`{"rdkitjson":{"version":12},"defaults":${DEFAULTS},"molecules":[${record.slice(0, -1)}${conformers}}]}`, MOL_OPTIONS);
 }
 
 const HYBRID = ["s", "sp", "sp2", "sp3", "sp3d", "sp3d2"];

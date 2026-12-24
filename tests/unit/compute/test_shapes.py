@@ -285,6 +285,24 @@ def test_oxygen_on_a_halogen_or_on_xenon(smiles: str, element: str, measured: li
     assert all(row["withinRange"] for row in geometry.geometry_tables(convert.to_rdkit(molecule))["bondTable"])
 
 
+def test_a_hydrogen_that_is_not_drawn_counts() -> None:
+    """Perchloric acid's long bond is right without its hydrogen, too."""
+    molecule = read("O[Cl+3]([O-])([O-])[O-]")
+    hydrogen = centre_of(molecule, "H")
+    assert hydrogen == len(molecule.atoms) - 1
+    molecule.atoms[neighbours(molecule, hydrogen)[0]].hCount = 1
+    molecule.atoms.pop()
+    molecule.bonds = [b for b in molecule.bonds if hydrogen not in (b.a, b.b)]
+    assert all(row["withinRange"] for row in geometry.geometry_tables(convert.to_rdkit(molecule))["bondTable"])
+
+
+def test_perchlorate_opens_where_mmff94_has_it() -> None:
+    """Held in shape instead, as other halogens are, its bonds were 0.02 Å longer than Minimise leaves them."""
+    molecule = read("[O-][Cl+3]([O-])([O-])[O-]")
+    p, i = places(molecule), centre_of(molecule, "Cl")
+    assert [float(np.linalg.norm(p[a] - p[i])) for a in neighbours(molecule, i)] == pytest.approx([1.45] * 4, abs=0.005)
+
+
 @pytest.mark.parametrize(("smiles", "element", "ligand", "measured"), rows("opposite"))
 def test_the_measured_lengths_are_within_the_range_for_their_kind(smiles: str, element: str, ligand: str, measured: float) -> None:
     """Repair's table called the measured bonds of I₃⁻, ICl₄⁻, TeCl₆²⁻ and (CH₃)₂SeCl₂ wrong."""

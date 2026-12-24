@@ -112,6 +112,7 @@
       ["bis(terpyridine)ruthenium(II)", "c1cc[n+]2c(c1)-c1cccc3-c4cccc[n+]4[Ru-4]245([n+]13)[n+]1ccccc1-c1cccc(-c3cccc[n+]43)[n+]15", "Ru", 79],
       ["trioxalatochromate(III)", "O=C1O[Cr-3]23(OC1=O)(OC(=O)C(=O)O2)OC(=O)C(=O)O3", "Cr", 82],
       ["bis(benzene-1,2-dithiolato)nickel(II)", "c1ccc2c(c1)S[Ni-2]1(S2)Sc2ccccc2S1", "Ni", 91.7],
+      ["bis(benzene-1,2-dithiolato)zinc(II)", "c1ccc2c(c1)S[Zn-2]1(S2)Sc2ccccc2S1", "Zn", 94],
       ["bis(glycinato)copper(II)", "O=C1C[NH2+][Cu-2]2(O1)[NH2+]CC(=O)O2", "Cu", 85],
       ["dichloro(dppe)palladium(II)", "[Cl][Pd-2]1([Cl])[P+](c2ccccc2)(c2ccccc2)CC[P+]1(c1ccccc1)c1ccccc1", "Pd", 86],
       ["tris(catecholato)titanium(IV)", "c1ccc2O[Ti-2]34(Oc2c1)(Oc1ccccc1O3)Oc1ccccc1O4", "Ti", 80],

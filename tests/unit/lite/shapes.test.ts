@@ -214,6 +214,18 @@ describe("ligands that lie opposite each other on a main-group atom", () => {
     measured.forEach((length, k) => expect(Math.abs(found[k]! - length)).toBeLessThan(0.045));
     expect(geometryTables(m, withMol(toRDKitStrict(m), perceive)).bondTable.every((row) => row.withinRange)).toBe(true);
   });
+  it("perchloric acid's long bond is right without its hydrogen, too", () => {
+    const m = open("O[Cl+3]([O-])([O-])[O-]");
+    const hydrogen = centreOf(m, "H");
+    expect(hydrogen).toBe(m.atoms.length - 1);
+    m.atoms[near(m, hydrogen)[0]!]!.hCount = 1;
+    m.atoms.pop();
+    m.bonds = m.bonds.filter((b) => b.a !== hydrogen && b.b !== hydrogen);
+    expect(geometryTables(m, withMol(toRDKitStrict(m), perceive)).bondTable.every((row) => row.withinRange)).toBe(true);
+  });
+  it("perchlorate opens where MMFF94 has it", () => {
+    for (const length of lengths(open("[O-][Cl+3]([O-])([O-])[O-]"), "Cl", "O")) expect(length).toBeCloseTo(1.45, 2);
+  });
   it.each(SHAPES.opposite.rows)("%s: the measured length of %s–%s, %d Å, is in the range for its kind", (smiles, el, ligand, measured) => {
     const m = open(smiles);
     const at = places(m);

@@ -313,7 +313,7 @@ entry for its version (`scripts/release_assets.py`).
 * Oxygen on chlorine, bromine, iodine and xenon was built too far away: 1.79 to 1.85 Å in chlorate (measured 1.49), 2.5 Å
   in bromate (1.65), 2.05 Å in iodate (1.81), up to 1.84 Å in perchloryl compounds and perchlorates bound to a metal
   (1.40 to 1.45). Perchloryl and chloryl fluoride, xenon tetroxide, perchlorylbenzene, iodine oxide pentafluoride and
-  chlorine dioxide could not be opened at all where they are written with double bonds, as in most databases. (This dates
+  chlorine dioxide could not be opened at all written with double bonds, as databases have them. (This dates
   from 1.0.0.)
 * Opening, minimising or repairing caffeine, 2-pyridone, coumarin, azulene and many others turned their aromatic bonds
   into alternating single and double ones (desktop, also in 1.0.x), and bonds in the rings of tropone, colchicine,

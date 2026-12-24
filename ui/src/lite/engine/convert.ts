@@ -465,7 +465,9 @@ export function drawn(mol: RDMol, { stated = new Map(), shown = new Map(), hands
   };
 }
 
-const embedFailure = () => new RpcFailure(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", { code: "EMBED_FAILED" });
+/** `why` is RDKit's own complaint about the structure built, where it had one: without it a reader is left guessing. */
+const embedFailure = (why = "") =>
+  new RpcFailure(CHEMISTRY_ERROR, `Could not generate 3D coordinates for this structure${why ? `: ${why}` : ""}`, { code: "EMBED_FAILED" });
 
 /** Why a drawing has no 3D form: often its labels ask for what cannot be, such as a bridge across the outside of a cage. */
 function noForm(d: Drawn, partial: number[], seed: number): RpcFailure {
@@ -635,7 +637,7 @@ export function embedMolecule(mol: RDMol, options: { name?: string; noImplicit?:
     const coords = embedDrawing(drawn(withH, options.arrangement), options.seed);
     const block = withH.get_num_atoms() > 999 ? withH.get_v3Kmolblock() : withH.get_molblock();
     const parsed = parseWithLog(setMolfileCoords(block, coords));
-    if (!parsed.ok) throw embedFailure();
+    if (!parsed.ok) throw embedFailure(parsed.errors.at(-1) ?? (coords.flat().every(Number.isFinite) ? "" : "the coordinates built are not all finite"));
     const base = options.keepIds;
     return withMol(parsed.mol, (mol3d) =>
       fromRDKit(mol3d, {

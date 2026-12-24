@@ -1,0 +1,194 @@
+"""Which atoms are stereocentres, and which of them define an isomer.
+
+RDKit has two ways to find them. The older one finds none in the decalins or in inositol until they are labelled, the newer one
+four in adamantane and eight in cubane, and both take the phosphorus atoms of ATP for some. In a small cage there is nothing to
+choose: its bridgeheads can only point out of it, and turn over together or not at all. The labels they get from coordinates say
+nothing in amantadine or tropane, but in camphor, where both turned over give the other enantiomer, they do.
+"""
+
+from __future__ import annotations
+
+import functools
+import itertools
+from collections.abc import Iterable
+
+from rdkit import Chem
+
+from . import shapes
+
+Unit = tuple[int, ...]
+
+TETRAHEDRAL = _CW, _CCW = Chem.ChiralType.CHI_TETRAHEDRAL_CW, Chem.ChiralType.CHI_TETRAHEDRAL_CCW
+
+#: Both bridgeheads of a cage with no more atoms than this between them, in its three bridges together, point out of it. In that
+#: of ingenol, which has nine, one points in.
+SMALL_CAGE = 8
+
+#: Atoms of these elements at the end of a bond pass protons and charges to each other: N, O, S, Se, Te.
+_PASSING = {7, 8, 16, 34, 52}
+
+
+def exchanges(atom: Chem.Atom) -> bool:
+    """Whether two neighbours of an atom are alike but for a proton or a charge that they pass to each other, as the P=O and P–OH
+    of a phosphate: such an atom is no stereocentre. InChI has the same rule."""
+    ends = [(n.GetAtomicNum(), n.GetIsotope()) for n in atom.GetNeighbors()
+            if n.GetAtomicNum() in _PASSING and sum(k.GetAtomicNum() > 1 for k in n.GetNeighbors()) == 1]
+    return len(set(ends)) < len(ends)
+
+
+def _turn(atom: Chem.Atom, inside: list[int]) -> int:
+    """1 where these three neighbours and what is left, seen in this order, go round an atom as those it has do in RDKit's own
+    order, else −1. A hydrogen that is no atom, or a lone pair, is the last in RDKit's."""
+    order = [n.GetIdx() for n in atom.GetNeighbors()]
+    places = [order.index(i) for i in inside] + [next((k for k, i in enumerate(order) if i not in inside), 3)]
+    return -1 if sum(p > q for p, q in itertools.combinations(places, 2)) % 2 else 1
+
+
+def _braced(near: dict[int, set[int]], i: int, k: int) -> tuple[list[int], list[int]] | None:
+    """The neighbours of two bonded centres, each other first, where three rings of five or six atoms go through their bond. Two
+    bonds of such a ring never point away from each other, seen along the third between them. So one bond of either centre, in
+    two of the rings, lies between two of the other's, and the rest of its bonds go round the same way."""
+
+    def ring(p: int, r: int) -> int:
+        """How many atoms the smallest ring with these two and the bond has, up to six."""
+        if p == r or p in near[r]:
+            return 3 if p == r else 4
+        from_p, from_r = near[p] - {i}, near[r] - {k}
+        return 5 if from_p & from_r else 6 if any(near[a] & from_r for a in from_p) else 0
+
+    size = {(p, r): ring(p, r) for p in sorted(near[i] - {k}) for r in sorted(near[k] - {i})}
+    for (p, r), (q, s) in itertools.permutations(size, 2):
+        if p != q and r != s and min(size[p, r], size[p, s], size[q, s]) > 4 and not size[q, r]:
+            return [k, p, q], [i, r, s]
+    return None
+
+
+def _cages(mol: Chem.Mol, centres: set[int]) -> dict[int, list[tuple[int, int]]]:
+    """For each centre those that turn over with it, and whether their labels are the same (1) or not (−1): the bridgeheads of a
+    small cage (norbornane, tropane, adamantane), two that rings of three or four atoms share (cubane), on which these always
+    lie cis, and two with three rings on their bond (diamantane). Seen from outside, the bridges go round the one the other way
+    than round the other."""
+    tied: dict[int, list[tuple[int, int]]] = {i: [] for i in centres}
+    rings = [ring for ring in map(set, mol.GetRingInfo().AtomRings()) if len(centres & ring) > 1]
+    if len(rings) < 2:
+        return tied
+    near = {a.GetIdx(): {n.GetIdx() for n in a.GetNeighbors()} for a in mol.GetAtoms()}
+
+    def tie(i: int, k: int, from_i: list[int], from_k: list[int]) -> None:
+        same = -_turn(mol.GetAtomWithIdx(i), from_i) * _turn(mol.GetAtomWithIdx(k), from_k)
+        tied[i].append((k, same))
+        tied[k].append((i, same))
+
+    through: dict[int, list[int]] = {i: [] for i in centres}
+    for k, ring in enumerate(rings):
+        for i in ring & centres:
+            through[i].append(k)
+    for p, q in sorted({pair for some in through.values() for pair in itertools.combinations(some, 2)}):
+        one, other, shared = rings[p], rings[q], rings[p] & rings[q]
+        ends = [i for i in sorted(shared & centres) if len(shared & near[i]) == 1]
+        if len(ends) == 2 and (max(len(one), len(other)) <= 4 if len(shared) == 2 else len(one | other) - 2 <= SMALL_CAGE):
+            tie(*ends, *([min(near[i] & part) for part in (shared, one - shared, other - shared)] for i in ends))
+    for i in sorted(centres):
+        for k in sorted(near[i] & centres):
+            if i < k and len(set(through[i]) & set(through[k])) > 1 and k not in dict(tied[i]) and (ways := _braced(near, i, k)):
+                tie(i, k, *ways)
+    return tied
+
+
+def _kinds(mol: Chem.Mol, centres: Iterable[int]) -> dict[int, list[int]]:
+    """Of what kind the neighbours of each centre are, those alike that nothing but a label could tell apart."""
+    rank = list(Chem.CanonicalRankAtoms(mol, breakTies=False, includeChirality=False))
+    return {i: [rank[n.GetIdx()] for n in mol.GetAtomWithIdx(i).GetNeighbors()] for i in centres}
+
+
+def _units(tied: dict[int, list[tuple[int, int]]], kinds: dict[int, list[int]]) -> list[Unit]:
+    """The centres, those together that turn over together, without those that have three neighbours of one kind and are no
+    choice at all: the carbons of dodecahedrane."""
+    units: list[Unit] = []
+    left = set(tied)
+    for start in sorted(tied):
+        if start in left:
+            unit = [start]
+            for i in unit:
+                unit += [k for k in dict(tied[i]) if k not in unit]
+            left.difference_update(unit)
+            if any(max(map(kinds[i].count, kinds[i])) < 3 for i in unit):
+                units.append(tuple(sorted(unit)))
+    return units
+
+
+def _telling(mol: Chem.Mol, units: list[Unit], others: list[Unit]) -> list[Unit]:
+    """Those of these units whose labels define an isomer: turned over, they make the molecule another compound, by its canonical
+    SMILES. In a ring with three such centres (1,3,5-cyclohexanetriol) turning one over can give the same compound seen from
+    another side, but not when one of the ``others`` is turned over as well."""
+
+    @functools.cache
+    def smiles(*turned: Unit) -> str:
+        copy = Chem.Mol(mol)
+        for i in itertools.chain(*turned):
+            copy.GetAtomWithIdx(i).InvertChirality()
+        Chem.AssignStereochemistry(copy, cleanIt=True, force=True)
+        return Chem.MolToSmiles(Chem.RemoveHs(copy, sanitize=False))
+
+    return [unit for unit in units if smiles(unit) != smiles()
+            or any(smiles(unit, other) != smiles(other) for other in others if other != unit)]
+
+
+def defining(mol: Chem.Mol) -> set[int]:
+    """The atoms of a molecule labelled from its coordinates whose labels define an isomer."""
+    centres = {a.GetIdx() for a in mol.GetAtoms() if a.GetChiralTag() in TETRAHEDRAL}
+    if not centres:
+        return set()
+    units = _units(_cages(mol, centres), _kinds(mol, centres))
+    return set(itertools.chain(*_telling(mol, units, units)))
+
+
+def _labelled(mol: Chem.Mol) -> tuple[Chem.Mol, list[Unit], set[int]]:
+    """A copy with a label on every atom that can be a stereocentre, its own, or what follows from those in a cage, or any; its
+    units of centres; and the centres with four different neighbours, a lone pair being one."""
+    copy = Chem.Mol(mol)
+    every = Chem.FindMolChiralCenters(mol, includeUnassigned=True, includeCIP=False, useLegacyImplementation=False)  # type: ignore[no-untyped-call]
+    found = [i for i, _ in every if not exchanges(mol.GetAtomWithIdx(i))]
+    if not found:
+        return copy, [], set()
+    label = {i: 1 if tag == _CW else -1 for i in found if (tag := mol.GetAtomWithIdx(i).GetChiralTag()) in TETRAHEDRAL}
+    tied = _cages(mol, set(found))
+    for start in [*label, *found]:
+        label.setdefault(start, 1)
+        spread = [start]
+        for i in spread:
+            for k, same in tied[i]:
+                if k not in label:
+                    label[k] = same * label[i]
+                    spread.append(k)
+    for i, way in label.items():
+        copy.GetAtomWithIdx(i).SetChiralTag(_CW if way > 0 else _CCW)
+    idle = shapes.alike_from_both_sides(copy)
+    for i in idle:
+        copy.GetAtomWithIdx(i).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+    kinds = _kinds(mol, found)
+    differ = {i for i in found if len(set(kinds[i])) == len(kinds[i]) and mol.GetAtomWithIdx(i).GetTotalNumHs(includeNeighbors=True) < 2}
+    return copy, [unit for unit in _units(tied, kinds) if not set(idle).issuperset(unit)], differ.difference(idle)
+
+
+def count(mol: Chem.Mol) -> int:
+    """How many stereocentres a molecule has, stated or not: the atoms with four different neighbours, and those that define an
+    isomer though two of their neighbours are alike (the decalins, inositol)."""
+    copy, units, differ = _labelled(mol)
+    return len(differ.union(*_telling(copy, [unit for unit in units if not differ.issuperset(unit)], units)))
+
+
+def stated(mol: Chem.Mol) -> str:
+    """Whether a molecule's own labels say which isomer it is ("defined") or leave a centre open ("partial"); "none" where there
+    is nothing to say."""
+    copy, units, differ = _labelled(mol)
+    alone = [unit for unit in units if len(unit) == 1 and differ.issuperset(unit)]  # each of these defines an isomer
+    rest = [unit for unit in units if unit not in alone]
+
+    def is_open(unit: Unit) -> bool:
+        return all(mol.GetAtomWithIdx(i).GetChiralTag() not in TETRAHEDRAL for i in unit)
+
+    left = [unit for unit in rest if is_open(unit)]
+    if any(map(is_open, alone)) or _telling(copy, left, left):
+        return "partial"
+    return "defined" if alone or _telling(copy, [unit for unit in rest if unit not in left], units) else "none"

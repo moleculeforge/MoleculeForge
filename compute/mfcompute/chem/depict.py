@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import contextlib
+import math
+from collections.abc import Iterable
 
 import numpy as np
+from numpy.typing import NDArray
 from rdkit import Chem
 from rdkit.Chem import rdDepictor
+from scipy.spatial import cKDTree
 
-from . import convert
+from . import convert, stereocentres
+from .xyz import METALS
+
+FloatArray = NDArray[np.float64]
 
 #: The most atoms, hydrogen aside, that are drawn as a chemist would draw them, counted over the pieces with more than ``SMALL``
 #: atoms. CoordGen needs 1–3 s for so many, and minutes for a protein whose disulfide bonds close rings of hundreds of atoms.
@@ -56,6 +63,87 @@ def draw(mol: Chem.Mol) -> Chem.Mol:
     return drawn
 
 
+#: Between the hydrogens of a methyl or methylene group, in degrees: at 90° those of two methyl groups on one atom would meet.
+BESIDE = 65.0
+
+#: Hydrogens nearer than this to another atom, in bonds, are turned aside if there is more room, by the least of these angles.
+NEAR, TURNS = 0.6, (0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0)
+
+
+def _around(atom: Chem.Atom, count: int, here: FloatArray, bonded: FloatArray, others: FloatArray) -> FloatArray:
+    """Places for so many hydrogens of an atom drawn ``here``, one bond away, in the widest gaps between the bonds to the atoms it
+    is ``bonded`` to. With two bonds in all it is bent, as water is, unless it is a metal or boron or has a triple bond, and with
+    three they are 120° apart. Of two places that are equally good the one farther from the ``others`` is taken: outside a ring
+    rather than in it, and along a chain rather than back over it."""
+
+    def places(ways: Iterable[float]) -> FloatArray:
+        return np.asarray(here + [(math.cos(math.radians(way)), math.sin(math.radians(way))) for way in ways])
+
+    def room(*ways: float) -> tuple[float, float]:
+        """How far the nearest atom is from hydrogens in these directions, up to a bond's length, and all atoms together."""
+        away = np.linalg.norm(others[:, None] - places(ways), axis=2)
+        return round(float(away.min(initial=1.0)), 3), round(float(away.sum()), 3)
+
+    straight = atom.GetAtomicNum() in METALS | {5} or any(b.GetBondType() == Chem.BondType.TRIPLE for b in atom.GetBonds())
+    bonds = sorted(math.degrees(math.atan2(y, x)) % 360.0 for x, y in bonded - here)
+    if len(bonds) + count == 2 and not straight:
+        ways = [max(bonds[0] + 120.0, bonds[0] - 120.0, key=room)] if bonds else [210.0, 330.0]
+    elif not bonds:
+        ways = [(90.0 if count > 2 else 0.0) + 360.0 * k / count for k in range(count)]
+    else:
+        gaps = [(after - way) % 360.0 or 360.0 for way, after in zip(bonds, [*bonds[1:], bonds[0]], strict=True)]
+        rooms = [room(way + gap / 2) for way, gap in zip(bonds, gaps, strict=True)]
+        number = [0] * len(gaps)
+        for _ in range(count):
+            number[max(range(len(gaps)), key=lambda g: (round(gaps[g] / (number[g] + 2)), rooms[g]))] += 1
+        ways = []
+        for way, gap, many in zip(bonds, gaps, number, strict=True):
+            apart = gap / (many + 1) if len(bonds) + count < 4 else min(BESIDE, gap / (many + 1))
+            ways += [way + gap / 2 + (k - (many - 1) / 2) * apart for k in range(many)]
+    return places(max(([way + turn for way in ways] for turn in TURNS), key=lambda turned: min(room(*turned)[0], NEAR)))
+
+
+def _add_hydrogens(mol: Chem.Mol, atoms: list[int], at: FloatArray) -> None:
+    """Places for the hydrogens that the drawing of a molecule, these ``atoms``, leaves out (NaN)."""
+    index = np.array(atoms)
+    drawn = {i for i in atoms if not np.isnan(at[i, 0])}
+    near = {i: [n.GetIdx() for n in mol.GetAtomWithIdx(i).GetNeighbors()] for i in sorted(drawn)}
+    bonded = {i: [k for k in those if k in drawn] for i, those in near.items()}
+    for i in sorted(near, key=lambda i: -len(bonded[i])):  # those with least choice first
+        if left := sorted(set(near[i]) - drawn):
+            others = at[index[index != i]]
+            at[left] = _around(mol.GetAtomWithIdx(i), len(left), at[i], at[bonded[i]], others[~np.isnan(others[:, 0])])
+
+
+def _set_apart(pieces: list[list[int]], at: FloatArray) -> None:
+    """Separate molecules, set in rows with a gap as wide as a bond is long, where they would be nearer to each other: CoordGen
+    leaves no room for their hydrogens, and beyond some hundred molecules it draws them on top of each other."""
+    piece = np.empty(len(at), dtype=int)
+    for k, atoms in enumerate(pieces):
+        piece[atoms] = k
+    near = cKDTree(at).query_pairs(0.99, output_type="ndarray")
+    if not np.any(piece[near[:, 0]] != piece[near[:, 1]]):
+        return
+    low = np.array([at[atoms].min(axis=0) for atoms in pieces])
+    size = np.array([at[atoms].max(axis=0) for atoms in pieces]) - low + 1.0
+    across = max(float(size[:, 0].max()), 2 * math.sqrt(float(size.prod(axis=1).sum())))
+    rows: list[list[int]] = [[]]
+    width = 0.0
+    for k in range(len(pieces)):
+        if rows[-1] and width + size[k, 0] > across:
+            rows.append([])
+            width = 0.0
+        rows[-1].append(k)
+        width += size[k, 0]
+    down = 0.0
+    for row in rows:
+        right, high = 0.0, float(size[row, 1].max())
+        for k in row:
+            at[pieces[k]] += (right, down - (high + size[k, 1]) / 2) - low[k]
+            right += size[k, 0]
+        down -= high
+
+
 def layout_2d(rd: Chem.Mol) -> list[list[float]]:
     """Textbook 2D layout: depict the heavy-atom skeleton, then place each hydrogen around it. Double bonds are drawn cis or
     trans as the coordinates of ``rd`` have them.
@@ -76,61 +164,23 @@ def layout_2d(rd: Chem.Mol) -> list[list[float]]:
         with contextlib.suppress(Exception):  # what is not chemically valid gets a drawing all the same
             Chem.DetectBondStereochemistry(tagged)
             Chem.AssignStereochemistry(tagged, cleanIt=True, force=True)
-    heavy = [a.GetIdx() for a in rd.GetAtoms() if a.GetAtomicNum() != 1]
-    if heavy and len(heavy) < n:
-        # As many are put back as were taken off, also on an atom with too many bonds.
-        skeleton = Chem.RemoveHs(tagged, updateExplicitCount=True, sanitize=False)
-        skeleton.UpdatePropertyCache(strict=False)
-        full = convert.place_hydrogens(draw(skeleton))
-        pos = full.GetConformer().GetPositions()
-        coords: dict[int, list[float]] = {}
-        new_h: dict[int, list[int]] = {}
-        for atom in full.GetAtoms():
-            if atom.HasProp("orig"):
-                coords[atom.GetIntProp("orig")] = [round(float(pos[atom.GetIdx()][0]), 4), round(float(pos[atom.GetIdx()][1]), 4)]
-            else:  # hydrogen re-added by AddHs: belongs to its single heavy neighbour
-                anchor = atom.GetNeighbors()[0].GetIntProp("orig")
-                new_h.setdefault(anchor, []).append(atom.GetIdx())
-        for anchor, added in new_h.items():
-            originals = sorted(nb.GetIdx() for nb in rd.GetAtomWithIdx(anchor).GetNeighbors()
-                               if nb.GetAtomicNum() == 1 and nb.GetIdx() not in coords)
-            for orig, idx in zip(originals, added, strict=False):
-                coords[orig] = [round(float(pos[idx][0]), 4), round(float(pos[idx][1]), 4)]
-        if len(coords) == n and all(np.isfinite(v) for xy in coords.values() for v in xy):
-            return [coords[i] for i in range(n)]
-    drawn = draw(tagged).GetConformer().GetPositions()
-    if np.all(np.isfinite(drawn)):
-        return [[round(float(x), 4), round(float(y), 4)] for x, y, _ in drawn]
-    return [[round(1.5 * i, 4), 0.0] for i in range(n)]
-
-
-def _keep_stereogenic(mol: Chem.Mol) -> bool:
-    """Clear tetrahedral labels that define no isomer; return whether any remain.
-
-    A label is kept if inverting the centre gives another compound (another canonical isomeric
-    SMILES). In a ring with three such centres (1,3,5-cyclohexanetriol) inverting one can give the
-    same compound seen from another side, but not when another one is inverted as well. The
-    bridgeheads of a cage such as adamantane's, labelled from 3D, never matter.
-    """
-    tagged = [a.GetIdx() for a in mol.GetAtoms() if a.GetChiralTag() in (Chem.ChiralType.CHI_TETRAHEDRAL_CW,
-                                                                         Chem.ChiralType.CHI_TETRAHEDRAL_CCW)]
-
-    def smiles(*inverted: int) -> str:
-        copy = Chem.Mol(mol)
-        for idx in inverted:
-            copy.GetAtomWithIdx(idx).InvertChirality()
-        return Chem.MolToSmiles(Chem.RemoveHs(copy, sanitize=False))
-
-    reference, alone = smiles(), {idx: smiles(idx) for idx in tagged}
-    idle = [idx for idx in tagged
-            if alone[idx] == reference and all(smiles(idx, other) == alone[other] for other in tagged if other != idx)]
-    for idx in idle:
-        mol.GetAtomWithIdx(idx).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
-    return len(idle) < len(tagged)
+    skeleton = Chem.RemoveHs(tagged, updateExplicitCount=True, sanitize=False)
+    skeleton.UpdatePropertyCache(strict=False)
+    drawn = draw(skeleton).GetConformer().GetPositions()
+    if not np.all(np.isfinite(drawn)):
+        return [[round(1.5 * i, 4), 0.0] for i in range(n)]
+    at = np.full((n, 2), np.nan)
+    at[[atom.GetIntProp("orig") for atom in skeleton.GetAtoms()]] = drawn[:, :2]
+    pieces = [list(atoms) for atoms in Chem.GetMolFrags(rd)]
+    for atoms in pieces:
+        _add_hydrogens(rd, atoms, at)
+    if len(pieces) > 1:
+        _set_apart(pieces, at)
+    return [[round(float(x), 4), round(float(y), 4)] for x, y in at]
 
 
 def wedges(mol3d: Chem.Mol, layout: list[list[float]], explicit_h: bool = False) -> list[dict[str, object]]:
-    """Wedge/hash bonds that show the 3D structure's tetrahedral stereocentres in a 2D layout.
+    """Wedge/hash bonds that show the 3D structure's tetrahedral stereocentres in a 2D layout, those that define an isomer.
 
     Chirality is perceived from the 3D coordinates, then RDKit picks the bonds to wedge using the
     given 2D positions. For a skeletal drawing (``explicit_h`` False, hydrogens on carbon hidden)
@@ -143,11 +193,14 @@ def wedges(mol3d: Chem.Mol, layout: list[list[float]], explicit_h: bool = False)
     if n == 0 or len(layout) != n or mol3d.GetNumConformers() == 0 or not mol3d.GetConformer().Is3D() or too_large(mol3d):
         return []
     tagged = Chem.Mol(mol3d)
-    convert.label_as_placed(tagged)
-    if not _keep_stereogenic(tagged):
+    convert.assign_stereo(tagged)
+    centres = stereocentres.defining(tagged)
+    if not centres:
         return []
     for atom in tagged.GetAtoms():
         atom.SetIntProp("orig", atom.GetIdx())
+        if atom.GetIdx() not in centres:
+            atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
     tagged.RemoveAllConformers()
     flat = Chem.Conformer(n)
     for i, (x, y) in enumerate(layout):

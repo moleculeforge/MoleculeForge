@@ -25,7 +25,7 @@ from rdkit.Geometry import Point3D
 
 from ..models import MAX_ATOMS, Atom, Bond, Molecule, MoleculeMeta, single_line
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import conformers, donors, large, packing, pdb, shapes, xyz
+from . import conformers, donors, large, packing, pdb, shapes, stereocentres, xyz
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -166,6 +166,23 @@ def label_as_placed(mol: Chem.Mol) -> None:
     Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
 
 
+def _read_oxides(mol: Chem.Mol) -> None:
+    """The wedges of a drawing at selenium and arsenic atoms with a double bond: RDKit reads those of sulfoxides and phosphine
+    oxides, but not of selenoxides and arsine oxides."""
+    double = [bond.GetIdx() for atom in mol.GetAtoms() if atom.GetAtomicNum() in (33, 34)
+              for bond in atom.GetBonds() if bond.GetBondType() == Chem.BondType.DOUBLE]
+    if double:
+        single = Chem.Mol(mol)
+        for i in double:
+            single.GetBondWithIdx(i).SetBondType(Chem.BondType.SINGLE)
+        Chem.ReapplyMolBlockWedging(single)
+        Chem.AssignChiralTypesFromBondDirs(single)
+        for i in double:
+            for atom in (mol.GetBondWithIdx(i).GetBeginAtom(), mol.GetBondWithIdx(i).GetEndAtom()):
+                if atom.GetAtomicNum() in (33, 34):
+                    atom.SetChiralTag(single.GetAtomWithIdx(atom.GetIdx()).GetChiralTag())
+
+
 def assign_stereo(mol: Chem.Mol) -> None:
     """Stereochemistry from the 3D coordinates; without them from a sketch's wedges and the way its double bonds are drawn."""
     if mol.GetNumConformers() and mol.GetConformer().Is3D():
@@ -174,6 +191,7 @@ def assign_stereo(mol: Chem.Mol) -> None:
         Chem.AssignChiralTypesFromBondDirs(mol)
         if mol.GetNumConformers():
             shapes.keep_wedges(mol)
+            _read_oxides(mol)
             Chem.DetectBondStereochemistry(mol)
         Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
     _clear_idle_tags(mol)
@@ -189,12 +207,15 @@ SITES = {Chem.ChiralType.CHI_SQUAREPLANAR: 4, Chem.ChiralType.CHI_TRIGONALBIPYRA
 def _clear_idle_tags(mol: Chem.Mol) -> None:
     """RDKit labels every such centre (@SP, @TB, @OH in SMILES). In SF₆, IF₅ or PF₅, whose ligands can be arranged in one
     way only, the label says nothing, and one molecule would have as many SMILES as there are labels. A sulfate drawn flat,
-    with right angles, is no square either, and the carbons of ferrocene and their metal are no such centres at all."""
+    with right angles, is no square either, and the carbons of ferrocene and their metal are no such centres at all, nor is
+    the phosphorus of a phosphate."""
     for i in shapes.alike_from_both_sides(mol):
         mol.GetAtomWithIdx(i).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
     flat = shapes.is_flat(mol)
     for atom in mol.GetAtoms():
         if atom.GetChiralTag() != Chem.ChiralType.CHI_UNSPECIFIED and shapes.holds_side_on(atom):
+            atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+        if atom.GetChiralTag() in stereocentres.TETRAHEDRAL and stereocentres.exchanges(atom):
             atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
         square = atom.GetChiralTag() == Chem.ChiralType.CHI_SQUAREPLANAR and atom.GetAtomicNum() in shapes.MAIN_GROUP
         if (square or (flat and atom.GetChiralTag() in SITES)) and not shapes.arrangement_shown(atom):
@@ -488,21 +509,10 @@ def with_hydrogens(mol: Chem.Mol) -> Chem.Mol:
 
 
 def stereo_origin(mol: Chem.Mol) -> str:
-    """Classify the source's stereo before any embedding (see ``MoleculeMeta.stereo``).
-
-    Potential centres are found with RDKit's newer perception, which also sees ring stereo
-    (1,4-disubstituted cyclohexanes); it can over-report cage bridgeheads, which only makes the
-    result more cautious ("partial" hides wedges that would not be drawn anyway).
-    """
+    """Where the stereo of a structure comes from, before any embedding (see ``MoleculeMeta.stereo``)."""
     if mol.GetNumConformers() and mol.GetConformer().Is3D():
         return "coordinates"
-    try:
-        centres = Chem.FindMolChiralCenters(mol, includeUnassigned=True, useLegacyImplementation=False)
-    except Exception:
-        return ""
-    if not centres:
-        return "none"
-    return "partial" if any(label == "?" for _, label in centres) else "defined"
+    return stereocentres.stated(mol)
 
 
 #: Of a file with more molecules than this, each gets one form only: a thousand of them would take minutes otherwise.
@@ -510,6 +520,7 @@ MANY_RECORDS = 50
 
 
 def _finish(mol: Chem.Mol, name: str, embed3d: bool, records: int = 1) -> Molecule:
+    """A molecule as it was read: with 3D coordinates of its own, or new ones, or as a drawing, whose wedges show what is stated."""
     origin = stereo_origin(mol)
     if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D():
         if embed3d:
@@ -518,6 +529,7 @@ def _finish(mol: Chem.Mol, name: str, embed3d: bool, records: int = 1) -> Molecu
             from . import depict
 
             mol = depict.draw(mol)
+            Chem.WedgeMolBonds(mol, mol.GetConformer())
     molecule = from_rdkit(mol, name=name)
     return molecule.model_copy(update={"meta": molecule.meta.model_copy(update={"stereo": origin})})
 
@@ -544,7 +556,7 @@ def from_coordinates(symbols: Sequence[str], coordinates: Sequence[Sequence[floa
     if mol is not None:
         for atom, isotope in zip(mol.GetAtoms(), isotopes or [None] * len(rows), strict=True):
             atom.SetIsotope(isotope or 0)
-    return from_rdkit(_sanitized(mol, "XYZ"), name=name)
+    return _finish(_sanitized(mol, "XYZ"), name, embed3d=False)
 
 
 #: Most molecules read from one file or text. A 64 MB SDF can hold hundreds of thousands of records,
@@ -612,11 +624,11 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
         _at_most_atoms(len(lines) - 2)
         stated, title = xyz.stated_charge(lines[1].strip() if len(lines) > 1 else "")
         mol = xyz.perceive(text if text.endswith("\n") else text + "\n", charge or stated)
-        out.append(from_rdkit(_sanitized(mol, "XYZ"), name=title or name))
+        out.append(_finish(_sanitized(mol, "XYZ"), title or name, embed3d=False))
     elif fmt == "pdb":
         text = pdb.one_place(text)
         _at_most_atoms(pdb.count(text))
-        out.append(from_rdkit(_sanitized(pdb.perceive(text), "PDB"), name=name))
+        out.append(_finish(_sanitized(pdb.perceive(text), "PDB"), name, embed3d=False))
     else:
         raise RpcError(CHEMISTRY_ERROR, f"Unsupported input format {fmt}", {"code": "UNSUPPORTED_FORMAT", "format": fmt})
     return out

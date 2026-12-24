@@ -8,7 +8,7 @@ from rdkit import Chem
 from rdkit.Chem import QED, AllChem, Crippen, Descriptors, Lipinski, rdMolDescriptors
 
 from ..models import Molecule
-from . import convert, pka, spin
+from . import convert, pka, spin, stereocentres
 
 
 def _pv(value: Any, unit: str, method: str, uncertainty: float | None = None) -> dict[str, Any]:
@@ -51,7 +51,6 @@ def compute_rdkit(mol: Chem.Mol) -> dict[str, dict[str, Any]]:
         qed = QED.qed(heavy)
     except Exception:
         qed = None
-    centres = Chem.FindMolChiralCenters(mol, includeUnassigned=True, includeCIP=False, useLegacyImplementation=False)
     props: dict[str, dict[str, Any]] = {
         "formula": _pv(rdMolDescriptors.CalcMolFormula(mol), "", "RDKit CalcMolFormula"),
         "molecularWeight": _pv(round(mw, 4), "g/mol", "IUPAC standard atomic weights (RDKit MolWt)"),
@@ -69,7 +68,7 @@ def compute_rdkit(mol: Chem.Mol) -> dict[str, dict[str, Any]]:
         "ringCount": _pv(rdMolDescriptors.CalcNumRings(mol), "", "SSSR ring count"),
         "aromaticRingCount": _pv(rdMolDescriptors.CalcNumAromaticRings(mol), "", "RDKit aromaticity model"),
         "fractionCsp3": _pv(round(rdMolDescriptors.CalcFractionCSP3(mol), 4), "", "RDKit"),
-        "stereocenters": _pv(len(centres), "", "RDKit stereocentre perception"),
+        "stereocenters": _pv(stereocentres.count(mol), "", "Atoms with four different neighbours, or that define an isomer (RDKit)"),
         "gasteigerCharges": _pv(gasteiger, "e", "Gasteiger–Marsili PEOE"),
         "lipinski": _pv(
             {"checks": lipinski_checks, "violations": violations, "passes": violations <= 1,

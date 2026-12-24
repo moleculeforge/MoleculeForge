@@ -22,12 +22,12 @@ Line = tuple[str, str, str, int, tuple[float, float, float], float, str]
 
 
 #: Atom names that are an element of two letters, which a file writes from the first column of the name's four.
-TWO_LETTER = {"ZN", "FE", "MG", "MN", "CU", "NA", "CL", "SE"}
+TWO_LETTER = {"ZN", "FE", "MG", "MN", "CU", "NA", "CL", "SE", "CO", "RH", "PT", "MO"}
 
 
 def line(n: int, atom: Line, kind: str = "ATOM") -> str:
     name, residue, chain, seq, (x, y, z), occupancy, alt = atom
-    element = name[:2] if name in TWO_LETTER else name[0]
+    element = name[:2] if name.rstrip("0123456789") in TWO_LETTER else name[0]
     wide = f"{name:<4}" if len(name) == 4 or len(element) == 2 else f" {name:<3}"
     return (f"{kind:<6}{n:>5} {wide}{alt:1}{residue:>3} {chain:1}{seq:>4}    "
             f"{x:8.3f}{y:8.3f}{z:8.3f}{occupancy:6.2f}  0.00          {element.strip().upper():>2}")
@@ -196,3 +196,73 @@ def test_the_atoms_are_counted_before_the_file_is_read() -> None:
     assert pdb.count(text) == len(PEPTIDE)
     assert pdb.count(text.replace("ATOM  ", "HETATM")) == len(PEPTIDE)
     assert pdb.count("REMARK  ATOM is not an atom here\nEND\n") == 0
+
+
+#: Small molecules of PDB files by residue, atom by atom along a line (Å): alone, and with an iron(II) ion beside the first atom.
+SMALL: list[tuple[str, list[tuple[str, float]], float, str, str]] = [
+    ("CMO", [("C", 0.0), ("O", 1.13)], 1.80, "[C-]#[O+]", "[Fe+2]=C=O"),
+    ("NO", [("N", 0.0), ("O", 1.15)], 1.80, "[N]=O", "[Fe+2]N=O"),
+    ("OXY", [("O", 0.0), ("O", 1.40)], 1.95, "O=O", "[Fe+][O+]=O"),  # longer than it can be, as in many entries
+    ("CYN", [("C", 0.0), ("N", 1.15)], 1.90, "[C-]#N", "[Fe+]C#N"),
+    ("AZI", [("N", 0.0), ("N", 1.18), ("N", 2.36)], 1.95, "[N-]=[N+]=[N-]", "[Fe+]N=[N+]=[N-]"),
+    ("SCN", [("S", 0.0), ("C", 1.65), ("N", 2.82)], 2.30, "[S-]C#N", "[Fe+]SC#N"),
+    ("PEO", [("O", 0.0), ("O", 1.46)], 1.95, "OO", "[Fe+]OO"),
+    ("LIG", [("N", 0.0), ("N", 1.45)], 2.00, "NN", "[Fe+][NH2+]N"),  # by its length alone, where N₂ has 1.10
+    ("LIG", [("N", 0.0), ("O", 1.45)], 2.00, "NO", "[Fe+][NH2+]O"),
+    ("LIG", [("N", 0.0), ("N", 1.10)], 1.80, "N#N", "[Fe+][N+]#N"),
+    ("LIG", [("N", 0.0), ("C", 1.20), ("O", 2.40)], 1.95, "[N-]=C=O", "[Fe+]N=C=O"),
+]
+
+
+def in_a_line(residue: str, atoms: list[tuple[str, float]], iron: float | None) -> str:
+    """The SMILES of such a molecule from a file without CONECT records, the iron ion ``iron`` Å from its first atom."""
+    lines: list[Line] = [(f"{el}{k}", residue, "A", 1, (0.0, 0.0, z), 1.0, " ") for k, (el, z) in enumerate(atoms, 1)]
+    if iron is not None:
+        lines.append(("FE", "FE2", "A", 2, (0.0, 0.0, -iron), 1.0, " "))
+    return read(pdb_text(lines, kinds=dict.fromkeys(range(len(lines)), "HETATM"))).meta.smiles
+
+
+@pytest.mark.parametrize(("residue", "atoms", "distance", "alone", "bound"), SMALL, ids=lambda v: v if isinstance(v, str) else "")
+def test_small_molecules_alone_and_on_a_metal(residue: str, atoms: list[tuple[str, float]], distance: float, alone: str, bound: str) -> None:
+    """The carbon monoxide of myoglobin (1MBC) lay beside the haem's iron as C#[O+], its carbon atom with a hydrogen: the file does
+    not say that it is bound."""
+    def same(smiles: str) -> str:
+        return convert.parse("smiles", smiles)[0].meta.smiles
+
+    assert in_a_line(residue, atoms, None) == same(alone)
+    assert in_a_line(residue, atoms, distance) == same(bound)
+    assert in_a_line(residue, atoms, 3.2) == same(f"{alone}.[Fe+2]")
+
+
+@pytest.mark.parametrize(("residue", "metal", "element", "length", "others", "expected"), [
+    ("NCO", "CO", "N", 1.96, [], "[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]"),
+    ("RHD", "RH", "N", 2.07, [], "[NH3+][Rh-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]"),
+    ("LIG", "CO", "O", 2.09, [], "[OH2+][Co-4]([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]"),
+    ("CPT", "PT", "N", 2.05, ["CL1", "CL2"], "[NH3+][Pt-2]([NH3+])(Cl)Cl"),
+    ("LIG", "MO", "O", 1.77, [], None),
+], ids=["hexaamminecobalt(III)", "hexaamminerhodium(III)", "hexaaquacobalt(II)", "cisplatin", "molybdate"])
+def test_an_atom_alone_on_a_metal_is_ammonia_or_water(residue: str, metal: str, element: str, length: float, others: list[str], expected: str | None) -> None:
+    """Such files have no hydrogens: cisplatin came with two nitrogen atoms bound by three bonds each. An oxide is nearer."""
+    ways = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
+    names = [f"{element}1", f"{element}2", *others] if others else [f"{element}{k}" for k in range(1, 7)]
+    if others:
+        ways = [(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0)]
+    if expected is None:
+        ways, names = [(0.577 * a, 0.577 * b, 0.577 * a * b) for a in (1, -1) for b in (1, -1)], names[:4]
+    lengths = [2.33 if name.startswith("CL") else length for name in names]
+    lines: list[Line] = [(metal, residue, "A", 1, (0.0, 0.0, 0.0), 1.0, " ")]
+    lines += [(name, residue, "A", 1, (r * x, r * y, r * z), 1.0, " ") for name, r, (x, y, z) in zip(names, lengths, ways, strict=True)]
+    found = rdkit_of(pdb_text(lines, kinds=dict.fromkeys(range(len(lines)), "HETATM")))
+    if expected is None:
+        assert sorted(str(b.GetBondType()) for b in found.GetBonds()) == ["DOUBLE", "DOUBLE", "SINGLE", "SINGLE"]
+        assert Chem.GetFormalCharge(found) == -2
+        return
+    wanted = convert.to_rdkit(convert.parse("smiles", expected)[0])
+    assert Chem.MolToSmiles(Chem.RemoveHs(found), isomericSmiles=False) == Chem.MolToSmiles(Chem.RemoveHs(wanted), isomericSmiles=False)
+
+
+def test_oxalate_has_its_double_bonds_to_oxygen() -> None:
+    """It came as ethenetetrol, C=C between its carbon atoms: they lie in one plane with their oxygens."""
+    atoms = named("O=C([O-])C(=O)[O-]", ["O1", "C1", "O2", "C2", "O3", "O4"], "OXL")
+    found = rdkit_of(pdb_text(atoms, kinds=dict.fromkeys(range(6), "HETATM")))
+    assert Chem.MolToSmiles(Chem.RemoveHs(found)) == "O=C(O)C(=O)O"

@@ -125,7 +125,9 @@ nucleotides get their bonds from the atoms' names, which is safer than distances
 atoms that are not bonded can lie closer than atoms that are. Everything else — a ligand, a cofactor, a
 metal — is bonded as the file's `CONECT` records say, or by distance where it lists none, and its bond
 orders are worked out as above. An ion gets its usual charge, and its bonds to the protein are coordinate
-bonds. Where a residue has its hydrogens, they settle its charges: a carboxylate without one, an ammonium
+bonds. Carbon monoxide, oxygen and other small molecules on a metal are bound to it by their distance, as many
+files do not say that they are (the iron of myoglobin), and a nitrogen or oxygen atom alone on a metal is
+ammonia or water, or an oxide if it is nearer. Where a residue has its hydrogens, they settle its charges: a carboxylate without one, an ammonium
 or a guanidinium group with them. A file that holds only one atom per residue (a trace of the chain) is
 refused with that as the reason, and so is one with more atoms than the app can hold.
 

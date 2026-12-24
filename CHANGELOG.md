@@ -354,7 +354,7 @@ entry for its version (`scripts/release_assets.py`).
   in with 11,376 atoms and 138 bonds, its ligand saturated (benzene rings as cyclohexane), its ions with
   hydrogens on them. Such a file now opens with its residues, ligands, cofactors and metals properly bonded —
   checked against the Protein Data Bank's own definitions for 556 ligands of 138 entries — with one position per
-  atom and the first of several models. (This dates from 1.0.0.)
+  atom and the first of several models, the carbon monoxide or oxygen of a haem on its iron. (This dates from 1.0.0.)
 * An XYZ or quantum-output file, which gives positions only, opened with single bonds everywhere: TNT, picric
   acid and every nitro compound as a polyradical, carbon disulfide with charges, chlorite without its charge,
   benzene from a file without hydrogens as a ring of triple bonds, aspirin saturated. Bond orders are now solved

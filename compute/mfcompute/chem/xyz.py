@@ -451,6 +451,9 @@ class Reader:
         return self.numbers[i] == 6 and any(self.numbers[n] == 6 and metals & set(self.near[n]) for n in self.near[i])
 
     def without_hydrogens(self) -> bool:
+        """Whether no carbon atom has one, or there are two atoms of nitrogen or oxygen only: of hydrazine as well as N₂."""
+        if len(self.numbers) == 2 and {7, 8}.issuperset(self.numbers):
+            return True
         return len(self.numbers) > 1 and 6 in self.numbers and not any(z == 6 and any(self.numbers[n] == 1 for n in self.near[i]) for i, z in enumerate(self.numbers))
 
     def lacks_hydrogens(self) -> bool:

@@ -9,7 +9,8 @@ residues, to metals (``CONECT``). It has no place for bond orders; some programs
   are read off as in an XYZ file (see ``xyz``), by the bonds' lengths if the file leaves the hydrogens out, unless the file
   states them.
 * An ion has its usual charge. Its bonds to a residue, a ligand or water are coordinate ones (+ on the donor, - on the metal),
-  or left out for sodium, calcium and the like.
+  or left out for sodium, calcium and the like. Those of a small molecule on a metal (carbon monoxide or oxygen on a haem's iron)
+  are often not listed: they show by their length. So do an ammonia and a water, of which a file has one atom, beside an oxide.
 * Where a residue has hydrogens, they tell its charges: an acid without one, an ammonium or a guanidinium group.
 """
 
@@ -71,17 +72,20 @@ LINKS = {("C", "N"): 2.5, ("O3'", "P"): 2.6}  # from one residue to the next: ho
 DISULFIDE = 2.6
 X_H = 1.6
 COORDINATE = 1.45  # times a single bond's length: how far a donor can be from a metal
+ON_METAL = 1.25  # the same for a small molecule that the file does not say is bound
+LENT = {7: 1.0, 8: 1.08}  # the same, from which an atom alone on a metal is ammonia or water, and not a nitride, an oxide or a hydroxide
 
 #: The charge of an ion by its residue's name, else by its element, else 2.
-NAMED_IONS = {"FE2": 2, "CU1": 1, "MN3": 3, "3CO": 3, "3NI": 3, "AU3": 3, "PT4": 4, "NH4": 1, "OH": -1}
+NAMED_IONS = {"FE2": 2, "CU1": 1, "MN3": 3, "3CO": 3, "3NI": 3, "AU3": 3, "PT4": 4, "NCO": 3, "CON": 3, "NH4": 1, "OH": -1}
 CLUSTERS = {"SF4": 2, "FES": 2, "F3S": 1}  # of iron and sulfur, in their usual state
 IONS = {**dict.fromkeys(HALOGENS, -1), **dict.fromkeys((3, 11, 19, 37, 55, 47, 79, 81), 1),
         **dict.fromkeys((13, 21, 24, 26, 31, 39, 44, 45, 49, 77, 83, *range(57, 72)), 3)}
 
 
-#: Cofactors whose bond orders their atoms' positions do not tell: haems and chlorophylls in old structures, where bonds are off by
-#: 0.2 Å, and NADH and NADPH, whose ring is as flat there as that of NAD⁺.
+#: Residues whose bond orders their atoms' positions do not tell: haems and chlorophylls in old structures, where bonds are off by
+#: 0.2 Å, NADH and NADPH, whose ring is as flat there as that of NAD⁺, and what lies on a haem's iron, O₂ or hydrogen peroxide.
 COFACTORS = {
+    "CMO": "[C-]#[O+]", "CYN": "[C-]#N", "NO": "[N]=O", "OXY": "O=O", "PEO": "OO", "AZI": "[N-]=[N+]=[N-]", "SCN": "[S-]C#N",
     "HEM": "C=CC1=C(C)C2=[N+]3C1=CC1=C(C)C(C=C)=C4C=C5C(C)=C(CCC(=O)O)C6=[N+]5[Fe-2]3(N3C(=C2)C(C)=C(CCC(=O)O)C3=C6)N14",
     "HEC": "CCC1=C(C)C2=[N+]3C1=CC1=C(C)C(CC)=C4C=C5C(C)=C(CCC(=O)O)C6=[N+]5[Fe-2]3(N3C(=C2)C(C)=C(CCC(=O)O)C3=C6)N14",
     "CLA": "C=CC1=C2C=C3C(C)=C(CC)C4=[N+]3[Mg-2]35N2C(=C1C)C=C1C(C)C(CCC(=O)OCC=C(C)CCCC(C)CCCC(C)CCCC(C)C)C(=[N+]13)C1=C2C(=C(C)C(=C4)N25)C(=O)C1C(=O)OC",
@@ -192,6 +196,7 @@ class Entry:
         self.known = {r for r, atoms in self.members.items() if r[3] in RESIDUES and all(self.numbers[i] == 1 or self.names[i] in NAMES[r[3]] for i in atoms)}
         self.stated = _pairs(listed)
         self.stated = {bond: order for bond, order in self.stated.items() if not self.is_far(*bond)}
+        self.stated |= dict.fromkeys(self.on_metals(), 1)
         self.told = {self.of[a] for a, b in self.stated if self.of[a] == self.of[b]}
         self.orders = {**self.by_distance(_pairs(near)), **self.by_name(), **{p: max(order, self.usual_order(p)) for p, order in self.stated.items()}}
         self.near: dict[int, list[int]] = defaultdict(list)
@@ -233,9 +238,24 @@ class Entry:
         """Whether a metal and an atom the file lists as bound to it are too far apart: the outer oxygen of O₂ on a haem's iron."""
         return (self.numbers[i] in METALS) != (self.numbers[j] in METALS) and self.distance(i, j) > COORDINATE * single_bond(self.numbers[i], self.numbers[j])
 
-    def between_residues(self, i: int, j: int) -> bool:
-        """Whether this is the bond of a metal to an atom of another residue."""
-        return self.of[i] != self.of[j] and (self.numbers[i] in METALS) != (self.numbers[j] in METALS)
+    def on_metals(self) -> Iterator[Pair]:
+        """The bonds of carbon monoxide, nitric oxide, oxygen, cyanide, azide and the like to a metal, where the file lists none."""
+        metals = [i for i, z in enumerate(self.numbers) if z in METALS and z not in S_BLOCK]
+        bound = {i for bond in self.stated for i in bond if any(k in metals for k in bond)}
+        for r, atoms in self.members.items():
+            if r in self.known or not 1 < len(atoms) < 4 or bound.intersection(atoms) or any(self.numbers[i] not in {6, 7, 8, 16} for i in atoms):
+                continue
+            far, *pair_ = min(((self.distance(i, m) / single_bond(self.numbers[i], self.numbers[m]), i, m) for i in atoms for m in metals), default=(ON_METAL,))
+            if far < ON_METAL:
+                yield pair(*pair_)
+
+    def lends(self, i: int, j: int) -> bool:
+        """Whether this is the bond of a metal to a molecule that is one without it: an atom of another residue, or an ammonia or a
+        water in its own."""
+        m, i = (i, j) if self.numbers[i] in METALS else (j, i)
+        if self.numbers[m] not in METALS or self.numbers[i] in METALS:
+            return False
+        return self.of[i] != self.of[m] or (self.near[i] == [m] and self.distance(i, m) > LENT.get(self.numbers[i], np.inf) * single_bond(self.numbers[i], self.numbers[m]))
 
     def by_name(self) -> dict[Pair, int]:
         """The bonds within residues of a known kind, and from each to the next."""
@@ -303,11 +323,12 @@ class Entry:
     def alone(self) -> Iterator[int]:
         """The ions among the atoms without bonds."""
         for i, r in enumerate(self.of):
-            if len(self.members[r]) == 1 and i not in self.charges and not self.near[i] and (self.numbers[i] in METALS | HALOGENS or r[3] in NAMED_IONS):
+            if (len(self.members[r]) == 1 or self.numbers[i] in HALOGENS) and i not in self.charges and not self.near[i] and (
+                    self.numbers[i] in METALS | HALOGENS or r[3] in NAMED_IONS):
                 yield i
 
     def groups(self, atoms: Iterable[int]) -> list[list[int]]:
-        """These atoms in sets that are bonded to each other, a metal and its donors in other residues left apart."""
+        """These atoms in sets that are bonded to each other, a metal and the molecules that lend it a pair left apart."""
         left, out = set(atoms), []
         for start in sorted(left):
             if start not in left:
@@ -315,7 +336,7 @@ class Entry:
             group = [start]
             left.discard(start)
             for i in group:
-                new = [j for j in self.near[i] if j in left and not self.between_residues(i, j)]
+                new = [j for j in self.near[i] if j in left and not self.lends(i, j)]
                 left.difference_update(new)
                 group.extend(new)
             out.append(sorted(group))
@@ -342,7 +363,8 @@ class Entry:
         rw.AddConformer(conformer)
         reader = Reader(rw.GetMol(), others=range(len(group), rw.GetNumAtoms()))
         stated = [self.charges[i] for i in group if i in self.charges]
-        lewis = self.cofactor(group, reader) or reader.likeliest(sum(stated) if stated else None, None if 1 in self.numbers else False)
+        complete = None if 1 in self.numbers or all(self.numbers[i] != 6 for i in group) else False
+        lewis = self.cofactor(group, reader) or reader.likeliest(sum(stated) if stated else None, complete)
         for a, i in enumerate(group):
             for b in (b for b in reader.near[a] if a < b < len(group)):
                 if order := lewis.orders.get((a, b)):
@@ -352,11 +374,11 @@ class Entry:
         for k, i in enumerate(group):
             if lewis.charges.get(k) and i not in self.charges:
                 self.charges[i] = lewis.charges[k]
-        if not reader.bare:
+        if not reader.bare and (len(group) > 1 or 1 in self.numbers):
             self.complete.update(group)
 
     def cofactor(self, group: list[int], reader: Reader) -> Lewis | None:
-        """The structure of a cofactor by its name, where the atoms are bonded as in it: of the ways to lay one on the other the one
+        """The structure of a residue by its name, where the atoms are bonded as in it: of the ways to lay one on the other the one
         that agrees best with the bonds' lengths."""
         smiles = COFACTORS.get(self.of[group[0]][3])
         if smiles is None or len({self.of[i] for i in group}) > 1 or any(self.numbers[i] == 1 for i in group):
@@ -372,7 +394,7 @@ class Entry:
             found.append((sum((reader.multiple(a, b) - order) ** 2 for (a, b), order in orders.items()), Lewis(orders, charges)))
         if not found:
             return None
-        reader.bare = True
+        reader.bare = any(atom.GetTotalNumHs() for atom in whole.GetAtoms())
         return min(found, key=lambda way: way[0])[1]
 
     def part(self, i: int, j: int) -> None:
@@ -406,19 +428,26 @@ class Entry:
         return NAMED_IONS.get(self.of[i][3], IONS.get(self.numbers[i], 2))
 
     def metals(self) -> None:
-        """The bonds of metals to atoms of other residues. Each takes a lone pair: of nitrogen, of water, of an acid's anion."""
+        """The bonds of metals to other molecules. Each takes a lone pair: of nitrogen, of water, of an acid's anion."""
         for m in [i for i, z in enumerate(self.numbers) if z in METALS]:
-            donors = [i for i in self.near[m] if self.of[i] != self.of[m] and self.numbers[i] not in METALS]
+            donors = [i for i in self.near[m] if self.lends(i, m)]
             if self.numbers[m] in S_BLOCK:
                 for i in donors:
                     self.part(i, m)
                 continue
-            if donors and len(self.members[self.of[m]]) == 1 and m not in self.charges:
+            if donors and len(donors) == len(self.near[m]) and m not in self.charges:
                 self.charges[m] = self.ion(m)
             if (cluster := CLUSTERS.get(self.of[m][3])) is not None:
                 irons = [i for i in self.members[self.of[m]] if self.numbers[i] in METALS]
                 self.charges[m] = self.charges.get(m, 0) + (irons.index(m) < cluster)
             for i in donors:
+                if self.numbers[i] == 7 and i in self.complete and i not in self.charges and self.bonds_of(i) == 2:
+                    continue  # nitric oxide has an electron for a bond of its own
+                partner = next((n for n in self.near[i] if self.numbers[i] == 6 and self.charges.get(n) == 1 and self.orders[pair(i, n)] == 3), None)
+                if partner is not None:  # carbon monoxide, an isocyanide: M=C=O, as in an XYZ file
+                    self.orders[pair(i, m)] = self.orders[pair(i, partner)] = 2
+                    self.charges[i] = self.charges[partner] = 0
+                    continue
                 self.charges[m] = self.charges.get(m, 0) - 1
                 self.charges[i] = self.donor(i) + 1
 

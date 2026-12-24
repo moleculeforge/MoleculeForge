@@ -37,7 +37,7 @@ TRIPLE = 1.4  # how short a triple bond is, where a double one is 1 and a single
 #: than a hydrogen: beside a ring or a C=O group an amine's bond is short as well. On an aromatic ring, a phenol's and an aniline's
 #: are likelier than a quinone's.
 IN_RING, AMIDINE, IMINE, ON_RING, KETONE, QUINONE, NEVER = 0.45, 0.4, 0.75, 1.1, 0.75, 0.95, 1.3
-AMIDE = 10.0  # what an amide's oxygen without its double bond costs at least
+AMIDE = 10.0  # what an amide's oxygen without its double bond costs at least, and an acid's costs more than its length says
 CERTAIN = 30.0  # what it costs to leave a place open that is sure to be filled
 ENOUGH = 1e6  # the weight of a place that is always filled, by a bond or by its stand-in
 #: What shifts the balance between structures with more and with less charge.
@@ -416,12 +416,14 @@ class Skeleton:
         best = max(lengths.values(), default=0.0)
         place = Place(i, open_cost=10 * best + 10 * (i in sure), free=True)
         on_nitrogen = len(near) == 1 and self.numbers[near[0]] == 7
+        at_an_end = len(near) == 1 and near[0] in linear and len(self.near[near[0]]) == 2  # of a line of atoms
         if z == 8 and on_nitrogen and len(self.near[near[0]]) == 4:  # an amine oxide's
             return Kind(-1, [])
         if not lengths and not (z == 7 and len(near) == 4) and (z in {6, 7, 8} or len(near) < 3):
             return Kind(0, [])
         if z == 6:
-            if on_nitrogen and near[0] in linear and best > TRIPLE:  # an isocyanide's
+            alone = len(near) == 1 and len(self.near[near[0]]) == 1 and self.numbers[near[0]] in {7, 8}
+            if best > TRIPLE and (alone or (on_nitrogen and near[0] in linear)):  # of carbon monoxide or cyanide, or an isocyanide's
                 return Kind(-1, [place] * 2)
             return Kind(0, [place] * (0 if len(near) > 3 else 2 if i in linear or (len(near) == 1 and best > TRIPLE) else 1))
         if z == 7:
@@ -430,15 +432,15 @@ class Skeleton:
                 return Kind(1, [place] * max(0, 4 - len(near)))
             if len(near) == 3:
                 return Kind(0, [Place(i, used_cost=5.0, used_charge=1)])
-            if on_nitrogen and near[0] in linear:  # an azide's or a diazo compound's last; only a diazonium ion has it with N≡N
-                return Kind(0, [place, Place(i, open_cost=3.0, open_charge=-1)])
+            if at_an_end and (on_nitrogen or all(self.numbers[n] == 8 and len(self.near[n]) == 1 for n in self.near[near[0]] if n != i)):
+                return Kind(0, [place, Place(i, open_cost=3.0, open_charge=-1)])  # an azide's or a diazo compound's last, or a cyanate's
             if len(near) == 1 and best > TRIPLE:
                 return Kind(0, [place] * 2)
             if any(i in ring for ring in rings):
                 return Kind(0, [place._replace(open_cost=max(10 * (s - (0.3 if self.numbers[n] != 6 else IN_RING)) for n, s in lengths.items()))])
             return Kind(0, [place._replace(open_cost=max(10 * (s - 0.3) if self.numbers[n] != 6 else 25 * (s - self._imine(i, n, rings, quinoid)) for n, s in lengths.items()))])
         if z == 8:
-            if on_nitrogen and (len(self.near[near[0]]) > 2 or near[0] in linear):
+            if at_an_end or (on_nitrogen and len(self.near[near[0]]) > 2):
                 return Kind(0, [place._replace(open_charge=-1, free=False)])
             if len(near) == 1 and best > TRIPLE and len(self.near[near[0]]) == 1:  # carbon monoxide
                 return Kind(1, [place] * 2)
@@ -447,7 +449,11 @@ class Skeleton:
             at = near[0]
             on_benzene = at not in quinoid and any(at in ring and len(ring) == 6 and all(self.numbers[n] == 6 for n in ring) for ring in rings)
             cost = 20 * (best - (QUINONE if on_benzene else {6: KETONE, 7: 0.3}.get(self.numbers[at], 0.0)))
+            if self.numbers[at] == 6 and sum(self.numbers[n] == 8 and len(self.near[n]) == 1 for n in self.near[at]) > 1:
+                return Kind(0, [place._replace(open_cost=cost + AMIDE)])  # an acid has its double bond there, not between two of them
             return Kind(0, [place._replace(open_cost=max(cost, AMIDE) if self._amide(at, rings) else cost)])
+        if z in HEAVY_CHALCOGENS and at_an_end:  # a thiocyanate's
+            return Kind(0, [place._replace(open_charge=-1, free=False)])
         if len(near) == 1 or (z in HEAVY_PNICTOGENS and len(near) == 2):
             return Kind(0, [place] if z in HEAVY_CHALCOGENS | HEAVY_PNICTOGENS else [])
         known = self.kinds(i) if z not in TETRAVALENT and (z != 5 or len(near) == 4) else None

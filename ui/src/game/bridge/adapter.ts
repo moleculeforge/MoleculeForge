@@ -437,15 +437,18 @@ class GameSimulationBridge {
   }
 
   changeCharge(atoms: readonly number[], delta: number): void {
+    if (this.locked) return;
     let { doc } = useEditor.getState();
-    for (const i of atoms) doc = updateAtom(doc, i, { charge: Math.max(-4, Math.min(4, doc.molecule.atoms[i]!.charge + delta)) });
+    // A choice made before the drawing changed can name an atom that is no longer there.
+    for (const i of atoms.filter((i) => doc.molecule.atoms[i])) doc = updateAtom(doc, i, { charge: Math.max(-4, Math.min(4, doc.molecule.atoms[i]!.charge + delta)) });
     this.edit("charge", doc);
   }
 
   /** Turn the chosen atoms into another element. They keep their bonds, and the hydrogens they still have room for. */
   changeElement(atoms: readonly number[], el: string): void {
+    if (this.locked) return;
     const { doc, selection } = useEditor.getState();
-    const others = atoms.filter((i) => doc.molecule.atoms[i]!.el !== el);
+    const others = atoms.filter((i) => doc.molecule.atoms[i] && doc.molecule.atoms[i]!.el !== el);
     if (others.length === 0) return;
     const { doc: next, map } = trimHydrogens(others.reduce((d, i) => updateAtom(d, i, { el, hCount: null }), doc), [...others]);
     this.edit("element", next, { selection: { atoms: selection.atoms.map((i) => map[i]!).filter((i) => i >= 0), bonds: [] } });
@@ -453,11 +456,13 @@ class GameSimulationBridge {
 
   /** Give the chosen bonds the bond mode in use, or join the two chosen atoms with it. False when nothing fitting is chosen. */
   joinSelection(): boolean {
+    if (this.locked) return false;
     const { doc, selection } = useEditor.getState();
-    const [a, b] = selection.atoms;
-    const between = selection.atoms.length === 2 ? bondIndex(doc.molecule, a!, b!) : -1;
-    const bonds = selection.atoms.length === 2 ? (between >= 0 ? [between] : []) : selection.bonds;
-    if (bonds.length === 0 && selection.atoms.length !== 2) return false;
+    const pair = selection.atoms.filter((i) => doc.molecule.atoms[i]);
+    const [a, b] = pair;
+    const between = pair.length === 2 ? bondIndex(doc.molecule, a!, b!) : -1;
+    const bonds = pair.length === 2 ? (between >= 0 ? [between] : []) : selection.bonds;
+    if (bonds.length === 0 && pair.length !== 2) return false;
     const mode = this.bondMode;
     if (bonds.length === 0) this.edit("bond", addBond(doc, a!, b!, "single").doc, { bond: doc.molecule.bonds.length });
     else if (mode === "ionic") {
@@ -518,13 +523,16 @@ class GameSimulationBridge {
   }
 
   removeSelection(): void {
+    if (this.locked) return;
     const { doc, selection } = useEditor.getState();
-    if (selection.atoms.length + selection.bonds.length === 0) return;
-    this.edit("erase", (selection.atoms.length ? deleteAtoms(doc, selection.atoms, false) : deleteBonds(doc, selection.bonds, false)).doc, { selection: { atoms: [], bonds: [] } });
+    const atoms = selection.atoms.filter((i) => doc.molecule.atoms[i]);
+    const bonds = selection.bonds.filter((i) => doc.molecule.bonds[i]);
+    if (atoms.length + bonds.length === 0) return;
+    this.edit("erase", (atoms.length ? deleteAtoms(doc, atoms, false) : deleteBonds(doc, bonds, false)).doc, { selection: { atoms: [], bonds: [] } });
   }
 
   clear(): void {
-    if (useEditor.getState().doc.molecule.atoms.length > 0) this.edit("clear", emptyDoc());
+    if (!this.locked && useEditor.getState().doc.molecule.atoms.length > 0) this.edit("clear", emptyDoc());
   }
 
   undoEdit(): void {

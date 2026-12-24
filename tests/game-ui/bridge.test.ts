@@ -1,11 +1,12 @@
 /** T04: the bridge between the simulator's documents and the game's chemistry. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bridge, useStudio } from "@/game/bridge/adapter";
-import { docFromStructure, mapNativeStateToCanonicalSnapshot, wedgesFor } from "@/game/bridge/snapshot";
+import { docFromSnapshot, docFromStructure, mapNativeStateToCanonicalSnapshot, wedgesFor } from "@/game/bridge/snapshot";
 import { placeTemplate, templates } from "@/game/bridge/templates";
 import { catalog, structureOf, structures } from "@/game/lib/chem";
 import { emptyDoc } from "@/lib/molecule";
 import { useEditor } from "@/state/editor";
+import { keepLastDocument, readLastDocument } from "@/state/lastDocument";
 import { useValidation } from "@/state/validation";
 import { analyze, canonicalHash } from "@shared/canonical.ts";
 import { fillHydrogens } from "@shared/physics.ts";
@@ -206,4 +207,144 @@ it("relaxes a molecule of any size the same way every time and leaves finite coo
     expect(first).toHaveLength(s.atoms.length);
     expect(catalog.byAnyHash(hash())?.key).toBe(key);
   }
+});
+
+/** Tap `atom` with `el` in hand. */
+const grow = (el: string, atom = 0) => {
+  useEditor.getState().setElement(el);
+  bridge.clickAtom(atom);
+};
+
+describe("the one-tap bench", () => {
+  it("takes the chosen bond order, and a tap on a bond steps it on", () => {
+    bridge.bondMode = "double";
+    draw("C", "C");
+    expect(bonds()[0]!.order).toBe("double");
+    bridge.bondMode = "triple";
+    grow("C", 1);
+    expect(bonds().map((b) => b.order)).toEqual(["double", "triple"]);
+    bridge.bondMode = "single";
+    bridge.clickBond(0);
+    expect(bonds()[0]!.order).toBe("triple");
+    bridge.clickBond(0);
+    expect(bonds()[0]!.order).toBe("single");
+  });
+
+  it("puts the chosen element in the place of a lonely hydrogen", () => {
+    draw("H");
+    grow("O");
+    expect(atoms()).toHaveLength(1);
+    expect(atoms()[0]!.el).toBe("O");
+  });
+
+  it("makes room by sending hydrogens away, and says how many", () => {
+    const room: number[] = [];
+    const stop = bridge.onEdit((e) => room.push(e.gaveWay));
+    draw("C");
+    bridge.addHydrogens();
+    expect(atoms()).toHaveLength(5);
+    grow("O");
+    stop();
+    expect(atoms().filter((a) => a.el === "H")).toHaveLength(3);
+    expect(room.at(-1)).toBe(1);
+  });
+
+  it("changes the element of a selection", () => {
+    draw("C", "C");
+    bridge.changeElement([1], "O");
+    expect(atoms().map((a) => a.el)).toEqual(["C", "O"]);
+    bridge.addHydrogens();
+    expect(catalog.byAnyHash(hash())?.key).toBe("methanol");
+  });
+
+  it("joins two atoms that are chosen together", () => {
+    draw("C");
+    useEditor.getState().setElement("N");
+    useEditor.getState().setSelection({ atoms: [], bonds: [] });
+    bridge.placeFirst();
+    expect(atoms()).toHaveLength(1);
+    bridge.start(docFromSnapshot({ atoms: [{ z: 6, charge: 0, pos: [0, 0, 0] }, { z: 7, charge: 0, pos: [2.4, 0, 0] }], bonds: [] }));
+    useEditor.getState().setSelection({ atoms: [0, 1], bonds: [] });
+    bridge.joinSelection();
+    expect(bonds()).toHaveLength(1);
+    bridge.addHydrogens();
+    expect(catalog.byAnyHash(hash())?.key).toBe("methylamine");
+  });
+
+  it("gives a charge of −1, and a second tap takes it back to 0", () => {
+    draw("O");
+    bridge.changeCharge([0], -1);
+    expect(atoms()[0]!.charge).toBe(-1);
+    bridge.changeCharge([0], 1);
+    expect(atoms()[0]!.charge).toBe(0);
+  });
+
+  it("previews exactly the atom the next tap would add", () => {
+    draw("C");
+    useEditor.getState().setElement("O");
+    const ghost = bridge.preview(0, [1, 0, 0]);
+    expect(ghost?.el).toBe("O");
+    expect(atoms()).toHaveLength(1);
+    bridge.clickAtom(0, { towards: [1, 0, 0] });
+    const grown = atoms()[1]!;
+    expect([grown.x, grown.y, grown.z].map((v) => Math.round(v * 100) / 100)).toEqual(ghost!.to.map((v) => Math.round(v * 100) / 100));
+  });
+
+  it("reports what was taken away", () => {
+    draw("C", "O");
+    const seen: boolean[] = [];
+    const stop = bridge.onEdit((e) => seen.push(e.removed));
+    useEditor.getState().setSelection({ atoms: [1], bonds: [] });
+    bridge.removeSelection();
+    stop();
+    expect(seen).toEqual([true]);
+    expect(atoms()).toHaveLength(1);
+  });
+});
+
+describe("the workbench next door", () => {
+  it("changes nothing on the workbench while the studio is closed", () => {
+    draw("C", "O");
+    bridge.close();
+    const workbench = useEditor.getState().doc;
+    useEditor.getState().setSelection({ atoms: [0], bonds: [] });
+    const mine = useEditor.getState().selection;
+    bridge.clickAtom(0);
+    bridge.changeCharge([0], 1);
+    bridge.clickBond(0);
+    bridge.removeSelection();
+    bridge.placeFirst();
+    expect(useEditor.getState().doc).toBe(workbench);
+    expect(useEditor.getState().selection).toEqual(mine);
+    expect(bridge.preview(0, [1, 0, 0])).toBeNull();
+    bridge.open();
+  });
+
+  it("gives the borrowed drawing back when the studio closes", () => {
+    bridge.close();
+    useEditor.getState().load(docFromStructure(structures.benzene!));
+    const borrowed = useEditor.getState().doc;
+    bridge.open(docFromStructure(structures.water!));
+    expect(useEditor.getState().doc).not.toBe(borrowed);
+    expect(catalog.byAnyHash(hash())?.key).toBe("water");
+    bridge.close();
+    expect(useEditor.getState().doc).toBe(borrowed);
+    expect(useStudio.getState().analysis).toBeNull();
+    bridge.open();
+  });
+
+  it("keeps the workbench's own document as the one to come back to while the canvas is on loan", () => {
+    bridge.close();
+    useEditor.getState().load(docFromStructure(structures.benzene!));
+    const keeping = keepLastDocument();
+    bridge.open();
+    draw("O", "H", "H");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(readLastDocument()?.doc.molecule.atoms).toHaveLength(12);
+    bridge.close();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(readLastDocument()?.doc.molecule.atoms).toHaveLength(12);
+    keeping();
+    bridge.open();
+  });
 });

@@ -246,6 +246,16 @@ def test_ligands_that_share_a_pair_of_electrons_are_farther_off() -> None:
     assert np.mean(np.abs(list(off.values()))) < 0.045
 
 
+@pytest.mark.parametrize(("rule", "smiles", "element", "ligand", "measured"), rows("rules"), ids=[row[0] for row in rows("rules")])
+def test_each_rule_for_a_bond_s_length_is_needed(rule: str, smiles: str, element: str, ligand: str, measured: float) -> None:
+    """The limits above are wide enough for any one of the rules to go missing: WF₆ would be 0.08 Å off, SnS₄⁴⁻ 0.14 and the
+    Te–C bonds of (C₆H₅)₂TeCl₂ 0.27."""
+    molecule = read(smiles)
+    p, i = places(molecule), centre_of(molecule, element)
+    found = [float(np.linalg.norm(p[a] - p[i])) for a in neighbours(molecule, i) if molecule.atoms[a].el == ligand]
+    assert np.mean(found) == pytest.approx(measured, abs=0.05), rule
+
+
 @pytest.mark.parametrize(("smiles", "element", "ligand", "measured"), rows("opposite"))
 def test_the_measured_lengths_are_within_the_range_for_their_kind(smiles: str, element: str, ligand: str, measured: float) -> None:
     """Repair's table called the measured bonds of I₃⁻, ICl₄⁻, TeCl₆²⁻ and (CH₃)₂SeCl₂ wrong."""

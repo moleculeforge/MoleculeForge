@@ -107,6 +107,19 @@ def test_rings_whose_bonds_are_all_alike(name: str, smiles: str, ring: float, ac
         assert length(molecule, i, j) == pytest.approx(measured, abs=0.045)
 
 
+@pytest.mark.parametrize(("smiles", "expected"), [
+    ("c1ccc2ccccc3ccccn(cc1)c23", [(3, 4, 1.457), (5, 6, 1.426), (3, 16, 1.485)]),
+    ("C1=Cc2ccccc2-[c+]2cccccc2C=C1", [(1, 2, 1.457), (7, 8, 1.488), (0, 16, 1.440)]),
+    ("c1ccc2cc3cccc4cc5cccc(c1)c2c5c34", [(0, 1, 1.426), (2, 3, 1.452), (15, 16, 1.453)]),
+])
+def test_a_large_ring_beside_a_hidden_one_is_not_aromatic_either(smiles: str, expected: list[tuple[int, int, float]]) -> None:
+    """With only the large rings hidden that RDKit had taken for aromatic, it took the next ones for that: 0.1 Å off. (Lengths by
+    GFN2-xTB.)"""
+    molecule = read(smiles)
+    for i, j, right in expected:
+        assert length(molecule, i, j) == pytest.approx(right, abs=0.045), (i, j)
+
+
 @pytest.mark.parametrize("smiles", [AZULENE, TROPYLIUM, PORPHIN, PHTHALOCYANINE, "[CH-]1C=CC=C1"])
 def test_such_rings_are_flat(smiles: str) -> None:
     """Without a barrier to turning the bonds they share, a porphyrin ruffles by 1 Å and phthalocyanine folds by 3 Å."""
@@ -131,10 +144,13 @@ def shares(smiles: str) -> list[float]:
 
 @pytest.mark.parametrize(("smiles", "expected"), [
     (TROPYLIUM, [3 / 7] * 7), (AZULENE, [1 / 2] * 10), ("[CH-]1C=CC=C1", [2 / 5] * 5), ("[CH+]1C=C1", [1 / 3] * 3),
+    ("[CH+]1C=CC=Cc2ccccc21", [5 / 14] * 2 + [3 / 7] * 2 + [1 / 2] * 2), ("[CH-]1C=Cc2ccccc21", [4 / 11] * 2 + [5 / 11] * 2),
+    ("[CH+]1C=CC=CN=C1", [1 / 3] * 3 + [1 / 2] * 4), ("[CH+]1C=CN=CN=C1", [1 / 5] * 2 + [2 / 5] * 2 + [3 / 5] * 3),
     ("c1ccccc1", []), ("c1ccc2[nH]ccc2c1", []), ("O=C1C=CC=CC=C1", []), ("O=c1cccc[nH]1", []), ("C1=CC=CC=CC=C1", []), ("c1ccc2ccccc2c1", []),
 ])
 def test_how_often_a_shared_bond_is_double(smiles: str, expected: list[float]) -> None:
-    """Counted over the Kekulé structures; nothing where MMFF94 knows the ring, or where the bonds alternate in truth."""
+    """Counted over the Kekulé structures, with the charge on carbon atoms only; nothing where MMFF94 knows the ring, as the
+    benzene ring of benzotropylium, or where the bonds alternate in truth."""
     assert shares(smiles) == pytest.approx(expected)
 
 

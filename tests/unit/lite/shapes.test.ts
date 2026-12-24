@@ -27,6 +27,7 @@ const SHAPES = readJson<{
   besideOxo: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
   oxo: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
   opposite: Rows<[smiles: string, atom: string, ligand: string, length: number]>;
+  rules: Rows<[rule: string, smiles: string, atom: string, ligand: string, length: number]>;
   arrangements: Rows<[smiles: string, chlorides: number]>;
   drawings: Rows<[name: string, text: string, opposite: [number, number][]]>;
 }>("tests/fixtures/shapes.json");
@@ -185,6 +186,9 @@ describe("ligands that lie opposite each other on a main-group atom", () => {
     });
     expect(Math.max(...off)).toBeLessThan(0.11);
     expect(mean(off)).toBeLessThan(0.045);
+  });
+  it.each(SHAPES.rules.rows)("%s: %s", (_, smiles, el, ligand, measured) => {
+    expect(Math.abs(mean(lengths(open(smiles), el, ligand)) - measured)).toBeLessThan(0.05);
   });
   it.each(SHAPES.opposite.rows)("%s: the measured length of %s–%s, %d Å, is in the range for its kind", (smiles, el, ligand, measured) => {
     const m = open(smiles);

@@ -230,6 +230,19 @@
       ["[Cl][Ti]12345678([Cl])([CH]9[CH]1[CH]2[CH]3[CH]94)[CH]1[CH]5[CH]6[CH]7[CH]18", "Ti", "Cl", 2.364]
     ]
   },
+  "rules": {
+    "$comment": "What the length of a bond depends on besides its two atoms, a compound that shows it, the atom, the ligand atom, and the measured length (Å) of their bonds, as its mean. Each comes out within 0.05 Å of it, and is farther off than that when its rule is left out.",
+    "rows": [
+      ["six bonds are shorter still on an actinide, not on tungsten", "F[W](F)(F)(F)(F)F", "W", "F", 1.832],
+      ["d electrons fill the orbitals that oxo ligands lend to", "O=[Re-3](=O)(C#N)(C#N)(C#N)C#N", "Re", "O", 1.777],
+      ["a metal with four ligands has four empty orbitals", "O=[Re](=O)(=O)F", "Re", "O", 1.692],
+      ["a main-group metal lends no orbital", "S=[Sn]", "Sn", "S", 2.209],
+      ["ligands drawn with a charge are singly bonded where none has a multiple bond", "[S-][Sn]([S-])([S-])[S-]", "Sn", "S", 2.38],
+      ["a shared pair shows less the more electrons the atom has lost", "F[Xe](F)(F)(F)(F)F", "Xe", "F", 1.89],
+      ["the least electronegative ligands keep a pair each", "Cl[Te](Cl)(c1ccccc1)c1ccccc1", "Te", "C", 2.12],
+      ["an ion's many ligands show less without a lone pair", "F[Ge-2](F)(F)(F)(F)F", "Ge", "F", 1.77]
+    ]
+  },
   "arrangements": {
     "$comment": "A complex whose isomer is stated, and the angle between its two chlorine atoms.",
     "rows": [

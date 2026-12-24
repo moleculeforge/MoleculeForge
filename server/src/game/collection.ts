@@ -44,12 +44,13 @@ export class Collection {
     return (await this.owned(userId)).has(`SKIN_${id}` as CosmeticId);
   }
 
-  async codex(caller: Caller): Promise<CodexState> {
+  /** Someone who has not built anything yet is nobody in particular: null. */
+  async codex(caller: Caller | null): Promise<CodexState> {
     let cards: CodexCard[];
     let story: Set<string>;
     let stardust: number;
     let mysteryDays: string[];
-    if (caller.kind === "user") {
+    if (caller?.kind === "user") {
       const rows = await this.db.all("SELECT * FROM user_codex_unlocks WHERE user_id = $1 ORDER BY first_discovered_at", [caller.id]);
       cards = rows.map((r) => ({
         key: catalog.byAnyHash(String(r.canonical_hash))?.key ?? null, hash: String(r.canonical_hash), formula: String(r.molecular_formula),
@@ -59,7 +60,7 @@ export class Collection {
       stardust = Number((await this.db.get("SELECT cozy_stardust FROM users WHERE id = $1", [caller.id]))?.cozy_stardust ?? 0);
       mysteryDays = await this.play.mysteryDays(caller.id);
     } else {
-      const results = await this.play.guestResults(caller.id);
+      const results = caller ? await this.play.guestResults(caller.id) : [];
       const byHash = new Map<string, CodexCard>();
       for (const r of results) {
         const c = byHash.get(r.hash);
@@ -72,7 +73,7 @@ export class Collection {
     }
     const keys = new Set(cards.flatMap((c) => c.key ?? []));
     const albums = ALBUMS.map((a) => ({ code: a.code, found: a.molecules.filter((m) => keys.has(m)).length, total: a.molecules.length }));
-    const owned = caller.kind === "user" ? await this.owned(caller.id, keys) : ownedCosmetics(new Set(albums.filter((a) => a.found === a.total).map((a) => a.code)), 0);
+    const owned = caller?.kind === "user" ? await this.owned(caller.id, keys) : ownedCosmetics(new Set(albums.filter((a) => a.found === a.total).map((a) => a.code)), 0);
     return { cards, albums, quests: questsDone(story), storyMolecules: [...story], tips: await this.tips(), owned: [...owned], stardust, mysteryDays };
   }
 

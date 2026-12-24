@@ -7,9 +7,9 @@ import { type Database, openDatabase } from "./adapters/db.ts";
 import { DevOutbox, type Mailer, createMailer } from "./adapters/mail.ts";
 import { MemoryRanking, type RankingIndex, RedisRanking } from "./adapters/ranking.ts";
 import { ApiError } from "./api/errors.ts";
-import { asRecord, cookies, parseJson, readBody, securityHeaders, sendJson, setCookie } from "./api/http.ts";
+import { asRecord, cookies, networkOf, parseJson, readBody, securityHeaders, sendJson, setCookie } from "./api/http.ts";
 import { certificatePage, servePage } from "./api/pages.ts";
-import { Accounts } from "./auth/accounts.ts";
+import { Accounts, OTP_MINUTES } from "./auth/accounts.ts";
 import { sign, unsign } from "./auth/crypto.ts";
 import { OAuth, PROVIDERS, type ProviderEndpoints } from "./auth/oauth.ts";
 import { ACCESS_SECONDS, REFRESH_SECONDS, Sessions, type Tokens } from "./auth/sessions.ts";
@@ -29,6 +29,7 @@ const TICK_MS = 10_000;
 const GUEST_COOKIE = "mf_guest";
 const REFRESH_COOKIE = "mf_refresh";
 const OAUTH_COOKIE = "mf_oauth";
+const SIGNUP_COOKIE = "mf_signup";
 
 interface Context {
   readonly request: IncomingMessage;
@@ -43,7 +44,7 @@ interface Context {
 interface Route {
   readonly method: "GET" | "POST" | "PUT" | "PATCH";
   readonly pattern: RegExp;
-  /** Requests a minute from one address. */
+  /** Requests a minute from one network. */
   readonly limit: number;
   readonly signedIn?: boolean;
   readonly handle: (context: Context) => Promise<unknown>;
@@ -67,6 +68,8 @@ export interface App {
   readonly mailer: Mailer | null;
   /** What the ten-second timer does: close a finished month and clear away what has expired. */
   tick(): Promise<void>;
+  /** Wait for mail that is still on its way out. */
+  idle(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -111,6 +114,9 @@ export async function createApp(options: AppOptions): Promise<App> {
     if (!who) throw new ApiError(401, "UNAUTHORIZED");
     return who;
   };
+  /** Kept by the browser that signed up: without it, the code from the mail confirms nothing. */
+  const signUpCookie = (response: ServerResponse, ticket: string | null) =>
+    setCookie(response, SIGNUP_COOKIE, ticket ?? "", { path: "/api/auth", maxAgeSeconds: ticket ? OTP_MINUTES * 60 : 0, secure });
   const refreshCookie = (response: ServerResponse, token: string | null) =>
     setCookie(response, REFRESH_COOKIE, token ?? "", { path: "/api/auth", maxAgeSeconds: token ? REFRESH_SECONDS : 0, secure });
   async function session(response: ServerResponse, tokens: Tokens, merged?: MergeResult): Promise<Session> {
@@ -146,12 +152,18 @@ export async function createApp(options: AppOptions): Promise<App> {
     { method: "GET", pattern: /^\/api\/health$/, limit: 600, handle: async (): Promise<Health> => ({ ok: true, email: mailer !== null, oauth: OAUTH_PROVIDERS.filter((p) => config.oauth[p]) }) },
 
     // 01–09: accounts
-    { method: "POST", pattern: /^\/api\/auth\/signup$/, limit: 10, handle: async (c) => (await accounts.signUp(await c.body()), accepted) },
+    {
+      method: "POST", pattern: /^\/api\/auth\/signup$/, limit: 10, handle: async (c) => {
+        signUpCookie(c.response, await accounts.signUp(await c.body(), c.jar[SIGNUP_COOKIE]));
+        return accepted;
+      },
+    },
     {
       method: "POST", pattern: /^\/api\/auth\/verify-otp$/, limit: 10, handle: async (c) => {
         const body = await c.body();
         const guest = wantsMerge(body, c);
-        const { season, value } = await play.inSeason((current) => accounts.verifyOtp(body, async (sql, userId) => (guest ? play.mergeGuest(sql, userId, guest, current) : null)));
+        const { season, value } = await play.inSeason((current) => accounts.verifyOtp(c.jar[SIGNUP_COOKIE], body, async (sql, userId) => (guest ? play.mergeGuest(sql, userId, guest, current) : null)));
+        signUpCookie(c.response, null);
         return finishMerge(c, value.tokens, value.extra, season.code);
       },
     },
@@ -214,7 +226,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     },
     { method: "POST", pattern: /^\/api\/game\/hint$/, limit: 60, handle: async (c) => play.hint(await player(c), await c.body()) },
     { method: "GET", pattern: /^\/api\/game\/daily-mystery$/, limit: 60, handle: async (c) => play.mystery(await caller(c, false), c.url.searchParams.get("nonce")) },
-    { method: "GET", pattern: /^\/api\/game\/codex$/, limit: 60, handle: async (c) => collection.codex((await caller(c, true))!) },
+    { method: "GET", pattern: /^\/api\/game\/codex$/, limit: 60, handle: async (c) => collection.codex(await caller(c, false)) },
     { method: "POST", pattern: /^\/api\/game\/codex\/(?<hash>[^/]{1,300})\/tip$/, limit: 5, signedIn: true, handle: async (c) => collection.writeTip(c.userId!, c.params.hash!, await c.body()) },
 
     // 15–18: seasons and certificates
@@ -251,9 +263,9 @@ export async function createApp(options: AppOptions): Promise<App> {
   }
 
   // ---- one request -----------------------------------------------------------------------------
-  const addressOf = (request: IncomingMessage): string => {
+  const senderOf = (request: IncomingMessage): string => {
     const forwarded = config.trustProxy ? String(request.headers["x-forwarded-for"] ?? "").split(",").at(-1)?.trim() : "";
-    return forwarded || request.socket.remoteAddress || "?";
+    return networkOf(forwarded || request.socket.remoteAddress || "?");
   };
   const publicOrigin = new URL(config.publicUrl).origin;
   function checkOrigin(request: IncomingMessage, path: string): void {
@@ -272,7 +284,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     if (index < 0) throw new ApiError(405, "METHOD_NOT_ALLOWED");
     const route = routes[index]!;
     checkOrigin(request, path);
-    if ((await counters.hit(`rate:${index}:${addressOf(request)}`, MINUTE)) > route.limit) throw new ApiError(429, "RATE_LIMITED", { retryAfter: 60 });
+    if ((await counters.hit(`rate:${index}:${senderOf(request)}`, MINUTE)) > route.limit) throw new ApiError(429, "RATE_LIMITED", { retryAfter: 60 });
     const bearer = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
     const userId = bearer ? await sessions.verify(bearer) : null;
     // An expired pass is refused rather than treated as a guest, so the game renews it and tries again.
@@ -317,7 +329,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     await db.run(
       "DELETE FROM workspace_challenge_nonces WHERE expires_at < $1 AND NOT EXISTS (SELECT 1 FROM user_syntheses_audit_log a WHERE a.challenge_nonce = workspace_challenge_nonces.nonce_token)", [iso(now - 24 * 3_600_000)]);
     await db.run("DELETE FROM auth_refresh_tokens WHERE expires_at < $1", [iso(now)]);
-    await db.run("DELETE FROM users WHERE email_verified = FALSE AND oauth_subject IS NULL AND created_at < $1", [iso(now - 7 * 24 * 3_600_000)]);
+    // A guest who has built nothing leaves nothing behind.
+    await db.run(
+      `DELETE FROM workspace_challenge_nonces WHERE game_mode = 'GUEST_SESSION' AND consumed_at IS NULL AND server_issued_at < $1
+       AND NOT EXISTS (SELECT 1 FROM workspace_challenge_nonces r WHERE r.user_or_guest_id = workspace_challenge_nonces.user_or_guest_id AND r.game_mode <> 'GUEST_SESSION')`, [iso(now - 2 * 24 * 3_600_000)]);
   }
 
   const server = createServer((request, response) => void handle(request, response));
@@ -327,13 +342,14 @@ export async function createApp(options: AppOptions): Promise<App> {
   timer?.unref();
 
   return {
-    server, db, seasons, mailer, tick,
+    server, db, seasons, mailer, tick, idle: () => accounts.idle(),
     close: async () => {
       if (timer) clearInterval(timer);
       if (server.listening) {
         server.closeAllConnections();
         await new Promise<void>((done) => server.close(() => done()));
       }
+      await accounts.idle();
       await ranking.close();
       if (redis && redis.status !== "end") redis.disconnect();
       await db.close();

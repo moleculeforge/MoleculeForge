@@ -14,9 +14,11 @@ import { hmac, randomToken, sameBytes, sha256 } from "./crypto.ts";
 import { checkPassword, hashPassword } from "./passwords.ts";
 import type { Sessions, Tokens } from "./sessions.ts";
 
-const OTP_MINUTES = 10;
+export const OTP_MINUTES = 10;
 const OTP_ATTEMPTS = 5;
 const RESET_MINUTES = 15;
+const MAILS_PER_HOUR = 5;
+const MAILS_PER_DAY = 10;
 /** After this many failures an account's sign-in slows down: 1, 2, 4 … up to 15 minutes. */
 const FREE_FAILURES = 5;
 
@@ -30,6 +32,18 @@ function handleOrThrow(raw: unknown): Extract<HandleResult, { ok: true }> {
   return result;
 }
 const language = (raw: unknown): Language => (raw === "EN" ? "EN" : "TH");
+
+/** Only the browser that signed up knows the ticket; the database keeps its hash. */
+const ticketName = (ticket: string) => `otp_${sha256(ticket)}`;
+interface PendingSignUp {
+  readonly handle: string;
+  readonly skeleton: string;
+  readonly email: string;
+  readonly passwordHash: string;
+  readonly school: string | null;
+  readonly lang: Language;
+  readonly codeHash: string;
+}
 
 export interface OAuthIdentity {
   readonly provider: string;
@@ -45,6 +59,7 @@ export class Accounts {
   private readonly mailer: Mailer | null;
   private readonly counters: Counters;
   private readonly sessions: Sessions;
+  private readonly background = new Set<Promise<void>>();
   constructor(parts: { db: Database; clock: Clock; config: Config; mailer: Mailer | null; counters: Counters; sessions: Sessions }) {
     this.db = parts.db;
     this.clock = parts.clock;
@@ -58,27 +73,24 @@ export class Accounts {
     if (!this.mailer) throw new ApiError(503, "MAIL_UNAVAILABLE");
     return this.mailer;
   }
+  /** One address gets only so many mails, whoever asks for them and whether or not it has an account. */
+  private async allowMail(email: string): Promise<void> {
+    const key = `mail:${sha256(email)}`;
+    const [hour, day] = [await this.counters.hit(`${key}:hour`, 3_600_000), await this.counters.hit(`${key}:day`, 24 * 3_600_000)];
+    if (hour > MAILS_PER_HOUR || day > MAILS_PER_DAY) throw new ApiError(429, "MAIL_LIMIT");
+  }
   private otpHash(userId: string, code: string): string {
     return hmac(this.config.gameSecret, `otp|${userId}|${code}`).toString("hex");
   }
 
-  /** Replace a user's one-time code and mail the new one. */
-  private async sendOtp(user: { id: string; handle: string; email: string; lang: Language }): Promise<void> {
-    const mailer = this.mail();
-    const code = String(randomInt(1_000_000)).padStart(6, "0");
-    const now = this.clock();
-    await this.db.tx(async (sql) => {
-      await sql.run("DELETE FROM workspace_challenge_nonces WHERE user_or_guest_id = $1 AND game_mode = 'AUTH_OTP'", [user.id]);
-      await sql.run(
-        "INSERT INTO workspace_challenge_nonces (nonce_token, user_or_guest_id, game_mode, server_issued_at, expires_at, payload_json) VALUES ($1, $2, 'AUTH_OTP', $3, $4, $5)",
-        [`otp_${randomToken(18)}`, user.id, iso(now), iso(now + OTP_MINUTES * 60_000), JSON.stringify({ hash: this.otpHash(user.id, code) })],
-      );
-    });
-    await mailer.send({ to: user.email, subject: text(user.lang, "mail", "otpSubject", { code }), text: text(user.lang, "mail", "otpBody", { code, handle: user.handle }) });
-  }
-
-  /** Always answers the same for a known and an unknown address; the mail tells them apart. */
-  async signUp(body: Record<string, unknown>): Promise<void> {
+  /**
+   * Set a sign-up aside until its address is confirmed, and mail the code. Until then no account exists, so nobody can
+   * keep a stranger's name or address. The ticket returned stays in the browser that signed up: a code confirms only
+   * the sign-up it was sent for, never one that somebody else began with the same address.
+   *
+   * A known and an unknown address get the same answer after the same work; only the mail tells them apart.
+   */
+  async signUp(body: Record<string, unknown>, earlierTicket?: string): Promise<string> {
     const mailer = this.mail();
     const { handle, skeleton } = handleOrThrow(body.handle);
     const email = cleanEmail(body.email);
@@ -86,52 +98,61 @@ export class Accounts {
     if (!passwordOk(body.password)) throw new ApiError(400, "PASSWORD_WEAK");
     const school = body.school === undefined || body.school === null || body.school === "" ? null : cleanText(body.school, MAX_SCHOOL);
     if (body.school && !school) throw new ApiError(400, "SCHOOL_INVALID");
-    const lang = language(body.lang);
+    if (await this.db.get("SELECT id FROM users WHERE handle_skeleton = $1", [skeleton])) throw new ApiError(409, "HANDLE_TAKEN");
+    await this.allowMail(email);
     const passwordHash = await hashPassword(body.password);
-    const user = { id: randomUUID(), handle, email, lang };
-    const existing = await this.db.tx(async (sql) => {
-      // An address or handle that was never confirmed does not block its real owner.
-      const staleBefore = iso(this.clock() - 24 * 3_600_000);
-      await sql.run("DELETE FROM users WHERE email_verified = FALSE AND oauth_subject IS NULL AND (email = $1 OR (handle_skeleton = $2 AND created_at < $3))", [email, skeleton, staleBefore]);
-      if (await sql.get("SELECT id FROM users WHERE handle_skeleton = $1", [skeleton])) throw new ApiError(409, "HANDLE_TAKEN");
-      const owner = await sql.get("SELECT chemist_handle, preferred_lang FROM users WHERE email = $1", [email]);
-      if (owner) return owner;
+    const owner = await this.db.get("SELECT chemist_handle, preferred_lang FROM users WHERE email = $1", [email]);
+    const [id, ticket, code, now] = [randomUUID(), randomToken(), String(randomInt(1_000_000)).padStart(6, "0"), this.clock()];
+    // For an address that has an account, no code fits; guesses are counted and run out all the same.
+    const pending: PendingSignUp = { handle, skeleton, email, passwordHash, school, lang: language(body.lang), codeHash: this.otpHash(id, owner ? randomToken() : code) };
+    await this.db.tx(async (sql) => {
+      if (earlierTicket) await sql.run("DELETE FROM workspace_challenge_nonces WHERE nonce_token = $1 AND game_mode = 'AUTH_OTP'", [ticketName(earlierTicket)]);
       await sql.run(
-        "INSERT INTO users (id, chemist_handle, handle_skeleton, email, password_hash, school_tag, preferred_lang, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        [user.id, handle, skeleton, email, passwordHash, school, lang, iso(this.clock())],
+        "INSERT INTO workspace_challenge_nonces (nonce_token, user_or_guest_id, game_mode, server_issued_at, expires_at, payload_json) VALUES ($1, $2, 'AUTH_OTP', $3, $4, $5)",
+        [ticketName(ticket), id, iso(now), iso(now + OTP_MINUTES * 60_000), JSON.stringify(pending)],
       );
-      return null;
+    });
+    const lang = owner ? language(owner.preferred_lang) : pending.lang;
+    const mail = owner
+      ? { subject: text(lang, "mail", "existsSubject"), text: text(lang, "mail", "existsBody", { handle: String(owner.chemist_handle) }) }
+      : { subject: text(lang, "mail", "otpSubject", { code }), text: text(lang, "mail", "otpBody", { code, handle }) };
+    await mailer.send({ to: email, ...mail }).catch((error: unknown) => {
+      console.error("Sign-up mail:", error);
+      throw new ApiError(503, "MAIL_FAILED");
+    });
+    return ticket;
+  }
+
+  /** Confirm an address and open the account. `also` runs in the same transaction, so a guest's progress arrives with the account or not at all. */
+  async verifyOtp<T>(ticket: string | undefined, body: Record<string, unknown>, also: (sql: Sql, userId: string) => Promise<T>): Promise<{ tokens: Tokens; extra: T }> {
+    const email = cleanEmail(body.email);
+    const code = typeof body.otp === "string" ? body.otp.trim() : "";
+    if (!email || !/^\d{6}$/.test(code)) throw new ApiError(400, "OTP_INVALID");
+    const name = ticketName(ticket ?? "");
+    const outcome = await this.db.tx(async (sql) => {
+      const row = await sql.get("SELECT user_or_guest_id, expires_at, calc_attempts, payload_json FROM workspace_challenge_nonces WHERE nonce_token = $1 AND game_mode = 'AUTH_OTP' FOR UPDATE", [name]);
+      if (!row || Date.parse(String(row.expires_at)) <= this.clock() || Number(row.calc_attempts) >= OTP_ATTEMPTS) return new ApiError(400, "OTP_EXPIRED");
+      const id = String(row.user_or_guest_id);
+      const pending = JSON.parse(String(row.payload_json)) as PendingSignUp;
+      if (pending.email !== email || !sameBytes(Buffer.from(this.otpHash(id, code), "hex"), Buffer.from(pending.codeHash, "hex"))) {
+        await sql.run("UPDATE workspace_challenge_nonces SET calc_attempts = calc_attempts + 1 WHERE nonce_token = $1", [name]);
+        return new ApiError(400, "OTP_INVALID");
+      }
+      // While the mail was on its way, somebody may have taken the name, or the owner may have confirmed another sign-up.
+      if (await sql.get("SELECT id FROM users WHERE handle_skeleton = $1", [pending.skeleton])) return new ApiError(409, "HANDLE_TAKEN");
+      if (await sql.get("SELECT id FROM users WHERE email = $1", [email])) return new ApiError(409, "ACCOUNT_EXISTS");
+      await sql.run("DELETE FROM workspace_challenge_nonces WHERE nonce_token = $1", [name]);
+      await sql.run(
+        "INSERT INTO users (id, chemist_handle, handle_skeleton, email, email_verified, password_hash, school_tag, preferred_lang, created_at) VALUES ($1, $2, $3, $4, TRUE, $5, $6, $7, $8)",
+        [id, pending.handle, pending.skeleton, email, pending.passwordHash, pending.school, pending.lang, iso(this.clock())],
+      );
+      const extra = await also(sql, id);
+      return { tokens: await this.sessions.start(sql, id), extra };
     }).catch((error: unknown) => {
       if (isUniqueViolation(error)) throw new ApiError(409, "HANDLE_TAKEN");
       throw error;
     });
-    if (existing) {
-      const to = language(existing.preferred_lang);
-      await mailer.send({ to: email, subject: text(to, "mail", "existsSubject"), text: text(to, "mail", "existsBody", { handle: String(existing.chemist_handle) }) });
-    } else await this.sendOtp(user);
-  }
-
-  /** Confirm an address. `also` runs in the same transaction, so a guest's progress arrives with the account or not at all. */
-  async verifyOtp<T>(body: Record<string, unknown>, also: (sql: Sql, userId: string) => Promise<T>): Promise<{ tokens: Tokens; extra: T }> {
-    const email = cleanEmail(body.email);
-    const code = typeof body.otp === "string" ? body.otp.trim() : "";
-    if (!email || !/^\d{6}$/.test(code)) throw new ApiError(400, "OTP_INVALID");
-    const outcome = await this.db.tx(async (sql) => {
-      const user = await sql.get("SELECT id FROM users WHERE email = $1 AND email_verified = FALSE FOR UPDATE", [email]);
-      const row = user && (await sql.get("SELECT nonce_token, expires_at, calc_attempts, payload_json FROM workspace_challenge_nonces WHERE user_or_guest_id = $1 AND game_mode = 'AUTH_OTP' AND consumed_at IS NULL", [user.id!]));
-      if (!user || !row) return "OTP_INVALID" as const;
-      if (Date.parse(String(row.expires_at)) <= this.clock() || Number(row.calc_attempts) >= OTP_ATTEMPTS) return "OTP_EXPIRED" as const;
-      const { hash } = JSON.parse(String(row.payload_json)) as { hash: string };
-      if (!sameBytes(Buffer.from(this.otpHash(String(user.id), code), "hex"), Buffer.from(hash, "hex"))) {
-        await sql.run("UPDATE workspace_challenge_nonces SET calc_attempts = calc_attempts + 1 WHERE nonce_token = $1", [row.nonce_token!]);
-        return "OTP_INVALID" as const;
-      }
-      await sql.run("DELETE FROM workspace_challenge_nonces WHERE nonce_token = $1", [row.nonce_token!]);
-      await sql.run("UPDATE users SET email_verified = TRUE WHERE id = $1", [user.id!]);
-      const extra = await also(sql, String(user.id));
-      return { tokens: await this.sessions.start(sql, String(user.id)), extra };
-    });
-    if (typeof outcome === "string") throw new ApiError(400, outcome);
+    if (outcome instanceof ApiError) throw outcome;
     return outcome;
   }
 
@@ -140,7 +161,7 @@ export class Accounts {
     const password = typeof body.password === "string" && body.password.length <= 256 ? body.password : "";
     const email = cleanEmail(name);
     const handle = checkHandle(name);
-    const key = `signin:${email ?? (handle.ok ? handle.skeleton : "?")}`;
+    const key = `signin:${sha256(email ?? (handle.ok ? handle.skeleton : "?"))}`;
     const failures = await this.counters.peek(key);
     const waitUntil = await this.counters.peek(`${key}:wait`);
     if (failures >= FREE_FAILURES && waitUntil > 0) throw new ApiError(429, "RATE_LIMITED");
@@ -153,17 +174,28 @@ export class Accounts {
       throw new ApiError(401, "CREDENTIALS");
     }
     await this.counters.clear(key);
-    if (!user!.email_verified) {
-      await this.sendOtp({ id: String(user!.id), handle: String(user!.chemist_handle), email: String(user!.email), lang: language(user!.preferred_lang) });
-      throw new ApiError(403, "EMAIL_UNVERIFIED");
-    }
     return this.db.tx((sql) => this.sessions.start(sql, String(user!.id)));
   }
 
+  /**
+   * The answer goes out before the address is looked up: neither the time it takes nor a mail that fails tells anybody
+   * whether there is an account.
+   */
   async forgotPassword(body: Record<string, unknown>): Promise<void> {
     const mailer = this.mail();
     const email = cleanEmail(body.email);
     if (!email) throw new ApiError(400, "EMAIL_INVALID");
+    await this.allowMail(email);
+    const work: Promise<void> = this.sendResetLink(mailer, email)
+      .catch((error: unknown) => console.error("Password reset:", error))
+      .finally(() => this.background.delete(work));
+    this.background.add(work);
+  }
+  /** Everything that was still being done after its answer had gone out. */
+  async idle(): Promise<void> {
+    await Promise.all(this.background);
+  }
+  private async sendResetLink(mailer: Mailer, email: string): Promise<void> {
     const user = await this.db.get("SELECT id, chemist_handle, preferred_lang FROM users WHERE email = $1 AND email_verified = TRUE", [email]);
     if (!user) return;
     const token = randomToken();
@@ -207,8 +239,6 @@ export class Accounts {
       if (known) return this.sessions.start(sql, String(known.id));
       const verified = identity.emailVerified ? identity.email : null;
       if (verified) {
-        // An unconfirmed account on this address may be someone else's trap; it is removed, not joined.
-        await sql.run("DELETE FROM users WHERE email = $1 AND email_verified = FALSE", [verified]);
         const owner = await sql.get("SELECT id, oauth_subject FROM users WHERE email = $1 FOR UPDATE", [verified]);
         if (owner) {
           if (owner.oauth_subject === null) await sql.run("UPDATE users SET oauth_provider = $1, oauth_subject = $2 WHERE id = $3", [identity.provider, identity.subject, owner.id!]);

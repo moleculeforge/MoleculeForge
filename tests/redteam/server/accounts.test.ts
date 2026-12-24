@@ -1,19 +1,25 @@
 /** Sign-up, codes, passwords, limits, single sign-on, hints and the settings a server starts with. */
+import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PROVIDERS } from "../../../server/src/auth/oauth.ts";
+import { networkOf } from "../../../server/src/api/http.ts";
 import { loadConfig } from "../../../server/src/config.ts";
-import type { CodexState, Health, Leaderboard, MysteryState, Profile } from "../../../shared/src/api.ts";
+import type { CodexState, Health, Leaderboard, MysteryState, Profile, Session } from "../../../shared/src/api.ts";
 import { ALBUMS } from "../../../shared/src/albums.ts";
 import { catalog, draw, known } from "../../game/support.ts";
 import { PASSWORD, World, proAnswer, testConfig } from "./support.ts";
 
 let world: World;
+const addressOf = (handle: string) => `${Buffer.from(handle).toString("hex")}@example.org`;
+/** The code in the newest mail to an address, and one that is certainly wrong. */
+const codeFor = (email: string) => world.outbox.messages.find((m) => m.to === email)!.text.match(/\b\d{6}\b/)![0];
+const other = (code: string) => (code === "000000" ? "000001" : "000000");
 beforeAll(async () => {
   world = await World.open();
 });
@@ -34,19 +40,85 @@ describe("passwords and codes", () => {
   });
   it("limits guesses at a one-time code and lets it expire", async () => {
     const v = world.visitor();
-    await v.post("/api/auth/signup", { handle: "Guesser", email: "guess@example.org", password: PASSWORD });
-    const code = () => world.outbox.messages.find((m) => m.to === "guess@example.org")!.text.match(/\b\d{6}\b/)![0];
-    const right = code();
-    const wrong = right === "000000" ? "000001" : "000000";
-    for (let i = 0; i < 5; i++) expect((await v.post("/api/auth/verify-otp", { email: "guess@example.org", otp: wrong })).body.error).toBe("OTP_INVALID");
-    expect((await v.post("/api/auth/verify-otp", { email: "guess@example.org", otp: right })).body.error).toBe("OTP_EXPIRED");
-    // Signing in before confirming sends a new code; that one works for ten minutes.
-    expect((await v.post("/api/auth/signin", { identifier: "Guesser", password: PASSWORD })).body.error).toBe("EMAIL_UNVERIFIED");
+    const form = { handle: "Guesser", email: "guess@example.org", password: PASSWORD };
+    const verify = async (otp: string) => (await v.post("/api/auth/verify-otp", { email: form.email, otp })).body.error;
+    await v.post("/api/auth/signup", form);
+    const right = codeFor(form.email);
+    for (let i = 0; i < 5; i++) expect(await verify(other(right))).toBe("OTP_INVALID");
+    expect(await verify(right)).toBe("OTP_EXPIRED");
+    // Another code replaces the first and works for ten minutes, once.
+    await v.post("/api/auth/signup", form);
     world.now += 11 * 60_000;
-    expect((await v.post("/api/auth/verify-otp", { email: "guess@example.org", otp: code() })).body.error).toBe("OTP_EXPIRED");
-    await v.post("/api/auth/signin", { identifier: "Guesser", password: PASSWORD });
-    expect((await v.post("/api/auth/verify-otp", { email: "guess@example.org", otp: code() })).status).toBe(200);
-    expect((await v.post("/api/auth/verify-otp", { email: "guess@example.org", otp: code() })).body.error).toBe("OTP_INVALID");
+    expect(await verify(codeFor(form.email))).toBe("OTP_EXPIRED");
+    await v.post("/api/auth/signup", form);
+    expect(await verify(right)).toBe("OTP_INVALID");
+    expect(await verify(codeFor(form.email))).toBeUndefined();
+    expect(await verify(codeFor(form.email))).toBe("OTP_EXPIRED");
+  });
+  it("opens the account of whoever typed the code, not of somebody who signed up with the same address", async () => {
+    const [owner, stranger] = [world.visitor(), world.visitor()];
+    const email = "wanted@example.org";
+    await owner.post("/api/auth/signup", { handle: "Real-Owner", email, password: PASSWORD });
+    const first = codeFor(email);
+    await stranger.post("/api/auth/signup", { handle: "Trap-Setter", email, password: "the stranger's password" });
+    const second = codeFor(email);
+    // The owner finds both mails and types the newer code; it belongs to the other browser.
+    expect((await owner.post("/api/auth/verify-otp", { email, otp: second })).body.error).toBe(first === second ? undefined : "OTP_INVALID");
+    expect((await world.visitor().post("/api/auth/verify-otp", { email, otp: second })).body.error).toBe("OTP_EXPIRED");
+    expect((await owner.post<Session>("/api/auth/verify-otp", { email, otp: first })).body.profile.handle).toBe("Real-Owner");
+    expect((await world.visitor().post("/api/auth/signin", { identifier: email, password: "the stranger's password" })).status).toBe(401);
+    expect((await world.visitor().post("/api/auth/signin", { identifier: email, password: PASSWORD })).status).toBe(200);
+    // Even with the right code, the stranger's sign-up comes too late.
+    expect(await stranger.post("/api/auth/verify-otp", { email, otp: second })).toMatchObject({ status: 409, body: { error: "ACCOUNT_EXISTS" } });
+  });
+  it("keeps no name for a sign-up that is never confirmed", async () => {
+    const [slow, quick] = [world.visitor(), world.visitor()];
+    await slow.post("/api/auth/signup", { handle: "Popular", email: "slow@example.org", password: PASSWORD });
+    await quick.signUp("Popular");
+    expect(await slow.post("/api/auth/verify-otp", { email: "slow@example.org", otp: codeFor("slow@example.org") })).toMatchObject({ status: 409, body: { error: "HANDLE_TAKEN" } });
+    expect(await world.app.db.get("SELECT id FROM users WHERE email = $1", ["slow@example.org"])).toBeUndefined();
+  });
+  it("runs out of guesses alike for an address with an account and one without", async () => {
+    await world.player("Has-Account");
+    const attempts = async (email: string, handle: string) => {
+      const v = world.visitor();
+      await v.post("/api/auth/signup", { handle, email, password: PASSWORD });
+      const errors = [];
+      for (let i = 0; i < 6; i++) errors.push((await v.post("/api/auth/verify-otp", { email, otp: "12345a".replace("a", String(i)) })).body.error);
+      return { errors, cookies: v.setCookies.map((c) => c.replace(/=[^;]*/, "")) };
+    };
+    const [known, unknown] = [await attempts(addressOf("Has-Account"), "Prober-One"), await attempts("unknown@example.org", "Prober-Two")];
+    expect(known).toEqual(unknown);
+    expect(known.errors).toEqual([...new Array(5).fill("OTP_INVALID"), "OTP_EXPIRED"]);
+  });
+  it("sends one address only a few mails, whoever asks and whether or not it has an account", async () => {
+    await world.player("Mailbox");
+    world.now += 24 * 3_600_000;
+    for (const [email, tag] of [[addressOf("Mailbox"), "K"], ["empty-box@example.org", "U"]] as const) {
+      const before = world.outbox.messages.filter((m) => m.to === email).length;
+      const answers = [];
+      for (let i = 0; i < 7; i++) answers.push(await world.visitor().post(i % 2 ? "/api/auth/forgot-password" : "/api/auth/signup", { handle: `Flood-${tag}${i}x`, email, password: PASSWORD }));
+      expect(answers.map((a) => a.status), email).toEqual([200, 200, 200, 200, 200, 429, 429]);
+      expect(answers[6]!.body.error).toBe("MAIL_LIMIT");
+      await world.app.idle();
+      expect(world.outbox.messages.filter((m) => m.to === email).length - before, email).toBeLessThanOrEqual(5);
+    }
+  });
+  it("answers a forgotten password before it knows whether there is an account", async () => {
+    const failing = { kind: "smtp" as const, send: () => Promise.reject(new Error("the mail server is down")) };
+    const shop = await World.open({ mailer: failing });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await shop.app.db.run("INSERT INTO users (id, chemist_handle, handle_skeleton, email, email_verified) VALUES ($1, 'Someone', 'someone', 'someone@example.org', TRUE)", [randomUUID()]);
+      for (const email of ["someone@example.org", "nobody@example.org"]) expect(await shop.visitor().post("/api/auth/forgot-password", { email })).toMatchObject({ status: 200, body: { pending: true } });
+      await shop.app.idle();
+      expect(log).toHaveBeenCalledTimes(1);
+      // A sign-up says that the mail did not go out: for both alike.
+      for (const email of ["someone@example.org", "nobody@example.org"]) expect(await shop.visitor().post("/api/auth/signup", { handle: "Patient-One", email, password: PASSWORD })).toMatchObject({ status: 503, body: { error: "MAIL_FAILED" } });
+    } finally {
+      log.mockRestore();
+      await shop.close();
+    }
   });
   it("slows down password guessing for one account, from any address", async () => {
     await world.player("Target");
@@ -59,6 +131,7 @@ describe("passwords and codes", () => {
     const p = await world.player("Forgetful");
     const email = `${Buffer.from("Forgetful").toString("hex")}@example.org`;
     await p.post("/api/auth/forgot-password", { email });
+    await world.app.idle();
     const token = /#play\/reset\/([\w-]+)/.exec(world.outbox.messages.find((m) => m.to === email)!.text)![1]!;
     expect(await world.app.db.get("SELECT nonce_token FROM workspace_challenge_nonces WHERE nonce_token LIKE $1", [`%${token}%`])).toBeUndefined();
     expect((await p.post("/api/auth/reset-password", { token, password: "short" })).body.error).toBe("PASSWORD_WEAK");
@@ -96,6 +169,41 @@ describe("passwords and codes", () => {
     expect(evil).toMatchObject({ status: 403, body: { error: "ORIGIN" } });
     expect((await world.visitor().send("DELETE", "/api/me")).status).toBe(405);
     expect((await world.visitor().get("/api/nothing")).status).toBe(404);
+  });
+  it("counts an IPv6 customer as one, whatever address they use", async () => {
+    const v = world.visitor();
+    const statuses = [];
+    for (let i = 0; i < 12; i++) {
+      v.address = `2001:db8:77:1:${i.toString(16)}::${(i * 977).toString(16)}`;
+      statuses.push((await v.post("/api/auth/signin", { identifier: `six${i}`, password: "x" })).status);
+    }
+    expect(statuses).toEqual([...new Array(10).fill(401), 429, 429]);
+    v.address = "2001:db8:77:2::1";
+    expect((await v.post("/api/auth/signin", { identifier: "neighbour", password: "x" })).status).toBe(401);
+    const cases: Record<string, string> = {
+      "203.0.113.9": "203.0.113.9", "203.0.113.9:52011": "203.0.113.9", "::ffff:203.0.113.9": "203.0.113.9", "::ffff:cb00:7109": "203.0.113.9", "[2001:DB8::1]:443": "2001:db8:0:0::/64",
+      "2001:db8:1:2:3:4:5:6": "2001:db8:1:2::/64", "2001:0db8:0001:0002::9": "2001:db8:1:2::/64", "fe80::1%eth0": "fe80:0:0:0::/64", "::1": "0:0:0:0::/64", "64:ff9b::192.0.2.1": "64:ff9b:0:0::/64", "?": "?",
+    };
+    for (const [address, network] of Object.entries(cases)) expect(networkOf(address), address).toBe(network);
+  });
+  it("keeps nothing about somebody who only looks, and forgets a guest who builds nothing", async () => {
+    const guests = async () => Number((await world.app.db.get("SELECT COUNT(*) AS n FROM workspace_challenge_nonces WHERE game_mode = 'GUEST_SESSION'"))!.n);
+    const before = await guests();
+    const looker = world.visitor();
+    expect((await looker.get<CodexState>("/api/game/codex")).body).toMatchObject({ cards: [], stardust: 0, quests: [] });
+    expect((await looker.get("/api/game/daily-mystery")).status).toBe(200);
+    expect(looker.cookies.size).toBe(0);
+    expect(await guests()).toBe(before);
+    const [idle, busy] = [world.visitor(), world.visitor()];
+    await idle.nonce();
+    await busy.make("water");
+    expect(await guests()).toBe(before + 2);
+    world.now += 3 * 24 * 3_600_000;
+    await world.app.tick();
+    expect((await busy.get<CodexState>("/api/game/codex")).body.cards).toHaveLength(1);
+    expect(await guests()).toBe(1);
+    // Their cookie still opens a new challenge.
+    await idle.nonce();
   });
 });
 

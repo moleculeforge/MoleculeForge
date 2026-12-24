@@ -275,6 +275,12 @@ describe("handles and text", () => {
     expect(cleanText("Draw the ring <b>first</b>!\u202E", 140)).toBe("Draw the ring first !");
     expect(cleanText("x".repeat(141), 140)).toBeNull();
     expect(cleanText("  วาดวงก่อน  ", 140)).toBe("วาดวงก่อน");
+  });
+  it("keeps the Thai vowel sara am whole, however it was typed", () => {
+    for (const typed of ["น้ำฝน", "น้ำฝน".normalize("NFKC")]) {
+      expect(checkHandle(typed)).toMatchObject({ ok: true, handle: "น้ำฝน" });
+      expect(cleanText(`หยด${typed}`, 140)).toBe("หยดน้ำฝน");
+    }
     expect([cleanEmail("A.B@Example.org"), cleanEmail("a@b"), cleanEmail("a b@c.de"), cleanEmail("x@y..zz")]).toEqual(["a.b@example.org", null, null, null]);
   });
 });

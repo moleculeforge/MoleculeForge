@@ -58,15 +58,20 @@ function Forms({ view }: { view: AuthView }) {
   const [password, setPassword] = useState("");
   const [school, setSchool] = useState("");
   const [code, setCode] = useState("");
-  const [problem, setProblem] = useState<{ field: FieldName | null; text: string } | null>(null);
+  const [said, setProblem] = useState<{ view: AuthView; field: FieldName | null; text: string } | null>(null);
+  const problem = said?.view === view ? said : null;
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => setProblem(null), [view]);
 
   const on = (field: FieldName) => (problem?.field === field ? problem.text : undefined);
   const fail = (error: unknown) => {
-    const field = error instanceof ServiceError ? (FIELD_OF[error.code] ?? null) : null;
-    setProblem({ field, text: errorMessage(error) });
+    const code = error instanceof ServiceError ? error.code : "";
+    const field = FIELD_OF[code] ?? null;
+    // While the mail was on its way, somebody took the name, or the address was confirmed: the step to repeat is another one.
+    const back = view !== "code" ? view : code === "HANDLE_TAKEN" ? "signUp" : code === "ACCOUNT_EXISTS" ? "signIn" : view;
+    if (code === "ACCOUNT_EXISTS") setIdentifier(email);
+    if (back !== view) openAuth(back);
+    setProblem({ view: back, field, text: errorMessage(error) });
     if (field) focusProblem(form);
   };
   const run = (work: () => Promise<unknown>) => {
@@ -80,41 +85,26 @@ function Forms({ view }: { view: AuthView }) {
     cheer(t("game:auth.welcome", { name: session.profile.handle }));
   };
 
+  const register = () => remote()!.signUp({ handle, email, password, ...(school.trim() ? { school } : {}), lang: lang() === "th" ? "TH" : "EN" });
   const signUp = async () => {
     const name = checkHandle(handle);
     if (!name.ok) throw new ServiceError(`HANDLE_${name.problem}`);
     if (!cleanEmail(email)) throw new ServiceError("EMAIL_INVALID");
     if (!passwordOk(password)) throw new ServiceError("PASSWORD_WEAK");
     if (school.trim() && !cleanText(school, MAX_SCHOOL)) throw new ServiceError("SCHOOL_INVALID");
-    await remote()!.signUp({ handle, email, password, ...(school.trim() ? { school } : {}), lang: lang() === "th" ? "TH" : "EN" });
+    await register();
     setCode("");
     openAuth("code");
   };
-  const signIn = async () => {
-    try {
-      await enter(await remote()!.signIn(identifier, password));
-    } catch (error) {
-      if (!(error instanceof ServiceError) || error.code !== "EMAIL_UNVERIFIED") throw error;
-      // The server has just sent a new code to the address of this account.
-      setEmail(cleanEmail(identifier) ?? "");
-      setCode("");
-      openAuth("code");
-    }
-  };
+  const signIn = async () => enter(await remote()!.signIn(identifier, password));
   const confirm = async () => {
     const digits = code.replace(/\D/g, "");
-    if (!cleanEmail(email)) throw new ServiceError("EMAIL_INVALID");
     if (digits.length !== 6) throw new ServiceError("OTP_INVALID");
     await enter(await remote()!.verifyCode(email, digits));
   };
-  /** Another code goes out by repeating the step that sent the first one. */
+  /** Another code goes out by signing up again; it replaces the first. */
   const resend = async () => {
-    if (handle) await remote()!.signUp({ handle, email, password, ...(school.trim() ? { school } : {}), lang: lang() === "th" ? "TH" : "EN" });
-    else {
-      await remote()!.signIn(identifier, password).catch((error: unknown) => {
-        if (!(error instanceof ServiceError) || error.code !== "EMAIL_UNVERIFIED") throw error;
-      });
-    }
+    await register();
     setCode("");
     cheer(t("game:auth.resent"));
   };
@@ -138,7 +128,7 @@ function Forms({ view }: { view: AuthView }) {
   };
   const submit = SUBMIT[view];
   const link = "text-sm text-accent underline-offset-4 hover:underline";
-  const emailField = (hint?: string) => <Input name="email" type="email" label={t("game:auth.email")} {...(hint ? { hint } : {})} problem={on("email")} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" inputMode="email" maxLength={254} required />;
+  const emailField = (hint: string) => <Input name="email" type="email" label={t("game:auth.email")} hint={hint} problem={on("email")} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" inputMode="email" maxLength={254} required />;
   // Everything but signing in with a password needs the server to be able to send mail.
   const noMail = health !== null && !health.email && (view === "signUp" || view === "forgot");
 
@@ -177,8 +167,7 @@ function Forms({ view }: { view: AuthView }) {
           )}
           {view === "code" && (
             <>
-              <p className="text-md leading-6 text-ink-2">{t(email ? "game:auth.codeSent" : "game:auth.codeSentUnknown", { email })}</p>
-              {!handle && !cleanEmail(identifier) && emailField()}
+              <p className="text-md leading-6 text-ink-2">{t("game:auth.codeSent", { email })}</p>
               <Input name="code" label={t("game:auth.code")} problem={on("code")} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" inputMode="numeric" maxLength={11} autoFocus required style={{ letterSpacing: "0.4em", fontVariantNumeric: "tabular-nums" }} />
             </>
           )}

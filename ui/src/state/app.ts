@@ -3,7 +3,7 @@ import { create } from "zustand";
 import type { Capabilities, Element } from "@/ipc/api";
 import { readPreference, writePreference } from "@/lib/preferences";
 
-export type View = "build" | "elements" | "library" | "simulate";
+export type View = "build" | "elements" | "library" | "simulate" | "play";
 export type Theme = "light" | "dark";
 export type ToastTone = "success" | "info" | "warning" | "danger";
 
@@ -48,8 +48,12 @@ const initialTheme = (): Theme => {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 };
 
+/** The workbench comes first, except on a MoleculeForge game server and behind a link into the game. */
+const initialView = (): View =>
+  typeof document !== "undefined" && (document.querySelector('meta[name="mf-game-api"]') !== null || window.location.hash.startsWith("#play")) ? "play" : "build";
+
 export const useApp = create<AppState>((set) => ({
-  view: "build",
+  view: initialView(),
   theme: initialTheme(),
   sidecar: "starting",
   sidecarError: null,

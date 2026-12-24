@@ -7,7 +7,7 @@ import { type Clock, iso } from "../clock.ts";
 import { certificateToken } from "../rewards/certificates.ts";
 import { CALCULATOR_MIN_MOLECULES, DIVISIONS, type Division, type RewardKey, STREAK_DAYS, frameFor, medalFor } from "../../../shared/src/rewards.ts";
 import { QUESTS } from "../../../shared/src/quests.ts";
-import { seasonBounds, seasonCodeAt, seasonTheme } from "../../../shared/src/seasons.ts";
+import { calendarFeatured, seasonBounds, seasonCodeAt, seasonTheme } from "../../../shared/src/seasons.ts";
 
 export interface Season {
   readonly id: string;
@@ -85,7 +85,7 @@ export class Seasons {
         const theme = seasonTheme(code);
         await sql.run(
           "INSERT INTO monthly_seasons (id, season_code, theme_title_th, theme_title_en, featured_molecule_hash, starts_at, ends_at, status) VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE')",
-          [randomUUID(), code, theme.th, theme.en, defaultFeatured(code), iso(startsAt), iso(endsAt)],
+          [randomUUID(), code, theme.th, theme.en, calendarFeatured(catalog, code).hash, iso(startsAt), iso(endsAt)],
         );
         row = await sql.get("SELECT * FROM monthly_seasons WHERE season_code = $1", [code]);
       }
@@ -198,11 +198,4 @@ export class Seasons {
     for (const [userId, amount] of stardust) await sql.run("UPDATE users SET cozy_stardust = cozy_stardust + $1 WHERE id = $2", [amount, userId]);
     await sql.run("UPDATE monthly_seasons SET status = 'CLOSED' WHERE id = $1", [season.id]);
   }
-}
-
-/** Until the champion has chosen, the calendar picks a well-known molecule of middling difficulty. */
-function defaultFeatured(code: string): string {
-  const pool = catalog.entries.filter((e) => e.benchmark && e.band >= 3 && e.band <= 7);
-  const [year, month] = code.split("-").map(Number) as [number, number];
-  return pool[((year * 12 + month) * 7) % pool.length]!.hash;
 }

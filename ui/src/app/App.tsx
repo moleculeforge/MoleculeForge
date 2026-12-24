@@ -1,8 +1,8 @@
 /** Application shell: navigation rail, header, views, assistant drawer, command palette, toasts. */
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { motion } from "framer-motion";
-import { Bot, Command, FlaskConical, Grid3x3, Languages, Library, Moon, PenTool, Sun } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { Bot, Command, FlaskConical, Gamepad2, Grid3x3, Languages, Library, Moon, PenTool, Sun } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Toaster } from "@/design-system/overlays";
 import { Badge, IconButton, Kbd, TooltipProvider, cx } from "@/design-system/primitives";
@@ -22,11 +22,15 @@ import { AboutLite, TrialBanner } from "./LiteNotice";
 import { Logo } from "./Logo";
 import { Onboarding } from "./Onboarding";
 
+/** The game is a separate part of the bundle, so the workbench starts without it. */
+const GameApp = lazy(() => import("../game/GameApp"));
+
 const NAV: { id: View; icon: ReactNode; key: string }[] = [
   { id: "build", icon: <PenTool className="size-5" />, key: "1" },
   { id: "elements", icon: <Grid3x3 className="size-5" />, key: "2" },
   { id: "library", icon: <Library className="size-5" />, key: "3" },
   { id: "simulate", icon: <FlaskConical className="size-5" />, key: "4" },
+  { id: "play", icon: <Gamepad2 className="size-5" />, key: "5" },
 ];
 
 function SidecarStatus() {
@@ -65,14 +69,29 @@ export function App() {
   const docName = useEditor((s) => s.doc.molecule.name);
   const dirty = useEditor((s) => s.dirty);
 
+  const playing = view === "play";
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    if (!playing) document.documentElement.dataset.theme = theme; // the game has looks of its own
+  }, [theme, playing]);
+
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash.startsWith("#play")) setView("play");
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [setView]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "k") {
+      const nav = mod ? NAV.find((item) => item.key === e.key) : undefined;
+      if (nav) {
+        e.preventDefault();
+        setView(nav.id);
+      } else if (useApp.getState().view === "play") {
+        return; // the workbench's palette, assistant and files would act on the game's drawing
+      } else if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         useApp.getState().setPaletteOpen(true);
       } else if (mod && e.key.toLowerCase() === "j") {
@@ -81,15 +100,24 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === "o") {
         e.preventDefault();
         void openMoleculeFile();
-      } else if (mod && ["1", "2", "3", "4"].includes(e.key)) {
-        e.preventDefault();
-        setView(NAV[Number(e.key) - 1]!.id);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [setView]);
 
+  if (playing) {
+    return (
+      <TooltipProvider>
+        <ErrorBoundary area="play">
+          <Suspense fallback={null}>
+            <GameApp />
+          </Suspense>
+        </ErrorBoundary>
+        <Toaster />
+      </TooltipProvider>
+    );
+  }
   return (
     <TooltipProvider>
       {/* Desktop: a navigation rail on the left. Phones: a tab bar along the bottom. */}

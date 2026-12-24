@@ -396,6 +396,27 @@
   pointer-events: none;
 }
 
+/* ---- stickers and molecules nobody has built yet --------------------------------------------------- */
+
+.silhouette {
+  filter: brightness(0) invert(1);
+  opacity: 0.16;
+}
+:root[data-game-theme="daylight-studio"] .silhouette {
+  filter: brightness(0);
+  opacity: 0.2;
+}
+/* Always white paper, in every theme, so that a sticker looks like a sticker. */
+.sticker {
+  border-radius: 44% 56% 52% 48% / 52% 46% 54% 48%;
+  background: #ffffff;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.3), 0 5px 12px rgb(0 0 0 / 0.24);
+  transition: transform var(--dur-3) var(--spring-bounce);
+}
+.sticker-slot:hover .sticker {
+  transform: rotate(0deg) scale(1.08) !important;
+}
+
 /* ---- avatar frames: electrons on their orbitals -------------------------------------------------- */
 
 .avatar-orbital {
@@ -416,7 +437,7 @@
     outline: 3px solid hsl(var(--accent));
     outline-offset: 3px;
   }
-  .flip-inner, .vial {
+  .flip-inner, .vial, .sticker {
     transition: none;
   }
 }

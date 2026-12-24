@@ -4,7 +4,7 @@ import type { ViewerHandle } from "@/features/canvas/Viewer3D";
 import type { AtomSkin } from "@shared/rewards.ts";
 
 /** A soft studio light in every direction, drawn once per renderer, for reflections and refraction. */
-function studioLight(renderer: THREE.WebGLRenderer, stops: readonly [string, string, string]): THREE.Texture {
+export function studioLight(renderer: THREE.WebGLRenderer, stops: readonly [string, string, string]): THREE.Texture {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 128;

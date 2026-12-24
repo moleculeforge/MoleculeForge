@@ -24,6 +24,7 @@ export default {
       danger: { DEFAULT: token("danger"), soft: token("danger-soft") },
       info: { DEFAULT: token("info"), soft: token("info-soft") },
       viewport: { DEFAULT: token("viewport-bg"), grid: token("viewport-grid") },
+      gold: token("gold"), // defined by the game's themes only
       el: {
         c: token("el-c"),
         o: token("el-o"),

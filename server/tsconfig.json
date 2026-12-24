@@ -20,5 +20,5 @@
     "typeRoots": ["./node_modules/@types"],
     "paths": { "vitest": ["./node_modules/vitest"], "@electric-sql/pglite": ["./node_modules/@electric-sql/pglite"], "jsqr": ["./node_modules/jsqr"], "jose": ["./node_modules/jose"], "ioredis": ["./node_modules/ioredis"] }
   },
-  "include": ["src", "../shared/src", "../scripts/*.ts", "vitest.config.ts", "../tests/game/*.ts", "../tests/chem-precision/*.ts", "../tests/baseline/*.ts", "../tests/redteam/server/*.ts"]
+  "include": ["src", "../shared/src", "../scripts/*.ts", "vitest.config.ts", "../tests/game/*.ts", "../tests/chem-precision/*.ts", "../tests/redteam/server/*.ts"]
 }

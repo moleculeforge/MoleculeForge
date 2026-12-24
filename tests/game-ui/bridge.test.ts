@@ -26,7 +26,7 @@ const draw = (first: string, ...rest: string[]) => {
 beforeEach(() => {
   vi.useFakeTimers();
   bridge.autoRelax = true;
-  bridge.ionicMode = false;
+  bridge.bondMode = "single";
   bridge.open();
 });
 afterEach(() => {
@@ -87,7 +87,7 @@ describe("building", () => {
   });
 
   it("makes ions in ionic mode, and explains itself when a pair does not", () => {
-    bridge.ionicMode = true;
+    bridge.bondMode = "ionic";
     const refusals: boolean[] = [];
     const added: number[] = [];
     const stop = bridge.onEdit((e) => (refusals.push(e.notIonic), added.push(e.atomsAdded)));

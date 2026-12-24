@@ -52,6 +52,7 @@ export const COSMETICS = {
   DECOR_GRANDMASTER_DESK: { kind: "decor", from: "LEGENDARY_MACROMOLECULES" },
   DECOR_STUDY_SHELF: { kind: "decor", from: "PASS_1" },
   DECOR_ORRERY: { kind: "decor", from: "PASS_3" },
+  DECOR_DIAMOND_TERRARIUM: { kind: "decor", from: "PIONEER" },
   OUTFIT_SCARF: { kind: "outfit", from: "START" },
   OUTFIT_DOCTOR_COAT: { kind: "outfit", from: "MEDICINE_CABINET" },
   OUTFIT_GOLDEN_COAT: { kind: "outfit", from: "TOP10" },
@@ -62,13 +63,14 @@ export type CosmeticId = keyof typeof COSMETICS;
 export type CosmeticSource = (typeof COSMETICS)[CosmeticId]["from"];
 export const COSMETIC_IDS = Object.keys(COSMETICS) as CosmeticId[];
 
-/** Everything a player owns, from completed albums, the best pass tier and top-ten finishes. */
-export function ownedCosmetics(albums: ReadonlySet<string>, bestPassTier: number, top10: boolean): Set<CosmeticId> {
+/** Everything a player owns, from completed albums, the best pass tier, top-ten finishes and the Uncharted Pioneer ribbon. */
+export function ownedCosmetics(albums: ReadonlySet<string>, bestPassTier: number, top10 = false, pioneer = false): Set<CosmeticId> {
   return new Set(COSMETIC_IDS.filter((id) => {
     const { from, kind } = COSMETICS[id];
     if (from === "START") return true;
     if (from.startsWith("PASS_")) return bestPassTier >= Number(from.slice(5));
     if (from === "TOP10") return top10;
+    if (from === "PIONEER") return pioneer;
     // Top-ten finishers also receive the exotic atom shaders (R05).
     return albums.has(from) || (kind === "skin" && top10);
   }));

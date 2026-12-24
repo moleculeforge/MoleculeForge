@@ -1,4 +1,6 @@
 /** Seasons are calendar months, and days begin at midnight, in Asia/Bangkok (UTC+7, no daylight saving). */
+import type { Catalog, CatalogEntry } from "./catalog.ts";
+
 export const BANGKOK_OFFSET_MS = 7 * 3_600_000;
 
 const local = (ms: number) => new Date(ms + BANGKOK_OFFSET_MS);
@@ -35,4 +37,11 @@ const THEMES: readonly (readonly [th: string, en: string])[] = [
 export function seasonTheme(code: string): { th: string; en: string } {
   const [th, en] = THEMES[parse(code)[1] - 1]!;
   return { th, en };
+}
+
+/** Until a champion has chosen, the calendar features a well-known molecule of middling difficulty. */
+export function calendarFeatured(catalog: Catalog, code: string): CatalogEntry {
+  const pool = catalog.entries.filter((e) => e.benchmark && e.band >= 3 && e.band <= 7);
+  const [year, month] = parse(code);
+  return pool[((year * 12 + month) * 7) % pool.length]!;
 }

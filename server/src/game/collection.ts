@@ -36,7 +36,8 @@ export class Collection {
     const keys = unlocked ?? (await this.unlocked(userId));
     const tier = await this.db.get("SELECT MAX(personal_pass_tier) AS tier FROM season_leaderboard_scores WHERE user_id = $1", [userId]);
     const top10 = await this.db.get("SELECT laureate_top10_count FROM users WHERE id = $1", [userId]);
-    return ownedCosmetics(new Set(ALBUMS.filter((a) => a.molecules.every((m) => keys.has(m))).map((a) => a.code)), Number(tier?.tier ?? 0), Number(top10?.laureate_top10_count ?? 0) > 0);
+    const pioneer = await this.owns(userId, "title", "R12_RIBBON_PIONEER");
+    return ownedCosmetics(new Set(ALBUMS.filter((a) => a.molecules.every((m) => keys.has(m))).map((a) => a.code)), Number(tier?.tier ?? 0), Number(top10?.laureate_top10_count ?? 0) > 0, pioneer);
   }
   async owns(userId: string, kind: "skin" | "title", id: string): Promise<boolean> {
     if (kind === "title") return (await this.db.get("SELECT id FROM user_season_rewards WHERE user_id = $1 AND reward_key = $2 LIMIT 1", [userId, id])) !== undefined;
@@ -71,7 +72,7 @@ export class Collection {
     }
     const keys = new Set(cards.flatMap((c) => c.key ?? []));
     const albums = ALBUMS.map((a) => ({ code: a.code, found: a.molecules.filter((m) => keys.has(m)).length, total: a.molecules.length }));
-    const owned = caller.kind === "user" ? await this.owned(caller.id, keys) : ownedCosmetics(new Set(albums.filter((a) => a.found === a.total).map((a) => a.code)), 0, false);
+    const owned = caller.kind === "user" ? await this.owned(caller.id, keys) : ownedCosmetics(new Set(albums.filter((a) => a.found === a.total).map((a) => a.code)), 0);
     return { cards, albums, quests: questsDone(story), storyMolecules: [...story], tips: await this.tips(), owned: [...owned], stardust, mysteryDays };
   }
 

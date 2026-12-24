@@ -1,0 +1,966 @@
+{
+  "loading": "Opening the lab",
+  "album": {
+    "KITCHEN_PANTRY": "Kitchen Pantry Chemistry",
+    "AROMA_GARDEN": "Natural Aroma Garden",
+    "MEDICINE_CABINET": "First-Aid Medicine Cabinet",
+    "MOLECULES_OF_JOY": "Molecules of Joy",
+    "COSMIC_ATMOSPHERES": "Planetary and Cosmic Atmospheres",
+    "IONIC_CRYSTALS": "Ionic Salts and Crystals",
+    "BUILDING_BLOCKS": "Building Blocks of Life",
+    "LEGENDARY_MACROMOLECULES": "Legendary Macromolecules"
+  },
+  "ambient": {
+    "NONE": "Silence",
+    "LOFI_RAINY_LAB": "Rainy lab, lo-fi",
+    "QUANTUM_NEBULA_DRONE": "Quantum nebula",
+    "BOTANICAL_MORNING": "Botanical morning",
+    "MUSIC_COSMIC_SYNTHWAVE": "Cosmic Synthwave",
+    "MUSIC_MIDNIGHT_PIANO_RAIN": "Midnight Piano Rain"
+  },
+  "arena": {
+    "calc": "First-try formulas",
+    "chemist": "Chemist",
+    "empty": "Nobody is on this table yet. The first place is free.",
+    "everyone": "Everyone",
+    "failed": "The standings could not be loaded. Check your connection and try again.",
+    "featured": "Molecule of the month",
+    "loading": "Fetching the standings",
+    "molecules": "Molecules",
+    "month": "{score} points with {count, plural, one {# molecule} other {# molecules}}",
+    "months": "Earlier months",
+    "noSchools": "No school has points yet. Add yours in your profile and be the first.",
+    "offline": "Rankings, medals and certificates need a MoleculeForge game server. This edition stays on your device, so here you race against your own earlier months.",
+    "ownBest": "Your best this month",
+    "ownMolecules": "molecules",
+    "ownNone": "Nothing has counted yet this month. Every molecule you build outside the Zen Sandbox does.",
+    "ownPoints": "points this month",
+    "percent": "{value}%",
+    "pickFree": "Build something else",
+    "pickNote": "Each molecule counts once a month, with its best score. These five are a step up from what you have built.",
+    "pickTitle": "Choose a challenge",
+    "podium": "Podium of the three best chemists",
+    "rank": "Rank",
+    "retry": "Try again",
+    "ribbonOpen": "Still open",
+    "ribbons": "Special ribbons",
+    "ribbonsNote": "Awarded at the end of the month. The first three go to one chemist each, the last two to everyone who earns them.",
+    "schools": "Schools",
+    "schoolsNote": "The Inter-School Honour Cup adds up the points of every student who has named their school.",
+    "score": "Score",
+    "seatsFree": "Ranks 4 to 10 carry a medal too, and nobody has taken them yet.",
+    "stepFree": "Free",
+    "students": "{count, plural, one {# student} other {# students}}",
+    "tables": "Tables",
+    "visit": "Visit lab",
+    "visitOf": "Visit the lab of {name}"
+  },
+  "auth": {
+    "title": {
+      "signUp": "Create your account",
+      "code": "Confirm your email",
+      "signIn": "Sign in",
+      "forgot": "Forgot password",
+      "forgotSent": "Check your inbox",
+      "reset": "Choose a new password"
+    },
+    "backToSignIn": "Back to sign in",
+    "code": "Six-digit code",
+    "codeSent": "We sent a code to {email}. It works for 10 minutes.",
+    "codeSentUnknown": "This account still needs confirming. We sent a new code to its email address.",
+    "confirm": "Confirm",
+    "email": "Email",
+    "emailHint": "For your code and a forgotten password. Nobody else sees it.",
+    "forgot": "Forgot password",
+    "forgotHint": "We will send you a link to choose a new one.",
+    "forgotSent": "If {email} belongs to an account, a link is on its way. It works for 15 minutes.",
+    "handle": "Chemist name",
+    "handleHint": "3 to 24 letters or digits, Latin or Thai. Everyone can see it.",
+    "haveAccount": "I already have an account",
+    "identifier": "Chemist name or email",
+    "newPassword": "New password",
+    "noAccount": "I don't have an account yet",
+    "or": "or use a password",
+    "password": "Password",
+    "passwordHint": "At least {min} characters.",
+    "resend": "Send a new code",
+    "resent": "A new code is on its way.",
+    "resetDone": "Password changed. Sign in with the new one.",
+    "savePassword": "Save password",
+    "school": "School",
+    "schoolHint": "Your points also count for your school in the Honour Cup.",
+    "schoolOptional": "School (optional)",
+    "sendLink": "Send link",
+    "showPassword": "Show password",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "signUp": "Create account",
+    "signUpNote": "It puts you on the monthly table and opens your lab on every device.",
+    "welcome": "Welcome, {name}",
+    "with": "Continue with {provider}"
+  },
+  "bond": {
+    "single": "Single bond",
+    "double": "Double bond",
+    "triple": "Triple bond",
+    "ionic": "Ionic bond"
+  },
+  "calc": {
+    "title": {
+      "MOLAR_MASS": "Weigh one mole",
+      "FORMAL_CHARGE": "Tune the charge",
+      "UNSATURATION": "Count the rings and extra bonds",
+      "POLARITY": "Tug of war for electrons",
+      "ENTHALPY": "Stack the bond energies"
+    },
+    "intro": {
+      "MOLAR_MASS": "The left pan holds one mole of your molecule. Add the right number of each atom to the other pan.",
+      "FORMAL_CHARGE": "Compare the electrons this atom brings with the ones it keeps.",
+      "UNSATURATION": "Every ring and every second or third bond costs a molecule two hydrogens. How many does yours have?",
+      "POLARITY": "Two atoms share electrons. Decide who holds them closer, then look at the whole molecule.",
+      "ENTHALPY": "Breaking a bond takes energy. Count the bonds of each kind to build the wall."
+    },
+    "missed": {
+      "MOLAR_MASS": "The beam is not level yet. Count the atoms in your drawing once more, hydrogens included.",
+      "FORMAL_CHARGE": "Not quite. Take the electrons it brings, then subtract its lone electrons and one for each bond.",
+      "UNSATURATION": "Not quite. Count each ring once, then one for every double bond and two for every triple bond.",
+      "POLARITY": "Look again. A higher χ pulls harder, and pulls in opposite directions cancel.",
+      "ENTHALPY": "One of the counts is off. Follow the drawing bond by bond."
+    },
+    "field": {
+      "molarMassAnswer": "Molar mass",
+      "isPolarAnswer": "Is the whole molecule polar?",
+      "formalChargeAnswer": "Formal charge of the marked {element}",
+      "unsaturationAnswer": "Degrees of unsaturation",
+      "enthalpyAnswer": "Sum of the bond enthalpies"
+    },
+    "again": "Check this one",
+    "atomsOf": "atoms of {name}",
+    "back": "Back to the drawing",
+    "bondsOf": "bonds of {bond}",
+    "bricks": {
+      "empty": "No bricks yet"
+    },
+    "charge": {
+      "alone": "A free {element} atom brings {count, plural, one {# outer electron} other {# outer electrons}}",
+      "here": "Here it keeps {pairs, plural, =0 {no lone pair} one {# lone pair} other {# lone pairs}} and one electron from each of {bonds, plural, one {# bond} other {# bonds}}",
+      "known": "The marked {element} has {valence} outer electrons, {pairs, plural, =0 {no lone pair} one {# lone pair} other {# lone pairs}} and {bonds, plural, one {# bond} other {# bonds}}.",
+      "pick": "So what charge does it carry?"
+    },
+    "check": "Check",
+    "formula": "Formula ×{factor}",
+    "less": "Fewer {name}",
+    "mass": {
+      "level": "The beam is level",
+      "light": "Your pan is too light",
+      "heavy": "Your pan is too heavy"
+    },
+    "mode": "How to calculate",
+    "more": "More {name}",
+    "proIntro": "Work it out with the reference values below. Half a percent either way is close enough.",
+    "proMissed": "The marked number is not right yet. Correct it, or solve the puzzle for the full ×1.00.",
+    "pull": {
+      "who": "Who pulls the shared electrons closer?",
+      "even": "Neither",
+      "whole": "And the whole molecule?",
+      "polar": "Polar",
+      "nonpolar": "Not polar"
+    },
+    "puzzle": "Puzzle ×{factor}",
+    "reference": "Reference values",
+    "rings": {
+      "empty": "No rings, only single bonds",
+      "rings": "Rings",
+      "ringsNote": "each one counts one",
+      "extra": "Extra bonds",
+      "extraNote": "double counts one, triple counts two",
+      "total": "Degrees of unsaturation: {total}"
+    },
+    "skip": "Skip ×{factor}"
+  },
+  "card": {
+    "cover": "Card, face down"
+  },
+  "ceremony": {
+    "choose": "Choose this molecule",
+    "continue": "Continue",
+    "earned": "You take these home from last month",
+    "featured": "Molecule of the month: {name}",
+    "featuredBy": "{handle} chose the molecule of the month: {name}",
+    "later": "Choose later",
+    "next": "Now begins: {theme}",
+    "nextNote": "Everyone starts from zero again. Your Codex, Stardust and lab stay as they are.",
+    "note": "That was the season {theme}. These three led the table.",
+    "papers": "See my certificate",
+    "pick": "You choose the molecule of the month",
+    "pickNote": "Everyone who builds it this month gets 50 extra Stardust, with your name beside it.",
+    "picked": "{name} is the molecule of the month.",
+    "placed": "Rank {rank}: {medal}",
+    "start": "Start the new season",
+    "taken": "The month is over, and a new one is about to begin",
+    "title": "Grand Ceremony, {month}",
+    "yours": "Your month"
+  },
+  "certificate": {
+    "title": "Certificate of Achievement",
+    "titlePlural": "Certificates",
+    "accuracy": "First-try formulas",
+    "given": "Presented to",
+    "issued": "Issued on {date}",
+    "line": "Rank {rank}",
+    "none": "Finish a month in the top ten, or win the Golden Scale, and your certificate appears here.",
+    "number": "No. {id}",
+    "offline": "Certificates are signed by a MoleculeForge game server. This edition works without one.",
+    "rank": "Rank",
+    "reason": "for finishing the {month} season at rank {rank} of the Monthly Championship",
+    "reasonCalculator": "for the best first-try calculations of the {month} season",
+    "scan": "Scan to verify",
+    "score": "Season score",
+    "verify": "Verify"
+  },
+  "clinic": {
+    "title": "Story Clinic",
+    "helped": "Helped",
+    "note": "Everyone here has a problem with a molecule in it. {done} of {total} visitors helped so far."
+  },
+  "coach": {
+    "UNKNOWN_ELEMENT": "This atom is not one of the 28 elements of the game. Swap it for one from the vials.",
+    "TOO_COMPLEX": "This drawing has grown past {max} atoms, more than I can follow. Try a smaller one.",
+    "KEKULE_INVALID": "The double bonds in this ring don't work out. Let them take turns: double, single, double, single.",
+    "HYDROGEN_DUET": "This H has {count} bonds. Hydrogen shares one pair and is happy with a single bond.",
+    "OCTET_EXCEEDED": "This {el} has bonds worth {count}. It has room for {max}, so take one away.",
+    "VALENCE_EXCEEDED": "This {el} has bonds worth {count}, and even with its extra room it holds {max}.",
+    "COORDINATION": "This {el} centre holds {count, plural, one {# partner} other {# partners}}. It likes to sit among {allowed}.",
+    "CHARGE_UNUSUAL": "{el} rarely carries a charge of {charge}. Tap ± until it settles.",
+    "VALENCE_INCOMPLETE": "This {el} still has room for {missing, plural, one {# more bond} other {# more bonds}}. Filling with hydrogen may be all it takes.",
+    "RADICAL": "This {el} has an electron without a partner. Give it one more bond, or a charge.",
+    "DISCONNECTED": "There are {count} separate pieces on the stage. Join them, or clear away what you don't need.",
+    "CHARGE_UNBALANCED": "The charges don't cancel yet: the total is {charge}. Add an ion with the opposite charge.",
+    "IONS_TOO_FAR": "The ions are too far apart to hold on to each other. Bring them within {limit} Å, or relax the shape.",
+    "EMPTY": "Pick an element and tap the stage to begin.",
+    "tooMany": "There is more here than it needs: {list} too many.",
+    "stillToAdd": "Still to add: {list}.",
+    "otherFormula": "You have {drawn}, and we are looking for {wanted}. Check the hydrogens and double bonds.",
+    "ready": "That holds together beautifully. Press Synthesize whenever you like.",
+    "mirror": "Everything is connected as it should be, but {count, plural, one {one part is} other {# parts are}} the mirror image. Turn {count, plural, one {it} other {them}} over.",
+    "isomer": "Right formula, {formula}, but the atoms are connected in another order. That makes it a different molecule."
+  },
+  "codex": {
+    "album": "Album",
+    "albums": "Sticker albums",
+    "all": "All",
+    "bandCount": "{from} to {to} points, {found} of {total} built",
+    "bands": "Difficulty bands",
+    "best": "Your best",
+    "bestValue": "{best} points, built {count, plural, one {once} other {# times}}, first on {date}",
+    "build": "Build it",
+    "buildAgain": "Build it again",
+    "built": "Built",
+    "count": "{count, plural, one {# molecule} other {# molecules}}",
+    "iupac": "IUPAC name",
+    "locked": "Its story opens when you build it.",
+    "mass": "{mass} g/mol",
+    "molecules": "Molecules",
+    "nothing": "No molecule fits. Try another name or formula, or show all bands.",
+    "open": "Not yet",
+    "progress": "{found} of {total}",
+    "score": "Worth",
+    "search": "Search by name or formula",
+    "show": "Show",
+    "stage": "{name} in 3D. Drag to turn it.",
+    "sticker": "{name}",
+    "stickerMissing": "{name}, still missing",
+    "stickersLeft": "{count, plural, one {# sticker to go} other {# stickers to go}}",
+    "tileBuilt": "{name}, your best is {best}",
+    "tileOpen": "{name}, not built yet",
+    "tipBy": "{handle}, rank {rank} in {season}",
+    "tipLeft": "{count, plural, one {# character left} other {# characters left}}",
+    "tipPost": "Post tip",
+    "tipSaved": "Your tip is in the Codex.",
+    "tipWrite": "As one of the top three, you may leave a tip here",
+    "tips": "Tips from the top three",
+    "uncharted": "Uncharted molecules",
+    "unchartedNote": "You built these, and the catalogue does not know them. Their score comes from their structure."
+  },
+  "cosmetic": {
+    "SKIN_COZY_WOODEN": "Cozy Wooden Toy atoms",
+    "SKIN_LIQUID_GLASS": "Liquid Glass atoms",
+    "SKIN_AURORA_GEM": "Aurora Gem atoms",
+    "DECOR_OAK_DESK": "Oak desk",
+    "DECOR_READING_LAMP": "Reading lamp",
+    "DECOR_POTTED_FERN": "Potted fern",
+    "DECOR_BRASS_GLASSWARE": "Vintage brass glassware",
+    "DECOR_FLORAL_VASE": "Glowing flower vase",
+    "DECOR_NEBULA_WINDOW": "Nebula observatory window",
+    "DECOR_GOLDEN_TERRARIUM": "Golden hexagonal terrarium stand",
+    "DECOR_GRANDMASTER_DESK": "Grandmaster alchemist desk",
+    "DECOR_STUDY_SHELF": "Study shelf with flashcards",
+    "DECOR_ORRERY": "Brass orrery",
+    "DECOR_DIAMOND_TERRARIUM": "Diamond terrarium jar",
+    "OUTFIT_SCARF": "Knitted scarf",
+    "OUTFIT_DOCTOR_COAT": "Tiny doctor's coat",
+    "OUTFIT_GOLDEN_COAT": "Golden lab coat",
+    "MUSIC_COSMIC_SYNTHWAVE": "Cosmic Synthwave",
+    "MUSIC_MIDNIGHT_PIANO_RAIN": "Midnight Piano Rain"
+  },
+  "cosmeticFrom": {
+    "ALBUM": "Complete the album {album}",
+    "PASS": "Reach {points} points in one month",
+    "PIONEER": "Win the Uncharted Pioneer ribbon",
+    "START": "Yours from the start",
+    "TOP10": "Finish a month in the top ten"
+  },
+  "decorate": {
+    "title": "Arrange the lab",
+    "addTerrarium": "Put {name} in the lab",
+    "back": "Move back",
+    "box": "Your things",
+    "copied": "Link copied. Anyone who opens it can look around your lab.",
+    "copy": "Copy link to my lab",
+    "count": "{count} of {limit}",
+    "done": "Done with this piece",
+    "front": "Move forward",
+    "hint": "Tap a piece to choose it, drag it to move it",
+    "left": "Move left",
+    "noMolecules": "Every molecule you build can stand here in its own terrarium.",
+    "remove": "Take out",
+    "right": "Move right",
+    "save": "Save lab",
+    "saved": "Your lab is saved.",
+    "scene": "Your lab. Drag the pieces to arrange them.",
+    "terrariumOf": "Terrarium: {name}",
+    "terrariums": "Terrariums",
+    "turn": "Turn"
+  },
+  "division": {
+    "APPRENTICE": "Apprentice",
+    "RESEARCHER": "Researcher",
+    "MASTER": "Master"
+  },
+  "divisionNote": {
+    "APPRENTICE": "For chemists who began the month with fewer than 15 molecules in their Codex.",
+    "RESEARCHER": "For chemists who began the month with 15 to 49 molecules in their Codex.",
+    "MASTER": "For chemists who began the month with 50 molecules or more in their Codex."
+  },
+  "drawer": {
+    "title": "Data and reference",
+    "aromatic": "aromatic",
+    "arrows": "Sum of the bond pulls",
+    "bond": "Bond",
+    "bonds": "Bonds",
+    "bondsNote": "Mean energy to break one mole of these bonds",
+    "centre": "Atom {atom}: {label}",
+    "charge": "Charge",
+    "close": "Close data and reference",
+    "double": "Bond {bond}: {label}",
+    "element": "Element",
+    "elements": "Elements",
+    "empty": "Put an atom on the stage and its numbers appear here.",
+    "formula": "Formula",
+    "groups": "Functional groups",
+    "mass": "Molar mass",
+    "mirror": "Mirror",
+    "nonpolar": "not polar",
+    "now": "Molecule",
+    "polar": "polar",
+    "ringCount": "{rings, plural, =0 {none} one {{rings}, {aromatic} aromatic} other {{rings}, {aromatic} aromatic}}",
+    "rings": "Rings",
+    "stereo": "Shape in space",
+    "turn": "Turn over",
+    "unsaturation": "Degrees of unsaturation"
+  },
+  "error": {
+    "CONNECTION": "The game server can't be reached. Your drawing is safe; try again in a moment.",
+    "BAD_REQUEST": "The server did not understand that. Reload the page and try again.",
+    "UNAUTHORIZED": "Your sign-in has run out. Sign in again to carry on.",
+    "FORBIDDEN": "This belongs to another chemist, so it can't be changed from here.",
+    "NOT_FOUND": "There is nothing at this address. The name may have changed.",
+    "METHOD_NOT_ALLOWED": "The server can't do that. Reload the page and try again.",
+    "RATE_LIMITED": "That was a lot at once. Wait a moment, then try again.",
+    "INTERNAL": "Something broke on our side. Your work is kept; try again in a moment.",
+    "ORIGIN": "This page can't talk to that server. Open the game from its own address.",
+    "HANDLE_LENGTH": "Use 3 to 24 characters.",
+    "HANDLE_SCRIPT": "Use Latin or Thai letters and digits, with - _ or . only in between.",
+    "HANDLE_RESERVED": "This name is kept for the game itself. Choose another.",
+    "HANDLE_TAKEN": "Someone already has this name, or one that looks like it. Choose another.",
+    "EMAIL_INVALID": "This does not look like an email address.",
+    "PASSWORD_WEAK": "Use at least 10 characters, with more than a few different ones.",
+    "MAIL_UNAVAILABLE": "This server has not been set up to send email, so accounts with a password can't be created or recovered here. You can keep playing as a guest.",
+    "OTP_INVALID": "That is not the code. Check the six digits in the email.",
+    "OTP_EXPIRED": "This code no longer works. Ask for a new one below.",
+    "CREDENTIALS": "Name and password don't match. Check both, or choose a new password.",
+    "EMAIL_UNVERIFIED": "Confirm your email address first. A new code is on its way.",
+    "TOKEN_REUSED": "This sign-in was used in two places, so it was ended to protect you. Sign in again.",
+    "RESET_INVALID": "This link has been used or is too old. Ask for a new one.",
+    "OAUTH_UNAVAILABLE": "This way of signing in is not set up on this server.",
+    "OAUTH_FAILED": "Signing in did not work out. Try again, or use your email address.",
+    "ACCOUNT_EXISTS": "There is already an account with this email address. Sign in to it instead.",
+    "NONCE_UNKNOWN": "This challenge is no longer open. Your drawing stays; press Synthesize again.",
+    "NONCE_USED": "This challenge has already been scored. Press Synthesize again for a new one.",
+    "NONCE_EXPIRED": "This challenge has run out. Your drawing stays; press Synthesize again.",
+    "NONCE_MODE": "This challenge belongs to another part of the game. Go back to the lab and start again.",
+    "TOO_FAST": "That was quicker than hands can draw. Wait a second, then press Synthesize again.",
+    "GRAPH": "The server could not read this drawing. Undo the last step and try again.",
+    "MYSTERY_SOLVED": "You have solved today's mystery. A new one comes at midnight, Bangkok time.",
+    "HINTS_USED_UP": "All the clues are out already.",
+    "NOT_CHAMPION": "Only last month's champion can choose the molecule of the month.",
+    "PICK_TAKEN": "The molecule of this month has already been chosen.",
+    "NOT_TOP_THREE": "Tips come from last month's top three.",
+    "TIP_INVALID": "Tips are plain text of up to 140 characters, without links.",
+    "TIP_BAND": "Tips are for molecules of band 6 and up.",
+    "NOT_UNLOCKED": "Build this molecule first.",
+    "LAYOUT_INVALID": "The lab could not be saved like this. Take out the last piece and try again.",
+    "NOT_OWNED": "One of these pieces does not belong to you yet.",
+    "CERTIFICATE_INVALID": "This certificate is not genuine, or its link is incomplete.",
+    "SCHOOL_INVALID": "Use up to 80 characters of plain text for your school."
+  },
+  "flash": {
+    "title": "Study flashcards",
+    "again": "Another round",
+    "done": "All {known} known, in {seen, plural, one {# turn} other {# turns}}.",
+    "empty": "Build a molecule first; it becomes your first flashcard.",
+    "flip": "Turn over",
+    "knew": "I knew it",
+    "left": "{count, plural, one {# card left} other {# cards left}}",
+    "note": "Which of your molecules is this? Say it, then turn the card.",
+    "repeat": "Show me again"
+  },
+  "frame": {
+    "DEFAULT": "Plain frame",
+    "ORBITAL_GOLD": "Golden orbital frame, rank 1",
+    "ORBITAL_CYAN": "Cyan orbital frame, ranks 2 and 3",
+    "ORBITAL_CRYSTAL": "Crystal orbital frame, ranks 4 to 10"
+  },
+  "gauge": {
+    "band": "Band {band}",
+    "label": "Difficulty",
+    "none": "No score yet",
+    "value": "band {band} of 10, {score} points"
+  },
+  "goal": {
+    "alone": "You are the only one on the table. Every new molecule widens your lead.",
+    "enter": "Build any molecule to enter this month's table.",
+    "guest": "You can look around as a guest. With an account your molecules count here.",
+    "lead": "You lead by {points} points.",
+    "overtake": "{points} points to pass {name} at rank {rank}.",
+    "top10": "{points} points to a Top 10 honour medal."
+  },
+  "group": {
+    "HYDROXYL": "hydroxyl",
+    "ETHER": "ether",
+    "ALDEHYDE": "aldehyde",
+    "KETONE": "ketone",
+    "CARBOXYL": "carboxylic acid",
+    "ESTER": "ester",
+    "AMINE": "amine",
+    "AMIDE": "amide",
+    "NITRILE": "nitrile",
+    "NITRO": "nitro",
+    "THIOL": "thiol or thioether",
+    "SULFONYL": "sulfonyl",
+    "PHOSPHATE": "phosphate",
+    "ORGANOHALIDE": "organohalide",
+    "ALKENE": "alkene or alkyne",
+    "METAL_CHELATE": "metal centre"
+  },
+  "guest": {
+    "name": "Guest chemist"
+  },
+  "hint": {
+    "again": "Show the drawing again",
+    "ask": "Hint, −{percent}%",
+    "blueprint": "Here is {name} on paper. Copy it at your own pace.",
+    "blueprintOf": "Drawing of {name}",
+    "close": "Close the drawing",
+    "groups": "{name} contains: {list}.",
+    "key": "Ask Orbit for a hint (H)",
+    "noGroups": "{name} has none of the usual functional groups. Look at how its atoms connect.",
+    "shape": "The formula is {formula}. {rings, plural, =0 {There are no rings.} one {There is one ring{aromatic, plural, =0 {} one {, an aromatic one} other {, an aromatic one}}.} other {There are {rings} rings, {aromatic} of them aromatic.}}",
+    "stereo": "{count, plural, one {One centre has} other {# centres have}} a fixed shape in space."
+  },
+  "hub": {
+    "title": "Your lab",
+    "titleOf": "{name}'s lab",
+    "greet": "{count, plural, one {# molecule is} other {# molecules are}} in your Codex. What shall we build next?",
+    "greetMystery": "Today's mystery:",
+    "greetNew": "Your shelves are empty, the nicest moment to begin. Somebody is waiting in the clinic.",
+    "helped": "{done} of {total} helped",
+    "rank": "You are at rank {rank}",
+    "rankNone": "Not on the table yet",
+    "rankOffline": "Beat your own best month",
+    "scene": "Your lab with its furniture and terrariums. Drag to look around.",
+    "stickers": "{found} of {total} stickers",
+    "zen": "No points, no clock"
+  },
+  "idCard": {
+    "title": "Chemist ID card",
+    "alt": "ID card of {name}",
+    "download": "Download PNG",
+    "new": "New to the lab",
+    "share": "My chemist ID from MoleculeForge",
+    "since": "In the lab since {date}",
+    "spectrum": "Spectrum of discoveries"
+  },
+  "intro": {
+    "place": "Hello, I'm Orbit! Let's make water. Tap the stage to put down an oxygen.",
+    "pickH": "Oxygen likes two partners. Pick the vial marked H.",
+    "first": "Now tap the oxygen, and hydrogen takes hold of it.",
+    "second": "One more hydrogen, on the same oxygen.",
+    "synthesize": "H₂O! See how it bends, to 104.5°. Press Synthesize to make it real.",
+    "pull": "One last thing: who holds the shared electrons closer, and do the two pulls cancel?",
+    "skip": "Skip the tour"
+  },
+  "lab": {
+    "no3d": "This browser can't show 3D here. Everything else works as usual."
+  },
+  "mastery": {
+    "title": "Mastery transcript",
+    "axis": {
+      "GROUPS": { "name": "Functional groups", "note": "kinds met in your molecules" },
+      "RINGS": { "name": "Rings", "note": "molecules with at least one ring" },
+      "STEREO": { "name": "Shape in space", "note": "molecules with a fixed stereo centre" },
+      "IONS": { "name": "Ions and metals", "note": "salts and metal centres" },
+      "LIFE": { "name": "Chemistry of life", "note": "molecules that keep living things going" },
+      "GIANTS": { "name": "Large molecules", "note": "20 atoms or more besides hydrogen" }
+    },
+    "groups": "Functional groups met",
+    "locked": "{count} of {goal} molecules built. At {goal} you can print it.",
+    "note": "Six sides of your experience, to print or keep.",
+    "printNote": "Counted from {count, plural, one {# catalogue molecule} other {# different catalogue molecules}} built atom by atom in MoleculeForge.",
+    "value": "{found} of {goal}"
+  },
+  "medal": {
+    "SOVEREIGN_PLATINUM_GOLD_1": { "name": "Sovereign Platinum Gold", "rank": "Rank 1" },
+    "QUANTUM_SILVER_LAUREATE_2": { "name": "Quantum Silver Laureate", "rank": "Rank 2" },
+    "COVALENT_BRONZE_LAUREATE_3": { "name": "Covalent Bronze Laureate", "rank": "Rank 3" },
+    "ELITE_TITANIUM_MASTER_4_5": { "name": "Elite Titanium Master", "rank": "Ranks 4 and 5" },
+    "VANGUARD_TOP10_HONOR_6_10": { "name": "Vanguard Top 10 Honour", "rank": "Ranks 6 to 10" }
+  },
+  "merge": {
+    "title": "Your guest lab has moved in",
+    "done": "Continue",
+    "lead": "{count, plural, one {The molecule you built as a guest now belongs} other {The # molecules you built as a guest now belong}} to your account.",
+    "molecules": "New in your Codex",
+    "plus": "+{value}",
+    "points": "Points this month",
+    "stardust": "Stardust"
+  },
+  "mode": {
+    "ZEN_SANDBOX": {
+      "title": "Zen Sandbox",
+      "line": "Build whatever comes to mind",
+      "brief": "No target and no clock. What you build goes into your Codex, not on the monthly table."
+    },
+    "STORY_CLINIC": {
+      "title": "Story Clinic",
+      "line": "Twelve visitors need the right molecule",
+      "brief": "A visitor is waiting for you in the clinic."
+    },
+    "DAILY_MYSTERY": {
+      "title": "Daily Mystery",
+      "line": "One hidden molecule, six clues, three minutes",
+      "brief": "Read the clues and build the molecule they describe."
+    },
+    "STICKER_ALBUMS": {
+      "title": "Sticker Albums",
+      "line": "Eight collections, a gift in each",
+      "brief": "Every molecule of an album adds a sticker to it."
+    },
+    "RANKED_ARENA": {
+      "title": "Ranked Arena",
+      "line": "Harder molecules, more points this month",
+      "brief": "Build any molecule. Harder ones bring more points, and each counts with its best score of the month."
+    }
+  },
+  "museum": {
+    "title": "Champion Museum",
+    "empty": "The museum opens after the first season. All ten places are still free.",
+    "note": "The masterpieces of last month's ten best chemists.",
+    "soon": "Opens when this season ends",
+    "uncharted": "An uncharted molecule"
+  },
+  "mystery": {
+    "title": "Today's mystery",
+    "allOut": "That was the last clue. Take all the time you like.",
+    "clue": {
+      "formula": "Its formula is",
+      "groups": "It carries: {list}.",
+      "mass": "One mole of it weighs {mass} g.",
+      "noGroups": "It has none of the usual functional groups.",
+      "rings": "{rings, plural, =0 {It has no rings.} one {It has one ring{aromatic, plural, =0 {} one {, an aromatic one} other {, an aromatic one}}.} other {It has {rings} rings, {aromatic} of them aromatic.}}",
+      "size": "It has {atoms} atoms, {heavy} of them heavier than hydrogen."
+    },
+    "more": "{count, plural, one {One more clue is} other {# more clues are}} on the way.",
+    "open": "Today's is waiting",
+    "solved": "Solved. The next comes in {left}",
+    "timer": "Time until every clue is out"
+  },
+  "nav": {
+    "label": "Game",
+    "hub": "Lab",
+    "studio": "Studio",
+    "codex": "Codex",
+    "arena": "Arena",
+    "profile": "Profile",
+    "workbench": "Workbench"
+  },
+  "pass": {
+    "title": "Monthly pass",
+    "note": "Free for everyone. {points} points of your own this month.",
+    "tier": {
+      "1": "Study shelf and flashcards",
+      "2": "Two soundtracks: Cosmic Synthwave and Midnight Piano Rain",
+      "3": "Brass orrery for the lab"
+    }
+  },
+  "periodic": {
+    "title": "All 28 elements",
+    "note": "Pick one to fill the last vial. The metals are also on key 9."
+  },
+  "portal": {
+    "back": "Back to my lab",
+    "champions": "Last month's champions",
+    "continueAs": "Continue as {name}",
+    "featured": "Molecule of the month: {name}. Season: {theme}.",
+    "firstSeason": "No champions yet. The first are crowned when the season ends on {date}.",
+    "guest": "Open the guest lab",
+    "guestNoteOffline": "Everything stays on this device. No account, no connection.",
+    "guestNoteOnline": "No account needed. What you build as a guest comes along when you create one.",
+    "lead": "Build real molecules atom by atom, watch what they do, and keep them in a small, quiet lab of your own.",
+    "points": "{score} points",
+    "stage": "{name} in 3D. Drag to turn it."
+  },
+  "profile": {
+    "tab": {
+      "trophies": "Trophies",
+      "wardrobe": "Wardrobe",
+      "papers": "Papers",
+      "account": "Account"
+    },
+    "bestScore": "Best score",
+    "guestNote": "You are playing as a guest. Create an account to join the monthly table and to find your lab on every device.",
+    "handleOnce": "This name was made for you. You can change it once.",
+    "highestBand": "Highest band",
+    "medalFor": "Rank {rank}, {month}",
+    "medalStage": "{name}, a medal in 3D. Drag to turn it all the way round.",
+    "medals": "Your medals",
+    "molecules": "Molecules",
+    "mysteries": "Mysteries solved",
+    "noMedals": "The ten best chemists of every month receive one of these. Yours will hang here, to turn over and look at from all sides.",
+    "noMedalsOffline": "On a MoleculeForge game server the ten best chemists of every month receive one of these. This edition stays on your device and keeps no rankings.",
+    "offlineNote": "This edition works without accounts. Your molecules, lab and settings stay on this device.",
+    "replayCeremony": "Watch the ceremony again",
+    "save": "Save changes",
+    "saved": "Saved to your device.",
+    "savedChanges": "Changes saved.",
+    "stars": "{months, plural, one {# month} other {# months}} in the top ten",
+    "visitors": "Visitors helped"
+  },
+  "quest": {
+    "seedling": {
+      "visitor": "Tiny seedling",
+      "story": "“I'm ready to grow, but the soil is dry. A few drops of pure water would wake me up.” Water bends, so one side is a little negative and the other a little positive. That is why its drops hold together and climb a stem.",
+      "wish": "Needs pure water to sprout"
+    },
+    "baker": {
+      "visitor": "Neighbourhood baker",
+      "story": "“My scones come out flat!” Baking soda is a salt of sodium and hydrogencarbonate ions. In a hot oven it lets go of carbon dioxide, and the bubbles lift the dough. Build both.",
+      "wish": "Wants scones that rise"
+    },
+    "vinegar": {
+      "visitor": "Vinegar grandpa",
+      "story": "“A salad needs the right tang.” Acetic acid carries a carboxylic acid group that gives a proton away, but only now and then. That makes it a weak acid, sharp and still good to eat.",
+      "wish": "Is balancing a salad dressing"
+    },
+    "candy": {
+      "visitor": "Orchard candy maker",
+      "story": "“I want sweets that smell of real fruit.” Join an acid and an alcohol and you get an ester. Isoamyl acetate smells of banana, ethyl acetate of ripe apple and pear. Either one will do.",
+      "wish": "Is after a true fruit aroma"
+    },
+    "hiker": {
+      "visitor": "Mountain hiker",
+      "story": "“My legs ache from the climb.” Menthol from peppermint feels cold without being cold. It is one six-membered ring in a chair shape, with every group pointing to its own side.",
+      "wish": "Needs a cooling balm"
+    },
+    "perfumer": {
+      "visitor": "Perfumer",
+      "story": "“One warm note is missing.” Vanillin gives the vanilla bean its scent. Three groups share one benzene ring: an aldehyde, an ether and a phenol.",
+      "wish": "Is looking for the scent of vanilla"
+    },
+    "barista": {
+      "visitor": "Sleepy barista",
+      "story": "“The first customers are here and I can't keep my eyes open.” Caffeine sits where the sleepy signal adenosine would. Its two fused rings carry four nitrogens.",
+      "wish": "Needs something to wake up"
+    },
+    "physician": {
+      "visitor": "Village physician",
+      "story": "“A fever is going round.” Willow bark helps but upsets the stomach. An acetyl group on salicylic acid makes aspirin, which is gentler to take.",
+      "wish": "Wants to bring a fever down"
+    },
+    "nutritionist": {
+      "visitor": "Citrus nutritionist",
+      "story": "“My patients eat too little fruit.” Vitamin C hands over electrons and so protects our cells. Two of its carbons have a fixed shape in space, and only this one works as the vitamin.",
+      "wish": "Is short of vitamin C"
+    },
+    "neuroscientist": {
+      "visitor": "Cheerful neuroscientist",
+      "story": "“What does a good mood look like?” Dopamine is a ring with two neighbouring OH groups, serotonin an indole. Both end in a short chain with an amine. Build the pair.",
+      "wish": "Studies motivation and calm"
+    },
+    "runner": {
+      "visitor": "Marathon runner",
+      "story": "“Kilometre thirty, and my legs are empty.” Every muscle pays with ATP. Three phosphates stand in a row, all of them pushing, and splitting one off sets energy free.",
+      "wish": "Is running out of energy"
+    },
+    "botanist": {
+      "visitor": "Conservatory botanist",
+      "story": "“Why is a leaf green?” At the heart of chlorophyll a magnesium ion is held by four nitrogens in a great ring. The ring takes in red and blue light and leaves the green.",
+      "wish": "Wants to see how a leaf catches light"
+    }
+  },
+  "remark": {
+    "anyway": "Score this one",
+    "chargeDown": "Tap the atom that should become more negative.",
+    "chargeUp": "Tap the atom that should become more positive.",
+    "miss": "A good molecule, but not today's. Read the clues again, and take your time.",
+    "notIonic": "These two don't form ions together, so I joined them with an ordinary bond. An ionic bond takes a metal and a nonmetal.",
+    "other": "That is {name}. A fine molecule, only not the one we are after.",
+    "otherUnknown": "{formula} holds together well, but it is not the one we are after.",
+    "turnOver": "Turn {count, plural, one {it} other {them}} over"
+  },
+  "reward": {
+    "claim": {
+      "skin": "Use it",
+      "decor": "Put in the lab",
+      "outfit": "Dress Orbit",
+      "music": "Play it"
+    },
+    "done": {
+      "skin": "In use: {name}",
+      "decor": "Now in your lab: {name}",
+      "outfit": "Orbit is wearing it: {name}",
+      "music": "Now playing: {name}"
+    },
+    "inUse": "In use",
+    "kind": {
+      "skin": "A new look for your atoms",
+      "decor": "For your lab",
+      "outfit": "For Orbit",
+      "music": "A soundtrack"
+    }
+  },
+  "rewardName": {
+    "R01_QR_CERTIFICATE": "Signed certificate",
+    "R02_MASTERY_TRANSCRIPT": "Mastery transcript",
+    "R03_LOBBY_MUSEUM_SPOT": "A place in the Champion Museum",
+    "R04_ORBITAL_AVATAR_FRAME": "Orbital avatar frame",
+    "R05_EXOTIC_ATOM_SHADERS": "Every atom look",
+    "R06_LEGENDARY_LAB_DECOR": "Golden lab coat",
+    "R07_LOFI_MUSIC_PACKS": "Two soundtracks",
+    "R08_CHAMPION_CHALLENGE_PICK": "The molecule of the month is yours to choose",
+    "R09_CODEX_PRO_TIP_NOTE": "Your tips in the Codex",
+    "R10_SKILL_DIVISION_TROPHY": "Division trophy",
+    "R11_RIBBON_CALCULATOR": "The Golden Scale",
+    "R12_RIBBON_PIONEER": "The Uncharted Pioneer",
+    "R13_RIBBON_RISING_ROOKIE": "The Rising Star Rookie",
+    "R14_RIBBON_STREAK_AND_STORY": "Cozy Streaker and Helper",
+    "R15_PERSONAL_COZY_PASS": "Monthly pass"
+  },
+  "rewardNote": {
+    "R01_QR_CERTIFICATE": "As PDF or SVG in your profile, with a code anyone can check.",
+    "R02_MASTERY_TRANSCRIPT": "Ready to print in your profile.",
+    "R03_LOBBY_MUSEUM_SPOT": "Your best molecule is on show all month.",
+    "R04_ORBITAL_AVATAR_FRAME": "Electrons circle your picture wherever others see it.",
+    "R05_EXOTIC_ATOM_SHADERS": "Glass, gem and wood, in your wardrobe.",
+    "R06_LEGENDARY_LAB_DECOR": "For Orbit, in your wardrobe.",
+    "R07_LOFI_MUSIC_PACKS": "Cosmic Synthwave and Midnight Piano Rain, in your wardrobe.",
+    "R08_CHAMPION_CHALLENGE_PICK": "Everyone who builds it gets extra Stardust.",
+    "R09_CODEX_PRO_TIP_NOTE": "Open a molecule of band 6 or higher that you have built, and leave one.",
+    "R10_SKILL_DIVISION_TROPHY": "Place {place}, {division}.",
+    "R11_RIBBON_CALCULATOR": "Best first-try calculations of the month.",
+    "R12_RIBBON_PIONEER": "Most molecules of band 6 and up. A diamond terrarium comes with it.",
+    "R13_RIBBON_RISING_ROOKIE": "Best score among everyone in their first month.",
+    "R14_RIBBON_STREAK_AND_STORY": "For a month of mysteries, or for helping every visitor in the clinic.",
+    "R15_PERSONAL_COZY_PASS": "You reached step {tier} of 3."
+  },
+  "ribbon": {
+    "calculator": {
+      "name": "The Golden Scale",
+      "leader": "{name}, {value} right the first time",
+      "rule": "Every formula right the first time, for at least 30 molecules"
+    },
+    "pioneer": {
+      "name": "The Uncharted Pioneer",
+      "leader": "{name}, {value} molecules",
+      "rule": "Most different molecules of band 6 and up"
+    },
+    "rookie": {
+      "name": "The Rising Star Rookie",
+      "leader": "{name}, {value} points",
+      "rule": "Best score in a first month"
+    },
+    "streak": {
+      "name": "The Cozy Streaker",
+      "leader": "{name}, {value} days",
+      "rule": "Daily Mystery solved on 25 days of the month"
+    },
+    "helper": {
+      "name": "The Cozy Helper",
+      "leader": "{name}, {value} visitors",
+      "rule": "All twelve visitors of the clinic helped"
+    }
+  },
+  "season": {
+    "endsIn": "{left} left",
+    "guest": "Sign in to enter the monthly table.",
+    "label": "Season",
+    "me": "Rank {rank} with {score} points",
+    "notYet": "Build any molecule to enter the table.",
+    "own": "{score} points of your own this month",
+    "zone": "Seasons change at midnight on the first of the month, Bangkok time (UTC+7)."
+  },
+  "settings": {
+    "title": "Look and sound",
+    "calcMode": "Calculations",
+    "effects": "Effects",
+    "formulas": "Formulas",
+    "music": "Music",
+    "puzzles": "Puzzles",
+    "soundscape": "Soundscape",
+    "theme": "Theme"
+  },
+  "share": {
+    "done": "Your card is ready to share.",
+    "line": "Built atom by atom in MoleculeForge",
+    "text": "I built {name} in MoleculeForge: {score} of 1000 points."
+  },
+  "solution": {
+    "title": "How it works out",
+    "next": "Show my score",
+    "note": "These are the sums behind {name}, one step at a time.",
+    "thisMolecule": "your molecule",
+    "massCount": "Count the atoms of each element, {atoms} in all.",
+    "massSum": "Multiply each count by the molar mass of the element and add up.",
+    "polarityNone": "The atoms are alike, so nobody wins the tug of war.",
+    "polarityPull": "{to} attracts electrons more strongly than {from}. Compare their electronegativities, χ.",
+    "polarityIonic": "The ions face each other with opposite charges, so one end is positive and the other negative.",
+    "polarityLonePair": "A lone pair pushes the molecule out of balance. Measurements confirm a clear dipole.",
+    "polarityWeak": "There is a pull, but it is too weak to call the molecule polar. The measured dipole says so.",
+    "polarityAdds": "Added up as arrows in space, the pulls do not cancel. The molecule is polar.",
+    "polarityCancels": "Added up as arrows in space, the pulls cancel each other. The molecule is not polar.",
+    "chargeRule": "Take the outer electrons of {element}. Subtract its lone electrons, and one for each bond.",
+    "chargeValue": "{element} brings {valence} electrons. Here it has {pairs, plural, =0 {no lone pair} one {# lone pair} other {# lone pairs}} and {bonds, plural, one {# bond} other {# bonds}}.",
+    "unsaturationRule": "A chain without rings or double bonds holds 2C + 2 hydrogens. Every pair missing is one degree of unsaturation.",
+    "unsaturationValue": "Put in the numbers: {count, plural, =0 {no rings and no extra bonds.} one {one ring or extra bond.} other {# rings and extra bonds in all.}}",
+    "enthalpyCount": "List every bond, {bonds} in all.",
+    "enthalpySum": "Multiply each kind by its mean bond enthalpy and add up. That is the energy to take one mole apart."
+  },
+  "stardust": {
+    "name": "Stardust"
+  },
+  "studio": {
+    "allElements": "All 28 elements",
+    "bondMode": "Bond type (B)",
+    "brief": "What to build",
+    "build": "Build",
+    "chargeDown": "More negative",
+    "chargeUp": "More positive",
+    "clear": "Clear the stage",
+    "elements": "Element vials",
+    "erase": "Erase",
+    "fill": "Fill with hydrogen",
+    "metal": "Metal: {name}",
+    "redo": "Redo",
+    "relax": "Relax the shape",
+    "select": "Select",
+    "synthesize": "Synthesize and score",
+    "templates": "Rings and building blocks",
+    "templatesNote": "Goes onto the chosen atom or bond, or beside your drawing.",
+    "undo": "Undo",
+    "view": "View"
+  },
+  "template": {
+    "benzene": "Benzene ring",
+    "cyclohexane": "Cyclohexane",
+    "cyclopentane": "Cyclopentane",
+    "pyrrole": "Pyrrole",
+    "pyranose": "Six-ring sugar",
+    "furanose": "Five-ring sugar",
+    "phosphate": "Phosphate",
+    "indole": "Indole",
+    "purine": "Purine",
+    "steroid": "Steroid frame",
+    "porphyrin": "Porphyrin"
+  },
+  "theme": {
+    "quantum-midnight": "Quantum Midnight",
+    "cozy-botanical": "Cozy Botanical",
+    "daylight-studio": "Daylight Studio"
+  },
+  "time": {
+    "days": "{d} d {h} h",
+    "hours": "{h} h {m} min",
+    "minutes": "{m} min {s} s"
+  },
+  "victory": {
+    "album": "Album complete: {album}. Your gift: {reward}.",
+    "alreadyInLab": "In your lab",
+    "another": "Build another",
+    "breakdown": "How your score is made",
+    "discovery": "New in your Codex, which now holds {count, plural, one {# molecule} other {# molecules}}.",
+    "featured": "Molecule of the month: 50 Stardust extra.",
+    "guest": "Sign in and it counts on the monthly table.",
+    "home": "Back to the lab",
+    "inLabBody": "{name} has moved into its own terrarium.",
+    "inLabTitle": "On display in your lab",
+    "keep": "Change this one",
+    "labFull": "Your lab is full. Take something out first.",
+    "month": "{points, plural, one {# more point} other {# more points}} this month, {total} in all.",
+    "near": "The same atoms and bonds as {name}, with another shape in space. A relative, so it scores by its structure.",
+    "nextWish": "Next: {name}",
+    "noGain": "Your best with this molecule this month is still {best}.",
+    "points": "points",
+    "quest": "{visitor}: helped, and very grateful.",
+    "rank": "You are at rank {rank} this month.",
+    "replay": "Play the reaction again",
+    "share": "Share",
+    "stardust": "{count} Stardust",
+    "term": {
+      "base": "Molecule",
+      "precision": "Precision",
+      "calculation": "Calculation",
+      "autonomy": "Without hints"
+    },
+    "tier": "Monthly pass: step {tier} of 3 reached.",
+    "title": "{name}",
+    "titleNew": "You discovered {name}",
+    "toLab": "Show in my lab",
+    "uncharted": "The catalogue does not know this one. Its score comes from its size, rings, groups and shape.",
+    "unnamed": "molecule {formula}",
+    "why": {
+      "retries": "{count, plural, one {One attempt} other {# attempts}} did not hold together.",
+      "hints": "{count, plural, one {One hint} other {# hints}} used.",
+      "skipped": "Calculation skipped.",
+      "firstTry": "Formula right the first time.",
+      "laterTry": "Formula right after another look.",
+      "puzzle": "Puzzle solved."
+    },
+    "zen": "Built in the Zen Sandbox, so it does not count for the month."
+  },
+  "visit": {
+    "title": "{name}'s lab",
+    "molecules": "{count, plural, one {{total} molecule discovered} other {{total} molecules discovered}}",
+    "offline": "Visiting other labs needs a MoleculeForge game server.",
+    "scene": "The lab of {name}. Drag to look around."
+  },
+  "wardrobe": {
+    "atoms": "Atoms",
+    "atomsNote": "How the atoms look on your stage. The elements keep their colours.",
+    "furniture": "Furniture",
+    "furnitureNote": "Move, turn and add pieces in the lab itself.",
+    "music": "Music",
+    "nothing": "Nothing",
+    "orbit": "Orbit's clothes",
+    "plain": "Classic"
+  }
+}

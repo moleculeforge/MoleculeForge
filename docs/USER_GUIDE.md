@@ -410,7 +410,9 @@ are bonded, and which bonds are double or triple, so that every atom has a full 
 carries as few charges as possible. A nitro group, a carboxylate, an aromatic ring and an amide come out
 right even in a file that leaves the hydrogens out, as X-ray structures do; two tautomers that only a
 hydrogen tells apart may come out as the other one. A molecule is taken as neutral unless it holds a group
-that always carries a charge (an ammonium, a carboxylate, a perchlorate). For an ion that this cannot tell,
+that always carries a charge (an ammonium, a carboxylate, a perchlorate), a salt as neutral altogether, and a
+metal complex as the ion in which its metal has a usual oxidation number: iron(III) with six cyanides,
+copper(II) with four ammonias. For an ion that this cannot tell (ferrocyanide, or methoxide in a file of its own),
 write the charge on the file's second line, as in `charge=-1`; the app writes it there too, and also for a
 molecule with an odd number of electrons, so that a radical is not read as an ion. Several molecules in one
 file or text (a salt, a drug and its hydrochloride) open side by side.

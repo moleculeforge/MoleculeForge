@@ -8,7 +8,11 @@ of one each, a guanidinium three nitrogens and no lone pair to spare, and a nitr
 
 A metal's bonds are not of that kind, so its ligands are read without it and joined to it again: through an
 unpaired electron (a plain bond), or a lone pair (one that leaves the donor with + and the metal with -). The
-complex as a whole is taken as neutral, which is as much as its atoms and their positions tell.
+complex as a whole is taken as neutral if that leaves the metal with a usual oxidation number, and else as the
+ion in which it has one: six cyanides around iron are ferricyanide, six waters around zinc a dication.
+
+Sodium, calcium and their like are ions beside whatever they touch. A file that holds ions and states no charge is
+a salt: what is missing to make it neutral belongs to a radical (CH₃O• beside Na⁺ is methoxide) or a metal.
 
 Files from X-ray work often hold no hydrogens. Then the lengths of the bonds decide which are double, and the hydrogens are
 left for the reader of the molecule to add.
@@ -17,8 +21,10 @@ left for the reader of the molecule to add.
 from __future__ import annotations
 
 import re
-from collections import deque
+from collections import defaultdict, deque
 from collections.abc import Collection
+from dataclasses import dataclass
+from itertools import combinations
 
 import numpy as np
 from rdkit import Chem
@@ -29,6 +35,7 @@ from .lewis import CHALCOGENS, HALOGENS, TRIPLE, Lewis, Pair, Shape, Skeleton
 from .lewis import pair as _pair
 
 PNICTOGENS = {7, 15, 33}
+HOLD_BY_THEMSELVES = {15, 16, 33, 34}
 #: Electrons a metal has for plain bonds: with more bonds than that it is an anion (MnO₄⁻, CrO₄²⁻, ZnCl₄²⁻, AlF₆³⁻). The
 #: late transition metals, which seldom use all of theirs, are left out.
 VALENCE_ELECTRONS = {
@@ -39,7 +46,8 @@ VALENCE_ELECTRONS = {
     **dict.fromkeys((83, 23, 41, 73), 5),
     **dict.fromkeys((24, 42, 74, 92), 6),
     **dict.fromkeys((25, 43, 75), 7),
-    **dict.fromkeys((26, 44, 76), 8),
+    26: 6,  # ferrate
+    **dict.fromkeys((44, 76), 8),
 }
 S_BLOCK = {3, 11, 19, 37, 55, 4, 12, 20, 38, 56}
 GROUP_13 = {5, 13, 31, 49}
@@ -50,6 +58,10 @@ SHORT_FROM = {(6, 7): 0.3, (6, 8): 0.55, (7, 7): 0.25, (7, 8): 0.1, (6, 16): 0.3
 #: How much longer than a single bond the distance of two atoms with a common neighbour is when they have no bond: those across a
 #: ring of four (1.87 Å in bicyclo[1.1.1]pentane, 1.60 with a bond in propellane). Less where it would be an atom's fifth bond.
 ACROSS, ACROSS_FIFTH = 1.2, 1.05
+#: How much more stretched than its bond to a carboxylate's oxygen a metal's distance to the carbon behind that is; and to the
+#: second carbon of an alkyl group. Of an alkene's two carbon atoms neither is.
+BEYOND, BEYOND_CARBON = 1.08, 1.2
+ACROSS_METALS = 1.12  # the same for two transition metals: Fe–Fe is 1.09 in Fe₂(CO)₉, 1.16 in an iron–sulfur cluster
 MOST_NEIGHBOURS = {1: 1, 6: 4, 7: 4, 8: 3}
 #: Flat rings: the mean turn about their bonds (degrees) by size, how far what is bound to them may be from their plane (Å), the
 #: least angle in a ring of six that is no CH₂ group's, and how long a multiple bond may be in a ring of five (0: a single bond's
@@ -64,7 +76,30 @@ BY_SHAPE = 0.5  # what a bond that only the shape speaks for counts for beside s
 MANY_RINGS = 12
 PARTED = 1.6  # times a single bond's length: how far two atoms with an unpaired electron each can be and still share them
 METALS = {*VALENCE_ELECTRONS, *range(21, 32), *range(39, 51), *range(57, 84), *range(87, 104)}
-LONE_IONS = HALOGENS | S_BLOCK
+CARBON_BOUND = {3, 4, 12}  # the s-block metals with bonds of their own to carbon and hydrogen: butyllithium, a Grignard reagent
+#: The least and the most electrons a metal has given away in its complexes, whatever their number of ligands; with up to four of
+#: them; and with more. The metals left out show too many oxidation numbers to tell.
+ALWAYS = {
+    47: (1, 1), **dict.fromkeys((30, 48, 80), (2, 2)), **dict.fromkeys((13, 31, 49, 21, 39, *range(57, 72)), (3, 3)), 58: (3, 4), **dict.fromkeys((40, 72), (4, 4)),
+}
+FEW = {25: (2, 2), 26: (2, 3), 27: (2, 2), 28: (2, 2), 29: (1, 2), 45: (1, 1), 46: (2, 2), 77: (1, 1), 78: (2, 2), 79: (3, 3)}
+MANY = {
+    22: (3, 4), 23: (3, 5), 24: (3, 3), 25: (2, 3), 26: (2, 3), 27: (2, 3), 28: (2, 2), 29: (2, 2), 43: (3, 4), 44: (2, 4), 45: (3, 3), 46: (2, 4), 75: (3, 4),
+    76: (2, 4), 77: (3, 4), 78: (4, 4), 79: (3, 3),
+}
+OXO = {22: 4, 23: 4, 92: 6}  # titanyl, vanadyl and uranyl ions
+MOST_TO_FLUORINE = {24: 5, 25: 4, 26: 3, 27: 3, 28: 4, 29: 3, 43: 6, 44: 6, 45: 6, 46: 4, 75: 7, 76: 7, 77: 6, 78: 6, 79: 5}  # PtF₆ is no anion
+#: The same in all their salts, for the charge that is left when the other ions are known.
+RANGE = {
+    **ALWAYS, 22: (2, 4), 23: (2, 5), 24: (2, 6), 25: (2, 7), 26: (2, 6), 27: (1, 4), 28: (1, 4), 29: (1, 3), 42: (2, 6), 43: (1, 7), 44: (2, 8), 45: (1, 4), 46: (2, 4),
+    50: (2, 4), 62: (2, 3), 63: (2, 3), 70: (2, 3), 74: (2, 6), 75: (1, 7), 76: (2, 8), 77: (1, 5), 78: (2, 4), 79: (1, 3), 81: (1, 3), 82: (2, 4), 83: (3, 5), 92: (3, 6),
+}
+TRIVALENT = 2.04  # Å: cobalt(III)'s bonds to nitrogen are shorter (1.96 in hexaamminecobalt), those of cobalt(II) longer (2.1 and more)
+#: Small molecules that are anions far more often than radicals: CN⁻, N₃⁻, OCN⁻, SCN⁻, SeCN⁻, N(CN)₂⁻, C(CN)₃⁻.
+PSEUDOHALIDES = {(6, 7), (7, 7, 7), (6, 7, 8), (6, 7, 16), (6, 7, 34), (6, 6, 7, 7, 7), (6, 6, 6, 6, 7, 7, 7)}
+CYANIDE = 1.25  # the same for the bond between them (0: single, 1: double)
+NITRITE, NITRONIUM = 125.0, 160.0  # degrees: O–N–O is 115 in nitrite, 134 in nitrogen dioxide, 180 in the nitronium ion
+STEEP = 0.25  # Å, how far an atom with three neighbours is at least from their plane where it has a lone pair (sulfite 0.5)
 
 BOND_TYPES = {1: Chem.BondType.SINGLE, 2: Chem.BondType.DOUBLE, 3: Chem.BondType.TRIPLE}
 
@@ -88,20 +123,26 @@ def _read_off(mol: Chem.Mol, atoms: list[int]) -> Lewis | None:
 
 
 def _divide_bridges(mol: Chem.RWMol, positions: np.ndarray) -> None:
-    """Two atoms of boron, or of metals with at most three electrons for bonds, that other atoms hold together have no bond of
-    their own (diborane, Al₂Cl₆, (AlMe₃)₂, Li₂F₂). A hydrogen between two borons belongs to one of them (see ``donors``)."""
+    """Two atoms of transition metals with one between them have a bond of their own only if they are as near as one makes them:
+    those of Fe₂(CO)₉, not of a dichromate. Two atoms of boron, or of metals with at most three electrons for bonds, that other
+    atoms hold together have none (diborane, Al₂Cl₆, (AlMe₃)₂, Li₂F₂). A hydrogen between two borons belongs to one of them, one
+    between boron and sodium to the boron."""
     for a, b in [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()]:
-        if any(mol.GetAtomWithIdx(i).GetAtomicNum() not in GROUP_13 | S_BLOCK for i in (a, b)):
+        kinds = [mol.GetAtomWithIdx(i).GetAtomicNum() for i in (a, b)]
+        shared = {n.GetIdx() for n in mol.GetAtomWithIdx(a).GetNeighbors()} & {n.GetIdx() for n in mol.GetAtomWithIdx(b).GetNeighbors()}
+        if any(z not in GROUP_13 | S_BLOCK for z in kinds):
+            if shared and METALS.issuperset(kinds) and np.linalg.norm(positions[a] - positions[b]) > ACROSS_METALS * single_bond(*kinds):
+                mol.RemoveBond(a, b)
             continue
         apart = np.linalg.norm(positions - positions[a], axis=1), np.linalg.norm(positions - positions[b], axis=1)
         between = [h.GetIdx() for h in mol.GetAtoms() if h.GetAtomicNum() == 1 and max(d[h.GetIdx()] for d in apart) < BRIDGE]
-        if between or {n.GetIdx() for n in mol.GetAtomWithIdx(a).GetNeighbors()} & {n.GetIdx() for n in mol.GetAtomWithIdx(b).GetNeighbors()}:
+        if between or shared:
             mol.RemoveBond(a, b)
         for h in between:
             for n in list(mol.GetAtomWithIdx(h).GetNeighbors()):
                 mol.RemoveBond(h, n.GetIdx())
         for h in between:
-            mol.AddBond(h, min((a, b), key=lambda i: mol.GetAtomWithIdx(i).GetDegree()), Chem.BondType.SINGLE)
+            mol.AddBond(h, min((a, b), key=lambda i: (mol.GetAtomWithIdx(i).GetAtomicNum() in S_BLOCK, mol.GetAtomWithIdx(i).GetDegree())), Chem.BondType.SINGLE)
 
 
 def single_bond(a: int, b: int) -> float:
@@ -109,14 +150,18 @@ def single_bond(a: int, b: int) -> float:
 
 
 def _part_neighbours(mol: Chem.RWMol, positions: np.ndarray) -> None:
-    """Bonds RDKit sees between atoms that are only near each other: across a small ring, or of an atom that has enough without
-    its longest one."""
+    """Bonds RDKit sees between atoms that are only near each other: across a small ring, to a metal across the atom that holds it, or
+    of an atom that has enough without its longest one."""
     def stretched(i: int, j: int) -> float:
         return float(np.linalg.norm(positions[i] - positions[j])) / single_bond(*(mol.GetAtomWithIdx(k).GetAtomicNum() for k in (i, j)))
 
     for a, b in [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()]:
         ends = [mol.GetAtomWithIdx(i) for i in (a, b)]
         if len({e.GetAtomicNum() in METALS for e in ends}) > 1:  # carbon atoms side by side on a metal do have their bonds to it
+            metal = a if ends[0].GetAtomicNum() in METALS else b
+            between = [n for n in mol.GetAtomWithIdx(a + b - metal).GetNeighbors() if n.GetAtomicNum() not in {1, *METALS} and mol.GetBondBetweenAtoms(n.GetIdx(), metal)]
+            if any(stretched(a, b) > (BEYOND_CARBON if n.GetAtomicNum() == 6 else BEYOND) * stretched(metal, n.GetIdx()) for n in between):
+                mol.RemoveBond(a, b)
             continue
         crowded = max(e.GetDegree() for e in ends) > 4 and ends[0].GetAtomicNum() not in METALS
         if stretched(a, b) > (ACROSS_FIFTH if crowded else ACROSS) and set.intersection(*({n.GetIdx() for n in e.GetNeighbors()} for e in ends)):
@@ -128,6 +173,44 @@ def _part_neighbours(mol: Chem.RWMol, positions: np.ndarray) -> None:
         near = [n.GetIdx() for n in atom.GetNeighbors() if n.GetAtomicNum() not in METALS]
         for j in sorted(near, key=lambda j: stretched(i, j))[most:]:
             mol.RemoveBond(i, j)
+
+
+def _part_ions(mol: Chem.RWMol) -> None:
+    """The bonds RDKit sees between an ion of an s-block metal and what it touches. A bond of its own is one of lithium or magnesium
+    to carbon (not a cyanide's, nor of a ring held side on) or to a hydrogen that has no other, and then its other bonds are
+    left as well: a Grignard reagent has one to its halogen. The magnesium of chlorophyll is held by four nitrogens."""
+    for metal in [a for a in mol.GetAtoms() if a.GetAtomicNum() in S_BLOCK - {4}]:
+        near = list(metal.GetNeighbors())
+        around = {n.GetIdx() for n in near}
+        ring = [n for n in near if n.GetAtomicNum() == 7 and n.GetDegree() == 3 and all(x.GetAtomicNum() != 1 for x in n.GetNeighbors())]
+        if all(n.GetAtomicNum() in S_BLOCK for n in near) or len(ring) > 3:
+            continue
+        if metal.GetAtomicNum() in CARBON_BOUND and any(_own_bond(n, around) for n in near):
+            continue
+        for n in around:
+            mol.RemoveBond(metal.GetIdx(), n)
+
+
+def _own_bond(atom: Chem.Atom, around: set[int]) -> bool:
+    """Whether an atom beside lithium or magnesium, whose neighbours are ``around``, is bound to it."""
+    others = [n for n in atom.GetNeighbors() if n.GetAtomicNum() not in S_BLOCK]
+    if atom.GetAtomicNum() == 1:
+        return not others
+    return atom.GetAtomicNum() == 6 and not around & {n.GetIdx() for n in others} and not (len(others) == 1 and others[0].GetAtomicNum() in {7, 8})
+
+
+@dataclass
+class Centre:
+    """A metal among its ligands."""
+
+    used: int = 0  # electrons it has in plain bonds, those to carbon not counted
+    state: int = 0  # its oxidation number: those to carbon count too, one for each ring of five atoms that holds it side on
+    pairs: int = 0  # lone pairs it takes
+    ligands: int = 0
+    carbonyls: int = 0  # and isocyanides
+    nitrosyls: int = 0
+    multiple: bool = False  # an oxo, imido or carbene ligand
+    classical: bool = True  # halides, water, amines, carboxylates, cyanide, nitrosyl: no carbonyl, phosphine or alkene
 
 
 class Reader:
@@ -144,6 +227,8 @@ class Reader:
             rdDetermineBonds.DetermineConnectivity(skeleton)
             _part_neighbours(skeleton, self.positions)
             _divide_bridges(skeleton, self.positions)
+            _part_ions(skeleton)
+        self.centres: dict[int, Centre] = defaultdict(Centre)
         self.near: list[list[int]] = [[n.GetIdx() for n in a.GetNeighbors()] for a in skeleton.GetAtoms()]
         self.pieces: list[list[int]] = [sorted(piece) for piece in Chem.GetMolFrags(skeleton)]
         self.rings: list[tuple[int, ...]] = [tuple(ring) for ring in Chem.GetSymmSSSR(skeleton)]
@@ -170,7 +255,8 @@ class Reader:
         them there."""
         mol, inside = self.part(atoms), {idx: k for k, idx in enumerate(atoms)}
         Chem.FastFindRings(mol)
-        skeleton = Skeleton([self.numbers[i] for i in atoms], [[inside[n] for n in self.near[i] if n in inside] for i in atoms], mol.GetRingInfo().AtomRings())
+        skeleton = Skeleton([self.numbers[i] for i in atoms], [[inside[n] for n in self.near[i] if n in inside] for i in atoms], mol.GetRingInfo().AtomRings(),
+                            {inside[i] for i in atoms if self.steep(i)})
         lewis = skeleton.solve(charge, {inside[i] for i in prefer if i in inside})
         if lewis is None:
             return None
@@ -291,6 +377,15 @@ class Reader:
         u, v = self.positions[a] - self.positions[i], self.positions[b] - self.positions[i]
         return float(np.degrees(np.arccos(np.clip(u @ v / (np.linalg.norm(u) * np.linalg.norm(v)), -1, 1))))
 
+    def steep(self, i: int) -> bool:
+        """Whether an atom has three neighbours and does not lie in one plane with them: it has a lone pair."""
+        near = [n for n in self.near[i] if self.numbers[n] not in METALS]
+        if len(near) != 3:
+            return False
+        a, b, c = (self.positions[n] - self.positions[i] for n in near)
+        across = np.cross(b - a, c - a)
+        return bool(abs(a @ across) > STEEP * np.linalg.norm(across))
+
     def in_line(self, i: int) -> bool:
         return len(self.near[i]) == 2 and self.angle(self.near[i][0], i, self.near[i][1]) > LINE
 
@@ -360,8 +455,8 @@ class Reader:
 
     def lacks_hydrogens(self) -> bool:
         """Whether a file without any hydrogen on carbon leaves them out: more than one is missing there, by its bonds' lengths and
-        directions. (Of CCl₃ that cannot be told: a radical.)"""
-        if not self.without_hydrogens():
+        directions. (Of CCl₃ that cannot be told: a radical.) A carbon and a nitrogen alone are cyanide up to 1.22 Å."""
+        if not self.without_hydrogens() or (sorted(self.numbers) == [6, 7] and self.multiple(0, 1) > CYANIDE):
             return False
         missing = 0
         for i in (i for i, z in enumerate(self.numbers) if z == 6):
@@ -377,8 +472,9 @@ class Reader:
 
     def fits(self, lewis: Lewis) -> bool:
         """Whether a structure without hydrogens can be all there is: urea's nitrogens would have unpaired electrons, uric acid's
-        double bonds that are not short enough."""
-        return (not self.without_hydrogens()
+        double bonds that are not short enough. A salt whose ions make up for each other is."""
+        salt = not lewis.charge and any(len(piece) == 1 and lewis.charges.get(piece[0]) for piece in self.pieces)
+        return (not self.without_hydrogens() or (salt and not lewis.radical)
                 or (sum(lewis.unpaired.values()) < 2 and all(order < 2 or METALS & {self.numbers[i], self.numbers[j]} or self.shortness(i, j) > 0.5
                                                             for (i, j), order in lewis.orders.items())))
 
@@ -413,29 +509,97 @@ class Reader:
         if single is not None and (single.plain or len(atoms) == 1):
             return single
         if contacts and (neutral := self.solve(atoms, 0, contacts)) is not None and not any(q < 0 and self.numbers[i] == 6 for i, q in neutral.charges.items()):
-            return neutral
+            return self.with_bonds(atoms, contacts, neutral)
+        if not contacts and (usual := self.small_ion(atoms)) is not None and (found := self.solve(atoms, usual)) is not None:
+            return found
         return self.solve(atoms, None) or single or Lewis({_pair(i, j): 1 for i in atoms for j in self.near[i] if j in atoms})
+
+    def with_bonds(self, atoms: list[int], contacts: Collection[int], lewis: Lewis) -> Lewis:
+        """A ligand with a bond of its own to the metal from two atoms more, if that makes more of it aromatic: a porphyrin, a
+        catecholate. Without them they would be quinones that only lend their lone pairs."""
+        ends = [i for i in contacts if not lewis.unpaired.get(i) and not lewis.charges.get(i) and (
+            (self.numbers[i] == 7 and i in self.in_fives) or (self.numbers[i] in CHALCOGENS and self.ends_with(i, atoms)))]
+        rings = {i for ring in self.rings if set(ring) <= set(atoms) for i in ring}
+        if len(ends) < 2 or (most := self.aromatic(lewis, atoms)) >= len(rings):
+            return lewis
+        own = [i for i, n in lewis.unpaired.items() if n]
+        for more in sorted(combinations(ends, 2), key=lambda two: -float(np.linalg.norm(self.positions[two[0]] - self.positions[two[1]]))):
+            found = self.capped(atoms, [*own, *more])
+            if found is not None and found[1] > most:
+                lewis, most = found
+        return lewis
+
+    def ends_with(self, i: int, atoms: Collection[int]) -> bool:
+        return sum(n in atoms for n in self.near[i]) == 1
+
+    def capped(self, atoms: list[int], ends: list[int]) -> tuple[Lewis, int] | None:
+        """The neutral molecule with a hydrogen at each of these atoms in place of the metal, the hydrogens then taken for unpaired
+        electrons, and how many of its atoms are aromatic; None if it has unpaired electrons or charges elsewhere."""
+        mol, inside = Chem.RWMol(self.part(atoms)), {idx: k for k, idx in enumerate(atoms)}
+        for i in ends:
+            hydrogen = Chem.Atom(1)
+            hydrogen.SetNoImplicit(True)
+            mol.AddBond(inside[i], mol.AddAtom(hydrogen), Chem.BondType.SINGLE)
+        near = [[n.GetIdx() for n in a.GetNeighbors()] for a in mol.GetAtoms()]
+        Chem.FastFindRings(mol)
+        lewis = Skeleton([a.GetAtomicNum() for a in mol.GetAtoms()], near, mol.GetRingInfo().AtomRings()).solve(0)
+        if lewis is None or not lewis.plain:
+            return None
+        for (a, b), order in lewis.orders.items():
+            mol.GetBondBetweenAtoms(a, b).SetBondType(BOND_TYPES[order])
+        try:
+            Chem.SanitizeMol(mol, CHECKS)
+        except Exception:
+            return None
+        aromatic = sum(a.GetIsAromatic() for a in mol.GetAtoms())
+        found = _read_off(mol, [*atoms, *(-1 - k for k in range(len(ends)))])
+        if found is None:
+            return None
+        return Lewis({pair: order for pair, order in found.orders.items() if min(pair) >= 0}, {}, dict.fromkeys(ends, 1)), aromatic
+
+    def small_ion(self, atoms: list[int]) -> int | None:
+        """The charge of a molecule that is an ion by what it is made of or by its shape; None for any other."""
+        made = tuple(sorted(self.numbers[i] for i in atoms))
+        if made in PSEUDOHALIDES:
+            return -1
+        if made == (7, 8, 8) and (middle := next((i for i in atoms if self.numbers[i] == 7 and len(self.near[i]) == 2), None)) is not None:
+            angle = self.angle(self.near[middle][0], middle, self.near[middle][1])
+            return -1 if angle < NITRITE else 1 if angle > NITRONIUM else None
+        return None
 
     def complex(self, atoms: list[int]) -> Lewis:
         """A molecule with metals: each ligand read without them, then bound to them again."""
         out = Lewis()
         metals = [i for i in atoms if self.numbers[i] in METALS]
-        used = dict.fromkeys(metals, 0)  # electrons of each metal in plain bonds, those to carbon not counted (η-bound rings)
-        rest = [i for i in atoms if i not in used]
-        out.orders = {_pair(m, n): 1 for m in metals for n in self.near[m] if n in used}
+        rest = [i for i in atoms if i not in metals]
+        out.orders = {_pair(m, n): 1 for m in metals for n in self.near[m] if n in metals}
         for fragment in Chem.GetMolFrags(self.part(rest)):
             ligand = sorted(rest[k] for k in fragment)
-            bound = {i: [m for m in self.near[i] if m in used] for i in ligand}
+            bound = {i: [m for m in self.near[i] if m in metals] for i in ligand}
             contacts = [i for i in ligand if bound[i]]
+            self.note(contacts, bound)
             whole = None if self.bare else _read_off(self.part(ligand + metals), ligand + metals)
             if whole is not None and not any(whole.unpaired.get(i) for i in ligand):
                 # Every atom has its valence with single bonds, those to the metals among them: halides, alkyls, η-bound rings.
                 out.orders.update({pair: 1 for pair in whole.orders if pair[0] in bound or pair[1] in bound})
                 for i in contacts:
                     for m in bound[i]:
-                        used[m] += self.numbers[i] != 6
+                        self.centres[m].used += self.numbers[i] != 6
+                        self.centres[m].state += not self.side_on(i)
                 continue
             lewis = self.molecule(ligand, contacts)
+            for i, j in combinations(contacts, 2):  # an alkyne or O₂ that a metal holds side on has a bond less, and two to the metal
+                order = lewis.orders.get(_pair(i, j), 0)
+                if set(bound[i]) & set(bound[j]) and not {i, j} & {k for k, n in lewis.unpaired.items() if n} and (
+                        (order == 3 and self.numbers[i] == self.numbers[j] == 6) or (order == 2 and {self.numbers[i], self.numbers[j]} <= CHALCOGENS)):
+                    lewis.orders[_pair(i, j)], lewis.unpaired[i], lewis.unpaired[j] = order - 1, 1, 1
+            for i in [i for i, n in lewis.unpaired.items() if n and i not in contacts and self.numbers[i] in CHALCOGENS]:
+                held = next((n for n in self.near[i] if n in contacts and not lewis.unpaired.get(n)), None)
+                if held is not None and self.numbers[held] in HOLD_BY_THEMSELVES:  # a sulfinate or a phosphinite
+                    lewis.orders[_pair(i, held)] += 1
+                    lewis.unpaired[i], lewis.unpaired[held] = lewis.unpaired[i] - 1, 1
+                elif held is not None and self.numbers[held] == 7:  # an oxime's anion, held by its nitrogen
+                    self.ionise(lewis, i, bound[held][0], out)
             for start in [i for i, n in lewis.unpaired.items() if n and i not in contacts]:  # an enolate's, on its carbon: to an oxygen
                 came = self.resonance(lewis, start)
                 end = next((x for x in came if x in contacts and not lewis.unpaired.get(x)), None)
@@ -443,31 +607,96 @@ class Reader:
             if lewis.charge < 0 and contacts and self.numbers[bound[contacts[0]][0]] not in S_BLOCK:
                 metal = bound[contacts[0]][0]  # an anion (sulfate) has its electrons from the metal
                 out.charges[metal] = out.charges.get(metal, 0) - lewis.charge
-            held = [m for m in metals if sum(m in bound[i] for i in contacts if lewis.unpaired.get(i)) > 1]
+                self.centres[metal].state -= lewis.charge
+            for i in [i for i, n in lewis.unpaired.items() if n and i not in contacts and self.numbers[i] in CHALCOGENS and self.of_an_acid(i)]:
+                # The anion's second charge, or that of an arm that holds nothing.
+                self.ionise(lewis, i, next((bound[c][0] for c in contacts if set(self.near[c]) & set(self.near[i]) - set(metals)), None), out)
+            chelated = [m for m in metals if sum(m in bound[i] for i in contacts if lewis.unpaired.get(i)) > 1]
             for i in contacts:
-                self.bind(lewis, i, bound[i], out, used, held)
+                self.bind(lewis, i, bound[i], out, chelated)
             out.orders.update(lewis.orders)
             out.unpaired.update(lewis.unpaired)
             out.charges.update(lewis.charges)
         for m in metals:
-            electrons = VALENCE_ELECTRONS.get(self.numbers[m])
-            if self.numbers[m] in S_BLOCK and electrons and not any(m in pair for pair in out.orders):
-                out.charges[m] = electrons  # only donors around it: the ion
-            elif electrons and used[m] > electrons:
-                out.charges[m] = out.charges.get(m, 0) + electrons - used[m]
+            if self.numbers[m] in S_BLOCK:
+                if not any(m in pair for pair in out.orders):
+                    out.charges[m] = VALENCE_ELECTRONS[self.numbers[m]]  # only donors around it: the ion
+            elif own := self.usual_charge(m):
+                out.charges[m] = out.charges.get(m, 0) + own
+                self.centres[m].state += own
         return out
 
-    def bind(self, lewis: Lewis, i: int, metals: list[int], out: Lewis, used: dict[int, int], held: Collection[int]) -> None:
+    def ionise(self, lewis: Lewis, i: int, metal: int | None, out: Lewis) -> None:
+        """An electron for the unpaired one of a ligand's atom, from the metal if one is named."""
+        lewis.unpaired[i], lewis.charges[i] = 0, -1
+        if metal is not None:
+            out.charges[metal] = out.charges.get(metal, 0) + 1
+            self.centres[metal].state += 1
+
+    def of_an_acid(self, i: int) -> bool:
+        """Whether this is one of two or more atoms at the ends of an acid's anion: of a carboxylate, a sulfate, a phosphate."""
+        beside = [n for n in self.near[i] if self.numbers[n] not in METALS]
+        return len(beside) == 1 and sum(self.numbers[n] in CHALCOGENS and len([x for x in self.near[n] if self.numbers[x] not in METALS]) == 1 for n in self.near[beside[0]]) > 1
+
+    def note(self, contacts: list[int], bound: dict[int, list[int]]) -> None:
+        """What a ligand with these atoms on metals says of the metals, before it is read."""
+        for m in {m for metals in bound.values() for m in metals}:
+            centre, on = self.centres[m], [i for i in contacts if m in bound[i]]
+            beside = [i for i in on if self.side_on(i)]
+            centre.ligands += len(on) - len(beside) + bool(beside)
+            centre.state += len(beside) % 2
+            for i in on:
+                others = [n for n in self.near[i] if self.numbers[n] not in METALS]
+                cyanide = len(others) == 1 and self.numbers[others[0]] == 7
+                aryl = i in {k for ring in self.rings if m not in ring for k in ring}
+                nitrosyl = self.numbers[i] == 7 and len(others) == 1 and self.numbers[others[0]] in {7, 8} and len(self.near[others[0]]) == 1
+                centre.nitrosyls += nitrosyl
+                centre.classical &= self.numbers[i] in {7, *CHALCOGENS, *HALOGENS} or (self.numbers[i] == 6 and i not in beside and (cyanide or aryl))
+
+    def usual_charge(self, m: int) -> int:
+        """What a metal must have besides the charges of its bonds for its oxidation number to be a usual one."""
+        centre, z, kinds = self.centres[m], self.numbers[m], {self.numbers[n] for n in self.near[m]}
+        over = min(0, VALENCE_ELECTRONS.get(z, 99) - centre.used)
+        if (over and z not in ALWAYS) or kinds & METALS or (centre.ligands < 2 and z not in ALWAYS):
+            return over
+        if centre.multiple:
+            return max(0, OXO.get(z, 0) - centre.state) if centre.pairs else 0
+        table = ALWAYS if z in ALWAYS else MANY if centre.ligands > 4 else FEW
+        least, most = table.get(z, (0, VALENCE_ELECTRONS.get(z, 99)))
+        if centre.carbonyls == centre.ligands and z != 23:  # they have 18 electrons: Co(CO)₄⁻, Mn(CO)₆⁺; but V(CO)₆ is a radical
+            return {17: -1, 19: 1}.get(z - next(core for core in (68, 36, 18) if z > core) + 2 * centre.carbonyls, 0)
+        if kinds == {9}:
+            most = MOST_TO_FLUORINE.get(z, most) if (z, centre.ligands) != (24, 6) else most
+        elif z in {25, 27} and centre.ligands < 4:
+            most = 3
+        elif z == 79 and centre.ligands == 2:
+            least = most = 1
+        elif z == 27 and centre.ligands > 4 and self.short_to_nitrogen(m):
+            least = 3
+        elif z == 29 and centre.ligands == 4 and max(self.angle(a, m, b) for a in self.near[m] for b in self.near[m] if a < b) > LINE:
+            least = 2
+        if centre.state > most + centre.nitrosyls and (table is ALWAYS or (1 not in kinds and (centre.classical or table is FEW))):
+            return most + centre.nitrosyls - centre.state
+        rare = z in {62, 63, 70} and centre.state == 2  # samarium(II), europium(II), ytterbium(II)
+        return least - centre.state if centre.state < least and centre.pairs and centre.classical and not centre.nitrosyls and not rare else 0
+
+    def short_to_nitrogen(self, m: int) -> bool:
+        apart = [float(np.linalg.norm(self.positions[n] - self.positions[m])) for n in self.near[m] if self.numbers[n] == 7]
+        return len(apart) > 2 and sum(apart) / len(apart) < TRIVALENT
+
+    def bind(self, lewis: Lewis, i: int, metals: list[int], out: Lewis, held: Collection[int]) -> None:
         """Bind atom ``i`` of a ligand to the metals it touches with what it has: its unpaired electrons, then one lone pair.
         An atom with neither (of an η-bound ring) stays unbound, as does a donor beside an s-block metal, unless its ligand holds
         that (``held``): the magnesium of chlorophyll."""
         free, given = lewis.unpaired.get(i, 0), False
-        for m in sorted(metals, key=lambda m: (used[m], sum(m in pair for pair in out.orders))):  # Al₂Cl₆: a plain bond for each
-            charge = lewis.charges.get(i, 0)
+        for m in sorted(metals, key=lambda m: (self.centres[m].used, sum(m in pair for pair in out.orders))):  # Al₂Cl₆: a plain bond for each
+            charge, centre = lewis.charges.get(i, 0), self.centres[m]
             if free:
                 order = min(free, 3) if len(metals) == 1 else 1  # M=O, M=CR₂, M≡N
                 out.orders[_pair(i, m)] = order
-                used[m] += order * (self.numbers[i] != 6)
+                centre.used += order * (self.numbers[i] != 6)
+                centre.state += order * (not self.side_on(i))
+                centre.multiple |= order > 1
                 free -= order
             elif given or (self.numbers[m] in S_BLOCK and m not in held):
                 continue
@@ -477,22 +706,29 @@ class Reader:
                 if charge == -1 and partner is not None:  # carbon monoxide, an isocyanide: M=C=O
                     out.orders[_pair(i, m)] = lewis.orders[_pair(i, partner)] = 2
                     lewis.charges[i] = lewis.charges[partner] = 0
+                    centre.carbonyls += 1
                 else:
                     out.orders[_pair(i, m)] = 1
                     lewis.charges[i] = charge + 1
                     out.charges[m] = out.charges.get(m, 0) - 1
+                    centre.pairs += 1
         lewis.unpaired[i] = free
 
     def ions(self, parts: list[tuple[list[int], Lewis]]) -> None:
-        """Halogens and s-block metals on their own among other molecules, or among each other, are ions (salts, ions in
-        water), unless something else has unpaired electrons: then a bond is broken in two (H• and Cl•)."""
-        lone = [(self.numbers[atoms[0]], atoms[0], lewis) for atoms, lewis in parts if len(atoms) == 1 and self.numbers[atoms[0]] in LONE_IONS]
-        others = [(atoms, lewis) for atoms, lewis in parts if len(atoms) > 1 or self.numbers[atoms[0]] not in LONE_IONS]
-        salt = len({z in HALOGENS for z, _, _ in lone}) == 2
-        if any(lewis.radical for _, lewis in others) or not (salt or any(len(atoms) > 1 for atoms, _ in others)):
+        """s-block metals on their own beside other molecules are ions, and so are halogens (salts, ions in water), unless something
+        else has unpaired electrons and nothing a positive charge: then a bond is broken in two (H• and Cl•)."""
+        metals, halogens = ([(atoms[0], lewis) for atoms, lewis in parts if len(atoms) == 1 and self.numbers[atoms[0]] in kind] for kind in (S_BLOCK, HALOGENS))
+        lone = {i for i, _ in metals + halogens}
+        others = [(atoms, lewis) for atoms, lewis in parts if atoms[0] not in lone or len(atoms) > 1]
+        if not (metals and halogens) and not any(len(atoms) > 1 or (metals and self.numbers[atoms[0]] in CHALCOGENS | PNICTOGENS) for atoms, _ in others):
             return
-        for z, i, lewis in lone:
-            lewis.charges, lewis.unpaired = {i: -1 if z in HALOGENS else VALENCE_ELECTRONS[z]}, {}
+        loose = {self.numbers[i] for _, lewis in others for i, n in lewis.unpaired.items() if n}
+        for i, lewis in metals:
+            if not (self.numbers[i] in CARBON_BOUND and loose & {1, 6}):  # a bond of lithium that is being broken
+                lewis.charges, lewis.unpaired = {i: VALENCE_ELECTRONS[self.numbers[i]]}, {}
+        if not loose or sum(lewis.charge for atoms, lewis in parts if atoms[0] not in {i for i, _ in halogens}) > 0:
+            for i, lewis in halogens:
+                lewis.charges, lewis.unpaired = {i: -1}, {}
 
     def likeliest(self, charge: int | None = None, complete: bool | None = None) -> Lewis:
         """The whole file. ``complete``: whether its hydrogens are all there; None if the structure must tell (``bare`` is set if
@@ -506,17 +742,19 @@ class Reader:
 
     def read(self, charge: int | None = None) -> Lewis:
         """The whole file as it stands. ``charge``: its total charge, when that is known."""
+        self.centres.clear()
         parts = [(atoms, self.complex(atoms) if len(atoms) > 1 and any(self.numbers[i] in METALS for i in atoms) else self.molecule(atoms))
                  for atoms in self.pieces]
         self.ions(parts)
-        missing = 0 if charge is None else charge - sum(lewis.charge for _, lewis in parts)
-        if missing:
-            parts = self.charged(parts, missing)
+        missing = (charge or 0) - sum(lewis.charge for _, lewis in parts)
+        if missing and (charge is not None or len(parts) > 1):
+            self.balance(parts, missing, charge is not None)
         out = Lewis()
         for _, lewis in parts:
             out.orders.update(lewis.orders)
             out.charges.update(lewis.charges)
             out.unpaired.update(lewis.unpaired)
+        self.on_oxygen(out)
         self.join(out)
         return out
 
@@ -532,21 +770,99 @@ class Reader:
                 lewis.unpaired[i] -= 1
                 lewis.unpaired[j] -= 1
 
-    def charged(self, parts: list[tuple[list[int], Lewis]], missing: int) -> list[tuple[list[int], Lewis]]:
-        """The same molecules with the charge the file states: on a metal if there is one, else on the first molecule (one
-        with unpaired electrons before the others) that has a structure with it."""
+    def balance(self, parts: list[tuple[list[int], Lewis]], missing: int, stated: bool) -> None:
+        """Give the molecules of a file the charge it states, or none at all where it holds ions and states nothing: ``missing`` is
+        what they lack. An electron more is an unpaired one's partner (CH₃O•, HO•) or a metal's, or makes O₂ a peroxide; one less is
+        a metal's, or leaves a radical without its own (NO⁺). What a file states goes elsewhere if it must: on the first molecule that
+        has a structure with it. What it does not state stays as it was."""
+        for turn in ((self.pair_up, self.on_metals, self.reduce) if missing < 0 else (self.on_metals, self.pair_up)):
+            missing = turn(parts, missing, stated)
+        if not missing or not stated:
+            return
+        ions = [len(atoms) == 1 and self.numbers[atoms[0]] in S_BLOCK for atoms, _ in parts]
+        for k in sorted(range(len(parts)), key=lambda k: (ions[k], not parts[k][1].radical)):
+            if (found := self.with_charge(parts[k][0], parts[k][1].charge + missing)) is not None:
+                parts[k] = (parts[k][0], found)
+                return
         for atoms, lewis in parts:
             for i in atoms:
                 if self.numbers[i] in METALS:
                     lewis.charges[i] = lewis.charges.get(i, 0) + missing
-                    return parts
-        for k in sorted(range(len(parts)), key=lambda k: not parts[k][1].radical):
+                    return
+
+    def with_charge(self, atoms: list[int], total: int) -> Lewis | None:
+        if any(self.numbers[i] in METALS for i in atoms) and len(atoms) > 1:
+            return None
+        found = self.solve(atoms, total) if len(atoms) > 1 else _read_off(self.part(atoms, {0: total}), atoms)
+        return found if found is not None and found.charge == total else None
+
+    def pair_up(self, parts: list[tuple[list[int], Lewis]], missing: int, stated: bool) -> int:
+        """Electrons to molecules that have unpaired ones, first those with one on another atom than carbon; or from them, if that
+        leaves none unpaired. A nitroxide stays the radical it is."""
+        step = 1 if missing > 0 else -1
+
+        def places(k: int) -> set[int]:
+            return {self.numbers[i] for i, n in parts[k][1].unpaired.items() if n}
+
+        for k in sorted((k for k in range(len(parts)) if parts[k][1].radical), key=lambda k: places(k) <= {6}):
             atoms, lewis = parts[k]
-            total = lewis.charge + missing
-            found = self.solve(atoms, total) if len(atoms) > 1 else _read_off(self.part(atoms, {0: total}), atoms)
-            if found is not None and found.charge == total:
-                return [*parts[:k], (atoms, found), *parts[k + 1:]]
-        return parts
+            if not stated and any(n and self.numbers[i] == 8 and [len(self.near[x]) for x in self.near[i] if self.numbers[x] == 7] == [3] for i, n in lewis.unpaired.items()):
+                continue
+            while missing and lewis.radical and (found := self.with_charge(atoms, lewis.charge + step)) is not None:
+                if sum(found.unpaired.values()) >= sum(lewis.unpaired.values()) or (step > 0 and found.radical):
+                    break
+                lewis, missing = found, missing - step
+            parts[k] = (atoms, lewis)
+        return missing
+
+    def on_metals(self, parts: list[tuple[list[int], Lewis]], missing: int, stated: bool) -> int:
+        """All that is missing to the transition metals, one after the other, so that their oxidation numbers become or stay usual ones;
+        where the file does not state its charge only if they do."""
+        of = {m: k for k, (atoms, _) in enumerate(parts) for m in atoms if self.numbers[m] in METALS - S_BLOCK}
+        if not of:
+            return missing
+        step = 1 if missing > 0 else -1
+        states = {m: self.centres[m].state for m in of}
+
+        def strange(m: int, state: int) -> int:
+            least, most = RANGE.get(self.numbers[m], (0, 9))
+            return max(0, (least if self.centres[m].classical else -2) - state, state - most)
+
+        for _ in range(abs(missing)):
+            m = min(of, key=lambda m: (strange(m, states[m] + step) - strange(m, states[m]), abs(states[m] - self.centres[m].state), m))
+            states[m] += step
+        if not stated and any(strange(m, state) for m, state in states.items() if state != self.centres[m].state):
+            return missing
+        for m, k in of.items():
+            atoms, lewis = parts[k]
+            own = lewis.charges.get(m, 0) + states[m] - self.centres[m].state
+            if len(atoms) == 1:
+                parts[k] = (atoms, _read_off(self.part(atoms, {0: own}), atoms) or lewis)
+            else:
+                lewis.charges[m] = own
+            self.centres[m].state = states[m]
+        return 0
+
+    def reduce(self, parts: list[tuple[list[int], Lewis]], missing: int, stated: bool) -> int:
+        """O₂, S₂ and chains of sulfur beside sodium or barium are superoxide, peroxide and polysulfides."""
+        for k in [k for k, (atoms, _) in enumerate(parts) if len(atoms) > 1 and len({self.numbers[i] for i in atoms} | {0}) == 2 and self.numbers[atoms[0]] in CHALCOGENS]:
+            for most in range(max(-2, missing), 0):
+                if (found := self.with_charge(parts[k][0], most)) is not None:
+                    parts[k], missing = (parts[k][0], found), missing - most
+                    break
+        return missing
+
+    def on_oxygen(self, lewis: Lewis) -> None:
+        """The negative charge of permanganate, chromate or thiomolybdate is on its oxygen or sulfur atoms, as it is drawn: on those
+        with the longest bonds."""
+        for m, centre in self.centres.items():
+            own = -lewis.charges.get(m, 0) - centre.pairs
+            ends = [n for n in self.near[m] if self.numbers[n] in CHALCOGENS and self.near[n] == [m] and lewis.orders.get(_pair(m, n)) == 2]
+            if not 0 < own <= len(ends) or len(self.near[m]) > 4:
+                continue
+            for n in sorted(ends, key=lambda n: -round(float(np.linalg.norm(self.positions[n] - self.positions[m])), 2))[:own]:
+                lewis.orders[_pair(m, n)], lewis.charges[n] = 1, -1
+                lewis.charges[m] = lewis.charges.get(m, 0) + 1
 
 
 STATED = re.compile(r"(?<![\w.-])(?:total_)?charge\s*[=:]\s*\"?([+-]?\d{1,2})(?![\d.])\"?", re.IGNORECASE)

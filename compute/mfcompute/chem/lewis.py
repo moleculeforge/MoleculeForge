@@ -137,8 +137,8 @@ class Shape(NamedTuple):
 class Skeleton:
     """Atoms and which are bonded."""
 
-    def __init__(self, numbers: Sequence[int], near: Sequence[Sequence[int]], rings: Iterable[Collection[int]] = ()) -> None:
-        self.numbers, self.near = numbers, near
+    def __init__(self, numbers: Sequence[int], near: Sequence[Sequence[int]], rings: Iterable[Collection[int]] = (), pyramids: Collection[int] = ()) -> None:
+        self.numbers, self.near, self.pyramids = numbers, near, pyramids
         self.rings = [set(ring) for ring in rings]
 
     # -- what each atom may do ------------------------------------------------------------------------------------------
@@ -186,7 +186,8 @@ class Skeleton:
                 return [two]
             return [two, Kind(0, [more] * 2)] if any(i in ring for ring in self.rings) else [Kind(0, [more] * 2), two]
         if len(near) == 3:
-            return [Kind(1, [])] if not asked else [Kind(0, [more] * 3), Kind(0, [more])] if asked == 3 else [Kind(0, [more])]
+            flat = asked == 3 and i not in self.pyramids  # SO₃, and not the sulfite ion
+            return [Kind(1, [])] if not asked else [Kind(0, [more] * 3), Kind(0, [more])] if flat else [Kind(0, [more])]
         if len(near) == 4:
             return [Kind(0, [more] * 2)] if asked > 1 else [Kind(1, [Place(i, 12.0, -1)])] if asked else [Kind(0, [])]
         if len(near) == 5:
@@ -199,7 +200,7 @@ class Skeleton:
             return [Kind(0, [Place(i, 20.0, -1), Place(i, 30.0, -1)][len(near) - 1:])] if near else None
         if len(near) == 3:
             three = Kind(0, [])
-            return [Kind(0, [more] * 2), three] if sum(map(self._asks, near)) > 1 else [three]
+            return [Kind(0, [more] * 2), three] if sum(map(self._asks, near)) > 1 and i not in self.pyramids else [three]
         return {4: [Kind(0, [more])], 5: [Kind(0, [])], 6: [Kind(-1, [])]}.get(len(near))
 
     def _halogen(self, i: int) -> list[Kind] | None:
@@ -329,10 +330,10 @@ class Skeleton:
 
     def _unpaired_cost(self, i: int) -> float:
         """What it costs more to have an unpaired electron on an atom than a negative charge."""
+        beside = self.near[i][0] if self.near[i] else i
+        z, oxygens = self.numbers[beside], sum(self.numbers[n] in CHALCOGENS and len(self.near[n]) == 1 for n in self.near[beside])
         if self.numbers[i] != 8:
-            return 8.0
-        beside = self.near[i][0]
-        z, oxygens = self.numbers[beside], sum(self.numbers[n] == 8 and len(self.near[n]) == 1 for n in self.near[beside])
+            return 30.0 if self.numbers[i] in CHALCOGENS and oxygens > 1 else 8.0  # of a dithiocarbamate, a thiosulfate
         # A nitro group's oxygen is not a radical, though nitrogen dioxide's is: an atom with two terminal oxygens and a
         # neighbour besides them (a nitro or a chlorate group) keeps its charge instead.
         loose = oxygens < 2 or oxygens == len(self.near[beside])

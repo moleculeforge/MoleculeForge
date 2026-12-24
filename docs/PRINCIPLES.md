@@ -109,6 +109,17 @@ charge. Where a file leaves the hydrogens out, which is usual for an X-ray struc
 decide, so an aromatic ring, an amide and a carboxylate are still read correctly, while a tautomer that only
 a hydrogen would tell apart may come out as the other one.
 
+**Salts and metal complexes** need more than octets. Sodium, calcium and their like are ions beside whatever
+they touch; only lithium and magnesium have bonds of their own, to carbon and to a hydride (butyllithium, a
+Grignard reagent). A file that holds such ions and does not state its charge is a salt, neutral as a whole: what
+it lacks belongs to a molecule that would otherwise be a radical (CH₃O beside sodium is methoxide, O₂ beside two
+of them a peroxide) or to a metal in it. A complex is read ligand by ligand, each without the metal, and joined to
+it again with what the ligand has to give: an unpaired electron makes a plain bond, a lone pair a coordinate one.
+A complex in a file of its own gets the charge that leaves its metal with a usual oxidation number —
+[Zn(H₂O)₆]²⁺, [Fe(CN)₆]³⁻, MnO₄⁻ — or, for a carbonyl, with 18 electrons (Co(CO)₄⁻). Two ions of one complex that
+are equally usual have nearly the same shape, so positions cannot tell ferrocyanide from ferricyanide; the charge
+on the file's second line settles it.
+
 **A PDB file** says more: each atom belongs to a named residue. The twenty amino acids and the
 nucleotides get their bonds from the atoms' names, which is safer than distances in older structures, where
 atoms that are not bonded can lie closer than atoms that are. Everything else — a ligand, a cofactor, a
@@ -137,8 +148,8 @@ finds coordinates in steps:
    The lowest is kept. How many are tried depends on the molecule's size alone (one form from 112 atoms
    on), so a molecule opens with the same coordinates on every computer. The search can miss the best form
    of a large ring: [18]annulene, which is flat, opens folded.
-4. **Separate molecules** of one text, such as the ions of a salt or a drug and its hydrochloride, are set
-   side by side where their charges and van der Waals contacts hold them best.
+4. **Separate molecules** of one text, such as the ions of a salt or a drug and its hydrochloride, are built
+   one by one and then set side by side where their charges and van der Waals contacts hold them best.
 
 For 23 drugs the form found was on average 0.12 kcal/mol above the lowest one known, by the same force
 field. The lowest form by a force field need not be the lowest in truth. For the library's molecules,
@@ -168,6 +179,13 @@ bond (V–O in VO²⁺ is 1.59 Å long), the four of permanganate by double ones
 metal's electrons to itself, so the bonds beside it are longer, and is not counted in $n$.
 
 Against 348 measured lengths all this is 0.05 Å off on average, where the radii alone are 0.12 Å off.
+
+**Chelate rings.** Two atoms of one ligand that hold the same metal are as far apart as the ligand's own bonds
+and angles put them, so the angle they span at the metal is seldom the 90° of its shape. The program works it
+out from that distance and the lengths of the two bonds to the metal: 87° in [Co(en)₃]³⁺ and 78° in
+[Ru(bpy)₃]²⁺, where crystals have 85° and 79°, and 65 to 75° around the large calcium ion of Ca(EDTA)²⁻. The
+other ligands move into the room this leaves. In a porphyrin or a crown ether, which closes around the metal, it
+is the ring that sets the angles.
 
 **Ligands opposite each other.** Around a main-group atom with more than four pairs of electrons, two
 ligands opposite each other share one pair. Each has half a bond, which is up to 0.26 Å longer than a

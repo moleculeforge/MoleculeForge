@@ -168,7 +168,7 @@ def test_xyz_files_that_say_nothing_of_their_charge(smiles: str) -> None:
     ("ClO4-", star("Cl", "O", 1.44, CORNERS), "[O-][Cl+3]([O-])([O-])[O-]"),
     ("XeF4", star("Xe", "F", 1.95, AXES[:4]), "F[Xe](F)(F)F"),
     ("I3-", star("I", "I", 2.92, AXES[:2]), "I[I-]I"),
-    ("MnO4-", star("Mn", "O", 1.63, CORNERS), "[O]=[Mn-](=[O])(=[O])=[O]"),
+    ("MnO4-", star("Mn", "O", 1.63, CORNERS), "[O]=[Mn](=[O])(=[O])[O-]"),
     ("OsO4", star("Os", "O", 1.71, CORNERS), "[O]=[Os](=[O])(=[O])=[O]"),
     ("AlCl4-", star("Al", "Cl", 2.13, CORNERS), "[Cl][Al-]([Cl])([Cl])[Cl]"),
     ("Ni(CO)4", [("Ni", 0, 0, 0), *carbonyls(CORNERS, 1.82)], "O=[C]=[Ni](=[C]=O)(=[C]=O)=[C]=O"),
@@ -182,6 +182,99 @@ def test_xyz_files_of_ions_and_metal_compounds(name: str, rows: list[Row], smile
     molecule = read("xyz", xyz(rows, name))
     assert (molecule.name, Chem.MolToSmiles(Chem.MolFromSmiles(molecule.meta.smiles, sanitize=False), isomericSmiles=False)) == (
         name, Chem.MolToSmiles(Chem.MolFromSmiles(smiles, sanitize=False), isomericSmiles=False))
+
+
+def without_its_charge(smiles: str) -> tuple[str, str]:
+    """A structure as typed and as read back from the elements and positions of what the app makes of it, both without the
+    labels of isomers (the positions tell more of those than the text does)."""
+    typed = read("smiles", smiles)
+    back = read("xyz", xyz([(a.el, a.x, a.y, a.z) for a in typed.atoms]))
+    one, other = (Chem.MolToSmiles(Chem.MolFromSmiles(m.meta.smiles, sanitize=False), isomericSmiles=False) for m in (typed, back))
+    return one, other
+
+
+TEMPO = "CC1(C)CCCC(C)(C)N1[O]"
+
+
+@pytest.mark.parametrize("smiles", [
+    # ions of one atom, and what has bonds of its own to lithium and magnesium
+    "[Na+].[Cl-]", "[Mg+2].[Cl-].[Cl-]", "[Na+].[Na+].[O-2]", "[Li+].[Li+].[Li+].[N-3]", "[Li]CCCC", "C[Mg]Br", "C[Mg]C", "[Li+].F[P-](F)(F)(F)(F)F", "[Na+].[BH4-]", "[Li+].[AlH4-]",
+    # an anion that would be a radical on its own
+    "[Na+].[OH-]", "[Na+].C[O-]", "[K+].CC(C)(C)[O-]", "[Na+].CC[S-]", "[Li+].CC(C)[N-]C(C)C", "[Na+].[C-]#C", "[Na+].[O-]O", "[Na+].[O-]Cl", "[Na+].[O-]Cl=O", "[Na+].[O-]c1ccc(cc1)[N+](=O)[O-]",
+    "[Na+].O=C1[N-]C(=O)c2ccccc12", "[Na+].c1cc[cH-]c1", "[Na+].[Cl-]." + TEMPO,
+    # one that is an anion by what it is made of or by its shape
+    "[K+].[C-]#N", "[Na+].[N-]=[N+]=[N-]", "[K+].[S-]C#N", "[K+].N#C[N-]C#N", "[Na+].[O-]N=O", "[Na+].[Na+].[O-]S(=O)[O-]", "[Na+].[Na+].[O-]S(=O)(=O)[S-]", "[Na+].CN(C)C(=S)[S-]", "[K+].CCOC(=S)[S-]",
+    # no hydrogen in the file, and none missing
+    "[Na+].[Na+].[O-]C(=O)[O-]", "[K+].[K+].[O-]C(=O)C(=O)[O-]", "[Ca+2].[O-]C(=O)[O-]",
+    # peroxide, superoxide, polysulfide
+    "[Na+].[Na+].[O-][O-]", "[Ba+2].[O-][O-]", "[K+].[O][O-]", "[Na+].[Na+].[S-]SS[S-]",
+    # cations that would be radicals or neutral on their own
+    "F[Sb-](F)(F)(F)(F)F.N#[O+]", "F[B-](F)(F)F.O=[N+]=O",
+    # metals in the anion or the cation
+    "[K+].[O-][Mn](=O)(=O)=O", "[K+].[K+].[O-][Mn](=O)(=O)[O-]", "[K+].[K+].[O-][Cr](=O)(=O)O[Cr](=O)(=O)[O-]", "[Na+].[Na+].[O-][Mo](=O)(=O)[O-]", "[K+].[K+].[O-][Fe](=O)(=O)[O-]",
+    "[K+].[K+].[K+].N#C[Fe-3](C#N)(C#N)(C#N)(C#N)C#N", "[K+].[K+].[K+].[K+].N#C[Fe-4](C#N)(C#N)(C#N)(C#N)C#N", "[Na+].O=C=[Co-](=C=O)(=C=O)=C=O",
+    "[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+].[Cl-].[Cl-].[Cl-]", "[NH3+][Cu-2]([NH3+])([NH3+])[NH3+].[O-]S(=O)(=O)[O-]",
+])
+def test_a_salt_without_a_stated_charge_is_neutral(smiles: str) -> None:
+    """They came with an ion's charge left out (CH₃O• and Na⁺), or with bonds between the ions."""
+    typed, back = without_its_charge(smiles)
+    assert back == typed
+
+
+@pytest.mark.parametrize("smiles", [
+    # as always, with few and with many ligands
+    "[OH2+][Zn-4]([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "[NH3+][Ag-][NH3+]", "[Cl][Au-][Cl]", "[Cl][Au-]([Cl])([Cl])[Cl]", "[Cl][Pt-2]([Cl])([Cl])[Cl]", "[Cl][Pt-2]([Cl])([Cl])([Cl])([Cl])[Cl]",
+    "[Cl][Cu-2]([Cl])([Cl])[Cl]", "[NH3+][Cu-2]([NH3+])([NH3+])[NH3+]", "CC#[N+][Cu-3]([N+]#CC)([N+]#CC)[N+]#CC", "N#C[Fe-3](C#N)(C#N)(C#N)(C#N)C#N", "N#C[Ni-2](C#N)(C#N)C#N",
+    # by the length of the bonds: cobalt(III); by fluorine: platinum(VI) and chromium(V), but not (VI)
+    "[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]", "[NH2+]1CC[NH2+][Ni-4]123([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3", "F[Pt](F)(F)(F)(F)F", "F[Cr](F)(F)(F)F", "F[Cr-3](F)(F)(F)(F)F", "F[Al-3](F)(F)(F)(F)F",
+    # oxo ions
+    "[O-][Cr](=O)(=O)[O-]", "O=[Cr](=O)(Cl)Cl", "Cl[V](Cl)(Cl)=O", "O=[Os](=O)(=O)=O", "[OH2+][V-3](=O)([OH2+])([OH2+])([OH2+])[OH2+]", "[OH2+][U-3](=O)(=O)([OH2+])([OH2+])([OH2+])[OH2+]",
+    # carbonyls, by their 18 electrons
+    "O=C=[Ni](=C=O)(=C=O)=C=O", "O=C=[Co-](=C=O)(=C=O)=C=O", "O=C=[Mn+](=C=O)(=C=O)(=C=O)(=C=O)=C=O", "O=C=[V](=C=O)(=C=O)(=C=O)(=C=O)=C=O",
+    # alkyls and carbenes
+    "C[Hg]C", "C[Al](C)C", "[Cl][Ru-2]([Cl])([P+](C)(C)C)([P+](C)(C)C)=Cc1ccccc1",
+    # ligands with bonds and lone pairs: which is which
+    "C1=CC2=[N+]3C1=Cc1ccc4[n]1[Zn-2]31[n]3c(ccc3=CC3=[N+]1C(=C4)C=C3)=C2", "CC1=CC(C)=[O+][Cu-2]2(O1)OC(C)=CC(C)=[O+]2", "O=C1O[Fe-3]23(OC1=O)(OC(=O)C(=O)O2)OC(=O)C(=O)O3",
+    "c1ccc2c(c1)S[Ni-2]1(S2)Sc2ccccc2S1", "c1ccc2c(c1)O[Ti-2]13(O2)(Oc2ccccc2O1)Oc1ccccc1O3", "CC1=[N+]([O-])[Ni-2]2([N+](O)=C1C)[N+]([O-])=C(C)C(C)=[N+]2O", "CC(=O)O[Zn]OC(C)=O",
+    "C[P+](C)(C)[Ir-2]1([Cl])(=C=O)(OO1)[P+](C)(C)C", "CS(=O)(=O)[Pd-]([Cl])[P+](C)(C)C", "[O-][N+](=O)[Co-3]([N+](=O)[O-])([N+](=O)[O-])([N+](=O)[O-])([N+](=O)[O-])[N+](=O)[O-]",
+    "O=C1C[N+]23CC[N+]45CC(=O)[O][Fe-3]24([O]1)([O]C(=O)C3)[O]C(=O)C5", "c1cc[n+]2c(c1)-c1cccc[n+]1[Ir-3]213(c2ccccc2-c2cccc[n+]21)c1ccccc1-c1cccc[n+]13",
+])
+def test_a_lone_complex_has_its_metals_usual_oxidation_number(smiles: str) -> None:
+    typed, back = without_its_charge(smiles)
+    assert back == typed
+
+
+def bent(ends: str, middle: str, length: float, degrees: float) -> list[Row]:
+    half = math.radians(degrees / 2)
+    return [(middle, 0, 0, 0), *((ends, length * math.sin(half) * side, length * math.cos(half), 0) for side in (1, -1))]
+
+
+@pytest.mark.parametrize(("rows", "smiles"), [
+    (bent("O", "N", 1.19, 134.1), "[O]N=O"),
+    (bent("O", "N", 1.24, 115.0), "O=N[O-]"),
+    (bent("O", "N", 1.15, 180.0), "O=[N+]=O"),
+    ([("C", 0, 0, 0), ("N", 1.20, 0, 0)], "[C-]#N"),  # GFN2-xTB's length; it came back as CH₂=NH
+    ([("C", 0, 0, 0), ("N", 1.27, 0, 0)], "C=N"),
+    # Sulfur in one plane with three oxygens has no lone pair, one 0.6 Å above them does.
+    (around("S", "O", 1.42, 3), "O=S(=O)=O"),
+    (around("S", "O", 1.50, 3, 0.4), "O=S([O-])[O-]"),
+    # Cobalt's bonds to nitrogen are 1.96 Å long in the ion with 3+, 2.2 Å in the one with 2+.
+    ([("Co", 0, 0, 0), *ammonias(AXES, 1.96)], "[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]"),
+    ([("Co", 0, 0, 0), *ammonias(AXES, 2.19)], "[NH3+][Co-4]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]"),
+    # Two irons are bound at the 2.52 Å of Fe₂(CO)₉, not at the 2.75 Å that sulfur holds them at in a protein.
+    ([("Fe", -1.26, 0, 0), ("Fe", 1.26, 0, 0), ("Cl", 0, 1.9, 0)], "[Cl+]1[Fe][Fe-]1"),
+    ([("Fe", -1.375, 0, 0), ("Fe", 1.375, 0, 0), ("Cl", 0, 1.8, 0)], "[Fe][Cl+][Fe-]"),
+])
+def test_what_lengths_and_angles_say_of_a_charge(rows: list[Row], smiles: str) -> None:
+    back = read("xyz", xyz(rows)).meta.smiles
+    assert Chem.MolToSmiles(Chem.MolFromSmiles(back, sanitize=False), isomericSmiles=False) == Chem.MolToSmiles(Chem.MolFromSmiles(smiles, sanitize=False), isomericSmiles=False)
+
+
+def test_a_charge_that_nothing_can_take_stays() -> None:
+    """Sodium in water, and a potassium ion in a crown ether: the file holds no anion."""
+    for smiles in ("[Na+].O.O.O.O", "[K+].C1COCCOCCOCCOCCOCCO1"):
+        typed, back = without_its_charge(smiles)
+        assert back == typed
 
 
 @pytest.mark.parametrize(("title", "charge", "name"), [

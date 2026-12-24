@@ -259,8 +259,8 @@ entry for its version (`scripts/release_assets.py`).
   edition opens them, as well as H, H₂ and H⁺, which it refused.
 * An XYZ file, which has no bonds, could open as another molecule without a word, an ion could fail to open, and
   a wrong charge could occupy the engine for hours. The bonds and charges are now worked out molecule by
-  molecule and metal by metal; the charge can be written on the file's second line (`charge=-1`), as exports
-  now do.
+  molecule and metal by metal: a salt is neutral, its ions apart, and a complex gets the charge that leaves its metal
+  with a usual oxidation number. The charge can be written on the file's second line (`charge=-1`), as exports now do.
 * Some MOL and SDF files could not be opened: those with an empty title line in the web edition (1.0.x's too),
   those that end with a blank line in the desktop app. Old Macintosh line ends, a header with a line too few or
   too many, and the bond types for coordinate and "any" bonds are read now as well.
@@ -301,13 +301,16 @@ entry for its version (`scripts/release_assets.py`).
 * Molecules with unusual centres were built wrong: SF₄, XeF₄, PhICl₂, SO₃ (a pyramid), carbenes and vinyl radicals
   (straight), and most metal complexes, whose bonds were 0.12 Å off on average (now 0.05 Å against 348 measured
   lengths), whose ligands could lie in one another, and whose side-on rings (ferrocene) came out broken. Their
-  shapes now follow VSEPR and the metal's d electrons. The web edition opens complexes too. The bonds of XeF₂,
-  triiodide, PhI(OAc)₂ and others with ligands opposite each other were up to 0.3 Å too short.
+  shapes now follow VSEPR and the metal's d electrons, and the angles of chelate rings (EDTA, bipyridine) the ligand's
+  own size. The web edition opens complexes too. The bonds of XeF₂, triiodide, PhI(OAc)₂ and others with ligands
+  opposite each other were up to 0.3 Å too short, and NO₂, SO₂, ClO₂, NF₃ and OF₂ had angles 6 to 26° off.
 * Opening, minimising or repairing caffeine, 2-pyridone, coumarin, azulene and many others turned their aromatic bonds
   into alternating single and double ones (desktop, also in 1.0.x), and bonds in the rings of tropone, colchicine,
   porphyrins and benzisothiazole dioxides came out up to 0.17 Å too long. The desktop app now also gives azulene, the
   tropylium ion, porphyrins and phthalocyanine the even bonds they have; the web edition opened azulenes with two bonds
   that looked broken.
+* The library's chlorine, ozone, nitrous oxide and sulfur hexafluoride have the bond lengths measured for them; the
+  method the others are computed with is 0.03 Å off there.
 * About one molecule in sixteen has a single bond for which MMFF94 has no length, and it could be up to 0.2 Å too long
   or too short: diynes, haloalkynes, N-nitroso compounds, sulfonylhydrazones, sulfathiazole, cyclopropyl heteroaromatics.
   These bonds now have the lengths measured or computed for them. On the desktop such molecules also opened 5 to 25

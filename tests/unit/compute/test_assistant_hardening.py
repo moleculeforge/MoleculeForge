@@ -216,6 +216,14 @@ def test_a_turn_that_must_call_a_tool_names_one_by_schema(monkeypatch: pytest.Mo
     monkeypatch.setattr(llm, "stream_chat", chat('{"name": "dock", "argum'))
     assert llm.name_tool(messages, tools.schemas(), _context(), "Where does it bind?")["tool_calls"] == []
 
+    monkeypatch.setattr(llm, "stream_chat", chat('{"names": ["ascorbic acid", "vitamin C"]}'))
+    assert llm.name_substance("Quelle est la masse de la vitamine C ?" + "x" * 9000, _context()) == ["ascorbic acid", "vitamin C"]
+    assert asked["tools"] is None and asked["schema"]["required"] == ["names"] and len(asked["messages"]) == 1
+    assert "la vitamine C" in asked["messages"][0]["content"] and len(asked["messages"][0]["content"]) < 1500
+    for reply in ('{"names": ["ascor', '{"names": 3}', "[]"):
+        monkeypatch.setattr(llm, "stream_chat", chat(reply))
+        assert llm.name_substance("?", _context()) == []
+
 
 def test_text_that_runs_away_is_cut_off_as_it_comes(monkeypatch: pytest.MonkeyPatch) -> None:
     """Audit loop 57: the 1.7B model said one passage over and over for two and a half minutes, up to the limit of a turn, and wrote a

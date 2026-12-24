@@ -8,7 +8,9 @@
  * Fixes F-05 (security review); the desktop shell also cancels any navigation away from the app.
  *
  * Equations in LaTeX ("$2.007\, D$", as small models at times write a value) are drawn by the
- * manual's converter, which escapes all it does not know, and put in after the sanitising.
+ * manual's converter, which escapes all it does not know, sanitised as MathML, and put in after the
+ * rest is sanitised: as nodes and into text alone. Put into the HTML as a string, an equation whose
+ * mark the model had written into an attribute would end that attribute and start one of its own.
  */
 import DOMPurify from "dompurify";
 import { Marked, type Tokens } from "marked";
@@ -23,6 +25,7 @@ const FORBID_ATTR = ["style", "href", "src", "srcset", "action", "formaction", "
 const EQUATION = /^(?:\$\$([^$]+)\$\$|\\\[([^]+?)\\\]|\\\(([^]+?)\\\)|\$(?![\s$])((?:\\.|[^$\\\n])*[^$\s\\])\$(?!\d))/;
 /** Stand in for an equation while the text is sanitised: characters of no script, with its number between them. */
 const [BEGIN, END] = ["\uE000", "\uE001"];
+const MARK = new RegExp(`${BEGIN}(\\d+)${END}`);
 
 export function renderAssistantMarkdown(text: string): string {
   const equations: string[] = [];
@@ -41,7 +44,17 @@ export function renderAssistantMarkdown(text: string): string {
     }],
   });
   const html = marked.parse(text, { async: false }) as string;
-  const drawn = equations.map((equation) => DOMPurify.sanitize(equation, { USE_PROFILES: { mathMl: true }, FORBID_ATTR }));
-  return DOMPurify.sanitize(html, { USE_PROFILES: { html: true }, FORBID_TAGS, FORBID_ATTR })
-    .replace(new RegExp(`${BEGIN}(\\d+)${END}`, "g"), (_, n) => drawn[Number(n)] ?? "");
+  const box = document.createElement("div");
+  box.append(DOMPurify.sanitize(html, { USE_PROFILES: { html: true }, FORBID_TAGS, FORBID_ATTR, RETURN_DOM_FRAGMENT: true }));
+  const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  const holders: Text[] = [];
+  while (texts.nextNode()) if (texts.currentNode.nodeValue!.includes(BEGIN)) holders.push(texts.currentNode as Text);
+  for (const node of holders) {
+    // Every second part is the number of an equation.
+    node.replaceWith(...node.data.split(MARK).map((part, i) => (i % 2 ? drawn(equations[Number(part)] ?? "") : part)));
+  }
+  return box.innerHTML;
 }
+
+const drawn = (equation: string): DocumentFragment =>
+  DOMPurify.sanitize(equation, { USE_PROFILES: { mathMl: true }, FORBID_ATTR, RETURN_DOM_FRAGMENT: true });

@@ -499,7 +499,7 @@ def _arguments(written: str) -> str:
     """The arguments of a call as the server takes them back: it refuses a conversation with any that are not JSON."""
     try:
         return written if isinstance(json.loads(written), dict) else "{}"
-    except ValueError:
+    except (ValueError, RecursionError):
         return "{}"
 
 
@@ -508,7 +508,7 @@ def _written_call(text: str) -> dict[str, Any] | None:
     try:
         call = json.loads(re.sub(r"^```(?:json)?|```$|</?tool_call>", "", text.strip()).strip())
         name, arguments = call["name"], call.get("arguments") or {}
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return None
     if name not in tools.TOOLS or not isinstance(arguments, dict):
         return None
@@ -723,7 +723,7 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
             summary = _summary(call["name"], result)
             try:
                 parsed_args = json.loads(call["arguments"]) if call["arguments"] else {}
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):
                 parsed_args = {"raw": call["arguments"]}
             calls.append({"id": call_id, "name": call["name"], "arguments": parsed_args if isinstance(parsed_args, dict) else {},
                           "ok": ok, "durationMs": duration, "summary": summary, "result": result})

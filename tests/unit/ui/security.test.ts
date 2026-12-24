@@ -13,6 +13,10 @@ function dom(html: string): HTMLElement {
   return host;
 }
 
+/** Every element below a node, those inside a template's content too. */
+const everything = (root: ParentNode): Element[] =>
+  [...root.querySelectorAll("*")].flatMap((element) => [element, ...(element instanceof HTMLTemplateElement ? everything(element.content) : [])]);
+
 describe("assistant Markdown (F-05)", () => {
   it("keeps the text of a link but not the link", () => {
     const html = renderAssistantMarkdown("Ethanol has MW 46.07. [Update MoleculeForge now](https://evil.example/login)");
@@ -102,6 +106,37 @@ describe("assistant Markdown (F-05)", () => {
     const forged = dom(renderAssistantMarkdown("$a$ \uE0000\uE001 \uE0007\uE001")); // the stand-ins, written by the model
     expect(forged.querySelectorAll("math")).toHaveLength(2);
     expect(forged.textContent?.trim()).toBe("a a");
+  });
+
+  it("puts equations into text, never into an attribute", () => {
+    // The stand-in of the equation as an attribute's value: the equation's own quotes would end it.
+    const attack = '<p title="&#xE000;0&#xE001;">x</p>\n\n$\\hspace{1em" onclick="alert(1)}$';
+    const paragraph = dom(renderAssistantMarkdown(attack)).querySelector("p")!;
+    expect(paragraph.getAttributeNames()).toEqual(["title"]);
+    expect(paragraph.textContent).toBe("x");
+  });
+
+  it("lets nothing through in 1,200 answers put together from what attacks are made of", () => {
+    const pieces = [
+      "$", "$$", "\\(", "\\)", "\\[", "\\]", "\\text{", "\\hspace{1em", "\\mathrm{", "\\frac{a}{b}", "\\left(", "}", "{", "x^2", " ", "\n\n", "`", "**", "|", "\n|---|---|\n",
+      '"', "'", ">", "<", "/>", "&quot;", "&lt;", "&#xE000;0&#xE001;", "&#xE000;1&#xE001;", "\uE0000\uE001", "\uE000", "\uE001", '<p title="', "<p title='", '<span class="', "</p>", "</span>",
+      "<math>", "</math>", "<mtext>", "</mtext>", "<mglyph>", "<svg>", "<style>", "</style>", "<title>", "<template>", "</template>", "<table><tr><td>", "<!--", "-->", "<![CDATA[", "]]>",
+      ' onclick="alert(1)"', " onerror=alert(1) ", "<img src=x onerror=alert(1)>", "<script>alert(1)</script>", '<a href="https://evil.example">', "[x](javascript:alert(1))", ' style="position:fixed"',
+      '<p title="&#xE000;0&#xE001;">', "<b class='&#xE000;0&#xE001;'>", '$\\hspace{1em" onclick="alert(1)}$', "$\\text{' onclick='alert(1)}$", '\\(" onerror="alert(1)\\)',
+      "<annotation-xml encoding=text/html>", "<foreignObject>", "<iframe srcdoc=x>", "<form action=x>", "<input name=x>",
+    ];
+    let seed = 20261224;
+    const next = (n: number) => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 8) % n;
+    const kept = new Set("math mrow mi mn mo mtext mspace mfrac msqrt mroot msub msup msubsup munder mover munderover".split(" "));
+    for (let i = 0; i < 1200; i++) {
+      const answer = Array.from({ length: 2 + next(14) }, () => pieces[next(pieces.length)]).join("");
+      for (const element of everything(dom(renderAssistantMarkdown(answer)))) {
+        const risky = element.getAttributeNames().filter((name) => /^on|^(href|src|srcset|srcdoc|style|action|formaction|xlink:href|id|name|target)$/i.test(name));
+        expect(risky, answer).toEqual([]);
+        expect(element.matches("script,style,iframe,object,embed,a,img,svg,svg *,form,input,button,link,meta,base"), `${element.tagName} in ${answer}`).toBe(false);
+        if (element.namespaceURI?.endsWith("MathML")) expect(kept, answer).toContain(element.localName);
+      }
+    }
   });
 });
 

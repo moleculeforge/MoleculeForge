@@ -210,7 +210,7 @@ def execute(name: str, raw_arguments: str, ctx: ToolContext) -> tuple[bool, dict
         args = json.loads(raw_arguments) if raw_arguments.strip() else {}
         if not isinstance(args, dict):
             raise ValueError("arguments must be an object")
-    except (json.JSONDecodeError, ValueError) as exc:
+    except (ValueError, RecursionError) as exc:
         return False, {"error": f"Invalid arguments: {exc}"}, 0
     try:
         result = TOOLS[name][0](args, ctx)

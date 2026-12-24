@@ -9,6 +9,7 @@ legitimate use still works.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import stat
@@ -220,3 +221,30 @@ def test_readable_output_parsers_never_evaluate_text() -> None:
                   if calls.search(f.read_text(encoding="utf-8"))}
     assert evaluating == {"psi3parser.py"}, evaluating
     assert all(getattr(parsers, name).__module__ != "cclib.parser.psi3parser" for name in READABLE_PROGRAMS)
+
+
+@pytest.mark.parametrize("line", ["{", "1" * 5000, "[" * 200_000, '{"jsonrpc":"2.0","id":1,"method":"system.ping","params":{"x":' + "[" * 50_000 + "]" * 50_000 + "}}"],
+                         ids=["cut off", "a number of 5,000 digits", "200,000 brackets", "nested too deeply"])
+def test_a_request_that_cannot_be_read_does_not_end_the_engine(line: str) -> None:
+    """json.loads raises a plain ValueError and a RecursionError for some of them, which ended the request loop."""
+    from mfcompute import handlers, server  # noqa: F401 - registers the methods
+
+    out = io.StringIO()
+    engine = server.Server(out)
+    engine.handle_line(line)
+    engine.handle_line('{"jsonrpc":"2.0","id":2,"method":"system.ping"}')
+    first, second = (json.loads(reply) for reply in out.getvalue().splitlines())
+    assert first["error"]["code"] == -32700
+    assert second["id"] == 2 and "result" in second
+
+
+@pytest.mark.parametrize("arguments", ["1" * 5000, '{"smiles": ' + "1" * 5000 + "}", "[" * 200_000, '{"smiles": "C"'], ids=["digits", "digits inside", "brackets", "cut off"])
+def test_tool_arguments_that_cannot_be_read_are_the_models_error(arguments: str) -> None:
+    """A small model at times writes the same character without end."""
+    from mfcompute.ai import assistant, tools
+    from mfcompute.jobs import JobContext
+
+    ok, result, _ = tools.execute("descriptors", arguments, tools.ToolContext(None, JobContext("test", lambda *_: None)))
+    assert not ok and result["error"].startswith("Invalid arguments")
+    assert assistant._arguments(arguments) == "{}"
+    assert assistant._written_call(arguments) is None

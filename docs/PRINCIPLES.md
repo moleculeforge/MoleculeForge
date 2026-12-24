@@ -257,7 +257,7 @@ A transition metal's d electrons do not count as lone pairs here, so the number 
 
 RDKit, which checks every structure, allows chlorine and bromine one bond, iodine one, three or five, xenon up to six and the
 other noble gases none, unless the atom has a charge, as in perchlorate. ClF₃, BrF₅, IF₇ and KrF₂ exist all the same, but
-the app cannot build or open them.
+the app cannot build or open them. The same holds for carboranes and other cages of boron, whose atoms have five or six neighbours.
 
 VSEPR gives a sound starting structure, not an optimised one. **Live physics** relaxes the structure
 with a force field after each edit; a quantum-chemistry optimisation gives an accurate one.

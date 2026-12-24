@@ -16,7 +16,7 @@ residues, to metals (``CONECT``). It has no place for bond orders; some programs
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from itertools import chain
 
@@ -76,7 +76,7 @@ ON_METAL = 1.25  # the same for a small molecule that the file does not say is b
 LENT = {7: 1.0, 8: 1.08}  # the same, from which an atom alone on a metal is ammonia or water, and not a nitride, an oxide or a hydroxide
 
 #: The charge of an ion by its residue's name, else by its element, else 2.
-NAMED_IONS = {"FE2": 2, "CU1": 1, "MN3": 3, "3CO": 3, "3NI": 3, "AU3": 3, "PT4": 4, "NCO": 3, "CON": 3, "NH4": 1, "OH": -1}
+NAMED_IONS = {"FE2": 2, "CU1": 1, "MN3": 3, "3CO": 3, "3NI": 3, "AU3": 3, "PT4": 4, "NCO": 3, "CON": 3, "OHX": 3, "NH4": 1, "OH": -1}
 CLUSTERS = {"SF4": 2, "FES": 2, "F3S": 1}  # of iron and sulfur, in their usual state
 IONS = {**dict.fromkeys(HALOGENS, -1), **dict.fromkeys((3, 11, 19, 37, 55, 47, 79, 81), 1),
         **dict.fromkeys((13, 21, 24, 26, 31, 39, 44, 45, 49, 77, 83, *range(57, 72)), 3)}
@@ -84,8 +84,10 @@ IONS = {**dict.fromkeys(HALOGENS, -1), **dict.fromkeys((3, 11, 19, 37, 55, 47, 7
 
 #: Residues whose bond orders their atoms' positions do not tell: haems and chlorophylls in old structures, where bonds are off by
 #: 0.2 Å, NADH and NADPH, whose ring is as flat there as that of NAD⁺, and what lies on a haem's iron, O₂ or hydrogen peroxide.
+#: Boric acid and borate have their hydrogens in water, where phosphate and sulfate have charges.
 COFACTORS = {
     "CMO": "[C-]#[O+]", "CYN": "[C-]#N", "NO": "[N]=O", "OXY": "O=O", "PEO": "OO", "AZI": "[N-]=[N+]=[N-]", "SCN": "[S-]C#N",
+    "BO3": "OB(O)O", "BO4": "O[B-](O)(O)O",
     "HEM": "C=CC1=C(C)C2=[N+]3C1=CC1=C(C)C(C=C)=C4C=C5C(C)=C(CCC(=O)O)C6=[N+]5[Fe-2]3(N3C(=C2)C(C)=C(CCC(=O)O)C3=C6)N14",
     "HEC": "CCC1=C(C)C2=[N+]3C1=CC1=C(C)C(CC)=C4C=C5C(C)=C(CCC(=O)O)C6=[N+]5[Fe-2]3(N3C(=C2)C(C)=C(CCC(=O)O)C3=C6)N14",
     "CLA": "C=CC1=C2C=C3C(C)=C(CC)C4=[N+]3[Mg-2]35N2C(=C1C)C=C1C(C)C(CCC(=O)OCC=C(C)CCCC(C)CCCC(C)CCCC(C)C)C(=[N+]13)C1=C2C(=C(C)C(=C4)N25)C(=O)C1C(=O)OC",
@@ -256,7 +258,12 @@ class Entry:
         m, i = (i, j) if self.numbers[i] in METALS else (j, i)
         if self.numbers[m] not in METALS or self.numbers[i] in METALS:
             return False
-        return self.of[i] != self.of[m] or (self.near[i] == [m] and self.distance(i, m) > LENT.get(self.numbers[i], np.inf) * single_bond(self.numbers[i], self.numbers[m]))
+        if self.of[i] != self.of[m]:
+            return True
+        if self.near[i] != [m]:
+            return False
+        ammonia = self.numbers[i] == 7 and sum(self.numbers[n] == 7 and self.near[n] == [m] for n in self.near[m]) > 2  # no metal has three nitrides
+        return ammonia or self.distance(i, m) > LENT.get(self.numbers[i], np.inf) * single_bond(self.numbers[i], self.numbers[m])
 
     def by_name(self) -> dict[Pair, int]:
         """The bonds within residues of a known kind, and from each to the next."""
@@ -284,9 +291,13 @@ class Entry:
         return out
 
     def by_distance(self, near: dict[Pair, int]) -> dict[Pair, int]:
-        """Of the pairs of atoms at a bond's distance those that have one although neither the file nor their names say so."""
+        """Of the pairs of atoms at a bond's distance those that have one although neither the file nor their names say so. An atom
+        with four others has no bond left for a metal: the phosphorus of a phosphate, the tellurium in a tungstate."""
         bound = {i for bond in self.stated for i in bond}
-        return {bond: 1 for bond in near if bond not in self.stated and self.is_bond(*bond, bound)}
+        others = Counter(i for bond in near if not any(self.numbers[i] in METALS for i in bond) for i in bond)
+        full = {i for i, n in others.items() if n > 3 and self.numbers[i] != 5}
+        return {bond: 1 for bond in near if bond not in self.stated and self.is_bond(*bond, bound)
+                and not (full.intersection(bond) and any(self.numbers[i] in METALS for i in bond))}
 
     def is_bond(self, i: int, j: int, bound: set[int]) -> bool:
         a, b = self.of[i], self.of[j]

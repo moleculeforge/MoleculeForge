@@ -219,6 +219,8 @@ TEMPO = "CC1(C)CCCC(C)(C)N1[O]"
     "[K+].[O-][Mn](=O)(=O)=O", "[K+].[K+].[O-][Mn](=O)(=O)[O-]", "[K+].[K+].[O-][Cr](=O)(=O)O[Cr](=O)(=O)[O-]", "[Na+].[Na+].[O-][Mo](=O)(=O)[O-]", "[K+].[K+].[O-][Fe](=O)(=O)[O-]",
     "[K+].[K+].[K+].N#C[Fe-3](C#N)(C#N)(C#N)(C#N)C#N", "[K+].[K+].[K+].[K+].N#C[Fe-4](C#N)(C#N)(C#N)(C#N)C#N", "[Na+].O=C=[Co-](=C=O)(=C=O)=C=O",
     "[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+].[Cl-].[Cl-].[Cl-]", "[NH3+][Cu-2]([NH3+])([NH3+])[NH3+].[O-]S(=O)(=O)[O-]",
+    # beryllium has bonds of its own to fluorine, more than its two electrons are enough for
+    "[K+].F[Be-](F)F", "[K+].[K+].F[Be-2](F)(F)F",
     # with a metal compound beside them: the electron is the anion's first, and a radical that is one as it is stays one
     "[K+].C[O-].Cl[Cu]Cl", "[Na+].[O-]c1ccccc1.Cl[Cu]Cl", "[K+].Cl[Cu-]Cl." + TEMPO,
 ])
@@ -234,6 +236,7 @@ def test_a_salt_without_a_stated_charge_is_neutral(smiles: str) -> None:
     "[Cl][Cu-2]([Cl])([Cl])[Cl]", "[NH3+][Cu-2]([NH3+])([NH3+])[NH3+]", "CC#[N+][Cu-3]([N+]#CC)([N+]#CC)[N+]#CC", "N#C[Fe-3](C#N)(C#N)(C#N)(C#N)C#N", "N#C[Ni-2](C#N)(C#N)C#N",
     # by the length of the bonds: cobalt(III); by fluorine: platinum(VI) and chromium(V), but not (VI)
     "[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]", "[NH2+]1CC[NH2+][Ni-4]123([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3", "F[Pt](F)(F)(F)(F)F", "F[Cr](F)(F)(F)F", "F[Cr-3](F)(F)(F)(F)F", "F[Al-3](F)(F)(F)(F)F",
+    "F[Be-](F)F", "O[Be-2](O)(O)O", "C[Be]C",
     # oxo ions
     "[O-][Cr](=O)(=O)[O-]", "O=[Cr](=O)(Cl)Cl", "Cl[V](Cl)(Cl)=O", "O=[Os](=O)(=O)=O", "[OH2+][V-3](=O)([OH2+])([OH2+])([OH2+])[OH2+]", "[OH2+][U-3](=O)(=O)([OH2+])([OH2+])([OH2+])[OH2+]",
     # where no other state is known: samarium(II)

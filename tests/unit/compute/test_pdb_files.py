@@ -22,7 +22,7 @@ Line = tuple[str, str, str, int, tuple[float, float, float], float, str]
 
 
 #: Atom names that are an element of two letters, which a file writes from the first column of the name's four.
-TWO_LETTER = {"ZN", "FE", "MG", "MN", "CU", "NA", "CL", "SE", "CO", "RH", "PT", "MO"}
+TWO_LETTER = {"ZN", "FE", "MG", "MN", "CU", "NA", "CL", "SE", "CO", "RH", "PT", "MO", "BE", "AL", "OS"}
 
 
 def line(n: int, atom: Line, kind: str = "ATOM") -> str:
@@ -237,10 +237,11 @@ def test_small_molecules_alone_and_on_a_metal(residue: str, atoms: list[tuple[st
 @pytest.mark.parametrize(("residue", "metal", "element", "length", "others", "expected"), [
     ("NCO", "CO", "N", 1.96, [], "[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]"),
     ("RHD", "RH", "N", 2.07, [], "[NH3+][Rh-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]"),
+    ("OHX", "OS", "N", 1.80, [], "[NH3+][Os-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]"),  # as near as a nitride, but six of them
     ("LIG", "CO", "O", 2.09, [], "[OH2+][Co-4]([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]"),
     ("CPT", "PT", "N", 2.05, ["CL1", "CL2"], "[NH3+][Pt-2]([NH3+])(Cl)Cl"),
     ("LIG", "MO", "O", 1.77, [], None),
-], ids=["hexaamminecobalt(III)", "hexaamminerhodium(III)", "hexaaquacobalt(II)", "cisplatin", "molybdate"])
+], ids=["hexaamminecobalt(III)", "hexaamminerhodium(III)", "hexaammineosmium(III)", "hexaaquacobalt(II)", "cisplatin", "molybdate"])
 def test_an_atom_alone_on_a_metal_is_ammonia_or_water(residue: str, metal: str, element: str, length: float, others: list[str], expected: str | None) -> None:
     """Such files have no hydrogens: cisplatin came with two nitrogen atoms bound by three bonds each. An oxide is nearer."""
     ways = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
@@ -259,6 +260,43 @@ def test_an_atom_alone_on_a_metal_is_ammonia_or_water(residue: str, metal: str, 
         return
     wanted = convert.to_rdkit(convert.parse("smiles", expected)[0])
     assert Chem.MolToSmiles(Chem.RemoveHs(found), isomericSmiles=False) == Chem.MolToSmiles(Chem.RemoveHs(wanted), isomericSmiles=False)
+
+
+@pytest.mark.parametrize(("residue", "centre", "end", "length", "ends", "expected"), [
+    ("BEF", "BE", "F", 1.55, 3, "[F][Be-]([F])[F]"),
+    ("MGF", "MG", "F", 1.82, 3, "[F][Mg-]([F])[F]"),
+    ("AF3", "AL", "F", 1.65, 3, "[F][Al]([F])[F]"),
+    ("BF4", "BE", "F", 1.55, 4, "[F][Be-2]([F])([F])[F]"),
+    ("ALF", "AL", "F", 1.80, 4, "[F][Al-]([F])([F])[F]"),
+    ("BO3", "B", "O", 1.37, 3, "OB(O)O"),
+    ("BO4", "B", "O", 1.48, 4, "O[B-](O)(O)O"),
+    ("PO4", "P", "O", 1.54, 4, "O=P([O-])([O-])[O-]"),
+    ("SO4", "S", "O", 1.49, 4, "O=S(=O)([O-])[O-]"),
+])
+def test_what_enzymes_hold_in_place_of_a_phosphate(residue: str, centre: str, end: str, length: float, ends: int, expected: str) -> None:
+    """Audit loop 57: the beryllium fluoride of myosin's and many ATPases' structures was refused, with the whole file: beryllium had
+    three bonds and no charge, more than RDKit allows. Magnesium's three had no charge, and boric acid three."""
+    ways = ([(1, 0, 0), (-0.5, 0.866, 0), (-0.5, -0.866, 0)] if ends == 3
+            else [(0.577 * a, 0.577 * b, 0.577 * a * b) for a in (1, -1) for b in (1, -1)])
+    lines: list[Line] = [(centre, residue, "A", 1, (0.0, 0.0, 0.0), 1.0, " ")]
+    lines += [(f"{end}{k}", residue, "A", 1, (length * x, length * y, length * z), 1.0, " ") for k, (x, y, z) in enumerate(ways, 1)]
+    found = read(pdb_text(lines, kinds=dict.fromkeys(range(len(lines)), "HETATM")))
+    assert found.meta.smiles == convert.parse("smiles", expected)[0].meta.smiles
+
+
+def test_a_metal_behind_an_oxygen_is_not_bound_to_the_atom_that_holds_it() -> None:
+    """Audit loop 57: tungstates with a phosphorus or a tellurium in the middle were refused for its fifth or seventh bond."""
+    ways = [(0.577 * a, 0.577 * b, 0.577 * a * b) for a in (1, -1) for b in (1, -1)]
+    x, y, z = ways[0]
+    beside = (0.707, -0.707, 0.0)  # at right angles to the first oxygen: tungsten is 3.1 Å from phosphorus and 2.2 Å from that
+    tungsten = tuple(2.32 * a + 2.06 * b for a, b in zip((x, y, z), beside, strict=True))
+    lines: list[Line] = [("P1", "LIG", "A", 1, (0.0, 0.0, 0.0), 1.0, " ")]
+    lines += [(f"O{k}", "LIG", "A", 1, (1.54 * a, 1.54 * b, 1.54 * c), 1.0, " ") for k, (a, b, c) in enumerate(ways, 1)]
+    lines.append(("W1", "LIG", "A", 1, (tungsten[0], tungsten[1], tungsten[2]), 1.0, " "))
+    found = rdkit_of(pdb_text(lines, kinds=dict.fromkeys(range(len(lines)), "HETATM")))
+    phosphorus = next(a for a in found.GetAtoms() if a.GetSymbol() == "P")
+    assert sorted(n.GetSymbol() for n in phosphorus.GetNeighbors()) == ["O"] * 4
+    assert next(a for a in found.GetAtoms() if a.GetSymbol() == "W").GetDegree() == 1
 
 
 def test_the_far_oxygen_on_a_haems_iron_is_not_bound_to_it() -> None:

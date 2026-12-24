@@ -366,6 +366,8 @@ entry for its version (`scripts/release_assets.py`).
   hydrogens on them. Such a file now opens with its residues, ligands, cofactors and metals properly bonded —
   checked against the Protein Data Bank's own definitions for 556 ligands of 138 entries — with one position per
   atom and the first of several models, the carbon monoxide or oxygen of a haem on its iron. (This dates from 1.0.0.)
+  The metal fluorides that take a phosphate's place in the structures of enzymes, borate, tungstates and osmium
+  hexaammine open as what they are, too.
 * An XYZ or quantum-output file, which gives positions only, opened with single bonds everywhere: TNT, picric
   acid and every nitro compound as a polyradical, carbon disulfide with charges, chlorite without its charge,
   benzene from a file without hydrogens as a ring of triple bonds, aspirin saturated. Bond orders are now solved
@@ -410,8 +412,8 @@ entry for its version (`scripts/release_assets.py`).
   molecules.
 * The translations into the ten new languages have not yet been reviewed by native speakers, and
   the manual is in English in every language.
-* ClF₃, ClF₅, BrF₃, BrF₅, IF₇, KrF₂ and RnF₂ cannot be opened or built: RDKit, which reads and checks every
-  structure, allows these atoms fewer bonds.
+* ClF₃, ClF₅, BrF₃, BrF₅, IF₇, KrF₂ and RnF₂ cannot be opened or built, nor can carboranes and other cages of
+  boron: RDKit, which reads and checks every structure, allows these atoms fewer bonds.
 
 ## 1.0.1
 

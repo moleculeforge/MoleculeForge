@@ -702,6 +702,8 @@ class Reader:
             if self.numbers[m] in S_BLOCK:
                 if not any(m in pair for pair in out.orders):
                     out.charges[m] = VALENCE_ELECTRONS[self.numbers[m]]  # only donors around it: the ion
+                elif over := min(0, VALENCE_ELECTRONS[self.numbers[m]] - self.centres[m].used):  # BeF₃⁻, MgF₃⁻
+                    out.charges[m] = out.charges.get(m, 0) + over
             elif own := self.usual_charge(m):
                 out.charges[m] = out.charges.get(m, 0) + own
                 self.centres[m].state += own

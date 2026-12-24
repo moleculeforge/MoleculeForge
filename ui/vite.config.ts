@@ -205,6 +205,8 @@ export default defineConfig(({ mode, command }) => {
       alias: [
         // Desktop builds (and unit tests) get a stub, so the WebAssembly engine never enters them.
         ...(lite ? [] : [{ find: /^@\/lite\/transport$/, replacement: here("./src/lite/transport.desktop.ts") }]),
+        { find: "@shared-data", replacement: here("../shared/data") },
+        { find: "@shared", replacement: here("../shared/src") },
         { find: "@", replacement: here("./src") },
       ],
     },

@@ -1,0 +1,97 @@
+{
+  "status": "IN_PROGRESS",
+  "pass": 1,
+  "tasks": {
+    "T01": {
+      "status": "DONE",
+      "evidence": "docs/CODEBASE_AUDIT.md, CLAUDE.md, .claude/settings.json, 5 agents, ledgers"
+    },
+    "T02": {
+      "status": "DONE",
+      "evidence": "docs/CODEBASE_AUDIT.md, CLAUDE.md, .claude/settings.json, 5 agents, ledgers"
+    },
+    "T03": {
+      "status": "PENDING"
+    },
+    "T04": {
+      "status": "PENDING"
+    },
+    "T05": {
+      "status": "DONE",
+      "evidence": "tests/chem-precision/rules.test.ts: 67 tests"
+    },
+    "T06": {
+      "status": "DONE",
+      "evidence": "tests/chem-precision/rules.test.ts: 67 tests"
+    },
+    "T07": {
+      "status": "PENDING"
+    },
+    "T08": {
+      "status": "DONE",
+      "evidence": "scripts/chem_accuracy_verifier.py: 167 structures, 100 benchmarks, 28 elements, 25 bonds verified"
+    },
+    "T09": {
+      "status": "DONE",
+      "evidence": "scripts/chem_accuracy_verifier.py: 167 structures, 100 benchmarks, 28 elements, 25 bonds verified"
+    },
+    "T10": {
+      "status": "PENDING"
+    },
+    "T11": {
+      "status": "PENDING"
+    },
+    "T12": {
+      "status": "PENDING"
+    },
+    "T13": {
+      "status": "PENDING"
+    },
+    "T14": {
+      "status": "PENDING"
+    },
+    "T15": {
+      "status": "PENDING"
+    },
+    "T16": {
+      "status": "PENDING"
+    },
+    "T17": {
+      "status": "PENDING"
+    },
+    "T18": {
+      "status": "PENDING"
+    },
+    "T19": {
+      "status": "PENDING"
+    },
+    "T20": {
+      "status": "PENDING"
+    },
+    "T21": {
+      "status": "PENDING"
+    },
+    "T22": {
+      "status": "PENDING"
+    },
+    "T23": {
+      "status": "PENDING"
+    },
+    "T24": {
+      "status": "PENDING"
+    },
+    "T25": {
+      "status": "PENDING"
+    },
+    "T26": {
+      "status": "PENDING"
+    },
+    "T27": {
+      "status": "PENDING"
+    },
+    "T28": {
+      "status": "PENDING"
+    }
+  },
+  "openDefects": 0
+}

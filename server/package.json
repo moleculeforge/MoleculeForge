@@ -1,0 +1,30 @@
+{
+  "name": "@moleculeforge/server",
+  "private": true,
+  "version": "1.0.1",
+  "description": "MoleculeForge game server: accounts, scoring, seasons and rankings. Runs without any configuration on embedded SQLite.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "^2.0.2",
+    "ioredis": "^5.4.2",
+    "jose": "^6.0.0",
+    "nodemailer": "^7.0.0",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.0",
+    "@types/node": "^22.9.0",
+    "@types/nodemailer": "^7.0.0",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.6.3",
+    "vitest": "^5.1.1"
+  }
+}

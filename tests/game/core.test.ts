@@ -5,6 +5,9 @@ import { ALBUMS } from "../../shared/src/albums.ts";
 import { analyze } from "../../shared/src/canonical.ts";
 import { TOPICS, type CalcAnswer, calcFacts, proFields, proMistakes, visualPassed, workedSolution } from "../../shared/src/calculations.ts";
 import { certificatePayload, parseCertificatePayload } from "../../shared/src/certificate.ts";
+import { elementGap, mapAtoms, stereoDifferences } from "../../shared/src/compare.ts";
+import { dist } from "../../shared/src/graph.ts";
+import { flipDoubleBond, invertCentre, relaxSnapshot } from "../../shared/src/physics.ts";
 import { detectGroups } from "../../shared/src/functionalGroups.ts";
 import { checkHandle, cleanEmail, cleanText } from "../../shared/src/identity.ts";
 import { clueCount, cluesFor, mysteryPool, mysteryTarget } from "../../shared/src/mystery.ts";
@@ -14,7 +17,7 @@ import { COSMETICS, divisionFor, frameFor, laureateStars, medalFor, ownedCosmeti
 import { bandOf, finalScore, heuristicBase, measure, minimumBuildMs, rankedDelta } from "../../shared/src/scoring.ts";
 import { dayCodeAt, nextDayAt, nextSeasonCode, previousSeasonCode, seasonBounds, seasonCodeAt, seasonTheme } from "../../shared/src/seasons.ts";
 import { MAX_ATOMS, encodeGraph, evaluateSubmission, identify, parseSubmission } from "../../shared/src/submission.ts";
-import { build, catalog, draw, known, structures } from "./support.ts";
+import { build, catalog, draw, hashOf, known, shuffle, structures } from "./support.ts";
 
 const context = { catalog, invalidRetries: 0, hintsUsed: 0, calcAttempts: 0 };
 const request = (key: string, calculationSubmission: object = { mode: "SKIPPED" }, extra: object = {}) => ({
@@ -311,5 +314,44 @@ describe("certificates", () => {
       for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) pixels.fill(0, (((y + quiet) * scale + dy) * size + (x + quiet) * scale + dx) * 4, (((y + quiet) * scale + dy) * size + (x + quiet) * scale + dx) * 4 + 3);
     }));
     expect(jsQR(pixels, size, size)?.data).toBe(text);
+  });
+});
+
+describe("comparing a drawing with its target", () => {
+  it("pairs the atoms of the same molecule drawn in another order", () => {
+    for (const key of ["glucose", "paclitaxel", "cisplatin", "sodium-bicarbonate", "benzene", "chlorophyll-a", "heme-b"]) {
+      const target = known(key);
+      const drawn = shuffle(target, 11);
+      const map = mapAtoms(analyze(drawn), analyze(target))!;
+      expect(new Set(map).size, key).toBe(target.atoms.length);
+      drawn.atoms.forEach((a, i) => expect(a.z).toBe(target.atoms[map[i]!]!.z));
+      expect(stereoDifferences(drawn, target), key).toEqual({ atoms: [], bonds: [] });
+    }
+    expect(mapAtoms(analyze(known("ethanol")), analyze(known("dimethyl-ether")))).toBeNull();
+  });
+  it("names the centres and double bonds that are mirrored, and flipping them arrives at the target", () => {
+    const target = known("glucose");
+    const drawn = shuffle(target, 5);
+    const centres = analyze(drawn).stereo.stereogenic.atoms;
+    const wrong = [centres[1]!, centres[3]!];
+    let turned = drawn;
+    for (const c of wrong) turned = invertCentre(turned, c);
+    expect(hashOf(turned)).not.toBe(hashOf(target));
+    const differences = stereoDifferences(turned, target)!;
+    expect([...differences.atoms].sort((a, b) => a - b)).toEqual([...wrong].sort((a, b) => a - b));
+    for (const c of differences.atoms) turned = invertCentre(turned, c);
+    expect(hashOf(turned)).toBe(hashOf(target));
+
+    const trans = known("cinnamaldehyde");
+    const [bond] = analyze(trans).stereo.stereogenic.bonds;
+    expect(stereoDifferences(flipDoubleBond(trans, bond!), trans)).toEqual({ atoms: [], bonds: [bond] });
+  });
+  it("counts the atoms still missing", () => {
+    expect(elementGap(draw({ atoms: "C C N" }), draw({ atoms: "C C O H" }))).toEqual({ O: 1, H: 1, N: -1 });
+    expect(elementGap(known("water"), known("water"))).toEqual({});
+  });
+  it("draws hydrogen at its real length", () => {
+    const h2 = relaxSnapshot(draw({ atoms: "H H", bonds: "0-1" }));
+    expect(dist(h2.atoms[0]!.pos, h2.atoms[1]!.pos)).toBeCloseTo(0.74, 2);
   });
 });

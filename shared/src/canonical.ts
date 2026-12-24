@@ -103,13 +103,14 @@ export interface CanonicalHash {
   readonly full: string;
 }
 
-/**
- * The canonical identity of a molecule. Each separately bonded part is hashed on its own and the
- * sorted parts are combined, so a salt is the same whichever way its ions lie.
- */
-export function canonicalHash(analysis: Analysis): CanonicalHash {
-  const { mol, rings, stereo, parts } = analysis;
-  const edges: { to: number; label: string }[][] = mol.atoms.map(() => []);
+interface Edge {
+  to: number;
+  label: string;
+}
+
+/** Bond labels per atom, and a label per atom that is equal exactly for atoms in equal surroundings (stereo aside). */
+export function constitutionLabels({ mol, rings }: Analysis): { labels: string[]; edges: Edge[][] } {
+  const edges: Edge[][] = mol.atoms.map(() => []);
   const ringSignature: number[][] = mol.atoms.map(() => []);
   mol.bonds.forEach((b, i) => {
     if (b.kind === "ionic") return;
@@ -122,10 +123,19 @@ export function canonicalHash(analysis: Analysis): CanonicalHash {
     }
   });
   const base = mol.atoms.map((a, i) => `${a.z}|${labelledCharge(mol, i)}|${edges[i]!.length}|${ringSignature[i]!.sort((x, y) => x - y).join(".")}`);
-  const constitutionLabels = refine(base, edges);
+  return { labels: refine(base, edges), edges };
+}
+
+/**
+ * The canonical identity of a molecule. Each separately bonded part is hashed on its own and the
+ * sorted parts are combined, so a salt is the same whichever way its ions lie.
+ */
+export function canonicalHash(analysis: Analysis): CanonicalHash {
+  const { mol, stereo, parts } = analysis;
+  const { labels: atomLabels, edges } = constitutionLabels(analysis);
   const combine = (labels: string[]) =>
     hash106(parts.map((part) => hash106(part.map((i) => labels[i]!).sort().join())).sort().join("+"));
-  const constitution = `WL1:${combine(constitutionLabels)}`;
+  const constitution = `WL1:${combine(atomLabels)}`;
 
   const marks = mol.atoms.map((_a, i) => stereo.centers.get(i) ?? "");
   const stereoEdges = edges.map((list) => list.map((e) => ({ ...e })));
@@ -136,7 +146,7 @@ export function canonicalHash(analysis: Analysis): CanonicalHash {
     }
   }
   if (marks.every((m) => m === "") && stereo.doubles.size === 0) return { constitution, full: `${constitution}.0` };
-  const full = refine(constitutionLabels.map((label, i) => `${label}${marks[i]}`), stereoEdges);
+  const full = refine(atomLabels.map((label, i) => `${label}${marks[i]}`), stereoEdges);
   return { constitution, full: `${constitution}.${combine(full).slice(0, 14)}` };
 }
 

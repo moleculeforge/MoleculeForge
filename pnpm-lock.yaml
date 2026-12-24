@@ -65,6 +65,9 @@ importers:
       '@fontsource/ibm-plex-sans-thai':
         specifier: ^5.1.0
         version: 5.3.0
+      '@fontsource/mitr':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@radix-ui/react-dialog':
         specifier: ^1.1.2
         version: 1.3.1(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -563,6 +566,9 @@ packages:
 
   '@fontsource/ibm-plex-sans@5.3.0':
     resolution: {integrity: sha512-CbE4CbbEEZJX860XyUiRpsksXIQR8Rp2XDva2VO53NJox9tVNtusrysd2x5YkUEY3ErQ66W1IiiQL8/wihhw5w==}
+
+  '@fontsource/mitr@5.3.1':
+    resolution: {integrity: sha512-XzZhuSXQfIWXurWo2KIECHxBJ/VueFu5zbDY7G2g01+CjnaKDhvCXzdzBJwKqas3mMayIP5DZYVZ1C9fKQMz5g==}
 
   '@formatjs/ecma402-abstract@2.3.6':
     resolution: {integrity: sha512-HJnTFeRM2kVFVr5gr5kH1XP6K0JcJtE7Lzvtr3FS/so5f1kpsqqqxy5JF+FRaO6H2qmcMfAUIox7AJteieRtVw==}
@@ -3142,6 +3148,8 @@ snapshots:
   '@fontsource/ibm-plex-sans-thai@5.3.0': {}
 
   '@fontsource/ibm-plex-sans@5.3.0': {}
+
+  '@fontsource/mitr@5.3.1': {}
 
   '@formatjs/ecma402-abstract@2.3.6':
     dependencies:

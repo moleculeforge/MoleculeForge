@@ -237,7 +237,7 @@ export default defineConfig(({ mode, command }) => {
       server: { deps: { inline: ["i18next-icu", "intl-messageformat"] } },
       environment: "jsdom",
       setupFiles: ["./vitest.setup.ts"],
-      include: ["src/**/*.test.{ts,tsx}", "../tests/unit/ui/**/*.test.{ts,tsx}", "../tests/unit/lite/**/*.test.ts"],
+      include: ["src/**/*.test.{ts,tsx}", "../tests/unit/ui/**/*.test.{ts,tsx}", "../tests/unit/lite/**/*.test.ts", "../tests/baseline/**/*.test.ts", "../tests/game-ui/**/*.test.{ts,tsx}"],
       css: false,
     },
   };

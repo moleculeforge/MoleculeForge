@@ -30,6 +30,22 @@ export interface Viewer3DProps {
   fitKey?: string;
   /** Formula for the accessible name; the editor passes the live one (implicit hydrogens included). */
   formula?: string;
+  /** Called with a handle once the scene exists and with null after it has been disposed (GameSimulationBridge). */
+  onReady?: (handle: ViewerHandle | null) => void;
+}
+
+/** What other parts of the app may do with a running viewer. */
+export interface ViewerHandle {
+  readonly canvas: HTMLCanvasElement;
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene: THREE.Scene;
+  /** WebGL runs on the CPU here: expensive materials should be avoided. */
+  readonly software: boolean;
+  /** Where a point (Å) appears on the canvas, in CSS pixels, and how many pixels one Å covers there; null behind the camera. */
+  project: (point: readonly [number, number, number]) => { x: number; y: number; scale: number } | null;
+  /** Replace the atoms' and bonds' material (null: the default one). The viewer disposes of it. */
+  setMaterials: (materials: { atoms: THREE.Material; bonds: THREE.Material } | null) => void;
+  requestRender: () => void;
 }
 
 const VDW: Record<string, number> = { H: 1.2, C: 1.7, N: 1.55, O: 1.52, F: 1.47, P: 1.8, S: 1.8, Cl: 1.75, Br: 1.85, I: 1.98 };
@@ -55,6 +71,12 @@ function softwareRenderer(): boolean {
   }
 }
 
+/** Dispose of a material and the textures only it uses. */
+function disposeMaterial(material: THREE.Material): void {
+  for (const value of Object.values(material)) if (value instanceof THREE.Texture && value !== (material as THREE.MeshStandardMaterial).envMap) value.dispose();
+  material.dispose();
+}
+
 export function Viewer3D({
   molecule,
   selectedAtoms = [],
@@ -68,6 +90,7 @@ export function Viewer3D({
   testId = "viewer-3d",
   fitKey,
   formula,
+  onReady,
 }: Viewer3DProps) {
   const { t } = useTranslation();
   const theme = useApp((s) => s.theme);
@@ -87,8 +110,8 @@ export function Viewer3D({
     animating: { halos: boolean; vibration: boolean };
     dispose: () => void;
   } | null>(null);
-  const latest = useRef({ molecule, onAtomClick, onBackgroundClick, vibration });
-  latest.current = { molecule, onAtomClick, onBackgroundClick, vibration };
+  const latest = useRef({ molecule, onAtomClick, onBackgroundClick, vibration, onReady });
+  latest.current = { molecule, onAtomClick, onBackgroundClick, vibration, onReady };
 
   const cpk = useMemo(() => {
     const map = new Map<string, string>();
@@ -110,7 +133,6 @@ export function Viewer3D({
       setWebglMissing(true);
       return;
     }
-    renderer.setPixelRatio(software ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(renderer.domElement);
     renderer.domElement.setAttribute("aria-hidden", "true");
@@ -153,10 +175,7 @@ export function Viewer3D({
       frame = requestAnimationFrame(tick);
       const moving = controls.update();
       if (animating.halos) {
-        const s = 1 + 0.08 * Math.sin(time / 260);
-        halos.scale.setScalar(1);
         (halos.material as THREE.MeshBasicMaterial).opacity = 0.22 + 0.14 * (0.5 + 0.5 * Math.sin(time / 260));
-        halos.userData.pulse = s;
         dirty = true;
       }
       if (animating.vibration) {
@@ -174,6 +193,7 @@ export function Viewer3D({
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = container;
       if (w === 0 || h === 0) return;
+      renderer.setPixelRatio(software ? 1 : Math.min(window.devicePixelRatio, 2)); // follows the window to another screen
       renderer.setSize(w, h, false);
       renderer.domElement.style.width = "100%";
       renderer.domElement.style.height = "100%";
@@ -195,7 +215,8 @@ export function Viewer3D({
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
-      const hit = raycaster.intersectObject(atoms, false)[0];
+      // The mesh is replaced when a molecule outgrows it, so the current one is looked up on every click.
+      const hit = raycaster.intersectObject(three.current?.atoms ?? atoms, false)[0];
       if (hit && hit.instanceId !== undefined) {
         latest.current.onAtomClick?.(hit.instanceId, e);
       } else if (latest.current.onBackgroundClick) {
@@ -222,6 +243,27 @@ export function Viewer3D({
       state.atoms.instanceMatrix.needsUpdate = true;
     }
 
+    const plain = { atoms: atoms.material as THREE.Material, bonds: bonds.material as THREE.Material };
+    const setMaterials: ViewerHandle["setMaterials"] = (materials) => {
+      const state = three.current;
+      if (!state) return;
+      for (const key of ["atoms", "bonds"] as const) {
+        const previous = state[key].material as THREE.Material;
+        state[key].material = materials?.[key] ?? plain[key];
+        if (previous !== plain[key] && previous !== state[key].material) disposeMaterial(previous);
+      }
+      requestRender();
+    };
+    const corner = new THREE.Vector3();
+    const project: ViewerHandle["project"] = ([x, y, z]) => {
+      corner.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+      const depth = -corner.z;
+      if (depth <= camera.near) return null;
+      const { clientWidth: w, clientHeight: h } = container;
+      corner.applyMatrix4(camera.projectionMatrix);
+      return { x: ((corner.x + 1) / 2) * w, y: ((1 - corner.y) / 2) * h, scale: h / (2 * depth * Math.tan((camera.fov * Math.PI) / 360)) };
+    };
+
     three.current = {
       renderer, scene, camera, controls, atoms, bonds, halos, selection, requestRender, animating,
       dispose: () => {
@@ -230,17 +272,22 @@ export function Viewer3D({
         renderer.domElement.removeEventListener("pointerdown", onDown);
         renderer.domElement.removeEventListener("pointerup", onUp);
         controls.dispose();
-        for (const mesh of [atoms, bonds, halos, selection]) {
+        setMaterials(null);
+        const state = three.current!;
+        for (const mesh of [state.atoms, state.bonds, state.halos, state.selection]) {
           mesh.geometry.dispose();
           (mesh.material as THREE.Material).dispose();
+          mesh.dispose();
         }
         renderer.dispose();
         renderer.domElement.remove();
       },
     };
+    latest.current.onReady?.({ canvas: renderer.domElement, renderer, scene, software, project, setMaterials, requestRender });
     return () => {
       three.current?.dispose();
       three.current = null;
+      latest.current.onReady?.(null);
     };
   }, []);
 
@@ -268,6 +315,7 @@ export function Viewer3D({
       next.userData = { ...mesh.userData };
       state.scene.remove(mesh);
       state.scene.add(next);
+      mesh.dispose(); // its instance buffers; geometry and material live on in the new mesh
       state[key] = next;
       return next;
     };
@@ -298,6 +346,7 @@ export function Viewer3D({
       atomMesh.setColorAt(i, color.set(cpk(a.el)).convertSRGBToLinear());
     });
     atomMesh.count = atoms.length;
+    atomMesh.boundingSphere = null; // picking recomputes it, or atoms added since the last click could not be hit
     atomMesh.instanceMatrix.needsUpdate = true;
     if (atomMesh.instanceColor) atomMesh.instanceColor.needsUpdate = true;
 
@@ -359,6 +408,7 @@ export function Viewer3D({
       const next = new THREE.InstancedMesh(state.halos.geometry, state.halos.material, halos.length * 2);
       state.scene.remove(state.halos);
       state.scene.add(next);
+      state.halos.dispose();
       next.frustumCulled = false;
       state.halos = next;
     }
@@ -376,6 +426,7 @@ export function Viewer3D({
       const next = new THREE.InstancedMesh(state.selection.geometry, state.selection.material, sel.length * 2);
       state.scene.remove(state.selection);
       state.scene.add(next);
+      state.selection.dispose();
       next.frustumCulled = false;
       state.selection = next;
     }

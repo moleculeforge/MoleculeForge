@@ -11,10 +11,12 @@
       "evidence": "docs/CODEBASE_AUDIT.md, CLAUDE.md, .claude/settings.json, 5 agents, ledgers"
     },
     "T03": {
-      "status": "PENDING"
+      "status": "DONE",
+      "evidence": "Baseline: 746 existing UI tests + tests/baseline (5). Bridge: tests/game-ui/bridge.test.ts (25), incl. all 167 catalogue molecules through the simulator's own document."
     },
     "T04": {
-      "status": "PENDING"
+      "status": "DONE",
+      "evidence": "Baseline: 746 existing UI tests + tests/baseline (5). Bridge: tests/game-ui/bridge.test.ts (25), incl. all 167 catalogue molecules through the simulator's own document."
     },
     "T05": {
       "status": "DONE",

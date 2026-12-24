@@ -47,10 +47,23 @@ export function issueText(code: string, params: Record<string, unknown>, fallbac
   return i18next.t(`issues:code.${code}`, { defaultValue: fallback, ...flatten(params) });
 }
 
+/** Takes over from the engine's validation while the game's studio borrows the canvas (GameSimulationBridge). */
+export type EditReviewer = (edit: { focus: Focus; bondFormed: boolean }) => void;
+let reviewer: EditReviewer | null = null;
+export function setEditReviewer(next: EditReviewer | null): void {
+  reviewer = next;
+  if (next) {
+    validationSeq++; // a check still running must not write into the borrowed document
+    window.clearTimeout(relaxTimer);
+    cancelRelax();
+  }
+}
+
 /** Commit an edit; ``announce`` shows the success/fix toast for bond-forming edits. */
 export function commit(label: string, next: Doc, focus: Focus, announce = false): void {
   useEditor.getState().execute(label, forgetStereo(next));
-  void validate(focus, announce);
+  if (reviewer) reviewer({ focus, bondFormed: announce });
+  else void validate(focus, announce);
 }
 
 let wedgeTimer: number | undefined;

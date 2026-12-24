@@ -42,6 +42,8 @@ function fallbackDirection(i: number, j: number): Vec3 {
 /** Bond length used by the springs and by new atoms, Å. */
 export function idealLength(mol: Mol, bond: number): number {
   const b = mol.bonds[bond]!;
+  // Hydrogen's covalent radius is taken from its bonds to other elements; H₂ itself is longer than twice that.
+  if (mol.atoms[b.a]!.z === 1 && mol.atoms[b.b]!.z === 1) return 0.74;
   const sum = elementByZ(mol.atoms[b.a]!.z)!.radius + elementByZ(mol.atoms[b.b]!.z)!.radius;
   if (b.kind === "ionic") return sum;
   return sum * ORDER_SHRINK[b.delocalized || b.oxo ? "1.5" : String(b.order)]!;

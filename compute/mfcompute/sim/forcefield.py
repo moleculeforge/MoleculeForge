@@ -14,6 +14,7 @@ from rdkit.Chem import AllChem, rdMolAlign, rdMolTransforms
 from rdkit.ForceField import rdForceField
 
 from ..chem import conformers, convert, shapes, uff
+from ..chem.uff import settle
 from ..jobs import JobContext
 from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, RpcError
@@ -92,14 +93,6 @@ def build_force_field(mol: Chem.Mol, method: str, *, between_molecules: bool = T
     if not covers(mol, method):
         raise RpcError(CHEMISTRY_ERROR, f"{method} does not describe every atom in this structure", {"code": "NO_FF_PARAMS"})
     return _field(mol, method, between_molecules=between_molecules)
-
-
-def settle(ff: rdForceField.ForceField, max_steps: int, force_tol: float = 1e-4, energy_tol: float = 1e-6) -> int:
-    """``ff.Minimize``, 0 when it converged. RDKit raises an error where every force is zero at the start, as in Cl₂ at its
-    rest length: that structure is at its minimum already."""
-    if max(map(abs, ff.CalcGrad()), default=0.0) < 1e-9:
-        return 0
-    return int(ff.Minimize(maxIts=max_steps, forceTol=force_tol, energyTol=energy_tol))
 
 
 def nudge(mol: Chem.Mol, amplitude: float = 0.02) -> None:

@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 import pytest
 from test_conformers import is_chair, rings, turn
-from test_shapes import angle, centre_of, neighbours, places
+from test_shapes import angle, neighbours, places
 
 from mfcompute.chem import convert, geometry, symmetry, validate
 from mfcompute.models import Molecule
@@ -115,10 +115,10 @@ def test_small_hydrides_are_as_measured(name: str, length: float, between: float
 @pytest.mark.parametrize("spec", [spec for spec in CATALOG if "measured" in spec], ids=lambda spec: spec["name"])
 def test_measured_bond_lengths_are_kept(spec: dict[str, Any]) -> None:
     """GFN2-xTB does not know uranium, and is 0.03 to 0.09 Å off for the others."""
-    molecule = NAMED[spec["name"]]
-    centre, p = centre_of(molecule, next(a.el for a in molecule.atoms if a.el not in ("Cl", "F", "O"))), places(molecule)
-    lengths = [float(np.linalg.norm(p[centre] - p[i])) for i in neighbours(molecule, centre)]
-    assert lengths == pytest.approx([spec["measured"]["bond"]] * len(lengths), abs=1e-3)
+    molecule, bond = NAMED[spec["name"]], spec["measured"]["bond"]
+    centre, p = max(range(len(molecule.atoms)), key=lambda i: len(neighbours(molecule, i))), places(molecule)
+    for i in neighbours(molecule, centre):
+        assert np.linalg.norm(p[centre] - p[i]) == pytest.approx(bond[molecule.atoms[i].el] if isinstance(bond, dict) else bond, abs=1e-3)
 
 
 @pytest.mark.parametrize("molecule", [m for m in MOLECULES if m.bonds], ids=lambda m: m.name)

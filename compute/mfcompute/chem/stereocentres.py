@@ -11,7 +11,6 @@ from __future__ import annotations
 import collections
 import functools
 import itertools
-import json
 from collections.abc import Iterable, Iterator
 from typing import NamedTuple
 
@@ -182,7 +181,7 @@ def _molecules(mol: Chem.Mol) -> Iterator[tuple[Chem.Mol, list[list[int]]]]:
     for piece, atoms in large.pieces(bare):
         if len(atoms) > 3:
             smiles = Chem.MolToSmiles(piece)
-            order = json.loads(piece.GetProp("_smilesAtomOutputOrder").replace(",]", "]"))
+            order = large.written_order(piece)
             if smiles not in found:
                 found[smiles] = Chem.RenumberAtoms(piece, order), []
                 Chem.GetSymmSSSR(found[smiles][0])

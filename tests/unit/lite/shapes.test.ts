@@ -21,6 +21,7 @@ const SHAPES = readJson<{
   angles: Rows<[smiles: string, el: string, expected: number[], tolerance: number]>;
   middles: Rows<[smiles: string, el: string, low: number, high: number]>;
   chelates: Rows<[name: string, smiles: string, el: string, lengths: [number, number]]>;
+  bites: Rows<[name: string, smiles: string, el: string, measured: number]>;
   sideOn: Rows<[name: string, smiles: string, el: string, sizes: number[], expected: number[]]>;
   metalBonds: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
   actinides: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
@@ -94,11 +95,26 @@ describe("complexes", () => {
     expect(anglesAt(m, el)[0]).toBeGreaterThan(55);
     expect(faults(m)).toEqual([]);
   });
+  it.each(SHAPES.bites.rows)("%s: a chelate ring sets its own angle", (_, smiles, el, measured) => {
+    const m = open(smiles);
+    const at = places(m);
+    const i = centreOf(m, el);
+    const rings = withMol(toRDKitStrict(m), (mol) => perceive(mol).rings).filter((ring) => ring.includes(i));
+    expect(rings.length).toBeGreaterThan(0);
+    for (const ring of rings) {
+      const k = ring.indexOf(i);
+      const found = angle(at[ring.at(k - 1)!]!, at[i]!, at[ring[(k + 1) % ring.length]!]!);
+      expect(Math.abs(found - measured), `${found}`).toBeLessThan(el === "Ca" ? 9 : 5);
+    }
+    const carbon = m.bonds.filter((b) => m.atoms[b.a]!.el === "C" && m.atoms[b.b]!.el === "C").map((b) => distance(at[b.a]!, at[b.b]!));
+    if (carbon.length) expect([Math.min(...carbon) > 1.36, Math.max(...carbon) < 1.57]).toEqual([true, true]);
+    expect(faults(m)).toEqual([]);
+  });
   it("macrocycles and pincers hold their metal in a plane, a crown its potassium in the middle", () => {
     for (const [name, el] of [["zinc porphine", "Zn"], ["nickel salen", "Ni"], ["chloro(terpyridine)palladium", "Pd"]] as const) {
       const found = anglesAt(open(COMPLEXES[name]!), el);
       expect(found.at(-2), name).toBeGreaterThan(155);
-      expect(Math.abs(found.reduce((s, x) => s + x, 0) - 720), name).toBeLessThan(12);
+      expect(Math.abs(found.slice(0, 4).reduce((s, x) => s + x, 0) - 360), name).toBeLessThan(3);
     }
     const crown = anglesAt(open(COMPLEXES["potassium in 18-crown-6"]!), "K");
     expect([crown.filter((a) => a < 75).length, crown.filter((a) => a > 150).length]).toEqual([6, 3]);

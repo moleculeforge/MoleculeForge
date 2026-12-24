@@ -25,6 +25,7 @@ from typing import Any
 import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdForceFieldHelpers, rdPartialCharges
+from rdkit.ForceField import rdForceField
 
 from . import conformers, reference, shapes
 from .packing import COULOMB
@@ -68,8 +69,12 @@ SPRING = 0.25
 
 def beside_pair(atom: Chem.Atom) -> Iterator[tuple[int, int, float]]:
     """The usual angles (degrees) at a heavier atom under a lone pair, each by its two ends: (CH₃)₂Se has 96.3, CH₃SeH 95.5,
-    AsF₃ 95.8, AsCl₃ 98.7, SnCl₂ 99, OSeF₂ 104.8 beside the oxygen, SeO₂ 113.8 and TeO₂ 110. A ring sets its own."""
+    AsF₃ 95.8, AsCl₃ 98.7, SnCl₂ 99, OSeF₂ 104.8 beside the oxygen, SeO₂ 113.8 and TeO₂ 110. A ring sets its own. Those of a
+    lighter atom are UFF's but for a few (``shapes.own_angle``)."""
     z, n = atom.GetAtomicNum(), atom.GetDegree()
+    for one, other in itertools.combinations(atom.GetNeighbors(), 2):
+        if (own := shapes.own_angle(atom, one, other)) is not None:
+            yield one.GetIdx(), other.GetIdx(), own
     if z not in (32, 33, 34, 50, 51, 52, 82, 83) or not 2 <= n <= 3 or not n < shapes.electron_pairs(atom) <= 4:
         return
     rings = atom.GetOwningMol().GetRingInfo()
@@ -203,8 +208,19 @@ def fits(atom: Chem.Atom) -> bool:
     return math.sqrt(sum(x * x for x in off) / max(1, len(off))) < shapes.STRAYED
 
 
+def settle(ff: rdForceField.ForceField | Field, max_steps: int, force_tol: float = 1e-4, energy_tol: float = 1e-6) -> int:
+    """``ff.Minimize``, 0 when it converged. RDKit raises an error where every force is zero at the start, as in Cl₂ at its
+    rest length: that structure is at its minimum already."""
+    if max(map(abs, ff.CalcGrad()), default=0.0) < 1e-9:
+        return 0
+    return int(ff.Minimize(maxIts=max_steps, forceTol=force_tol, energyTol=energy_tol))
+
+
 #: Stands in, while a structure is tidied, for an element UFF cannot do: UFF takes it with any number of bonds.
 STAND_IN = 12
+#: The springs (kcal/mol per squared degree) that hold the angles of a shape, and those between ligands that a narrow chelate
+#: ring draws aside: they share out among them what the ring takes from the shape.
+HOLDS, SHARES = 1.0, 0.1
 
 
 def tidy(mol: Chem.Mol, found: list[shapes.Shape], turns: Sequence[conformers.Turn] = ()) -> float | None:
@@ -227,8 +243,10 @@ def tidy(mol: Chem.Mol, found: list[shapes.Shape], turns: Sequence[conformers.Tu
         for n, length in zip(shape.neighbours, shape.lengths, strict=True):
             ff.UFFAddDistanceConstraint(shape.atom, n, False, length, length, 20000.0 if shape.side_on else 5000.0)
         if not shape.side_on:
+            aside = shape.give()
             for (a, b), angle in shape.held.items():
-                ff.UFFAddAngleConstraint(shape.neighbours[a], shape.atom, shape.neighbours[b], False, angle - 0.5, min(180.0, angle + 0.5), 1.0)
+                strength = SHARES if (a, b) not in shape.bites and max(aside.get(a, 0.0), aside.get(b, 0.0)) > 2.0 else HOLDS
+                ff.UFFAddAngleConstraint(shape.neighbours[a], shape.atom, shape.neighbours[b], False, angle - 0.5, min(180.0, angle + 0.5), strength)
             continue
         # As distances: UFF's angle constraints between so many neighbours, some of them opposite each other, end anywhere.
         for (a, b), angle in (shape.held | shape.loose).items():
@@ -242,6 +260,6 @@ def tidy(mol: Chem.Mol, found: list[shapes.Shape], turns: Sequence[conformers.Tu
                     ff.UFFAddDistanceConstraint(a, b, False, held, held, 5000.0)
     for atoms, degrees in turns:
         ff.UFFAddTorsionConstraint(*atoms, False, degrees - 5.0, degrees + 5.0, 1.0)
-    ff.Minimize(maxIts=500)
+    settle(ff, 500)
     mol.GetConformer().SetPositions(work.GetConformer().GetPositions())
     return float(ff.CalcEnergy())

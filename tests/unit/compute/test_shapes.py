@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 import pytest
 from rdkit import Chem
+from rdkit.Geometry import Point3D
 
 from mfcompute.chem import convert, geometry, shapes, validate
 from mfcompute.jobs import JobContext
@@ -75,7 +76,8 @@ TETRAHEDRON = [109.5] * 6
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("smiles", "element", "expected", "tolerance"), rows("angles"))
+#: The last one is the desktop's alone: the web edition cannot correct the MMFF94 it has.
+@pytest.mark.parametrize(("smiles", "element", "expected", "tolerance"), [*rows("angles"), ("CN(F)F", "N", [101.0, 104.6, 104.6], 3)])
 def test_angles_around_an_atom(smiles: str, element: str, expected: list[float], tolerance: float) -> None:
     molecule = read(smiles)
     found = angles(molecule, element)
@@ -120,11 +122,27 @@ def test_chelates_and_bulky_ligands(name: str, smiles: str, element: str, length
     assert not [i.code for i in validate.geometry_issues(molecule)]
 
 
+@pytest.mark.parametrize(("name", "smiles", "element", "measured"), rows("bites"))
+def test_a_chelate_ring_sets_its_own_angle(name: str, smiles: str, element: str, measured: float) -> None:
+    """The distance between the two donors is the ligand's, so the angle at the metal is the narrower the longer the metal's
+    bonds. All rings of five were held at 88°, which drew the ligands out: a C–C bond of 1.64 Å in the calcium complex."""
+    molecule = read(smiles)
+    p, i, rd = places(molecule), centre_of(molecule, element), convert.to_rdkit(molecule)
+    rings = [ring for ring in rd.GetRingInfo().AtomRings() if i in ring]
+    assert rings
+    for ring in rings:
+        k = ring.index(i)
+        assert angle(p[ring[k - 1]] - p[i], p[ring[(k + 1) % len(ring)]] - p[i]) == pytest.approx(measured, abs=9 if element == "Ca" else 5)
+    carbon = [np.linalg.norm(p[b.a] - p[b.b]) for b in molecule.bonds if molecule.atoms[b.a].el == molecule.atoms[b.b].el == "C"]
+    assert min(carbon) > 1.36 and max(carbon) < 1.57
+    assert not [i.code for i in validate.geometry_issues(molecule)]
+
+
 def test_planar_macrocycles_and_opposite_donors() -> None:
     for name, element in (("zinc porphine", "Zn"), ("nickel salen", "Ni"), ("chloro(terpyridine)palladium", "Pd")):
         found = angles(read(COMPLEXES[name]), element)
         assert found[-2] > 155, (element, [round(a) for a in found])  # four in a plane: two pairs opposite each other
-        assert sum(found) == pytest.approx(720, abs=12)
+        assert sum(found[:4]) == pytest.approx(360, abs=3)
     crown = angles(read(COMPLEXES["potassium in 18-crown-6"]), "K")
     assert sum(a < 75 for a in crown) == 6 and sum(a > 150 for a in crown) == 3
 
@@ -326,6 +344,16 @@ def test_a_flat_drawing_says_which_ligands_are_opposite(name: str, text: str, op
     found = [[a, b] for a, b in itertools.combinations(neighbours(molecule, 0), 2) if angle(p[a] - p[0], p[b] - p[0]) > 150]
     assert found == opposite
     assert np.ptp(p[:, 2]) > 0.3 or len(neighbours(molecule, 0)) == 4
+
+
+def test_isomers_drawn_beside_each_other_stay_themselves() -> None:
+    """They have one SMILES, and like molecules are built only once."""
+    text = {row[0]: row[1] for row in rows("drawings")}
+    trans, cis = (Chem.MolFromMolBlock(text[name], sanitize=False) for name in ("transplatin", "cisplatin"))
+    molecule = convert.parse("mol", Chem.MolToMolBlock(Chem.CombineMols(trans, cis, Point3D(6, 0, 0)), kekulize=False))[0]
+    p = places(molecule)
+    chlorine = [[a for a in neighbours(molecule, i) if molecule.atoms[a].el == "Cl"] for i in (0, 5)]
+    assert [round(angle(p[a] - p[i], p[b] - p[i]), -1) for i, (a, b) in zip((0, 5), chlorine, strict=True)] == [180, 90]
 
 
 @pytest.mark.parametrize("v3000", [False, True])

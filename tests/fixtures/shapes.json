@@ -19,7 +19,14 @@
       ["[O-]I(=O)=O", "I", [109.5, 109.5, 109.5], 12],
       ["O=[Xe](=O)=O", "Xe", [109.5, 109.5, 109.5], 12],
       ["O=[Cl+]=O", "Cl", [120.0], 4],
-      ["[O][Cl]=O", "Cl", [117.6], 9],
+      ["[O][Cl]=O", "Cl", [117.6], 3],
+      ["[O]N=O", "N", [134.1], 3],
+      ["[O-]N=O", "N", [115], 3],
+      ["O=S=O", "S", [119.3], 3],
+      ["[CH2]", "C", [133.9], 3],
+      ["FOF", "O", [103.1], 3],
+      ["OF", "O", [97.2], 3],
+      ["FN(F)F", "N", [102.4, 102.4, 102.4], 3],
       ["Cl[Sn]Cl", "Sn", [99], 3],
       ["Br[Sn]Br", "Sn", [100], 3],
       ["Cl[Pb]Cl", "Pb", [98], 3],
@@ -90,6 +97,21 @@
       ["C1C[NH2+][Co-3]23([NH2+]1)([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3", "C1C[NH2+][Co-3]23([NH2+]1)([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3", "Co", [1.9, 2.1]],
       ["O=C1C[N+]23CC[N+]45CC(=O)[O][Fe-3]24([O]1)([O]C(=O)C3)[O]C(=O)C5", "O=C1C[N+]23CC[N+]45CC(=O)[O][Fe-3]24([O]1)([O]C(=O)C3)[O]C(=O)C5", "Fe", [1.85, 2.3]],
       ["[Cl][Pd-2]([Cl])([P+](c1ccccc1)(c1ccccc1)c1ccccc1)[P+](c1ccccc1)(c1ccccc1)c1ccccc1", "[Cl][Pd-2]([Cl])([P+](c1ccccc1)(c1ccccc1)c1ccccc1)[P+](c1ccccc1)(c1ccccc1)c1ccccc1", "Pd", [2.2, 2.4]]
+    ]
+  },
+  "bites": {
+    "$comment": "Name, molecule, metal, and the angle (degrees) at the metal between two donors in a chelate ring of five atoms: the ligand sets it, not the metal. Those of cobalt, chromium and ruthenium with bipyridine are measured (BUILD_LOG.md, loop 57), the others what such a ligand usually has. It was 88 for all of them.",
+    "rows": [
+      ["tris(ethylenediamine)cobalt(III)", "C1C[NH2+][Co-3]23([NH2+]1)([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3", "Co", 85],
+      ["dichloro(ethylenediamine)platinum(II)", "[Cl][Pt-2]1([Cl])[NH2+]CC[NH2+]1", "Pt", 83],
+      ["tris(bipyridine)ruthenium(II)", "c1cc[n+]2c(c1)-c1cccc[n+]1[Ru-4]213([n+]2ccccc2-c2cccc[n+]21)[n+]1ccccc1-c1cccc[n+]13", "Ru", 79],
+      ["dichloro(bipyridine)zinc(II)", "[Cl][Zn-2]1([Cl])[n+]2ccccc2-c2cccc[n+]12", "Zn", 80],
+      ["bis(terpyridine)ruthenium(II)", "c1cc[n+]2c(c1)-c1cccc3-c4cccc[n+]4[Ru-4]245([n+]13)[n+]1ccccc1-c1cccc(-c3cccc[n+]43)[n+]15", "Ru", 79],
+      ["trioxalatochromate(III)", "O=C1O[Cr-3]23(OC1=O)(OC(=O)C(=O)O2)OC(=O)C(=O)O3", "Cr", 82],
+      ["bis(glycinato)copper(II)", "O=C1C[NH2+][Cu-2]2(O1)[NH2+]CC(=O)O2", "Cu", 85],
+      ["dichloro(dppe)palladium(II)", "[Cl][Pd-2]1([Cl])[P+](c2ccccc2)(c2ccccc2)CC[P+]1(c1ccccc1)c1ccccc1", "Pd", 86],
+      ["tris(catecholato)titanium(IV)", "c1ccc2O[Ti-2]34(Oc2c1)(Oc1ccccc1O3)Oc1ccccc1O4", "Ti", 80],
+      ["the EDTA complex of calcium", "O=C1C[N+]23CC[N+]45CC(=O)O[Ca-4]24(O1)(OC(=O)C3)OC(=O)C5", "Ca", 66]
     ]
   },
   "sideOn": {

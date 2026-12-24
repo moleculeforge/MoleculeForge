@@ -7,12 +7,12 @@
  * planes, torsions, van der Waals) settles the structure in three.
  */
 import { flatLonePairs, formsOf, lonePairs, rotors, saturatedRings, toChairs, turnBonds, turnsOf, type Form, type Settle, type Turn } from "./conformers";
-import { vdwRadius } from "./elements";
+import { expectedBondLength, vdwRadius } from "./elements";
 import { angleReference, vseprClass } from "./reference";
 import { COULOMB } from "./packing";
-import { besidePair, heldBond, METALS, shapeOf, typicalLengths, type Graph, type Shape, type Shown, type Stated } from "./shapes";
+import { AT_FLAT, besidePair, heldBond, METALS, shapeOf, typicalLengths, type Graph, type Shape, type Shown, type Stated } from "./shapes";
 import { SYMBOLS } from "./tables.generated";
-import { centroid, cross, dihedral, dot, rng, sub, unit, type Vec3 } from "./vectors";
+import { centroid, cross, DEGREE, dihedral, dot, rng, sub, thirdSide, unit, type Vec3 } from "./vectors";
 
 /** A structure with every hydrogen an atom, and a flat drawing of it. */
 export interface Drawn extends Graph {
@@ -35,11 +35,10 @@ const RIGID = 4; // forms of a molecule that has none but its own
 const HOLD = 60; // kcal/mol, of a torsion angle to bring about
 const FILLED = 5; // kcal/mol: half the barrier of a B–O or B–N bond, whose lone pair lies flat with boron
 const HYDROGEN_BOND = 0.8; // of the distance at which two atoms touch
-const DEGREE = Math.PI / 180;
 
 type Pair = [a: number, b: number, value: number, stiffness: number];
-/** Between two atoms, or the middles of two groups of them. */
-type Angle = [a: number[], middle: number, b: number[], degrees: number, stiffness: number];
+/** Between two atoms, or the middles of two groups of them; `most`: how far off (degrees) it may be in a sound structure. */
+type Angle = [a: number[], middle: number, b: number[], degrees: number, stiffness: number, most: number];
 type Gap = [a: number[], b: number[], value: number, stiffness: number];
 type Torsion = [a: number, b: number, c: number, d: number, fold: number, phase: number, stiffness: number];
 /** The volume the first three atoms span with the fourth: nought in a plane, of one sign or the other at a stereocentre. */
@@ -59,8 +58,6 @@ export interface Rules {
   contact: Float64Array;
 }
 
-const thirdSide = (a: number, b: number, degrees: number) => Math.sqrt(Math.max(0, a * a + b * b - 2 * a * b * Math.cos(degrees * DEGREE)));
-
 /** The shapes of the atoms that need one stated. */
 export const shapesOf = (d: Drawn): Shape[] => d.z.flatMap((_, i) => shapeOf(d, i, d.stated.get(i), d.shown.get(i)) ?? []);
 
@@ -75,9 +72,11 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
   const length = new Map<number, number>();
   const key = (a: number, b: number) => Math.min(a, b) * n + Math.max(a, b);
   const typical = typicalLengths(d, d.bonds);
+  // A single bond between flat atoms is shorter than the table's, 1.48 Å in biphenyl, where that is not an amide's or an ester's already.
+  const conjugated = (b: Drawn["bonds"][number]) => b.order === 1 && !b.aromatic && [b.a, b.b].every((i) => [6, 7, 8, 16].includes(d.z[i]!) && d.hybrid[i] === "sp2");
   const bonds = d.bonds.map((b, k): Pair => {
     const together = b.order === 1 && d.near[b.a]!.some((x) => heldBy(x.atom, b.a) && heldBy(x.atom, b.b));
-    const value = together ? heldBond(d, b.a, b.b) : typical[k]!;
+    const value = together ? heldBond(d, b.a, b.b) : conjugated(b) ? Math.min(typical[k]!, (typical[k]! + expectedBondLength(SYMBOLS[d.z[b.a]!]!, SYMBOLS[d.z[b.b]!]!, "aromatic")) / 2) : typical[k]!;
     length.set(key(b.a, b.b), value);
     return [b.a, b.b, value, 600];
   });
@@ -103,8 +102,8 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
     const bound = (gives[i] && takes[j]) || (gives[j] && takes[i]);
     contact[i * n + j] = i === j || length.has(key(i, j)) ? 0 : (size[i]! + size[j]!) * (bound ? HYDROGEN_BOND : 1);
   }
-  const opened = (a: number[], b: number[], middle: number, degrees: number, stiffness: number, reachA = 1, reachB = 1) => {
-    angles.push([a, middle, b, degrees, stiffness]);
+  const opened = (a: number[], b: number[], middle: number, degrees: number, stiffness: number, reachA = 1, reachB = 1, give = 0) => {
+    angles.push([a, middle, b, degrees, stiffness, Math.max(stiffness < 60 ? 35 : 20, 20 + give)]);
     for (const i of a) for (const j of b) contact[i * n + j] = contact[j * n + i] = 0;
     if (a.length * b.length === 1 && met.has(key(a[0]!, b[0]!))) return;
     across.push([a, b, thirdSide(reachA * bond(a[0]!, middle), reachB * bond(middle, b[0]!), degrees), stiffness]);
@@ -114,9 +113,9 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
   for (const { atom, sideOn } of shapes) for (const i of sideOn) for (const { atom: k } of near[i]!) {
     if (!sideOn.has(k)) contact[atom * n + k] = contact[k * n + atom] = Math.hypot(bond(atom, i), bond(i, k)) / 1.1;
   }
-  for (const shape of shapes) for (const { a, b, degrees, loose } of shape.angles) {
+  for (const shape of shapes) for (const { a, b, degrees, loose, give } of shape.angles) {
     const [p, q] = [shape.groups[a]!, shape.groups[b]!];
-    opened(p.atoms, q.atoms, shape.atom, degrees, loose ? 15 : 120, p.reach, q.reach);
+    opened(p.atoms, q.atoms, shape.atom, degrees, loose || give > 2 ? 15 : 120, p.reach, q.reach, give);
   }
   near.forEach((list, i) => {
     if (shaped.has(i) || list.length < 2 || (special(i) && list.length > 4)) return;
@@ -138,7 +137,8 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
     const rest = !set.length ? ideal : flat[i] && list.length === 3 ? (360 - set.reduce((s, x) => s + x, 0)) / Math.max(1, open) : ideal + set.reduce((s, x) => s + 0.17 * Math.max(0, 109.5 - x), 0);
     pairs.forEach(([a, b], k) => {
       const chelate = !inRing[k] && ringOf(a, i, b);
-      opened([a], [b], i, inRing[k] ?? (set.length ? null : besidePair(d, i, a, b)) ?? rest, chelate ? 25 : special(a) || special(b) ? 50 : 110);
+      const own = inRing[k] ?? (chelate && chelate.length === 5 && flat[i] ? AT_FLAT : set.length ? null : besidePair(d, i, a, b)) ?? rest;
+      opened([a], [b], i, own, chelate ? 25 : special(a) || special(b) ? 50 : 110);
     });
   });
 
@@ -447,10 +447,10 @@ function sound(r: Rules, n: number, at: Vec3[]): boolean {
     const volume = dot(p, cross(q, s));
     return least ? volume / least < 0.5 : Math.abs(volume) > 1.2;
   })) return false;
-  if (r.angles.some(([a, middle, b, degrees, stiffness]) => {
+  if (r.angles.some(([a, middle, b, degrees, , most]) => {
     const [p, q] = [a, b].map((group) => sub(centroid(group.map((i) => at[i]!)), at[middle]!)) as [Vec3, Vec3];
     const angle = Math.acos(Math.max(-1, Math.min(1, dot(p, q) / Math.sqrt(dot(p, p) * dot(q, q))))) / DEGREE;
-    return Math.abs(angle - degrees) > (stiffness < 60 ? 35 : 20);
+    return Math.abs(angle - degrees) > most;
   })) return false;
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (apart(i, j) < 0.65 * r.contact[i * n + j]!) return false;
   return true;
@@ -502,7 +502,7 @@ export function asItself(d: Drawn, at: Vec3[], standIns: Set<number>): Vec3[] {
   return downhill(holding({
     ...r,
     bonds: r.bonds.map(([a, b, value, stiffness]): Pair => [a, b, standIns.has(a) || standIns.has(b) ? value : Math.hypot(...sub(at[a]!, at[b]!)), stiffness]),
-    angles: r.angles.map(([a, middle, b, value, stiffness]): Angle => [a, middle, b, standIns.has(middle) ? value : degrees(sub(mean(a), at[middle]!), sub(mean(b), at[middle]!)), stiffness]),
+    angles: r.angles.map(([a, middle, b, value, stiffness, most]): Angle => [a, middle, b, standIns.has(middle) ? value : degrees(sub(mean(a), at[middle]!), sub(mean(b), at[middle]!)), stiffness, most]),
     across: [], torsions: [], contact: new Float64Array(d.z.length ** 2),
   }, turns), at).at;
 }

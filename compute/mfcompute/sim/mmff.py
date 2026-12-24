@@ -7,7 +7,8 @@
   goes through a sulfone for thiophene's: the S=O of a benzisothiazole dioxide would be 1.61 Å, its C=N 1.34. Here such rings
   are hidden from it. MMFF94 would then have single and double bonds alternate in azulene, tropylium and porphyrins too, where
   they are alike: there a bond has the mean of both lengths over the Kekulé structures (within 0.02 Å of GFN2-xTB, not 0.05).
-* Where MMFF94 has no parameters for a bond, those of mmff_bonds.py take the place of RDKit's.
+* Where MMFF94 has no parameters for a bond, those of mmff_bonds.py take the place of RDKit's, and for an angle in SO₂, in
+  nitrite or beside a fluorine on nitrogen or oxygen the measured one (``shapes.own_angle``) that of its rule for all angles.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdForceFieldHelpers
 
-from ..chem import large
+from ..chem import large, shapes
 from ..rpc import CHEMISTRY_ERROR, RpcError
 from .mmff_bonds import BONDS
 
@@ -188,6 +189,8 @@ def bend(mol: Chem.Mol, properties: Any, i: int, j: int, k: int) -> tuple[int, f
     """MMFF94's (angle type, force constant, angle at rest) of the angle at atom j of the copy ``typed`` made."""
     found = properties.GetMMFFAngleBendParams(mol, i, j, k)
     atom, ring = mol.GetAtomWithIdx(j), mol.GetRingInfo()
+    if found is not None and (own := shapes.own_angle(atom, mol.GetAtomWithIdx(i), mol.GetAtomWithIdx(k))) is not None:
+        return found[0], found[1], own
     if found is None or atom.GetAtomicNum() != 6 or atom.GetDegree() != 3 or atom.GetHybridization() != Chem.HybridizationType.SP2:
         return cast("tuple[int, float, float] | None", found)
     in_three = [ring.IsBondInRingOfSize(mol.GetBondBetweenAtoms(j, n).GetIdx(), 3) for n in (i, k)]
@@ -281,7 +284,7 @@ class Field:
         it adds to its coupling with its two bonds is a straight line for each of them."""
         for atom in self._seen.GetAtoms():
             j = atom.GetIdx()
-            if not atom.IsInRingSize(3):
+            if not atom.IsInRingSize(3) and not shapes.has_own_angle(atom):
                 continue
             for i, k in itertools.combinations(sorted(n.GetIdx() for n in atom.GetNeighbors()), 2):
                 by_rule, right = properties.GetMMFFAngleBendParams(self._seen, i, j, k), bend(self._seen, properties, i, j, k)

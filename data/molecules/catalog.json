@@ -1,7 +1,7 @@
 {
   "version": "2026.12.1",
   "released": "2026-11-01T00:00:00+00:00",
-  "$comment": "Curated prebuilt molecules. scripts/build_library.py takes the lowest form of each (by SCS-MP2, of those GFN2-xTB optimises), checks that it is a minimum and needs no correction, and writes library.json + library.sdf. 'cip' asserts stereocentre labels; 'inchikey' asserts identity; 'measured' has the length in Å of the bonds of a small inorganic molecule, which GFN2-xTB does not know or has 0.03 to 0.09 off.",
+  "$comment": "Curated prebuilt molecules. scripts/build_library.py takes the lowest form of each (by SCS-MP2, of those GFN2-xTB optimises), checks that it is a minimum and needs no correction, and writes library.json + library.sdf. 'cip' asserts stereocentre labels; 'inchikey' asserts identity; 'measured' has the length in Å of the bonds of a small inorganic molecule, which GFN2-xTB does not know or has 0.03 to 0.09 off; where they differ, by the element at their end.",
   "molecules": [
     {
       "name": "Water",
@@ -97,6 +97,13 @@
     {
       "name": "Nitrous oxide",
       "smiles": "[N-]=[N+]=O",
+      "measured": {
+        "bond": {
+          "N": 1.128,
+          "O": 1.184
+        },
+        "source": "G. Herzberg, Electronic Spectra and Electronic Structure of Polyatomic Molecules (1966), in NIST's CCCBDB"
+      },
       "category": "inorganic",
       "tags": [
         "anaesthetic"
@@ -105,6 +112,10 @@
     {
       "name": "Ozone",
       "smiles": "[O-][O+]=O",
+      "measured": {
+        "bond": 1.278,
+        "source": "G. Herzberg, Electronic Spectra and Electronic Structure of Polyatomic Molecules (1966), in NIST's CCCBDB"
+      },
       "category": "inorganic",
       "tags": []
     },
@@ -187,6 +198,10 @@
     {
       "name": "Chlorine",
       "smiles": "ClCl",
+      "measured": {
+        "bond": 1.988,
+        "source": "K. P. Huber and G. Herzberg, Constants of Diatomic Molecules (1979), in NIST's CCCBDB"
+      },
       "category": "inorganic",
       "tags": [
         "diatomic",
@@ -214,6 +229,10 @@
     {
       "name": "Sulfur hexafluoride",
       "smiles": "FS(F)(F)(F)(F)F",
+      "measured": {
+        "bond": 1.561,
+        "source": "K. Kuchitsu (ed.), Structure of Free Polyatomic Molecules (1998), in NIST's CCCBDB"
+      },
       "category": "inorganic",
       "tags": [
         "hypervalent"

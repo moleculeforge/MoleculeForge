@@ -5,7 +5,7 @@
  * maps below translate between the two orders.
  */
 import * as OCL from "openchemlib";
-import { crowded, folds, lonePairShape, openCarbon, toGraph, trigonal } from "./shapes";
+import { crowded, folds, hasOwnAngle, lonePairShape, openCarbon, toGraph, trigonal } from "./shapes";
 import { MMFF_BONDS } from "./tables.generated";
 import { add, cross, norm, perpendicular, scale, sub, unit, type Vec3 } from "./vectors";
 
@@ -98,7 +98,8 @@ export function build(atoms: OclAtom[], bonds: OclBond[]): OclBuild {
   }
   closeValences(mol);
   const graph = toGraph(atoms, bonds);
-  const shaped = atoms.every((_, i) => !crowded(graph, i) && !lonePairShape(graph, i) && !trigonal(graph, i) && !folds(graph, i) && (mol.isAromaticAtom(toOcl[i]!) || !openCarbon(graph, i)));
+  const odd = [crowded, lonePairShape, trigonal, folds, hasOwnAngle];
+  const shaped = atoms.every((_, i) => !odd.some((isOdd) => isOdd(graph, i)) && (mol.isAromaticAtom(toOcl[i]!) || !openCarbon(graph, i)));
   hideLargeRings(mol);
   return { mol, toOcl, shaped };
 }

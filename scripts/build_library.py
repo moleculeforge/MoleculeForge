@@ -11,7 +11,8 @@ For every catalogue entry:
 5. store canonical JSON (spec 6.1), a CoordGen 2D layout and summary descriptors.
 
 The bonds of an entry with "measured" get the experimental length after step 3: those of uranium hexafluoride, as no method
-in the app knows uranium, and of a few metal halides and osmium tetroxide, which GFN2-xTB has 0.03 to 0.09 Å off.
+in the app knows uranium, and of a few metal halides, osmium tetroxide, chlorine, ozone, nitrous oxide and sulfur hexafluoride,
+which GFN2-xTB has 0.03 to 0.09 Å off.
 
 Outputs data/molecules/library.json and data/molecules/library.sdf. An entry that fails keeps its former version, and the exit
 status is 1: mend it and run this again with --only. All of it takes about an hour on four processors and up to 8 GB of memory.
@@ -114,15 +115,15 @@ def cip_labels(mol: Chem.Mol) -> list[str]:
     return [a.GetProp("_CIPCode") for a in mol.GetAtoms() if a.HasProp("_CIPCode")]
 
 
-def at_measured_length(molecule: Molecule, length: float) -> Molecule:
-    """A molecule of one atom and its neighbours, its bonds at their measured length."""
+def at_measured_length(molecule: Molecule, bond: float | dict[str, float]) -> Molecule:
+    """A molecule of one atom and its neighbours, its bonds at their measured length: one for all, or one for each element."""
     centre = molecule.atoms[next(iter({b.a for b in molecule.bonds} & {b.b for b in molecule.bonds} or {molecule.bonds[0].a}))]
     if any(centre.i not in (b.a, b.b) for b in molecule.bonds):
         raise ValueError("measured lengths are for one atom and its neighbours")
     middle = np.array([centre.x, centre.y, centre.z])
 
     def moved(atom: Atom) -> Atom:
-        way = np.array([atom.x, atom.y, atom.z]) - middle
+        way, length = np.array([atom.x, atom.y, atom.z]) - middle, bond[atom.el] if isinstance(bond, dict) else bond
         x, y, z = (middle + way * (length / max(float(np.linalg.norm(way)), length / 2))).round(6).tolist()
         return atom.model_copy(update={"x": x, "y": y, "z": z})
 

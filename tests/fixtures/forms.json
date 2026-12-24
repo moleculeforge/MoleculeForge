@@ -114,7 +114,13 @@
       ["CC(=O)Oc1ccccc1C(=O)[O-].[Na+]", 2.1, 2.7],
       ["c1ccccc1.c1ccccc1", 2.4, 3.8],
       ["CN(C)CCC=C1c2ccccc2CCc2ccccc21.Cl", 1.7, 3.2],
-      ["[Fe+2].[Cl-].[Cl-]", 2.1, 2.9]
+      ["[Fe+2].[Cl-].[Cl-]", 2.1, 2.9],
+      ["[Cl-].[Cl-].[Cl-].[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]", 2.2, 2.7],
+      ["[NH3+][Pt-2]([NH3+])([NH3+])[NH3+].[Cl-].[Cl-]", 2.2, 2.7],
+      ["[Cl-].[Cl-].c1cc[n+]2c(c1)-c1cccc[n+]1[Ru-4]213([n+]2ccccc2-c2cccc[n+]12)[n+]1ccccc1-c1cccc[n+]13", 2.6, 3.7],
+      ["[K+].[K+].[Cl][Pt-2]([Cl])([Cl])[Cl]", 2.8, 3.6],
+      ["O.O.FS(F)(F)(F)(F)F", 1.7, 2.8],
+      ["F[P-](F)(F)(F)(F)F.F[P-](F)(F)(F)(F)F.CCn1cc[n+](C)c1.CCn1cc[n+](C)c1", 2.1, 3.0]
     ]
   },
   "old": {

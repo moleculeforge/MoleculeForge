@@ -6,7 +6,7 @@ import { expectedBondLength, get } from "./elements";
 import { pyRound } from "./rdkit";
 import { bondReference, typeOfBond, type BondRef } from "./reference";
 import { COVALENT_RADII, STATED_CORNERS, SYMBOLS } from "./tables.generated";
-import { add, centroid, cross, distance, dot, eigen, norm, scale, sub, unit, type Vec3 } from "./vectors";
+import { add, centroid, cross, DEGREE, distance, dot, eigen, norm, scale, sub, thirdSide, unit, type Vec3 } from "./vectors";
 
 const r3 = (x: number) => pyRound(x, 3);
 
@@ -98,9 +98,14 @@ const UNDER_PAIR: Record<number, Vec3[]> = { 2: spread(2, 98.5), 3: spread(3, 97
 
 /** Chelate rings up to this size hold their two donors side by side. */
 const CHELATE = 8;
-/** Those up to this size set the angle themselves, and these have no room for a wider one (ethylenediamine, acac). */
+/** Those up to this size set the angle themselves (near 65° for an acetate). */
 const STRAINED = 4;
-const BITE: Record<number, number> = { 5: 88, 6: 95 };
+/** What a chelate ring of so many atoms looks like: the angle (degrees) at an atom of the ligand's chain that is flat, that at
+ * any other, and the turn about a bond between two of the others. */
+const IN_RING: Record<number, [atFlat: number, atOther: number, turn: number]> = { 5: [115, 109, 48], 6: [124, 112, 67] };
+export const AT_FLAT = IN_RING[5]![0];
+/** How much wider those angles are beside sulfur, selenium or tellurium in a ring of five, whose own angle is narrow. */
+const BESIDE_SULFUR = 4;
 
 /** A ligand: an atom, or a double bond, chain or ring held side on, its atoms in their order along it. */
 export type Site = number[];
@@ -121,8 +126,10 @@ interface Group {
 export interface Shape {
   atom: number;
   groups: Group[];
-  /** The angles the shape sets, between two groups by their places; those a chelate ring of four atoms bends are loose. */
-  angles: { a: number; b: number; degrees: number; loose: boolean }[];
+  /** The angles the shape sets, between two groups by their places; those a chelate ring of four atoms bends are loose.
+   * `most`: the widest that the ligand itself leaves two groups in a chelate ring of five or six atoms, 180 for any others;
+   * `give`: how far (degrees) such rings, narrower than the shape, draw two others aside. */
+  angles: { a: number; b: number; degrees: number; most: number; loose: boolean; give: number }[];
   /** The source states which neighbour goes where, and which of two mirror images it is. */
   stated: boolean;
   /** The neighbours that belong to a ligand held side on. */
@@ -169,14 +176,41 @@ export function dElectrons(g: Graph, i: number, sites: Site[]): number | null {
   return series ? series[1] + z - series[0] - g.charge[i]! - electronsUsed(g, i, sites) : null;
 }
 
+/** The angle at a nitrogen or an oxygen between a fluorine and each of these (degrees): HOF 97.2, HNF₂ 99.8; CH₃NF₂ 104.6,
+ * CF₃OF 104.8; NF₃ 102.4, OF₂ 103.1. */
+const BESIDE_FLUORINE = new Map([[1, 98.5], [6, 104.7], [9, 102.7]]);
+
+/** The angle between two neighbours of an atom, in degrees, where MMFF94 and the usual shapes are 6 to 26° off: NO₂ has 134.1
+ * and its anion 115, SO₂ 119.3, ClO₂ 117.4, CH₂ with its two unpaired electrons 133.9; and beside a fluorine on nitrogen or
+ * oxygen. Null at any other atom. */
+export function ownAngle(g: Graph, i: number, a: number, b: number): number | null {
+  const [z, n, ends] = [g.z[i]!, g.near[i]!.length, [g.z[a]!, g.z[b]!]];
+  const only = (z: number) => n === 2 && ends.every((end) => end === z);
+  if (only(8) && Math.max(g.near[a]!.length, g.near[b]!.length) === 1) {
+    if ([i, a, b].some((k) => (MAIN_GROUP.get(g.z[k]!)! - g.charge[k]! - g.near[k]!.reduce((sum, bond) => sum + bond.order, 0)) % 2)) {
+      return z === 7 ? 134.1 : z === 17 ? 117.4 : null;
+    }
+    return electronPairs(g, i) !== 3 ? null : z === 7 ? 115 : z === 16 ? 119.3 : null; // not the nitronium ion's, which is straight
+  }
+  if (z === 6 && only(1) && !g.charge[i]) return 133.9;
+  const saturated = (z === 7 ? 3 : z === 8 ? 2 : 0) === n && electronPairs(g, i) === 4;
+  return saturated && ends.includes(9) ? (BESIDE_FLUORINE.get(Math.min(...ends)) ?? null) : null;
+}
+
+/** Whether MMFF94 is of no use for a molecule because of such an angle: OpenChemLib's cannot be corrected, as the desktop's is.
+ * One with carbon beside the atom gains more by it than that angle is off (CH₃NF₂). */
+export const hasOwnAngle = (g: Graph, i: number): boolean =>
+  g.near[i]!.length < 4 && g.near[i]!.every((b) => g.z[b.atom] !== 6)
+  && g.near[i]!.some(({ atom: a }, k) => g.near[i]!.slice(k + 1).some(({ atom: b }) => ownAngle(g, i, a, b) !== null));
+
 const HEAVIER = new Set([32, 33, 34, 50, 51, 52, 82, 83]);
 
 /** The usual angle (degrees) between two neighbours of a heavier atom under a lone pair, by what they are (beside_pair in
- * compute/mfcompute/chem/uff.py): (CH₃)₂Se has 96.3, CH₃SeH 95.5, AsCl₃ 98.7, SeO₂ 113.8. Null at any other atom. */
+ * compute/mfcompute/chem/uff.py): (CH₃)₂Se has 96.3, CH₃SeH 95.5, AsCl₃ 98.7, SeO₂ 113.8; or ``ownAngle``. Null at any other atom. */
 export function besidePair(g: Graph, i: number, a: number, b: number): number | null {
   const near = g.near[i]!;
   const count = HEAVIER.has(g.z[i]!) && near.length > 1 ? electronPairs(g, i) : 0;
-  if (count <= near.length || count > 4) return null;
+  if (count <= near.length || count > 4) return ownAngle(g, i, a, b);
   const room = (end: number) => (near.find((bond) => bond.atom === end)!.order > 1 ? 112 : g.z[end] === 1 ? 91 : g.z[end] === 6 || g.z[end] === 9 ? 96 : 99);
   return (room(a) + room(b)) / 2;
 }
@@ -247,8 +281,9 @@ export function sitesOf(g: Graph, i: number): Site[] | null {
 
 /** How an atom's ligands are joined to each other without it, by their places. */
 interface Chelation {
-  /** The smallest ring through the atom and both, by "a,b" with a < b. */
+  /** The smallest ring through the atom and both, by "a,b" with a < b, and its atoms from one of them to the other. */
   ring: Map<string, number>;
+  chain: Map<string, number[]>;
   sameLigand: Set<string>;
 }
 
@@ -260,14 +295,12 @@ function pairs(n: number): [number, number][] {
 
 function chelationOf(g: Graph, centre: number, sites: Site[]): Chelation {
   const place = new Map(sites.flatMap((site, k) => site.map((a) => [a, k] as [number, number])));
-  const ring = new Map<string, number>();
-  for (const members of g.rings) {
+  const chain = new Map<string, number[]>();
+  for (const members of g.rings.filter((r) => r.includes(centre)).sort((p, q) => p.length - q.length)) {
     const at = members.indexOf(centre);
-    if (at < 0) continue;
-    const ends = [members[(at + members.length - 1) % members.length]!, members[(at + 1) % members.length]!].map((a) => place.get(a)!);
-    if (ends[0] === ends[1]) continue;
-    const key = ends.sort((p, q) => p - q).join();
-    ring.set(key, Math.min(ring.get(key) ?? members.length, members.length));
+    const between = [...members.slice(at + 1), ...members.slice(0, at)];
+    const ends = [place.get(between[0]!)!, place.get(between.at(-1)!)!].sort((p, q) => p - q);
+    if (ends[0] !== ends[1] && !chain.has(ends.join())) chain.set(ends.join(), between);
   }
   const ligand = new Map<number, number>();
   sites.forEach((site, k) => {
@@ -280,20 +313,58 @@ function chelationOf(g: Graph, centre: number, sites: Site[]): Chelation {
     }
   });
   const same = pairs(sites.length).filter(([a, b]) => ligand.get(sites[a]![0]!) === ligand.get(sites[b]![0]!));
-  return { ring, sameLigand: new Set(same.map(String)) };
+  return { ring: new Map([...chain].map(([key, between]) => [key, between.length + 1])), chain, sameLigand: new Set(same.map(String)) };
 }
 
-/** How many donors one ligand has round the atom, each beside the next in a small ring (a porphyrin, 18-crown-6); else 0. */
-function circleOf(chelation: Chelation): number {
-  const near = [...chelation.ring].filter(([key, size]) => size > STRAINED && size <= CHELATE && chelation.sameLigand.has(key)).map(([key]) => key.split(",").map(Number) as [number, number]);
+/** How far apart (Å) the two donors of a chelate ring of five or six atoms are where the ligand has the lengths and angles that
+ * it has by itself (_donors_apart in compute/mfcompute/chem/shapes.py). `chain`: the ring without its metal, from donor to donor. */
+function donorsApart(g: Graph, chain: number[]): number {
+  const five = chain.length === 4;
+  const inner = chain.slice(1, -1).map((i) => [5, 6, 7].includes(g.z[i]!) && g.near[i]!.length < 4);
+  const flat = [true, ...inner, true];
+  const [atFlat, atOther, turn] = IN_RING[chain.length + 1]!;
+  // Bonds between flat atoms are between single and double, but for the one in the middle of a ring of five (bipyridine, oxalate).
+  const length = chain.slice(1).map((b, k) => expectedBondLength(SYMBOLS[g.z[chain[k]!]!]!, SYMBOLS[g.z[b]!]!, flat[k] && flat[k + 1] && !(five && k === 1) ? "aromatic" : "single"));
+  const beside = (k: number) => (five && [16, 34, 52].includes(g.z[chain[k === 1 ? 0 : k + 1]!]!) ? BESIDE_SULFUR : 0);
+  const corner = flat.map((f, k) => ((f ? atFlat : atOther) + (k === 1 || k === chain.length - 2 ? beside(k) : 0)) * DEGREE);
+  const turned = Math.cos((turn * inner.filter((f) => !f).length * DEGREE) / inner.length);
+  if (five) {
+    const [up, down] = [length[0]! * Math.sin(corner[1]!), length[2]! * Math.sin(corner[2]!)];
+    const along = length[1]! - length[0]! * Math.cos(corner[1]!) - length[2]! * Math.cos(corner[2]!);
+    return Math.sqrt(along ** 2 + up ** 2 + down ** 2 - 2 * up * down * turned);
+  }
+  const tilt = (Math.PI - corner[2]!) / 2; // between either bond to the middle atom and the line past it
+  const outwards = (r: number, c: number) => -r * (Math.cos(c) * Math.cos(tilt) + Math.sin(c) * Math.sin(tilt) * turned);
+  return thirdSide(length[1]!, length[2]!, corner[2]! / DEGREE) + outwards(length[0]!, corner[1]!) + outwards(length[3]!, corner[3]!);
+}
+
+/** The angle (degrees) at a metal between the two donors of a chelate ring, from the ligand's own shape and the lengths of the
+ * metal's bonds: the longer these, the narrower. */
+function biteOf(g: Graph, i: number, chain: number[]): number {
+  const [a, b] = [metalBond(g, i, chain[0]!), metalBond(g, i, chain.at(-1)!)];
+  return Math.acos(Math.max(-1, Math.min(1, (a * a + b * b - donorsApart(g, chain) ** 2) / (2 * a * b)))) / DEGREE;
+}
+
+/** Of each donor those that a small ring joins it to. */
+function besideOf(chelation: Chelation): Map<number, Set<number>> {
   const beside = new Map<number, Set<number>>();
-  for (const [a, b] of near) {
+  for (const [key, size] of chelation.ring) if (size > STRAINED && size <= CHELATE && chelation.sameLigand.has(key)) {
+    const [a, b] = key.split(",").map(Number) as [number, number];
     beside.set(a, (beside.get(a) ?? new Set()).add(b));
     beside.set(b, (beside.get(b) ?? new Set()).add(a));
   }
+  return beside;
+}
+
+/** Whether the small rings go all the way round the atom, as a porphyrin's do. Their angles then share out the circle. */
+const isClosed = (beside: Map<number, Set<number>>) => beside.size > 3 && [...beside.values()].every((others) => others.size === 2);
+
+/** How many donors one ligand has round the atom, each beside the next in a small ring (a porphyrin, 18-crown-6); else 0. */
+function circleOf(chelation: Chelation): number {
+  const beside = besideOf(chelation);
   if ([...beside.values()].some((others) => others.size > 2)) return 0;
-  const closed = near.length === beside.size;
-  return (beside.size === 4 && near.length >= 3) || (closed && (beside.size === 5 || beside.size === 6)) ? beside.size : 0;
+  const rings = [...beside.values()].reduce((sum, others) => sum + others.size, 0) / 2;
+  return (beside.size === 4 && rings >= 3) || (isClosed(beside) && (beside.size === 5 || beside.size === 6)) ? beside.size : 0;
 }
 
 export const circle = (g: Graph, i: number, sites: Site[]): number => circleOf(chelationOf(g, i, sites));
@@ -308,6 +379,8 @@ function cornersOf(g: Graph, i: number, sites: Site[], chelation: Chelation): Ve
   if (MAIN_GROUP.has(z)) {
     const n = sites.length;
     const count = electronPairs(g, i, sites);
+    const own = n === 2 && HALOGENS.has(z) ? ownAngle(g, i, sites[0]![0]!, sites[1]![0]!) : null;
+    if (own !== null) return spread(2, own);
     if ((HALOGENS.has(z) || [36, 54, 86].includes(z)) && count <= 4) return z === 17 && n === 4 ? null : BY_COUNT[count]!.slice(0, n); // MMFF94 has perchlorate
     if (count <= 4 && !METALS.has(z)) return trigonal(g, i) ? TRIANGLE : null; // any other is an ordinary atom
     if (count <= 4 && count > n && n > 1) return UNDER_PAIR[n]!;
@@ -568,13 +641,24 @@ export function shapeOf(g: Graph, i: number, stated?: Stated, shown?: Shown): Sh
   const tight = trigonal(g, i) ? 6 : STRAINED; // the largest ring that sets its own angle
   const strained = new Set([...chelation.ring].filter(([, size]) => size <= tight).flatMap(([key]) => key.split(",").map(Number)));
   const angle = (a: number, b: number) => (Math.acos(Math.max(-1, Math.min(1, dot(groups[a]!.towards, groups[b]!.towards)))) * 180) / Math.PI;
+  const round = isClosed(besideOf(chelation));
+  const bites = new Map([...chelation.chain].flatMap(([key, chain]): [string, number][] => {
+    const [p, q] = key.split(",").map(Number) as [number, number];
+    const own = !round && chain.length + 1 > tight && IN_RING[chain.length + 1] && sites[p]!.length === 1 && sites[q]!.length === 1;
+    return own ? [[key, biteOf(g, i, chain)]] : [];
+  }));
+  const aside = sites.map((_, k) => Math.max(0, ...[...bites].map(([key, bite]) => {
+    const [p, q] = key.split(",").map(Number) as [number, number];
+    return p === k || q === k ? angle(places[p]![0]!, places[q]![0]!) - bite : 0;
+  })));
   const angles = pairs(sites.length).flatMap(([p, q]) => {
-    const size = chelation.ring.get(`${p},${q}`) ?? CHELATE + 1;
-    if (size <= tight) return [];
-    const most = BITE[size] ?? 180;
-    return places[p]!.flatMap((a) => places[q]!.map((b) => ({ a, b, degrees: Math.min(most, angle(a, b)), loose: strained.has(p) || strained.has(q) })));
+    const key = `${p},${q}`;
+    if ((chelation.ring.get(key) ?? CHELATE + 1) <= tight) return [];
+    const most = bites.get(key) ?? 180;
+    const give = bites.has(key) ? 0 : aside[p]! + aside[q]!;
+    return places[p]!.flatMap((a) => places[q]!.map((b) => ({ a, b, degrees: Math.min(most, angle(a, b)), most, loose: strained.has(p) || strained.has(q), give })));
   });
-  const within = places.flatMap((place) => pairs(place.length).map(([a, b]) => ({ a: place[a]!, b: place[b]!, degrees: angle(place[a]!, place[b]!), loose: false })));
+  const within = places.flatMap((place) => pairs(place.length).map(([a, b]) => ({ a: place[a]!, b: place[b]!, degrees: angle(place[a]!, place[b]!), most: 180, loose: false, give: 0 })));
   return { atom: i, groups, angles: [...angles, ...within], stated: given !== null || (drawn?.some((v) => v[2]) ?? false), sideOn: new Set(sites.filter((site) => site.length > 1).flat()) };
 }
 
@@ -633,10 +717,7 @@ function off(shape: Shape, ways: Vec3[], apart: Shape["angles"]): number {
     if (sum < least - 1e-9) [best, least] = [[...order], sum];
   }
   const angle = (cosine: number) => Math.acos(Math.max(-1, Math.min(1, cosine))) / (Math.PI / 180);
-  return Math.sqrt(apart.reduce((sum, { a, b, degrees }) => {
-    const most = Object.values(BITE).includes(degrees) ? degrees : 180;
-    return sum + (angle(dot(ways[a]!, ways[b]!)) - Math.min(most, angle(ideal[best[a]!]![best[b]!]!))) ** 2;
-  }, 0) / apart.length);
+  return Math.sqrt(apart.reduce((sum, { a, b, most }) => sum + (angle(dot(ways[a]!, ways[b]!)) - Math.min(most, angle(ideal[best[a]!]![best[b]!]!))) ** 2, 0) / apart.length);
 }
 
 /** Whether a ligand can hold a metal by a second atom as well, as a carboxylate does. */

@@ -2,6 +2,10 @@
 
 export type Vec3 = [number, number, number];
 
+export const DEGREE = Math.PI / 180;
+/** The third side of a triangle, from two and the angle (degrees) between them. */
+export const thirdSide = (a: number, b: number, degrees: number) => Math.sqrt(Math.max(0, a * a + b * b - 2 * a * b * Math.cos(degrees * DEGREE)));
+
 export const sub = (p: Vec3, q: Vec3): Vec3 => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
 export const add = (p: Vec3, q: Vec3): Vec3 => [p[0] + q[0], p[1] + q[1], p[2] + q[2]];
 export const scale = (p: Vec3, s: number): Vec3 => [p[0] * s, p[1] * s, p[2] * s];

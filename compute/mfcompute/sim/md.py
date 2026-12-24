@@ -13,7 +13,7 @@ from openmm import unit
 from rdkit import Chem
 from rdkit.Chem import rdMolDescriptors
 
-from ..chem import convert, isotopes
+from ..chem import convert, isotopes, uff
 from ..jobs import JobContext
 from ..models import MdParams
 from ..progress import say
@@ -180,7 +180,7 @@ def _run_uff(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.ndarra
     move the molecule as a whole too, which ``dof`` does not count: that motion is taken out, as in OpenMM. The speeds that
     give the temperature are those in the middle of a step, as there: at its end a C–H bond seems 8% too cool."""
     ff = forcefield.build_force_field(mol, "UFF")
-    forcefield.settle(ff, 200)
+    uff.settle(ff, 200)
     rng = np.random.default_rng(params.seed)
     x = np.asarray(ff.Positions(), dtype=float).reshape(-1, 3)
     m = masses[:, None]

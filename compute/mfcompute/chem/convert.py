@@ -494,19 +494,43 @@ def embed_3d(mol: Chem.Mol, *, seed: int = EMBED_SEED, keep_existing: bool = Fal
     if mol_h.GetNumAtoms() > LARGEST_BUILT:
         raise RpcError(CHEMISTRY_ERROR, f"3D structures of at most {LARGEST_BUILT:,} atoms are built, hydrogens included",
                        {"code": "TOO_LARGE_TO_BUILD", "limit": LARGEST_BUILT})
-    from ..sim import forcefield
-
-    special = shapes.shapes(mol_h)
-    forms = conformers.count(mol_h.GetNumAtoms(), most)
-    build = _with_shapes(mol_h, special, seed) if special else _plain(mol_h, seed, forms)
-    if not conformers.lowest(mol_h, build, forcefield.shaper(mol_h, special), forms):
-        raise _no_form(mol_h)
-    for bond in mol_h.GetBonds():
-        a, b = bond.GetBeginAtom(), bond.GetEndAtom()
-        if a.GetDegree() == b.GetDegree() == 1:  # H₂, HCl: the table's length is the measured one
-            rdMolTransforms.SetBondLength(mol_h.GetConformer(), a.GetIdx(), b.GetIdx(), shapes.bond_length(a, b.GetIdx()))
+    if len(Chem.GetMolFrags(mol_h)) == 1:
+        _build(mol_h, seed, most)
+        return mol_h
+    numbers: list[tuple[int, ...]] = []
+    built: dict[str, np.ndarray] = {}
+    positions = np.zeros((mol_h.GetNumAtoms(), 3))
+    pieces = Chem.GetMolFrags(mol_h, asMols=True, sanitizeFrags=False, fragsMolAtomMapping=numbers)
+    for piece, atoms in zip(pieces, numbers, strict=True):
+        Chem.GetSymmSSSR(piece)  # a piece comes without its rings
+        smiles = Chem.MolToSmiles(piece)
+        order = large.written_order(piece)
+        if smiles not in built or (has_coords and shapes.shapes(piece)):  # only a drawing tells cisplatin from transplatin
+            _build(piece, seed, most)
+            built[smiles] = piece.GetConformer().GetPositions()[order]
+        positions[[atoms[i] for i in order]] = built[smiles]
+    conformer = Chem.Conformer(len(positions))
+    conformer.SetPositions(positions)
+    mol_h.RemoveAllConformers()
+    mol_h.AddConformer(conformer, assignId=True)
     packing.set_apart(mol_h)
     return mol_h
+
+
+def _build(mol: Chem.Mol, seed: int, most: int) -> None:
+    """Give one molecule its 3D form, in place. Separate molecules are built one by one: RDKit puts all of them around the same
+    point, two that are alike atom on atom, from where a force field that knows of both shoots them apart."""
+    from ..sim import forcefield
+
+    special = shapes.shapes(mol)
+    forms = conformers.count(mol.GetNumAtoms(), most)
+    build = _with_shapes(mol, special, seed) if special else _plain(mol, seed, forms)
+    if not conformers.lowest(mol, build, forcefield.shaper(mol, special), forms):
+        raise _no_form(mol)
+    for bond in mol.GetBonds():
+        a, b = bond.GetBeginAtom(), bond.GetEndAtom()
+        if a.GetDegree() == b.GetDegree() == 1:  # H₂, HCl: the table's length is the measured one
+            rdMolTransforms.SetBondLength(mol.GetConformer(), a.GetIdx(), b.GetIdx(), shapes.bond_length(a, b.GetIdx()))
 
 
 def place_hydrogens(mol: Chem.Mol) -> Chem.Mol:

@@ -3,6 +3,8 @@ results in a time that grows with the number of atoms, not with its square."""
 
 from __future__ import annotations
 
+import json
+
 from rdkit import Chem
 
 #: InChI names no molecule with more atoms than this, those hydrogens among them that are atoms, and takes seconds to say so.
@@ -53,6 +55,12 @@ def pieces(mol: Chem.Mol) -> list[tuple[Chem.RWMol, tuple[int, ...]]]:
         piece.UpdatePropertyCache(strict=False)
         piece.SetIntProp("_StereochemDone", 1)  # else RDKit looks for the labels in the drawing, and there is none
     return list(zip(out, numbers, strict=True))
+
+
+def written_order(mol: Chem.Mol) -> list[int]:
+    """The atoms of a molecule in the order in which its SMILES, just written, has them."""
+    order: list[int] = json.loads(mol.GetProp("_smilesAtomOutputOrder").replace(",]", "]"))
+    return order
 
 
 def smiles(mol: Chem.Mol) -> str:

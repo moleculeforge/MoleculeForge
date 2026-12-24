@@ -1,0 +1,150 @@
+{
+  "$comment": "Molecules and the 3D form they must open in or relax to. The tests of both editions read them (tests/unit/compute/test_conformers.py, test_minima.py and test_reading_files.py, tests/unit/lite/rings, minima, cis, stereo and salts.test.ts).",
+  "chairs": {
+    "$comment": "Molecules whose saturated six-membered rings are all chairs in their lowest form.",
+    "rows": [
+      ["cyclohexane", "C1CCCCC1"],
+      ["piperidine", "C1CCNCC1"],
+      ["morpholine", "C1COCCN1"],
+      ["dioxane", "C1COCCO1"],
+      ["cyclohexanol", "OC1CCCCC1"],
+      ["trans-decalin", "C1CC[C@@H]2CCCC[C@H]2C1"],
+      ["cis-decalin", "C1CC[C@H]2CCCC[C@H]2C1"],
+      ["menthol", "C[C@@H]1CC[C@H]([C@@H](C1)O)C(C)C"],
+      ["beta-D-glucose", "OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O"],
+      ["trehalose", "OC[C@H]1O[C@H](O[C@H]2O[C@H](CO)[C@@H](O)[C@H](O)[C@H]2O)[C@H](O)[C@@H](O)[C@@H]1O"],
+      ["adamantane", "C1C2CC3CC1CC(C2)C3"],
+      ["tricyclohexylphosphine", "C1CCC(CC1)P(C1CCCCC1)C1CCCCC1"],
+      ["gold chloride with it", "[Cl][Au-][P+](C1CCCCC1)(C1CCCCC1)C1CCCCC1"],
+      ["testosterone", "C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=CC(=O)CC[C@]34C"]
+    ]
+  },
+  "sites": {
+    "$comment": "Name, molecule, and where the group on a ring begins (its atom's index) with the place it takes.",
+    "rows": [
+      ["methylcyclohexane", "CC1CCCCC1", {"0": "equatorial"}],
+      ["tert-butylcyclohexane", "CC(C)(C)C1CCCCC1", {"1": "equatorial"}],
+      ["trans-1,2-dimethylcyclohexane", "C[C@@H]1CCCC[C@H]1C", {"0": "equatorial", "7": "equatorial"}],
+      ["cis-1,3-dimethylcyclohexane", "C[C@H]1CCC[C@@H](C)C1", {"0": "equatorial", "6": "equatorial"}],
+      ["cis-4-tert-butylcyclohexanol", "CC(C)(C)[C@H]1CC[C@@H](O)CC1", {"1": "equatorial", "8": "axial"}],
+      ["trans-4-tert-butylcyclohexanol", "CC(C)(C)[C@H]1CC[C@H](O)CC1", {"1": "equatorial", "8": "equatorial"}],
+      ["beta-D-glucose", "OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O", {"1": "equatorial", "5": "equatorial", "7": "equatorial", "9": "equatorial", "11": "equatorial"}]
+    ]
+  },
+  "turns": {
+    "$comment": "The best known forms of chains: molecule, four atoms, and the torsion angle between them without its sign.",
+    "rows": [
+      ["CCCC", [0, 1, 2, 3], 180],
+      ["CCCCCC", [1, 2, 3, 4], 180],
+      ["COC(C)=O", [0, 1, 2, 4], 0],
+      ["CNC(C)=O", [0, 1, 2, 4], 0],
+      ["CC(=O)OC(C)=O", [0, 1, 3, 4], 180]
+    ]
+  },
+  "lowest": {
+    "$comment": "The lowest of many forms by MMFF94s: name, molecule, and its energy (kcal/mol; 400 built by chance with RDKit, 120 of artemisinin, and each brought to rest). Each needs one step of the search for the best form: a hydroxyl's hydrogen turned to an oxygen nearby, a chain's bonds turned, a ring tried as both chairs.",
+    "rows": [
+      ["salicylic acid", "OC(=O)c1ccccc1O", 8.8],
+      ["salicylaldehyde", "Oc1ccccc1C=O", 25.7],
+      ["ethylene glycol", "OCCO", 16.1],
+      ["2,3-butanediol", "C[C@@H](O)[C@H](C)O", 21.5],
+      ["glycine", "NCC(=O)O", 20.9],
+      ["serine", "N[C@@H](CO)C(=O)O", 37.8],
+      ["cysteine", "N[C@@H](CS)C(=O)O", 34.3],
+      ["artemisinin", "C[C@@H]1C(=O)O[C@H]2O[C@]3(C)CC[C@@H]4[C@@H](C)CC[C@H]1[C@]24OO3", 64.6]
+    ]
+  },
+  "fused": {
+    "$comment": "Sketches of fused rings, which say nothing about the side each ring is joined on.",
+    "rows": [
+      ["cyclohexene oxide", "C1CCC2OC2C1"],
+      ["norbornane", "C1CC2CCC1C2"],
+      ["penicillin core", "CC1(C)SC2CC(=O)N2C1C(=O)O"],
+      ["alpha-pinene", "CC1=CCC2CC1C2(C)C"],
+      ["tropane", "CN1C2CCC1CCC2"],
+      ["camphor", "CC1(C)C2CCC1(C)C(=O)C2"],
+      ["quinuclidine", "C1CN2CCC1CC2"],
+      ["morphinan", "C1CCC23CCNC(C2C1)CC1=C3C=CC=C1"],
+      ["bicyclobutane", "C1C2C1C2"]
+    ]
+  },
+  "strained": {
+    "$comment": "Molecules that few tries of a 3D generator build.",
+    "rows": [
+      ["hexahelicene", "c1ccc2c(c1)ccc1ccc3ccc4ccc5ccccc5c4c3c12"],
+      ["C60", "c12c3c4c5c1c1c6c7c2c2c8c3c3c9c4c4c%10c5c5c1c1c6c6c%11c7c2c2c7c8c3c3c8c9c4c4c9c%10c5c5c1c1c6c6c%11c2c2c7c3c3c8c4c4c9c5c1c1c6c2c3c41"],
+      ["paracyclophane", "C1Cc2ccc(CCc3ccc1cc3)cc2"],
+      ["cis-AIBN", "CC(C)(C#N)/N=N\\C(C)(C)C#N"]
+    ]
+  },
+  "cis": {
+    "$comment": "Crowded double bonds that a force field turns over.",
+    "rows": [
+      ["cis-azobenzene", "c1ccccc1/N=N\\c1ccccc1"],
+      ["cis-azo-tert-butane", "CC(C)(C)/N=N\\C(C)(C)C"],
+      ["tert-butyl phenyl diazene", "CC(C)(C)/N=N\\c1ccccc1"],
+      ["cis-stilbene", "c1ccccc1/C=C\\c1ccccc1"],
+      ["cis-di-tert-butylethene", "CC(C)(C)/C=C\\C(C)(C)C"],
+      ["Z-imine", "CC(C)(C)/C=N\\c1ccccc1"],
+      ["tamoxifen core", "CC/C(c1ccccc1)=C(/C)c1ccccc1"]
+    ]
+  },
+  "isomers": {
+    "$comment": "Stereoisomers that are easily lost on the way, by strain, by a phosphorus, or by a drawing with both wedges and double bonds: each must stay what it is.",
+    "rows": [
+      ["trans-cyclooctene", "C1CCC/C=C/CC1"],
+      ["cis-cyclooctene", "C1CCC/C=C\\CC1"],
+      ["trans,trans-1,5-cyclooctadiene", "C1C/C=C/CC/C=C/1"],
+      ["cis,trans-1,5-cyclooctadiene", "C1C/C=C\\CC/C=C/1"],
+      ["trans-cyclooct-4-enol", "O[C@@H]1CC/C=C/CCC1"],
+      ["trans-cyclodecene", "C1CCCC/C=C/CCC1"],
+      ["trans-bicyclo[4.1.0]heptane", "C1CC[C@H]2C[C@@H]2C1"],
+      ["trans-bicyclo[3.2.0]heptane", "C1C[C@H]2CC[C@@H]2C1"],
+      ["trans-hydrindane", "C1CC[C@H]2CCC[C@@H]2C1"],
+      ["trans-1,2-dimethylcyclopropane", "C[C@@H]1C[C@H]1C"],
+      ["cis-1,4-dimethylphosphinane", "C[C@H]1CC[P@](C)CC1"],
+      ["trans-1,4-dimethylphosphinane", "C[C@H]1CC[P@@](C)CC1"],
+      ["a cis double bond beside a wedge", "C/C=C\\[C@H](C)O"],
+      ["a double bond with three groups", "CC/C(C)=C/[C@@H](N)C(=O)O"],
+      ["an oxime beside a wedge", "C[C@H](O)/C=N/O"],
+      ["a double bond at a ring with a wedge", "C/C=C1/CCC[C@H](C)C1"]
+    ]
+  },
+  "impossible": {
+    "$comment": "Stereoisomers that cannot exist, which must be refused and not replaced by one that can.",
+    "rows": [
+      ["norbornane with a bridge across its outside", "C1C[C@H]2C[C@H]1CC2"],
+      ["camphor with a bridge across its outside", "CC1(C)[C@H]2CC[C@@]1(C)C(=O)C2"],
+      ["a small tricycle, one of whose centres would be flat", "C1C[C@@H]2C[C@H]3CC[C@]23C1"]
+    ]
+  },
+  "separate": {
+    "$comment": "Several molecules in one text, and how near (Å) the closest atoms of each and of the others are: they must touch and not lie in each other.",
+    "rows": [
+      ["[Na+].[Cl-]", 2.4, 2.9],
+      ["O.O", 1.7, 2.4],
+      ["[K+].[K+].[O-]S(=O)(=O)[O-]", 2.4, 3.1],
+      ["CC(=O)Oc1ccccc1C(=O)[O-].[Na+]", 2.1, 2.7],
+      ["c1ccccc1.c1ccccc1", 2.4, 3.8],
+      ["CN(C)CCC=C1c2ccccc2CCc2ccccc21.Cl", 1.7, 3.2],
+      ["[Fe+2].[Cl-].[Cl-]", 2.1, 2.9],
+      ["[Cl-].[Cl-].[Cl-].[NH3+][Co-3]([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]", 2.2, 2.7],
+      ["[NH3+][Pt-2]([NH3+])([NH3+])[NH3+].[Cl-].[Cl-]", 2.2, 2.7],
+      ["[Cl-].[Cl-].c1cc[n+]2c(c1)-c1cccc[n+]1[Ru-4]213([n+]2ccccc2-c2cccc[n+]12)[n+]1ccccc1-c1cccc[n+]13", 2.6, 3.7],
+      ["[K+].[K+].[Cl][Pt-2]([Cl])([Cl])[Cl]", 2.8, 3.6],
+      ["O.O.FS(F)(F)(F)(F)F", 1.7, 2.8],
+      ["F[P-](F)(F)(F)(F)F.F[P-](F)(F)(F)(F)F.CCn1cc[n+](C)c1.CCn1cc[n+](C)c1", 2.1, 3.0]
+    ]
+  },
+  "old": {
+    "$comment": "Structures as version 1.0.x built them: name, each atom with its place (Å), bonded in a star around the second, that atom's element, and the angles it has in truth.",
+    "rows": [
+      ["PF5", [["F", -0.19, 1.05, -0.17], ["P", 0.15, -0.57, -0.02], ["F", 1.79, -0.48, 0.19], ["F", -0.24, 0.73, -0.97], ["F", -1.19, -1.51, 0.06], ["F", -0.33, 0.78, 0.9]], "P", [90.0, 90.0, 90.0, 90.0, 90.0, 90.0, 120.0, 120.0, 120.0, 180.0]],
+      ["PCl5", [["Cl", -0.24, -1.27, 0.05], ["P", 0.24, 0.74, -0.05], ["Cl", 2.38, 0.57, 0.1], ["Cl", -0.4, -0.99, -0.97], ["Cl", -1.53, 1.82, -0.16], ["Cl", -0.44, -0.87, 1.02]], "P", [90.0, 90.0, 90.0, 90.0, 90.0, 90.0, 120.0, 120.0, 120.0, 180.0]],
+      ["SF4", [["F", 0.22, 1.17, -1.04], ["S", 0.0, 0.0, 0.0], ["F", 1.36, -0.76, 0.24], ["F", -0.51, 0.6, 1.37], ["F", -1.08, -1.01, -0.56]], "S", [90.0, 90.0, 90.0, 90.0, 120.0, 180.0]],
+      ["XeF4", [["F", 1.77, -0.3, -1.07], ["Xe", -0.05, 0.07, -0.02], ["F", -0.02, -1.51, 1.38], ["F", 0.03, 1.95, 0.79], ["F", -1.73, -0.21, -1.09]], "Xe", [90.0, 90.0, 90.0, 90.0, 180.0, 180.0]],
+      ["XeF2", [["F", 1.53, -0.41, 0.0], ["Xe", -0.02, 0.84, 0.0], ["F", -1.51, -0.43, 0.0]], "Xe", [180.0]],
+      ["IF5", [["F", -0.22, 1.21, -0.03], ["I", 0.26, -0.8, -0.3], ["F", 2.16, -0.1, -0.24], ["F", -0.22, 0.1, 1.51], ["F", -1.67, -1.41, 0.13], ["F", -0.31, 1.0, -1.08]], "I", [90.0, 90.0, 90.0, 90.0, 90.0, 90.0, 90.0, 90.0, 180.0, 180.0]]
+    ]
+  }
+}

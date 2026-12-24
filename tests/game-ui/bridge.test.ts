@@ -72,7 +72,7 @@ describe("building", () => {
     expect(useValidation.getState().issues).toHaveLength(0);
     draw("H", "H", "H", "H", "H");
     expect(useValidation.getState().issues.map((i) => i.code)).toContain("OCTET_EXCEEDED");
-    bridge.undo();
+    bridge.undoEdit();
     expect(useValidation.getState().issues).toHaveLength(0);
   });
 
@@ -109,7 +109,7 @@ describe("building", () => {
     expect(bridge.addHydrogens()).toBe(4);
     expect(catalog.byAnyHash(hash())?.key).toBe("methanol");
     expect(bridge.addHydrogens()).toBe(0);
-    bridge.undo();
+    bridge.undoEdit();
     expect(atoms()).toHaveLength(2);
   });
 
@@ -131,7 +131,7 @@ describe("stereochemistry", () => {
     bridge.invert(centre);
     expect(hash()).not.toBe(own);
     expect(catalog.match(canonicalHash(useStudio.getState().analysis!)).near?.key).toBe("alanine");
-    bridge.undo();
+    bridge.undoEdit();
     expect(hash()).toBe(own);
   });
 

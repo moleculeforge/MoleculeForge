@@ -1,0 +1,493 @@
+"""The assistant's answer is about the structure the tools computed (no language model needed).
+
+The 2.0.0 release dry run on Windows, with the 1.7B model, asked for "the molecular weight and logP of
+this molecule" with ethanol open. The model called the descriptors tool with the SMILES "CC" (ethane)
+and answered "The molecular weight (MW) of ethanol is 30.07 g/mol, and its logP is 1.026": every number
+came from a tool, so the check on numbers passed. These tests run that conversation, and its variants,
+with a scripted model and the real tools.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from mfcompute import paths
+from mfcompute.ai import assistant, llm
+from mfcompute.chem import convert
+from mfcompute.data import library
+from mfcompute.jobs import JobContext
+from mfcompute.models import AiQueryParams, LibrarySaveParams, Molecule
+
+LOCALES = Path(__file__).resolve().parents[3] / "ui" / "src" / "locales"
+
+
+@pytest.fixture(scope="module")
+def bundled(tmp_path_factory: pytest.TempPathFactory) -> Iterator[library.LibraryStore]:
+    store = library.LibraryStore(tmp_path_factory.mktemp("library") / "library.sqlite3", paths.data_dir() / "molecules" / "library.json")
+    yield store
+    store.close()
+
+
+@pytest.fixture(autouse=True)
+def _library(bundled: library.LibraryStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bundled molecules, and not those of whoever runs the tests."""
+    monkeypatch.setattr(library, "STORE", lambda: bundled)
+
+
+def _open(smiles: str, name: str) -> Molecule:
+    return convert.parse("smiles", f"{smiles} {name}".strip(), embed3d=False)[0]
+
+
+def _tools(*calls: tuple[str, dict[str, Any]]) -> dict[str, Any]:
+    return {"content": "", "finish_reason": "tool_calls", "usage": {},
+            "tool_calls": [{"id": f"call-{i}", "name": name, "arguments": json.dumps(args)} for i, (name, args) in enumerate(calls)]}
+
+
+def _says(text: str) -> dict[str, Any]:
+    return {"content": text, "tool_calls": [], "finish_reason": "stop", "usage": {}}
+
+
+class Script:
+    """A model that gives the turns it is handed, in order, and records what it was sent."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, turns: list[dict[str, Any]]) -> None:
+        self.turns: Iterator[dict[str, Any]] = iter(turns)
+        self.sent: list[list[dict[str, Any]]] = []
+        self.choices: list[str] = []
+        self.events: list[str] = []
+        monkeypatch.setattr(llm, "ensure_running", lambda *a, **k: None)
+        monkeypatch.setattr(llm, "overflow", lambda *a: -1)
+        monkeypatch.setattr(llm, "stream_chat", self.chat)
+        monkeypatch.setattr(llm, "name_tool", self.name_tool)
+
+    def chat(self, messages: list[dict[str, Any]], _schemas: Any, _ctx: Any, _stream: Any) -> dict[str, Any]:
+        return self.turn(messages, "auto")
+
+    def name_tool(self, messages: list[dict[str, Any]], _schemas: Any, _ctx: Any, _question: str) -> dict[str, Any]:
+        turn = self.turn(messages, "required")
+        return {**turn, "tool_calls": [{**call, "id": ""} for call in turn["tool_calls"]]}  # as the real one gives them
+
+    def turn(self, messages: list[dict[str, Any]], choice: str) -> dict[str, Any]:
+        self.sent.append(list(messages))
+        self.choices.append(choice)
+        return next(self.turns)
+
+    def ask(self, prompt: str, molecule: Molecule | None, history: list[dict[str, Any]] | None = None, locale: str = "en") -> dict[str, Any]:
+        ctx = JobContext("test-turn", lambda method, _params: self.events.append(method))
+        return assistant.answer(AiQueryParams(prompt=prompt, molecule=molecule, history=history or [], locale=locale), ctx)
+
+
+DRY_RUN_PROMPT = "What is the molecular weight and logP of this molecule? Give units."  # the app computes these itself now
+OWN_WORDS = "How heavy is this molecule, and does it prefer oil to water? Give units."  # the same, for the model to choose a tool
+DRY_RUN_ANSWER = "The molecular weight (MW) of ethanol is 30.07 g/mol, and its logP is 1.026. Sources: descriptors."
+RIGHT_ANSWER = "The molecular weight of ethanol is 46.069 g/mol and its logP is -0.001. Sources: descriptors."
+
+
+def test_an_answer_about_the_open_molecule_from_another_structure_goes_back_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Script(monkeypatch, [
+        _tools(("descriptors", {"smiles": "CC"})), _says(DRY_RUN_ANSWER),
+        _tools(("descriptors", {})), _says(RIGHT_ANSWER),
+    ])
+    result = script.ask(OWN_WORDS, _open("CCO", "ethanol"))
+
+    assert result["answer"] == RIGHT_ANSWER.strip()
+    assert result["confidence"] == "high"
+    assert script.choices == ["auto", "auto", "required", "auto"]  # "this molecule": the open molecule must be computed
+    check = script.sent[2][-1]
+    assert check["role"] == "user"
+    for part in ('"ethanol" (C2H6O, SMILES CCO)', "a different structure: CC (C2H6)", "call descriptors again without the smiles argument"):
+        assert part in check["content"], check["content"]
+    assert script.sent[2][-2] == {"role": "assistant", "content": DRY_RUN_ANSWER}
+    assert "ai.reset" in script.events  # the streamed draft is withdrawn
+    assert [call["arguments"] for call in result["toolCalls"]] == [{"smiles": "CC"}, {}]
+    assert all(call["ok"] for call in result["toolCalls"])
+
+
+def test_the_check_goes_back_only_once_and_a_wrong_answer_left_shows_low_confidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Script(monkeypatch, [
+        _tools(("descriptors", {"smiles": "CC"})), _says(DRY_RUN_ANSWER),
+        _tools(("descriptors", {"smiles": "CC"})), _says(DRY_RUN_ANSWER),
+    ])
+    result = script.ask(OWN_WORDS, _open("CCO", "ethanol"))
+
+    assert len(script.sent) == 4
+    assert result["answer"] == DRY_RUN_ANSWER
+    assert result["confidence"] == "low"
+    assert result["unsupportedNumbers"] == []  # every number came from a tool, for another structure
+
+
+@pytest.mark.parametrize("smiles", ["CCO", "OCC", "C(O)C", "[CH3][CH2][OH]"])
+def test_the_open_molecule_written_as_smiles_is_the_open_molecule(monkeypatch: pytest.MonkeyPatch, smiles: str) -> None:
+    script = Script(monkeypatch, [_tools(("descriptors", {"smiles": smiles})), _says(RIGHT_ANSWER)])
+    result = script.ask(OWN_WORDS, _open("CCO", "ethanol"))
+    assert len(script.sent) == 2 and result["confidence"] == "high"
+
+
+def test_another_structure_the_user_asked_about_is_answered_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    answer = "The molecular weight of ethane (CC) is 30.07 g/mol. Sources: descriptors."
+    script = Script(monkeypatch, [_tools(("descriptors", {"smiles": "CC"})), _says(answer)])
+    result = script.ask("What is the molecular weight of CC?", _open("CCO", "ethanol"))
+    assert len(script.sent) == 2 and result["answer"] == answer and result["confidence"] == "high"
+
+    # Named in the answer by mistake, but the user wrote that SMILES: the values are what was asked for.
+    script = Script(monkeypatch, [_tools(("descriptors", {"smiles": "CC"})), _says(DRY_RUN_ANSWER)])
+    script.ask("Molecular weight of CC, please.", _open("CCO", "ethanol"))
+    assert len(script.sent) == 2
+
+
+def test_another_structure_named_by_the_user_is_answered_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    answer = "Fluoroethane has a molecular weight of 48.06 g/mol. Sources: descriptors."
+    script = Script(monkeypatch, [_tools(("descriptors", {"smiles": "CCF"})), _says(answer)])
+    result = script.ask("What is the molecular weight of fluoroethane?", _open("CCO", "ethanol"))
+    assert len(script.sent) == 2 and result["confidence"] == "medium"  # that fluoroethane is "CCF" is only the model's word
+
+
+def test_an_answer_that_only_names_the_open_molecule_lets_the_model_choose(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The question does not say which molecule ("its"): the model may compute the open molecule, or
+    keep its structure and stop calling it by the open molecule's name."""
+    script = Script(monkeypatch, [
+        _tools(("descriptors", {"smiles": "CC"})), _says("The molecular weight of ethanol is 30.07 g/mol."),
+        _tools(("descriptors", {})), _says(RIGHT_ANSWER),
+    ])
+    result = script.ask("What is its molecular weight?", _open("CCO", "ethanol"))
+    assert script.choices == ["auto", "auto", "auto", "auto"]
+    assert "If it is about that structure, rewrite the answer so that it names it" in script.sent[2][-1]["content"]
+    assert result["answer"] == RIGHT_ANSWER.strip() and result["confidence"] == "high"
+
+    script = Script(monkeypatch, [
+        _tools(("descriptors", {"smiles": "CC"})), _says("The molecular weight of ethanol is 30.07 g/mol."),
+        _says("The molecular weight of ethane is 30.07 g/mol."),
+    ])
+    result = script.ask("What is its molecular weight?", _open("CCO", "ethanol"))
+    assert len(script.sent) == 3 and result["confidence"] == "medium"
+
+
+def test_comparing_the_open_molecule_with_another_computes_both(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Script(monkeypatch, [
+        _tools(("descriptors", {"smiles": "CC"})), _says("Ethanol and ethane both weigh 30.07 g/mol."),
+        _tools(("descriptors", {})), _says("Ethanol weighs 46.069 g/mol and ethane 30.07 g/mol."),
+    ])
+    result = script.ask("Compare ethanol with ethane.", _open("CCO", "ethanol"))
+    assert script.choices[2] == "required"
+    assert result["confidence"] == "medium"
+
+
+def test_nothing_to_check_without_an_open_molecule_or_a_structure(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Script(monkeypatch, [_tools(("descriptors", {"smiles": "CC"})), _says("Ethane weighs 30.07 g/mol.")])
+    assert script.ask("What does ethane weigh?", None)["confidence"] == "medium"
+    assert len(script.sent) == 2
+
+    carbon = "Carbon has an atomic mass of 12.011."
+    script = Script(monkeypatch, [_tools(("getElement", {"element": "C"})), _says(carbon)])
+    assert script.ask("Tell me about the element carbon.", _open("CCO", "ethanol"))["answer"] == carbon
+    assert len(script.sent) == 2
+
+
+def test_both_checks_can_send_one_answer_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A wrong structure, then a number no tool gave: two more tool rounds, and the third draft is the
+    answer (MAX_ROUNDS leaves room for both)."""
+    script = Script(monkeypatch, [
+        _tools(("descriptors", {"smiles": "CC"})), _says(DRY_RUN_ANSWER),
+        _tools(("descriptors", {})), _says("Ethanol weighs 46.069 g/mol and boils at 351.4 K."),
+        _tools(("descriptors", {})), _says(RIGHT_ANSWER),
+    ])
+    result = script.ask(OWN_WORDS, _open("CCO", "ethanol"))
+    assert script.choices == ["auto", "auto", "required", "auto", "required", "auto"]
+    assert script.sent[4][-1]["content"].startswith("Verification: these numbers")
+    ids = [call["id"] for call in result["toolCalls"]]
+    assert len(set(ids)) == 3, ids  # one chip each in the app
+    assert [m["tool_call_id"] for m in script.sent[5] if m["role"] == "tool"] == ids
+    assert result["answer"] == RIGHT_ANSWER.strip() and result["confidence"] == "high"
+    assert len(script.sent) <= assistant.MAX_ROUNDS
+
+
+def _phrases(locale: str) -> tuple[list[str], list[str]]:
+    """The assistant's own wording in a language: the input field and the suggested questions about the
+    open molecule, and the one about an element."""
+    texts = json.loads((LOCALES / locale / "common.json").read_text(encoding="utf-8"))["assistant"]
+    suggest = texts["suggest"]
+    return [texts["placeholder"].rstrip("…"), suggest["druglike"], suggest["explain"], suggest["repair"]], [suggest["element"]]
+
+
+@pytest.mark.parametrize("locale", sorted(assistant.LANGUAGE))
+def test_this_molecule_is_understood_in_every_interface_language(locale: str) -> None:
+    about, other = _phrases(locale)
+    for text in about:
+        assert assistant._refers_to(text, "", "", question=True), (locale, text)
+    for text in other:
+        assert not assistant._refers_to(text, "", "", question=True), (locale, text)
+
+
+@pytest.mark.parametrize("text", [
+    "What is the molecular weight of caffeine?", "¿Cuál es la masa molar de la cafeína?", "Quelle est la masse molaire du benzène ?",
+    "Wie schwer ist Koffein?", "Какова молярная масса бензола?", "咖啡因的分子量是多少？", "カフェインの分子量は？", "카페인의 분자량은?",
+    "คาเฟอีนมีมวลโมเลกุลเท่าไร", "Khối lượng mol của caffeine là bao nhiêu?", "Berapa massa molar kafein?",
+    "Qual é a massa molar da cafeína?", "물이 분자 상태로 있을 때", "Is the structure of caffeine planar?",
+])
+def test_questions_about_other_molecules_are_not_about_this_one(text: str) -> None:
+    assert not assistant._refers_to(text, "", "", question=True)
+
+
+@pytest.mark.parametrize(("text", "name", "formula", "named"), [
+    ("Benzene's ring is planar.", "Benzene", "C6H6", True),
+    ("Nitrobenzene is toxic.", "Benzene", "C6H6", False),          # the name as a word only
+    ("BENZENE (C6H6)", "benzene", "", True),
+    ("Its formula is C₂H₆O.", "", "C2H6O", True),                  # subscript digits
+    ("Its formula is C2H6OS.", "", "C2H6O", False),
+    ("Dimethyl sulfoxide (C2H6OS)", "", "C2H6O", False),
+    ("エタノールの分子量は 46.069 g/mol です。", "エタノール", "", True),  # a name in a script without spaces
+    ("에탄올의 분자량", "에탄올", "", True),
+    ("Water is polar.", "", "", False),                               # no name, no formula
+    ("A molecule called X", "X", "", False),                          # names shorter than three characters are not looked for
+])
+def test_the_open_molecule_is_named_by_its_name_or_formula(text: str, name: str, formula: str, named: bool) -> None:
+    assert assistant._refers_to(text, name, formula) is named
+
+
+ASPIRIN = "CC(=O)Oc1ccccc1C(=O)O"
+
+
+def test_the_open_molecules_values_are_not_given_as_another_substances(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit loop 57: asked for ibuprofen's logP with aspirin open, the 1.7B model computed aspirin and gave 1.31 as ibuprofen's, with
+    confidence "high"."""
+    script = Script(monkeypatch, [
+        _tools(("descriptors", {})), _says("Ibuprofen hat einen logP-Wert von 1,31."),
+        _tools(("lookupMolecule", {"query": "ibuprofen"})), _says("Ibuprofen hat einen logP-Wert von 3,07."),
+    ])
+    result = script.ask("Wie fettlöslich ist Ibuprofen?", _open(ASPIRIN, "aspirin"), locale="de")
+    assert script.choices == ["auto", "auto", "required", "auto"]
+    told = script.sent[2][-1]["content"]
+    assert '"aspirin" (C9H8O4, SMILES' in told and "call lookupMolecule" in told and told.endswith("Write the answer in German (Deutsch).")
+    assert (result["answer"], result["confidence"]) == ("Ibuprofen hat einen logP-Wert von 3,07.", "high")
+    reminder = "\n\n(Write the answer in German (Deutsch).)"  # a small model answers in the language it last read
+    assert all(m["content"].endswith(reminder) for m in script.sent[3] if m["role"] == "tool") and script.sent[0][-1]["content"].endswith(reminder)
+
+    script = Script(monkeypatch, [  # the model looked it up itself
+        _tools(("descriptors", {})), _tools(("lookupMolecule", {"query": "ibuprofen"})), _says("Ibuprofen hat einen logP-Wert von 3,07.")])
+    assert script.ask("Wie fettlöslich ist Ibuprofen?", _open(ASPIRIN, "aspirin"), locale="de")["confidence"] == "high" and len(script.sent) == 3
+
+    script = Script(monkeypatch, [_tools(("descriptors", {})), _says("Its logP is 1.31.")] * 2)  # it never says whose
+    assert script.ask("What is its logP?", _open(ASPIRIN, "aspirin"))["confidence"] == "medium"
+    assert len(script.sent) == 4
+
+
+@pytest.mark.parametrize(("prompt", "answer"), [
+    ("What is its logP?", "Aspirin has a logP of 1.31."), ("Qual é o logP?", "O logP da aspirina é 1,31."),
+    ("logP?", "The logP of this molecule is 1.31."), ("logP?", "C₉H₈O₄ has a logP of 1.31."), ("What is the logP of aspirin?", "It is 1.31."),
+])
+def test_an_answer_that_says_whose_values_it_gives_is_left_alone(monkeypatch: pytest.MonkeyPatch, prompt: str, answer: str) -> None:
+    script = Script(monkeypatch, [_tools(("descriptors", {})), _says(answer)])
+    assert script.ask(prompt, _open(ASPIRIN, "aspirin"))["confidence"] == "high"
+    assert len(script.sent) == 2
+
+
+def test_a_structure_the_library_gave_is_not_from_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    caffeine = "CN1C=NC2=C1C(=O)N(C)C(=O)N2C"  # the library writes it another way
+    script = Script(monkeypatch, [
+        _tools(("lookupMolecule", {"query": "caffeine"})), _tools(("descriptors", {"smiles": caffeine})), _says("Caffeine weighs 194.19 g/mol."),
+    ])
+    result = script.ask("What does caffeine weigh?", _open(ASPIRIN, "aspirin"))
+    assert result["confidence"] == "high" and result["toolCalls"][0]["result"]["matches"][0]["smiles"] != caffeine
+
+
+# A quantity of the open molecule, asked for in each interface language, and the tool that computes it.
+QUESTIONS = {
+    "simulate": {
+        "en": "What is the dipole moment of this molecule?", "th": "โมเลกุลนี้มีโมเมนต์ขั้วคู่เท่าไร", "zh-Hans": "这个分子的HOMO能量是多少？",
+        "ja": "この分子の生成熱はいくつですか。", "ko": "이 분자의 쌍극자 모멘트는 얼마인가요?", "es": "¿Cuál es el calor de formación de esta molécula?",
+        "fr": "Quel est le moment dipolaire de cette molécule ?", "de": "Bei welchen Wellenzahlen liegen die stärksten IR-Banden dieses Moleküls?",
+        "pt-BR": "Qual é o calor de formação desta molécula?", "ru": "Какова теплота образования этой молекулы?",
+        "vi": "Mômen lưỡng cực của phân tử này là bao nhiêu?", "id": "Berapa momen dipol molekul ini?",
+    },
+    "descriptors": {
+        "en": "What is the molecular weight of this molecule?", "th": "โมเลกุลนี้มีมวลโมเลกุลเท่าไร และใช้ทำอะไร", "zh-Hans": "这个分子的分子量是多少？",
+        "ja": "この分子の logP はいくつですか。", "ko": "이 분자의 분자량은 얼마인가요?", "es": "¿Cuál es la masa molecular de esta molécula?",
+        "fr": "Quelle est la masse molaire de cette molécule ?", "de": "Wie groß ist die Molekülmasse dieses Moleküls?",
+        "pt-BR": "Qual é a massa molecular desta molécula e para que ela serve?", "ru": "Какова молекулярная масса этой молекулы?",
+        "vi": "Khối lượng phân tử của phân tử này là bao nhiêu?", "id": "Berapa pKa senyawa ini?",
+    },
+    "repairGeometry": {
+        "en": "What is the C=O bond length in this molecule?", "th": "ความยาวพันธะ C=O ของโมเลกุลนี้คือเท่าไร", "zh-Hans": "这个分子的C=O键长是多少？",
+        "ja": "この分子のC=O結合長はいくつですか。", "ko": "이 분자의 C=O 결합 길이는 얼마인가요?", "es": "¿Cuál es la longitud del enlace C=O de esta molécula?",
+        "fr": "Quelle est la longueur de la liaison C=O dans cette molécule ?", "de": "Wie groß ist die Bindungslänge C=O in diesem Molekül?",
+        "pt-BR": "Qual é o comprimento da ligação C=O desta molécula?", "ru": "Какова длина связи C=O в этой молекуле?",
+        "vi": "Độ dài liên kết C=O của phân tử này là bao nhiêu?", "id": "Berapa panjang ikatan C=O molekul ini?",
+    },
+    "": {
+        "en": "What is this molecule used for, and is it homogeneous?", "th": "โมเลกุลนี้ใช้ทำอะไร", "zh-Hans": "这个分子有什么用途？", "ja": "この分子は何に使われますか。",
+        "ko": "이 분자는 어디에 쓰이나요?", "es": "¿Para qué sirve esta molécula y adónde puede ir?", "fr": "À quoi sert cette molécule ?", "de": "Wozu dient dieses Molekül?",
+        "pt-BR": "Para que serve esta molécula?", "ru": "К какому классу относится эта молекула?", "vi": "Phân tử này dùng để làm gì?", "id": "Apa kegunaan molekul ini?",
+    },
+}
+
+
+@pytest.mark.parametrize("tool", QUESTIONS)
+def test_a_quantity_of_the_open_molecule_is_computed_before_the_model_writes(monkeypatch: pytest.MonkeyPatch, tool: str) -> None:
+    """Audit loop 57: asked for a dipole moment in other languages than English, the 1.7B model said that no structure was given, or
+    called the wrong tool and gave the logP as the dipole moment. The app knows which tool computes what."""
+    ran: list[tuple[str, str]] = []
+    monkeypatch.setattr(assistant.tools, "execute", lambda name, arguments, _ctx: (ran.append((name, arguments)), (True, {"value": 46.069}, 1))[1])
+    assert set(QUESTIONS[tool]) == {path.name for path in LOCALES.iterdir() if path.is_dir()}
+    for locale, question in QUESTIONS[tool].items():
+        ran.clear()
+        script = Script(monkeypatch, [_says("46.069" if tool else "It is a solvent.")])
+        result = script.ask(question, _open("CCO", "ethanol"), locale=locale)
+        assert ran == ([(tool, '{"level": "standard"}' if tool == "simulate" else "{}")] if tool else []), question
+        assert script.choices == ["auto"] and len(result["toolCalls"]) == len(ran), question
+        ran.clear()
+        Script(monkeypatch, [_says("No molecule is open.")]).ask(question, None, locale=locale)
+        assert ran == [], question  # nothing to compute
+
+
+def test_a_molecule_that_the_library_has_by_name_is_computed_from_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit loop 57: the 1.7B model made up a SMILES for caffeine and gave 152.15 g/mol."""
+    aspirin = _open(ASPIRIN, "aspirin")
+    script = Script(monkeypatch, [_says("Caffeine weighs 194.19 g/mol.")])
+    result = script.ask("What is the molecular weight of caffeine?", aspirin)
+    assert result["confidence"] == "high" and [call["name"] for call in result["toolCalls"]] == ["lookupMolecule", "descriptors"]
+    assert round(result["toolCalls"][1]["result"]["molecularWeight"]["value"], 2) == 194.19
+
+    named = {
+        "Berapa logP ibuprofen?": ["(S)-Ibuprofen"], "logP of trimethyl phosphate?": ["Trimethyl phosphate"], "Dipole moment of Acetic Acid": ["Acetic acid"],
+        "Is methane heavier than ethane?": ["Methane", "Ethane"], "How many hydrogen bonds?": [], "The octanol/water logP": [], "Wie schwer ist Koffein?": [],
+    }
+    assert {question: [name for name, _ in assistant._library_named(question)] for question in named} == named
+    calls = assistant._first_calls(AiQueryParams(prompt="Compare the dipole moments of aspirin and ethanol.", molecule=aspirin), "BSYNRYMUTXBXSQ")
+    assert calls == [("simulate", {"level": "standard"}), ("lookupMolecule", {"query": "Ethanol"}), ("simulate", {"level": "standard", "smiles": "CCO"})]
+    assert assistant._first_calls(AiQueryParams(prompt="Is ethanol a good solvent?", molecule=aspirin), "BSYNRYMUTXBXSQ") == []
+    chain = _open("C" * 301, "chain")  # the full property battery would take many minutes
+    assert assistant._first_calls(AiQueryParams(prompt="The dipole moment of this molecule?", molecule=chain), "X") == [("simulate", {"level": "fast"})]
+
+    saved = library.STORE().save(LibrarySaveParams(molecule=_open("CCCCF", "Mass")))  # a name of the user's
+    assert assistant._library_named("What is the molecular mass of this molecule?") == []
+    library.STORE().delete(saved["id"])
+
+    monkeypatch.setattr(library, "STORE", lambda: (_ for _ in ()).throw(OSError("damaged")))
+    assert assistant._library_named("What is the molecular weight of caffeine?") == []
+
+
+def test_the_dry_runs_question_is_answered_from_the_open_molecule(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Script(monkeypatch, [_says(RIGHT_ANSWER)])
+    result = script.ask(DRY_RUN_PROMPT, _open("CCO", "ethanol"))
+    assert (result["answer"], result["confidence"], [call["name"] for call in result["toolCalls"]]) == (RIGHT_ANSWER, "high", ["descriptors"])
+    assert [m["role"] for m in script.sent[0]] == ["system", "user", "assistant", "tool"]
+
+
+def test_a_note_about_something_else_does_not_answer_for_the_open_molecule(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit loop 57: the 1.7B model gave water's dipole moment, 1.85 D in the reference notes, as aspirin's."""
+    question, draft = "How many debye does this molecule have?", "The dipole moment of the molecule is 1.85 D."
+    script = Script(monkeypatch, [_says(draft), _tools(("descriptors", {})), _says("Its TPSA is 63.6 Å².")])
+    result = script.ask(question, _open(ASPIRIN, "aspirin"))
+    assert script.choices == ["auto", "required", "auto"]
+    told = script.sent[1][-1]["content"]
+    assert "a reference note that does not say them of the open molecule, which no tool has computed yet: 1.85." in told
+    assert result["confidence"] == "high"
+
+    script = Script(monkeypatch, [_says(draft), _says("")])  # no tool can be named: the number is marked
+    result = script.ask(question, _open(ASPIRIN, "aspirin"))
+    assert (result["answer"], result["confidence"], result["unsupportedNumbers"]) == (draft, "low", ["1.85"])
+
+    script = Script(monkeypatch, [_says(draft)])  # what the note says of water
+    assert script.ask(question, _open("O", "water"))["unsupportedNumbers"] == [] and len(script.sent) == 1
+    script = Script(monkeypatch, [_says("Water has a dipole moment of 1.85 D.")])
+    assert script.ask("What is the dipole moment of water?", _open(ASPIRIN, "aspirin"))["unsupportedNumbers"] == [] and len(script.sent) == 1
+
+
+def test_a_tool_call_written_as_text_is_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit loop 57: the 1.7B model at times leaves out the marks that set a call apart, and the app showed the JSON as the answer."""
+    for text in ('{"name": "descriptors", "arguments": {}}', '```json\n{"name": "descriptors"}\n```', '<tool_call>{"name": "descriptors", "arguments": {}}'):
+        script = Script(monkeypatch, [_says(text), _says(RIGHT_ANSWER)])
+        result = script.ask(OWN_WORDS, _open("CCO", "ethanol"))
+        assert result["answer"] == RIGHT_ANSWER and [call["name"] for call in result["toolCalls"]] == ["descriptors"]
+        assert "ai.reset" in script.events and script.sent[1][-2]["content"] == ""
+    for text in ('{"name": "ethanol", "arguments": {}}', '{"formula": "C2H6O"}', '["descriptors"]', "46"):
+        assert assistant._written_call(text) is None
+
+
+def test_an_answer_that_ran_away_is_asked_for_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    passage = "The dipole moment depends on how the charge is spread over the molecule, and on its shape. "
+    script = Script(monkeypatch, [{**_says(passage), "finish_reason": "runaway"}, _tools(("descriptors", {})), _says(RIGHT_ANSWER)])
+    result = script.ask(OWN_WORDS, _open("CCO", "ethanol"))
+    assert script.choices == ["auto", "required", "auto"] and "your answer ran on without end" in script.sent[1][-1]["content"]
+    assert result["answer"] == RIGHT_ANSWER and result["confidence"] == "high"
+
+    script = Script(monkeypatch, [{**_says(passage), "finish_reason": "runaway"}, _says("")])
+    assert script.ask(OWN_WORDS, _open("CCO", "ethanol"))["confidence"] == "low"
+
+
+def test_a_name_that_the_library_does_not_know_gets_advice(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit loop 57: asked for the mass of "cafeína", the model looked that up and told the user that nothing was found."""
+    script = Script(monkeypatch, [_tools(("lookupMolecule", {"query": "cafeina"})), _tools(("lookupMolecule", {"query": "caffeine"})),
+                                  _says("La cafeína tiene una masa molecular de 194,194 g/mol.")])
+    result = script.ask("¿Cuál es el peso molecular de la cafeína?", _open(ASPIRIN, "aspirin"), locale="es")
+    first, second = (call["result"] for call in result["toolCalls"])
+    assert first["matches"] == [] and "English" in first["next"] and "next" not in second
+    assert "English" in next(m["content"] for m in script.sent[1] if m["role"] == "tool") and result["confidence"] == "high"
+
+
+def test_malformed_arguments_do_not_end_the_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit loop 57: the server refuses a conversation with arguments that are not JSON, and the user saw its error."""
+    broken = {"content": "", "finish_reason": "tool_calls", "usage": {}, "tool_calls": [{"id": "a", "name": "descriptors", "arguments": '{"smiles": "CC'}]}
+    script = Script(monkeypatch, [broken, _tools(("descriptors", {})), _says(RIGHT_ANSWER)])
+    result = script.ask(OWN_WORDS, _open("CCO", "ethanol"))
+    sent = [call["function"]["arguments"] for m in script.sent[2] for call in m.get("tool_calls", [])]
+    assert sent == ["{}", "{}"] and [call["ok"] for call in result["toolCalls"]] == [False, True]
+    assert "Invalid arguments" in next(m["content"] for m in script.sent[1] if m["role"] == "tool")
+    assert [assistant._arguments(text) for text in ("", "[1]", '{"level": "fast"}')] == ["{}", "{}", '{"level": "fast"}']
+
+
+def test_a_long_conversation_is_shortened_to_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit loop 57: after four long answers in Thai and with the results of two tools, the prompt was longer than the model's context,
+    and the question ended in the server's error."""
+    script = Script(monkeypatch, [_says("Oil is a mixture of hydrocarbons.")] * 2)
+    script.ask("What is oil?", _open("CCO", "ethanol"))
+    alone = sum(len(m["content"]) for m in script.sent[0])
+
+    history = [{"role": ("user", "assistant")[i % 2], "content": f"{i} " + "ab " * 330} for i in range(8)]
+    reserved: list[int] = []
+
+    def overflow(messages: list[dict[str, Any]], _tools: Any, reserve: int) -> int:
+        reserved.append(reserve)
+        return sum(len(m["content"]) for m in messages) - (alone + 3100)
+
+    monkeypatch.setattr(llm, "overflow", overflow)
+    script.ask("What is oil?", _open("CCO", "ethanol"), history=history)
+    sent = script.sent[-1]
+    assert [m["content"][:1] for m in sent[1:-1]] == ["6", "7"]  # three would fit, but the first of them is an answer without its question
+    assert sent[0]["role"] == "system" and sent[-1]["content"] == "What is oil?"
+    assert set(reserved) == {assistant.ROOM_FOR_RESULTS}  # so that the results of the tools do not push the conversation out
+
+    reserved.clear()
+    script = Script(monkeypatch, [_says(RIGHT_ANSWER)])  # no conversation to leave out: the results are cut short
+    monkeypatch.setattr(llm, "overflow", lambda messages, _tools, reserve: (reserved.append(reserve), sum(
+        len(m["content"]) for m in messages if m["role"] == "tool") - 1000)[1])
+    assert script.ask(DRY_RUN_PROMPT, _open("CCO", "ethanol"))["confidence"] == "high"  # the check still has the whole result
+    assert 200 < len(script.sent[0][-1]["content"]) <= 1000 and set(reserved) == {0}
+
+    script = Script(monkeypatch, [_says(RIGHT_ANSWER)])
+    monkeypatch.setattr(llm, "overflow", lambda *a: 1)  # nothing helps: the prompt goes with what is left of it
+    assert script.ask(DRY_RUN_PROMPT, _open("CCO", "ethanol"), history=history)["answer"] and len(script.sent[0]) == 4
+    assert 200 <= len(script.sent[0][-1]["content"]) < 400
+
+
+def test_the_length_of_a_prompt_is_the_servers_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In the model's own tokens and of the context that it has: a model file of the user's may have less than the app asks for."""
+    asked: dict[str, Any] = {}
+    replies = {"/props": b'{"default_generation_settings": {"n_ctx": 4096}}', "/apply-template": b'{"prompt": "<s>hello"}', "/tokenize": b'{"tokens": [1, 2, 3]}'}
+
+    def request(_method: str, path: str, body: Any, timeout: float = 0) -> tuple[int, bytes]:
+        asked[path] = body
+        return (200, replies[path]) if path in replies else (404, b"not here")
+
+    monkeypatch.setattr(llm, "_request", request)
+    assert llm.overflow([{"role": "user", "content": "hello"}], [{"type": "function"}], 50) == 3 + llm.MAX_TOKENS + 50 - 4096
+    assert asked["/apply-template"]["tools"] == [{"type": "function"}] and asked["/tokenize"] == {"content": "<s>hello"}
+    for path in list(replies):  # a server that does not say: the prompt goes as it is
+        kept = replies.pop(path)
+        assert llm.overflow([], []) < 0
+        replies[path] = kept

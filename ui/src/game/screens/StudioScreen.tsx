@@ -10,6 +10,7 @@ import { useIsPhone } from "@/lib/useMedia";
 import { useEditor } from "@/state/editor";
 import { QUESTS } from "@shared/quests.ts";
 import { bandOf } from "@shared/scoring.ts";
+import { displayFormula, hillFormula } from "@shared/canonical.ts";
 import { useStudio } from "../bridge/adapter";
 import { SimulatorHostViewport } from "../bridge/viewportHost";
 import { nameOf } from "../lib/chem";
@@ -49,7 +50,9 @@ export default function StudioScreen() {
   const live = useLive();
   const analysis = useStudio((s) => s.analysis);
   const ready = useStudio((s) => s.report.ok);
-  const empty = useStudio((s) => s.snapshot.atoms.length === 0);
+  const atoms = useStudio((s) => s.snapshot.atoms);
+  const empty = atoms.length === 0;
+  const drawn = { formula: displayFormula(hillFormula(atoms)), atoms: atoms.length };
   const tools = useTools(useCallback((step) => remarkOn({ kind: "chooseAtom", step }), [remarkOn]));
   const [viewer, setViewer] = useState<ViewerHandle | null>(null);
   const [drawer, setDrawer] = useState(() => window.innerWidth >= 1360);
@@ -126,6 +129,7 @@ export default function StudioScreen() {
     <SimulatorHostViewport
       key={theme}
       skin={skin}
+      locked={!drawing}
       className={cx("size-full", phone && drawing && flat && "invisible")}
       onViewer={setViewer}
       overlay={(box) => (
@@ -147,7 +151,7 @@ export default function StudioScreen() {
         <h1 className="game-display min-w-0 truncate text-md text-ink">{title}</h1>
         {challenge.mode === "DAILY_MYSTERY" && drawing && <MysteryTimer startedAt={startedAt} />}
         <div className="flex min-w-0 flex-1 items-center justify-end gap-4 max-md:order-last max-md:basis-full max-md:justify-start max-md:gap-3">
-          <span className="min-w-20 truncate rounded-full bg-surface-2 px-3 py-1 text-center font-mono text-sm text-ink hairline" data-testid="formula-pill">{live ? <Formula value={live.formula} /> : "–"}</span>
+          <span className="min-w-20 truncate rounded-full bg-surface-2 px-3 py-1 text-center font-mono text-sm text-ink hairline" data-testid="formula-pill">{empty ? "–" : <Formula value={drawn.formula} />}</span>
           <BandGauge score={live?.base ?? null} className="w-full max-w-sm" />
         </div>
         <div className="flex items-center gap-1 max-md:ms-auto">
@@ -166,7 +170,7 @@ export default function StudioScreen() {
         {!phone && drawing && (
           <div className="glass z-30 flex min-h-0 w-[26.5rem] shrink-0 flex-col border-y-0 border-s-0">
             <Mission mystery={mystery} className="max-h-[44%] shrink-0 overflow-auto" />
-            <Sketch2D className="min-h-40 flex-1 border-y border-line" />
+            <Sketch2D className="min-h-40 flex-1 border-y border-line" {...drawn} />
             <div className="shrink-0 p-4">{coach}</div>
           </div>
         )}
@@ -174,7 +178,7 @@ export default function StudioScreen() {
         {/* One element for every phase and size, so that the canvas is never rebuilt on the way. */}
         <div className={cx("relative min-h-0 min-w-0", phone && !drawing ? "h-[34%] shrink-0" : "flex-1")}>
           {stage}
-          {phone && drawing && flat && <Sketch2D className="!absolute inset-0 z-10" />}
+          {phone && drawing && flat && <Sketch2D className="!absolute inset-0 z-10" {...drawn} />}
           {phone && drawing && (
             <div className="absolute end-2 top-2 z-30">
               <Segmented value={flat ? "2D" : "3D"} onChange={(v) => setFlat(v === "2D")} label={t("game:studio.view")} options={[{ value: "3D", label: "3D" }, { value: "2D", label: "2D" }]} />

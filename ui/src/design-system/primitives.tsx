@@ -169,12 +169,19 @@ export function shortcutLabel(text: string): string {
   return IS_MAC ? text.replace(/\bCtrl\b ?/g, "⌘").replace(/\bAlt\b ?/g, "⌥") : text;
 }
 
-export function Kbd({ children, tone = "default" }: { children: ReactNode; tone?: "default" | "inverse" }) {
+/**
+ * A shortcut label. `inverse` sits on an ink-coloured surface (tooltips); `accent` on a primary
+ * button, where it takes the button's own text colour with an outline instead of a fill, which
+ * would lower the contrast of such small text below 4.5:1.
+ */
+export function Kbd({ children, tone = "default" }: { children: ReactNode; tone?: "default" | "inverse" | "accent" }) {
   return (
     <kbd
       className={cx(
         "ltr-run inline-flex h-5 min-w-5 items-center justify-center rounded-sm px-1 font-mono text-2xs",
-        tone === "inverse" ? "bg-bg/15 text-bg" : "bg-surface-2 text-ink-2 hairline",
+        tone === "inverse" && "bg-bg/15 text-bg",
+        tone === "accent" && "text-accent-on ring-1 ring-inset ring-accent-on/40",
+        tone === "default" && "bg-surface-2 text-ink-2 hairline",
       )}
     >
       {typeof children === "string" ? shortcutLabel(children) : children}
@@ -193,7 +200,7 @@ export function Segmented<T extends string>({
 }: {
   value: T;
   onChange: (value: T) => void;
-  options: { value: T; label: ReactNode; title?: string }[];
+  options: { value: T; label: ReactNode; title?: string; disabled?: boolean }[];
   label: string;
   size?: "sm" | "md";
 }) {
@@ -210,9 +217,11 @@ export function Segmented<T extends string>({
           key={opt.value}
           value={opt.value}
           title={opt.title}
-          aria-label={opt.title}
+          // A text label names the option itself (the title is then only a tooltip); an icon needs the title as its name.
+          aria-label={typeof opt.label === "string" ? undefined : opt.title}
+          disabled={opt.disabled}
           className={cx(
-            "rounded-sm font-medium text-ink-2 transition-colors duration-1 hover:text-ink data-[state=on]:bg-surface-1 data-[state=on]:text-ink data-[state=on]:shadow-1",
+            "rounded-sm font-medium text-ink-2 transition-colors duration-1 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 data-[state=on]:bg-surface-1 data-[state=on]:text-ink data-[state=on]:shadow-1",
             size === "sm" ? "h-6 px-2 text-2xs" : "h-7 px-3 text-xs",
           )}
         >
@@ -296,5 +305,6 @@ export function Field({ label, hint, htmlFor, children }: { label: string; hint?
   );
 }
 
+/** A text field; one whose value it will not take (aria-invalid) shows it in the danger colour, with a ring when not focused. */
 export const inputClass =
-  "h-9 w-full rounded bg-surface-1 px-3 text-sm text-ink hairline placeholder:text-ink-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus";
+  "h-9 w-full rounded bg-surface-1 px-3 text-sm text-ink hairline placeholder:text-ink-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aria-[invalid=true]:text-danger aria-[invalid=true]:[&:not(:focus-visible)]:ring-2 aria-[invalid=true]:[&:not(:focus-visible)]:ring-danger";

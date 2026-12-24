@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, cx, inputClass } from "@/design-system/primitives";
 import { formatNumber } from "@/lib/i18n";
+import { keepOpenWhileComposing } from "@/lib/keys";
 import type { Ceremony as Month, EarnedReward } from "@shared/api.ts";
 import { laureateStars, medalFor } from "@shared/rewards.ts";
 import { catalog, nameOf } from "../lib/chem";
@@ -137,7 +138,7 @@ export function Ceremony() {
   return (
     <RadixDialog.Root open={celebrating} onOpenChange={(open) => !open && closeCeremony()}>
       <RadixDialog.Portal>
-        <RadixDialog.Content className="game-sheet fixed inset-0 z-40 flex flex-col items-center overflow-y-auto px-6 py-8 outline-none max-md:px-4" style={{ background: "radial-gradient(circle at 50% 18%, color-mix(in srgb, var(--accent-prestige-gold) 26%, transparent), transparent 52%), var(--bg-stage-radial), var(--bg-stage-primary)" }} data-testid="ceremony" data-step={step}>
+        <RadixDialog.Content onEscapeKeyDown={keepOpenWhileComposing} className="game-sheet fixed inset-0 z-40 flex flex-col items-center overflow-y-auto px-6 py-8 outline-none max-md:px-4" style={{ background: "radial-gradient(circle at 50% 18%, color-mix(in srgb, var(--accent-prestige-gold) 26%, transparent), transparent 52%), var(--bg-stage-radial), var(--bg-stage-primary)" }} data-testid="ceremony" data-step={step}>
           <RadixDialog.Close asChild><Button variant="ghost" className="absolute end-4 top-4" icon={<X className="size-4" />}>{t("action.close")}</Button></RadixDialog.Close>
           <RadixDialog.Title className="game-display mt-6 max-w-3xl text-center text-3xl text-ink max-md:mt-10 max-md:text-2xl">{at.title}</RadixDialog.Title>
           <RadixDialog.Description className="mt-2 max-w-prose text-center text-md text-ink-2">{at.note}</RadixDialog.Description>

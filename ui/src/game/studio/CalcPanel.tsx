@@ -1,6 +1,7 @@
 /** Screen 04: the calculation between a finished drawing and its score, as a puzzle or as a formula. */
 import { useTranslation } from "react-i18next";
 import { Button, Segmented, cx, inputClass } from "@/design-system/primitives";
+import { formatNumber } from "@/lib/i18n";
 import { type CalcFacts, enthalpyLabel, type ProField, proFields } from "@shared/calculations.ts";
 import { elementBySymbol } from "@shared/chemistryConstants.ts";
 import { answered, type Draft } from "./answers";
@@ -10,7 +11,8 @@ const UNIT: Readonly<Partial<Record<ProField, string>>> = { molarMassAnswer: "g/
 
 /** Reference values for exactly the atoms and bonds of this molecule. */
 function Reference({ facts }: { facts: CalcFacts }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const n = (v: number, digits: number, fixed = false) => formatNumber(v, i18n.language, digits, fixed);
   return (
     <details className="mb-4 rounded-lg bg-surface-2 px-3 py-2 text-sm" open>
       <summary className="cursor-pointer text-ink-2">{t("game:calc.reference")}</summary>
@@ -18,7 +20,7 @@ function Reference({ facts }: { facts: CalcFacts }) {
         <thead><tr className="text-2xs text-ink-3"><th className="text-start font-medium">{t("game:drawer.element")}</th><th className="text-end font-medium">g/mol</th><th className="text-end font-medium">χ</th></tr></thead>
         <tbody>
           {Object.keys(facts.composition).map((s) => (
-            <tr key={s} className="border-t border-line"><td className="py-1"><Atom symbol={s} size={20} className="me-2 align-middle" />{t(`elements:element.${s}`)}</td><td className="text-end">{elementBySymbol(s)!.weight}</td><td className="text-end">{elementBySymbol(s)!.en?.toFixed(2) ?? "–"}</td></tr>
+            <tr key={s} className="border-t border-line"><td className="py-1"><Atom symbol={s} size={20} className="me-2 align-middle" />{t(`elements:element.${s}`)}</td><td className="text-end">{n(elementBySymbol(s)!.weight, 3)}</td><td className="text-end">{elementBySymbol(s)!.en === null ? "–" : n(elementBySymbol(s)!.en!, 2, true)}</td></tr>
           ))}
         </tbody>
       </table>
@@ -35,15 +37,15 @@ export function CalcPanel({ facts, band, pro, onPro, draft, onDraft, mistakes, p
   facts: CalcFacts; band: number; pro: boolean; onPro: (pro: boolean) => void; draft: Draft; onDraft: (patch: Partial<Draft>) => void;
   mistakes: readonly ProField[]; puzzleMissed: boolean; firstTryGone: boolean; busy: boolean; onCheck: () => void; onSkip: () => void; onBack: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const Puzzle = PUZZLES[facts.topic];
-  const bonus = firstTryGone ? "0.94" : band >= 7 ? "1.12" : "1.08";
+  const factor = (value: number) => formatNumber(value, i18n.language, 2, true);
   return (
     <form
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        if (answered(facts, draft, pro) && !busy) onCheck();
+        if (answered(facts, draft, pro, i18n.language) && !busy) onCheck();
       }}
       data-testid="calc-panel"
       data-topic={facts.topic}
@@ -52,7 +54,7 @@ export function CalcPanel({ facts, band, pro, onPro, draft, onDraft, mistakes, p
         <h2 className="game-display text-xl text-ink">{t(`game:calc.title.${facts.topic}`)}</h2>
         <p className="mb-4 mt-1 text-sm text-ink-2">{t(pro ? "game:calc.proIntro" : `game:calc.intro.${facts.topic}`)}</p>
         <div className="mb-4">
-          <Segmented value={pro ? "PRO" : "VISUAL"} onChange={(v) => onPro(v === "PRO")} label={t("game:calc.mode")} options={[{ value: "VISUAL", label: t("game:calc.puzzle", { factor: "1.00" }) }, { value: "PRO", label: t("game:calc.formula", { factor: bonus }) }]} />
+          <Segmented value={pro ? "PRO" : "VISUAL"} onChange={(v) => onPro(v === "PRO")} label={t("game:calc.mode")} options={[{ value: "VISUAL", label: t("game:calc.puzzle", { factor: factor(1) }) }, { value: "PRO", label: t("game:calc.formula", { factor: factor(firstTryGone ? 0.94 : band >= 7 ? 1.12 : 1.08) }) }]} />
         </div>
         {pro ? (
           <>
@@ -95,8 +97,8 @@ export function CalcPanel({ facts, band, pro, onPro, draft, onDraft, mistakes, p
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line p-4">
         <Button type="button" variant="ghost" onClick={onBack} data-testid="calc-back">{t("game:calc.back")}</Button>
-        <Button type="button" variant="ghost" onClick={onSkip} disabled={busy} data-testid="calc-skip">{t("game:calc.skip", { factor: "0.94" })}</Button>
-        <Button type="submit" variant="primary" className="ms-auto" loading={busy} disabled={!answered(facts, draft, pro)} data-testid="calc-check">{t("game:calc.check")}</Button>
+        <Button type="button" variant="ghost" onClick={onSkip} disabled={busy} data-testid="calc-skip">{t("game:calc.skip", { factor: factor(0.94) })}</Button>
+        <Button type="submit" variant="primary" className="ms-auto" loading={busy} disabled={!answered(facts, draft, pro, i18n.language)} data-testid="calc-check">{t("game:calc.check")}</Button>
       </div>
     </form>
   );

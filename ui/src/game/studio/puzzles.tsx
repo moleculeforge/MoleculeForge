@@ -88,7 +88,7 @@ function MassBalance({ facts, draft, onDraft }: PuzzleProps) {
         {symbols.map((s) => (
           <li key={s} className="flex items-center gap-3">
             <Atom symbol={s} />
-            <span className="min-w-0 flex-1 text-sm text-ink-2">{t(`elements:element.${s}`)}<span className="ms-2 text-xs tabular-nums text-ink-3">{elementBySymbol(s)!.weight}</span></span>
+            <span className="min-w-0 flex-1 text-sm text-ink-2">{t(`elements:element.${s}`)}<span className="ms-2 text-xs tabular-nums text-ink-3">{formatNumber(elementBySymbol(s)!.weight, i18n.language, 3)}</span></span>
             <Stepper value={draft.counts[s] ?? 0} onChange={(n) => onDraft({ counts: { ...draft.counts, [s]: n } })} label={t("game:calc.atomsOf", { name: t(`elements:element.${s}`) })} testId={`count-${s}`} />
           </li>
         ))}

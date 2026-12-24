@@ -3,16 +3,17 @@
  * (IndexedDB). A port of compute/mfcompute/data/library.py, with the same search, sorting,
  * duplicate detection by InChIKey and auto-categorisation.
  */
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { BondSchema, type Molecule } from "@/ipc/schema";
 import { CATEGORIES, CATEGORY_IDS, categorize } from "./categorize";
-import { annotate, MAX_RECORDS, nowIso, parse, singleLine, toRDKitStrict, write } from "./convert";
+import { annotate, MAX_ATOMS, MAX_RECORDS, moleculeName, nowIso, parse, singleLine, toRDKitStrict, write } from "./convert";
 import { computeRDKit } from "./descriptors";
 import { layout2d, wedges as wedgesOf } from "./depict";
 import { CONFLICT, INVALID_PARAMS, NOT_FOUND, RpcFailure } from "./errors";
 import type { JobContext } from "./jobs";
 import { withMol } from "./rdkit";
 import type { Store } from "./storage";
+import { say } from "./progress";
 
 export interface LibraryRecord {
   id: string;
@@ -54,6 +55,25 @@ function record(mol: Molecule, options: { layout: unknown; tags: string[]; descr
   };
 }
 
+/**
+ * A saved molecule whole enough to list and open, as record() writes it (1.0.x wrote the same). Anything else in the
+ * store (the favourites of the built-in molecules, or an entry damaged in the browser's storage) is left out, so
+ * that it cannot stop the whole library from being listed.
+ */
+function isUserRecord(v: unknown): v is LibraryRecord {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  const molecule = r.molecule as { atoms?: unknown; bonds?: unknown } | null | undefined;
+  const text = (x: unknown) => typeof x === "string";
+  return (
+    text(r.id) && text(r.name) && text(r.formula) && text(r.category) && text(r.created) && r.source === "user" &&
+    typeof r.updated === "number" && typeof r.favorite === "boolean" && Array.isArray(r.tags) && r.tags.every(text) &&
+    (r.inchikey === null || text(r.inchikey)) && (r.smiles === null || text(r.smiles)) &&
+    (r.descriptors === null || (typeof r.descriptors === "object" && !Array.isArray(r.descriptors))) &&
+    typeof molecule === "object" && molecule !== null && Array.isArray(molecule.atoms) && Array.isArray(molecule.bonds)
+  );
+}
+
 /** Tokens as SQLite FTS5's unicode61 tokenizer sees them (letters and digits, case-folded). */
 function tokens(text: string): string[] {
   return (text.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).map((t) => t.normalize("NFKD").replace(/\p{M}/gu, (m) => (/[฀-๿]/.test(m) ? m : "")));
@@ -83,7 +103,6 @@ export interface ListParams {
  * stored (security review F-12). Unknown fields are dropped; omitted optional fields get the
  * desktop's defaults.
  */
-const MAX_ATOMS = 20_000;
 const MAX_TEXT = 200_000;
 const ImportedAtom = z.object({
   i: z.number().int().nonnegative(),
@@ -93,7 +112,7 @@ const ImportedAtom = z.object({
   z: z.number(),
   charge: z.number().int().min(-8).max(8).default(0),
   isotope: z.number().int().min(1).max(350).nullable().default(null),
-  hCount: z.number().int().min(0).max(8).nullable().default(null),
+  hCount: z.number().int().min(0).max(12).nullable().default(null),
 });
 const label = (max: number) => z.string().max(max).default("").transform(singleLine);
 const ImportedMeta = z.object({
@@ -108,7 +127,8 @@ const ImportedMeta = z.object({
 const ImportedMolecule = z.object({
   // eslint-disable-next-line no-control-regex
   id: z.string().min(1).max(128).regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/, "control characters are not allowed"),
-  name: label(256),
+  // A longer name is cut short, as the desktop does (moleculeName).
+  name: z.string().default("").transform(moleculeName),
   formula: label(256),
   atoms: z.array(ImportedAtom).max(MAX_ATOMS),
   bonds: z.array(BondSchema).max(MAX_ATOMS * 4).default([]),
@@ -123,8 +143,8 @@ const ImportedMolecule = z.object({
   });
 });
 
-function importFailure(message: string, details: Record<string, unknown> = {}): RpcFailure {
-  return new RpcFailure(INVALID_PARAMS, message, { code: "INVALID_IMPORT", ...details });
+function importFailure(message: string, details: { code: string } & Record<string, unknown>): RpcFailure {
+  return new RpcFailure(INVALID_PARAMS, message, details);
 }
 
 /** The molecules of a library JSON file (an export, or a list of molecules), validated. */
@@ -133,25 +153,69 @@ export function importedMolecules(data: string): Molecule[] {
   try {
     payload = JSON.parse(data);
   } catch {
-    throw importFailure("The file is not valid JSON");
+    throw importFailure("The file is not valid JSON", { code: "IMPORT_NOT_JSON" });
   }
   const items = payload !== null && typeof payload === "object" && !Array.isArray(payload) && "molecules" in payload
     ? (payload as { molecules: unknown }).molecules
     : payload;
-  if (!Array.isArray(items)) throw importFailure("The file holds no list of molecules");
+  if (!Array.isArray(items)) throw importFailure("The file holds no list of molecules", { code: "IMPORT_NO_MOLECULES" });
   if (items.length > MAX_RECORDS) {
-    throw importFailure(`The file has more than ${MAX_RECORDS.toLocaleString("en-US")} molecules; split it into smaller files`, { limit: MAX_RECORDS });
+    throw importFailure(`The file has more than ${MAX_RECORDS.toLocaleString("en-US")} molecules; split it into smaller files`, { code: "TOO_MANY_RECORDS", format: "json", limit: MAX_RECORDS });
   }
   return items.map((item, index) => {
     const candidate = item !== null && typeof item === "object" && "molecule" in item ? (item as { molecule: unknown }).molecule : item;
     const result = ImportedMolecule.safeParse(candidate);
     if (!result.success) {
       const issue = result.error.issues[0];
-      const where = issue?.path.length ? ` (${issue.path.join(".")})` : "";
-      throw importFailure(`Molecule ${index + 1} in the file is not valid${where}: ${issue?.message ?? "invalid"}`, { index });
+      const message = issue?.message ?? "invalid";
+      const detail = issue?.path.length ? `${issue.path.join(".")}: ${message}` : message;
+      throw importFailure(`Molecule ${index + 1} in the file is not valid: ${detail}`, { code: "IMPORT_INVALID_MOLECULE", position: index + 1, detail });
     }
     const { meta, ...rest } = result.data;
     return { ...rest, meta: meta ?? ImportedMeta.parse({}) } as Molecule;
+  });
+}
+
+/** What an imported entry may bring along with its molecule (as the desktop takes it, compute/mfcompute/data/library.py). */
+const MAX_TAGS = 32;
+const MAX_TAG_LENGTH = 64;
+
+/** A molecule of a library file, with the 2D drawing, tags and favourite mark a JSON export keeps for it. */
+export interface ImportedEntry {
+  molecule: Molecule;
+  layout2d: [number, number][] | null;
+  tags: string[];
+  favorite: boolean;
+}
+
+/** Tags as an export wrote them: single-line text of up to 64 characters each, at most 32, no repeats. */
+function importedTags(value: unknown): string[] {
+  const tags: string[] = [];
+  for (const tag of Array.isArray(value) ? value : []) {
+    const text = typeof tag === "string" ? Array.from(singleLine(tag)).slice(0, MAX_TAG_LENGTH).join("") : "";
+    if (text && !tags.includes(text) && tags.length < MAX_TAGS) tags.push(text);
+  }
+  return tags;
+}
+
+/**
+ * The entries of a library JSON file (an export, or a list of molecules): each molecule validated (importedMolecules),
+ * with the drawing, tags and favourite mark an export kept for it, left out where they are not as an export writes them.
+ */
+export function importedEntries(data: string): ImportedEntry[] {
+  const molecules = importedMolecules(data);
+  const payload = JSON.parse(data) as unknown;
+  const items = (payload !== null && typeof payload === "object" && !Array.isArray(payload) && "molecules" in payload
+    ? (payload as { molecules: unknown }).molecules
+    : payload) as unknown[];
+  return molecules.map((molecule, index) => {
+    const item = items[index];
+    const extra = item !== null && typeof item === "object" && "molecule" in item ? (item as Record<string, unknown>) : {};
+    const drawn = extra["layout2d"];
+    const layout = validLayout(drawn, molecule.atoms.length) && drawn.every((point) => point.every((v) => Math.abs(v) < 1e6))
+      ? drawn.map(([x, y]) => [x, y] as [number, number])
+      : null;
+    return { molecule, layout2d: layout, tags: importedTags(extra["tags"]), favorite: extra["favorite"] === true };
   });
 }
 
@@ -170,7 +234,12 @@ export class Library {
   }
 
   private async users(): Promise<LibraryRecord[]> {
-    return (await this.store.values<LibraryRecord | string[]>()).filter((v): v is LibraryRecord => !Array.isArray(v) && typeof v === "object" && v !== null && "molecule" in v);
+    return (await this.store.values<unknown>()).filter(isUserRecord);
+  }
+
+  /** Whether what this library saves outlives the page (storage.ts). */
+  get persistent(): boolean {
+    return this.store.persistent;
   }
 
   private async all(): Promise<LibraryRecord[]> {
@@ -223,7 +292,7 @@ export class Library {
     const prebuilt = this.prebuilt.find((r) => r.id === id);
     if (prebuilt) return { ...prebuilt, favorite: this.favourites.has(id) };
     const user = await this.store.get<LibraryRecord>(`mol:${id}`);
-    if (!user) throw new RpcFailure(NOT_FOUND, "Molecule not found", { id });
+    if (!user) throw new RpcFailure(NOT_FOUND, "Molecule not found", { code: "LIBRARY_NOT_FOUND", id });
     return user;
   }
 
@@ -262,8 +331,8 @@ export class Library {
   }
 
   async delete(id: string) {
-    if (this.prebuilt.some((r) => r.id === id)) throw new RpcFailure(CONFLICT, "Prebuilt molecules are read-only", { id });
-    if (!(await this.store.get(`mol:${id}`))) throw new RpcFailure(NOT_FOUND, "Molecule not found", { id });
+    if (this.prebuilt.some((r) => r.id === id)) throw new RpcFailure(CONFLICT, "Prebuilt molecules are read-only", { code: "LIBRARY_READ_ONLY", id });
+    if (!(await this.store.get(`mol:${id}`))) throw new RpcFailure(NOT_FOUND, "Molecule not found", { code: "LIBRARY_NOT_FOUND", id });
     await this.store.delete(`mol:${id}`);
     return { deleted: true, id };
   }
@@ -276,33 +345,31 @@ export class Library {
       return { id, favorite };
     }
     const r = await this.store.get<LibraryRecord>(`mol:${id}`);
-    if (!r) throw new RpcFailure(NOT_FOUND, "Molecule not found", { id });
+    if (!r) throw new RpcFailure(NOT_FOUND, "Molecule not found", { code: "LIBRARY_NOT_FOUND", id });
     await this.store.set(`mol:${id}`, { ...r, favorite });
     return { id, favorite };
   }
 
   async importData(params: { format: "sdf" | "json"; data: string }, ctx: JobContext) {
-    let molecules: Molecule[];
-    if (params.format === "json") {
-      molecules = importedMolecules(params.data);
-    } else {
-      molecules = parse("sdf", params.data, { embed3d: true });
-    }
+    const entries: ImportedEntry[] = params.format === "json"
+      ? importedEntries(params.data)
+      : parse("sdf", params.data, { embed3d: true }).map((molecule) => ({ molecule, layout2d: null, tags: [], favorite: false }));
     const saved: string[] = [];
     const duplicates: unknown[] = [];
-    for (const [idx, molecule] of molecules.entries()) {
+    for (const [idx, entry] of entries.entries()) {
+      const molecule = entry.molecule;
       await ctx.tick();
-      ctx.progress((100 * idx) / Math.max(1, molecules.length), "import", molecule.name || molecule.id);
+      ctx.progress((100 * idx) / Math.max(1, entries.length), "import", say("importing", { name: molecule.name || molecule.id }));
       const fresh = { ...molecule, id: `user-import-${idx}-${Date.now()}` };
-      let layout: [number, number][] | null = null;
+      let layout: [number, number][] | null = entry.layout2d;
       let stereo: Record<string, unknown>[] = [];
       try {
-        layout = layout2d(fresh);
+        layout ??= layout2d(fresh); // a drawing the export kept is kept; else one is drawn
         stereo = wedgesOf(fresh, layout);
       } catch (err) {
         if (!(err instanceof RpcFailure)) throw err;
       }
-      const result = await this.save({ molecule: fresh, layout2d: layout, wedges: stereo });
+      const result = await this.save({ molecule: fresh, layout2d: layout, wedges: stereo, tags: entry.tags, favorite: entry.favorite });
       if (result.saved) saved.push(result.id!);
       else duplicates.push(result.duplicateOf);
     }
@@ -314,7 +381,7 @@ export class Library {
     const records = rows.filter((r): r is LibraryRecord => r !== null);
     const molecules = records.map((r) => r.molecule);
     const data = params.format === "json"
-      ? JSON.stringify({ format: "moleculeforge.library/1", molecules: records.map((r) => ({ molecule: r.molecule, layout2d: r.layout2d, tags: r.tags })) }, null, 1)
+      ? JSON.stringify({ format: "moleculeforge.library/1", molecules: records.map((r) => ({ molecule: r.molecule, layout2d: r.layout2d, tags: r.tags, favorite: r.favorite })) }, null, 1)
       : molecules.length ? write("sdf", molecules) : "";
     return { format: params.format, count: molecules.length, data };
   }

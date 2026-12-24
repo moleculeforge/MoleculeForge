@@ -34,6 +34,9 @@ export const TRANSCRIPT_MOLECULES = 50;
 export const CALCULATOR_MIN_MOLECULES = 30;
 export const STREAK_DAYS = 25;
 
+/** Whether a value from outside is one of a known list. */
+export const oneOf = <T>(list: readonly T[], value: unknown): value is T => (list as readonly unknown[]).includes(value);
+
 export type AtomSkin = "DEFAULT_CPK" | "LIQUID_GLASS" | "AURORA_GEM" | "COZY_WOODEN";
 export const ATOM_SKINS: readonly AtomSkin[] = ["DEFAULT_CPK", "LIQUID_GLASS", "AURORA_GEM", "COZY_WOODEN"];
 

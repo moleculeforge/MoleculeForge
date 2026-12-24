@@ -10,6 +10,8 @@ interface ValidationState {
   issues: Issue[];
   implicitH: number[];
   hybridization: string[];
+  /** Unpaired electrons of the structure in its ground state; null while they are not known. */
+  unpaired: number | null;
   lastLatencyMs: number | null;
   livePhysics: boolean;
   showCarbon: boolean;
@@ -28,6 +30,7 @@ export const useValidation = create<ValidationState>((set) => ({
   issues: [],
   implicitH: [],
   hybridization: [],
+  unpaired: null,
   lastLatencyMs: null,
   livePhysics: readPreference("livePhysics") !== "off",
   showCarbon: readPreference("showCarbon") === "on",

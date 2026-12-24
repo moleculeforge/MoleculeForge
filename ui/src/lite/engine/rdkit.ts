@@ -10,6 +10,7 @@
 import initRDKitModule, { type MainModule, type Mol } from "@rdkit/rdkit";
 import type { Molecule } from "@/ipc/schema";
 import { DEFAULT_VALENCE, SYMBOLS, VALENCE_LISTS } from "./tables.generated";
+import { breakSymmetry, folded, type Vec3 } from "./vectors";
 
 export type RDKit = MainModule;
 export type RDMol = Mol;
@@ -17,18 +18,59 @@ export type RDMol = Mol;
 let modulePromise: Promise<RDKit> | null = null;
 let instance: RDKit | null = null;
 let errorLog: { get_buffer(): string; clear_buffer(): void } | null = null;
-let wasmLocation: string | undefined;
+let wasm: string | BufferSource = "RDKit_minimal.wasm";
 
-/** Where the browser finds RDKit_minimal.wasm (Node finds it next to the package). */
-export function setRDKitWasmUrl(url: string): void {
-  wasmLocation = url;
+/** RDKit_minimal.wasm, or where it is. */
+export function setRDKitWasm(from: string | BufferSource): void {
+  wasm = from;
+}
+
+async function compiled(imports: WebAssembly.Imports): Promise<WebAssembly.WebAssemblyInstantiatedSource> {
+  if (typeof wasm !== "string") return WebAssembly.instantiate(wasm, imports);
+  const response = await fetch(wasm, { credentials: "same-origin" });
+  if (!response.ok) throw new Error(`could not load ${wasm} (${response.status})`);
+  const known = response.headers.get("Content-Type")?.toLowerCase() === "application/wasm"; // else it is not compiled as it arrives
+  return known && "instantiateStreaming" in WebAssembly ? WebAssembly.instantiateStreaming(response, imports) : WebAssembly.instantiate(await response.arrayBuffer(), imports);
+}
+
+/** What RDKit's build calls its functions that take memory and that say where its stack is (large.test.ts fails where another
+ * release of it calls them otherwise). */
+interface Own {
+  $(bytes: number): number;
+  fa(top: number): void;
+}
+/** Bytes. The stack of RDKit's build holds 64 KB, which it needs for the SMILES of a chain of some 500 atoms, such as a protein's
+ * of 170 residues. What does not fit there it writes over its own data. */
+const STACK = 2 * 1024 * 1024;
+/** Bytes. Compiled code takes the top of its stack for a multiple of this, and puts two variables in one place where it is not. */
+const STACK_ALIGNMENT = 16;
+
+/**
+ * Give RDKit a stack of STACK bytes. The memory it hands out starts at a multiple of 8 bytes, not of 16: at which depends on what
+ * it was given before, such as the name of the browser's language ("zh-Hans-CN" makes the difference) or, in Node, the program's path.
+ */
+function enlargeStack(own: Own): void {
+  const top = own.$(STACK) + STACK;
+  own.fa(top - (top % STACK_ALIGNMENT));
 }
 
 export function loadRDKit(): Promise<RDKit> {
-  modulePromise ??= initRDKitModule(wasmLocation ? { locateFile: () => wasmLocation } : {}).then((mod) => {
-    instance = mod as RDKit;
-    errorLog = instance.set_log_capture("rdApp.*") as unknown as typeof errorLog;
-    return instance;
+  modulePromise ??= new Promise<RDKit>((resolve, reject) => {
+    let own: Own | undefined;
+    initRDKitModule({
+      instantiateWasm: (imports: WebAssembly.Imports, use: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) => {
+        compiled(imports).then(({ instance, module }) => {
+          own = instance.exports as unknown as Own;
+          use(instance, module);
+        }).catch(reject);
+        return {};
+      },
+    }).then((mod) => {
+      enlargeStack(own!);
+      instance = mod;
+      errorLog = instance.set_log_capture("rdApp.*") as unknown as typeof errorLog;
+      resolve(instance);
+    }).catch(reject);
   });
   return modulePromise;
 }
@@ -43,12 +85,23 @@ export function rdkit(): RDKit {
   return instance;
 }
 
-/**
- * A WebAssembly trap (RuntimeError) can leave the RDKit module unusable; drop it so the next
- * loadRDKit() starts a fresh instance. Returns true when the error was such a trap.
- */
+/** Whether an error says that RDKit's build crashed, which leaves it unusable: a WebAssembly trap, or the browser's own stack was
+ * full (a chain of 5,000 atoms), which is a RangeError, in Firefox an InternalError ("too much recursion"). */
+const crashed = (error: unknown): boolean =>
+  (typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError) || (error instanceof Error && /call stack|recursion/i.test(error.message));
+
+/** Whether an error is an exception of RDKit's own that none of its functions caught. Such an object has no message, and says
+ * only that it is one. */
+export const thrownByRDKit = (error: unknown): boolean => Object.prototype.toString.call(error) === "[object WebAssembly.Exception]";
+
+/** For whoever does without what RDKit could not tell: after a crash there is no going on, and it is the server's to deal with. */
+export function unlessCrashed(error: unknown): void {
+  if (crashed(error)) throw error;
+}
+
+/** Drop the RDKit module if it crashed, so that the next loadRDKit() starts a fresh one. Returns whether it did. */
 export function recoverFromTrap(error: unknown): boolean {
-  const trap = typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError;
+  const trap = crashed(error);
   if (trap) {
     instance = null;
     modulePromise = null;
@@ -233,7 +286,11 @@ export interface MolfileOptions {
  */
 export function toMolfile(m: Molecule, options: MolfileOptions = {}): string {
   const threeD = options.dimension ? options.dimension === "3D" : isThreeD(m) && !isWedgeSketch(m);
-  const coords = options.coords ?? m.atoms.map((a) => [a.x, a.y, a.z] as [number, number, number]);
+  const stated = options.coords ?? m.atoms.map((a): Vec3 => [a.x, a.y, a.z]);
+  // RDKit ends in an error where it needs the direction between two atoms in one place, or puts hydrogens on an atom whose two
+  // neighbours lie in the same direction: there every atom is a little to the side.
+  const aside = stated.some((p) => p.some(Boolean)) && folded(m.bonds, stated);
+  const coords = aside ? breakSymmetry(stated, 0.01).map(([x, y, z]): Vec3 => [x, y, threeD ? z : 0]) : stated;
   const title = (options.title ?? m.name ?? "").replace(/[\r\n]+/g, " ").slice(0, 80);
   const header = [title, `  MFLite          ${threeD ? "3D" : "2D"}`, ""];
   const valence = (idx: number): number => {
@@ -301,6 +358,17 @@ export interface ParseSuccess {
 
 const MOL_OPTIONS = JSON.stringify({ removeHs: false });
 
+/**
+ * RDKit's own RemoveHsParameters defaults, as Chem.RemoveHs uses them on the desktop (MinimalLib's
+ * remove_hs would otherwise also drop isotopic hydrogens and H2).
+ */
+export const REMOVE_HS = JSON.stringify({
+  removeDegreeZero: false, removeHigherDegrees: false, removeOnlyHNeighbors: false, removeIsotopes: false,
+  removeAndTrackIsotopes: false, removeDummyNeighbors: false, removeDefiningBondStereo: false, removeWithWedgedBond: true,
+  removeWithQuery: false, removeMapped: true, removeInSGroups: false, showWarnings: false, removeNonimplicit: true,
+  updateExplicitCount: false, removeHydrides: true, removeNontetrahedralNeighbors: false,
+});
+
 /** Parse a molfile/SMILES/InChI with sanitisation; on failure return RDKit's error log. */
 export function parseWithLog(input: string, options: string = MOL_OPTIONS): ParseSuccess | ParseFailure {
   const R = rdkit();
@@ -308,7 +376,8 @@ export function parseWithLog(input: string, options: string = MOL_OPTIONS): Pars
   let mol: RDMol | null = null;
   try {
     mol = R.get_mol(input, options);
-  } catch {
+  } catch (error) {
+    unlessCrashed(error);
     mol = null;
   }
   if (mol && mol.is_valid()) return { ok: true, mol };
@@ -316,7 +385,7 @@ export function parseWithLog(input: string, options: string = MOL_OPTIONS): Pars
   const errors = (errorLog?.get_buffer() ?? "")
     .split("\n")
     .map((l) => l.replace(/^\[[\d:]+\]\s*/, "").trim())
-    .filter(Boolean);
+    .filter((l) => /\w/.test(l)); // it puts lines of asterisks around some
   return { ok: false, errors };
 }
 
@@ -327,11 +396,15 @@ export function toRDKit(m: Molecule): RDMol | null {
 }
 
 export function withMol<T>(mol: RDMol, fn: (mol: RDMol) => T): T {
+  let result: T;
   try {
-    return fn(mol);
-  } finally {
-    mol.delete();
+    result = fn(mol);
+  } catch (error) {
+    if (!crashed(error)) mol.delete(); // else that may crash as well, with another error
+    throw error;
   }
+  mol.delete();
+  return result;
 }
 
 export interface AtomPerception {
@@ -353,16 +426,26 @@ export interface AtomPerception {
 
 export interface Perception {
   atoms: AtomPerception[];
-  /** Kekulé bond orders (1, 2, 3) in RDKit's bond order. */
+  /** The two atoms of each bond, in RDKit's bond order, as is the rest. */
+  ends: [number, number][];
+  /** Kekulé bond orders (1, 2, 3). */
   kekule: number[];
+  /** The bonds RDKit makes coordinate ones, from their first atom to their second. */
+  dative: Set<number>;
   aromaticBonds: Set<number>;
   rings: number[][];
   cip: Map<number, string>;
+  /** Each bond's label where it is a double bond that can be either. */
+  cisTrans: CisTrans[];
+  /** The two atoms such a label is about: a neighbour of the bond's first atom and one of its second. */
+  labelled: ([number, number] | undefined)[];
 }
+
+export type CisTrans = "cis" | "trans" | "";
 
 interface RdJson {
   defaults?: { atom?: Record<string, unknown>; bond?: Record<string, unknown> };
-  molecules: { atoms: Record<string, unknown>[]; bonds: { bo?: number; atoms: [number, number] }[]; extensions?: Record<string, unknown>[] }[];
+  molecules: { atoms: Record<string, unknown>[]; bonds: { bo?: number; atoms: [number, number]; stereo?: string; stereoAtoms?: [number, number] }[]; extensions?: Record<string, unknown>[] }[];
 }
 
 /** Atom indices matched by a SMARTS query (each match's first atom). */
@@ -389,15 +472,54 @@ export function substructMatches(mol: RDMol, smarts: string): number[][] {
   }
 }
 
+/** A coordinate bond in RDKit's JSON. */
+const DATIVE = 17;
+
+export type JsonAtom = Pick<AtomPerception, "z" | "charge" | "isotope" | "hs" | "radicals" | "chirality">;
+
+/** What RDKit's JSON says of a molecule, sanitised or not: its atoms, and the atoms, order and label of each bond. */
+export function readJson(mol: RDMol): Pick<Perception, "ends" | "cisTrans" | "labelled"> & { atoms: JsonAtom[]; orders: number[]; ext: Record<string, unknown> } {
+  const json = JSON.parse(mol.get_json()) as RdJson;
+  const record = json.molecules[0]!;
+  const bondDefault = Number(json.defaults?.bond?.["bo"] ?? 1);
+  return {
+    atoms: record.atoms.map((raw) => {
+      const a = { ...json.defaults?.atom, ...raw } as Record<string, unknown>;
+      const stereo = String(a["stereo"] ?? "");
+      return {
+        z: Number(a["z"] ?? 6), charge: Number(a["chg"] ?? 0), isotope: Number(a["isotope"] ?? 0), hs: Number(a["impHs"] ?? 0),
+        radicals: Number(a["nRad"] ?? 0), chirality: stereo === "cw" || stereo === "ccw" ? stereo : "",
+      };
+    }),
+    ends: record.bonds.map((b) => b.atoms),
+    orders: record.bonds.map((b) => Number(b.bo ?? bondDefault)),
+    cisTrans: record.bonds.map(({ stereo }) => (stereo === "cis" || stereo === "trans" ? stereo : "")),
+    labelled: record.bonds.map((b) => b.stereoAtoms),
+    ext: (record.extensions ?? []).find((e) => e["name"] === "rdkitRepresentation") ?? {},
+  };
+}
+
+/** What RDKit's JSON takes an atom and a bond for where it does not say; it reads none without this. */
+const DEFAULTS = JSON.stringify({ atom: { z: 6, impHs: 0, chg: 0, nRad: 0, isotope: 0, stereo: "unspecified" }, bond: { bo: 1, stereo: "unspecified" } });
+
+/** The way back: a molecule of these atoms and bonds, in one plane where a drawing is given. RDKit drops the labels of double
+ * bonds here. */
+export function fromJson(atoms: JsonAtom[], bonds: { a: number; b: number; order: number }[], drawing?: [number, number][]): RDMol | null {
+  const record = JSON.stringify({
+    atoms: atoms.map((a) => ({ z: a.z, impHs: a.hs, chg: a.charge, nRad: a.radicals, isotope: a.isotope, stereo: a.chirality || "unspecified" })),
+    bonds: bonds.map(({ a, b, order }) => ({ bo: order, atoms: [a, b] })),
+  });
+  // RDKit refuses a coordinate without a decimal point, as JavaScript writes a whole number.
+  const conformers = drawing ? `,"conformers":[{"dim":2,"coords":[${drawing.map(([x, y]) => `[${x.toFixed(6)},${y.toFixed(6)}]`).join(",")}]}]` : "";
+  return rdkit().get_mol(`{"rdkitjson":{"version":12},"defaults":${DEFAULTS},"molecules":[${record.slice(0, -1)}${conformers}}]}`, MOL_OPTIONS);
+}
+
 const HYBRID = ["s", "sp", "sp2", "sp3", "sp3d", "sp3d2"];
 
 export function perceive(mol: RDMol): Perception {
-  const json = JSON.parse(mol.get_json()) as RdJson;
-  const record = json.molecules[0]!;
-  const atomDefaults = json.defaults?.atom ?? {};
-  const ext = (record.extensions ?? []).find((e) => e["name"] === "rdkitRepresentation") ?? {};
+  const { atoms: raw, ends, orders, cisTrans, labelled, ext } = readJson(mol);
   const aromaticAtoms = new Set((ext["aromaticAtoms"] as number[] | undefined) ?? []);
-  const n = record.atoms.length;
+  const n = raw.length;
   const valence = new Array<number>(n).fill(0);
   const hyb = new Array<string>(n).fill("");
   const totalH = new Array<number>(n).fill(0);
@@ -407,30 +529,19 @@ export function perceive(mol: RDMol): Perception {
   for (let k = 1; k <= 8; k++) for (const i of matchAtoms(mol, `[*;H${k}]`)) totalH[i] = k;
   const rings = (ext["atomRings"] as number[][] | undefined) ?? [];
   for (const r of rings) for (const i of r) ring[i] = ring[i] ? Math.min(ring[i]!, r.length) : r.length;
-  const atoms = record.atoms.map((raw, i): AtomPerception => {
-    const a = { ...atomDefaults, ...raw } as Record<string, unknown>;
-    const stereo = String(a["stereo"] ?? "");
-    return {
-      z: Number(a["z"] ?? 6),
-      charge: Number(a["chg"] ?? 0),
-      isotope: Number(a["isotope"] ?? 0),
-      hs: Number(a["impHs"] ?? 0),
-      radicals: Number(a["nRad"] ?? 0),
-      aromatic: aromaticAtoms.has(i),
-      hybridization: hyb[i]!,
-      totalValence: valence[i]!,
-      totalHs: totalH[i]!,
-      smallestRing: ring[i]!,
-      chirality: stereo === "cw" || stereo === "ccw" ? stereo : "",
-    };
-  });
-  const bondDefault = Number(json.defaults?.bond?.["bo"] ?? 1);
+  const atoms = raw.map((a, i): AtomPerception => ({
+    ...a, aromatic: aromaticAtoms.has(i), hybridization: hyb[i]!, totalValence: valence[i]!, totalHs: totalH[i]!, smallestRing: ring[i]!,
+  }));
   return {
     atoms,
-    kekule: record.bonds.map((b) => Number(b.bo ?? bondDefault)),
+    ends,
+    kekule: orders.map((order) => (order === 2 || order === 3 ? order : 1)),
+    dative: new Set(orders.flatMap((order, i) => (order === DATIVE ? [i] : []))),
     aromaticBonds: new Set((ext["aromaticBonds"] as number[] | undefined) ?? []),
     rings,
     cip: new Map(((ext["cipCodes"] as [number, string][] | undefined) ?? []).map(([i, c]) => [i, c])),
+    cisTrans,
+    labelled,
   };
 }
 

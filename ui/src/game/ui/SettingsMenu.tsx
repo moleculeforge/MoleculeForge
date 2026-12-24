@@ -1,11 +1,13 @@
 /** Look, language and sound, one tap away on every screen. */
+import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import * as Popover from "@radix-ui/react-popover";
-import { Check, SlidersHorizontal } from "lucide-react";
+import { Check, Languages, SlidersHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cx, IconButton, Segmented } from "@/design-system/primitives";
 import { LOCALES, type LocaleCode } from "@/lib/i18n";
 import { GAME_THEMES, type GameTheme } from "@shared/api.ts";
-import { AMBIENTS, type AmbientId } from "../audio/ambient";
+import { COSMETIC_IDS, oneOf } from "@shared/rewards.ts";
+import { AMBIENTS } from "../audio/ambient";
 import { type Ambient, setAmbient, setCalcMode, setLanguage, setLevels, setTheme, useGame } from "../state/game";
 
 /** Stage, panel and accent of each theme, for its swatch. */
@@ -14,7 +16,6 @@ const SWATCH: Readonly<Record<GameTheme, readonly [string, string, string]>> = {
   "cozy-botanical": ["#1A241E", "#3a5243", "#6EE7B7"],
   "daylight-studio": ["#E2E8F0", "#ffffff", "#0284C7"],
 };
-const REWARDS = new Set<string>(["MUSIC_COSMIC_SYNTHWAVE", "MUSIC_MIDNIGHT_PIANO_RAIN"]);
 
 export function ThemeSwitch({ className }: { className?: string }) {
   const { t } = useTranslation();
@@ -45,9 +46,31 @@ export function ThemeSwitch({ className }: { className?: string }) {
   );
 }
 
+/** The app's languages, each under its own name, as in the workbench. */
 export function LanguageSwitch() {
   const { t, i18n } = useTranslation();
-  return <Segmented value={i18n.language as LocaleCode} onChange={(code) => void setLanguage(code)} label={t("settings.language")} options={LOCALES.map((l) => ({ value: l.code, label: l.code.toUpperCase(), title: l.label }))} />;
+  return (
+    <Dropdown.Root>
+      <Dropdown.Trigger asChild>
+        <button type="button" className="flex h-9 items-center gap-2 rounded px-2.5 text-sm text-ink-2 hover:bg-surface-3 hover:text-ink data-[state=open]:bg-surface-3" aria-label={t("settings.language")} data-testid="game-language">
+          <Languages className="size-4" aria-hidden="true" />
+          {LOCALES.find((l) => l.code === i18n.language)?.label}
+        </button>
+      </Dropdown.Trigger>
+      <Dropdown.Portal>
+        <Dropdown.Content align="end" sideOffset={6} collisionPadding={8} className="glass z-50 max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] min-w-40 overflow-auto rounded-lg p-1 shadow-3">
+          <Dropdown.RadioGroup value={i18n.language} onValueChange={(code) => void setLanguage(code as LocaleCode)}>
+            {LOCALES.map((l) => (
+              <Dropdown.RadioItem key={l.code} value={l.code} lang={l.code} className="flex cursor-pointer items-center justify-between gap-3 rounded-sm px-3 py-1.5 text-sm text-ink outline-none data-[highlighted]:bg-surface-3 data-[state=checked]:text-accent" data-testid={`game-language-${l.code}`}>
+                {l.label}
+                <Dropdown.ItemIndicator><Check className="size-4" aria-hidden="true" /></Dropdown.ItemIndicator>
+              </Dropdown.RadioItem>
+            ))}
+          </Dropdown.RadioGroup>
+        </Dropdown.Content>
+      </Dropdown.Portal>
+    </Dropdown.Root>
+  );
 }
 
 function Level({ id, label, value, onChange }: { id: string; label: string; value: number; onChange: (value: number) => void }) {
@@ -66,7 +89,8 @@ export function SettingsPanel() {
   const ambient = useGame((s) => s.ambient);
   const calcMode = useGame((s) => s.calcMode);
   const owned = useGame((s) => s.codex?.owned);
-  const scenes: Ambient[] = ["NONE", ...AMBIENTS.filter((a: AmbientId) => !REWARDS.has(a) || owned?.includes(a as never))];
+  // Two of the soundscapes are rewards of the season pass.
+  const scenes: Ambient[] = ["NONE", ...AMBIENTS.filter((a) => !oneOf(COSMETIC_IDS, a) || owned?.includes(a))];
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">

@@ -5,12 +5,16 @@
  */
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@/design-system/primitives";
-import { Viewer3D, type ViewerHandle } from "@/features/canvas/Viewer3D";
+import { type HoverTarget, Viewer3D, type ViewerHandle } from "@/features/canvas/Viewer3D";
+import type { Doc, Vec3 } from "@/lib/molecule";
 import { useEditor } from "@/state/editor";
 import { issueAtoms, useValidation } from "@/state/validation";
 import type { AtomSkin } from "@shared/rewards.ts";
 import { bridge } from "./adapter";
 import { applyVisualSkin } from "./skins";
+
+type Ghost = { from: Vec3; to: Vec3; el: string };
+const sameGhost = (a: Ghost | null, b: Ghost | null) => a === b || (a !== null && b !== null && a.el === b.el && a.to.every((v, k) => Math.abs(v - b.to[k]!) < 1e-3));
 
 export interface HostBox {
   readonly width: number;
@@ -51,10 +55,15 @@ export interface SimulatorHostViewportProps {
   onViewer?: (viewer: ViewerHandle | null) => void;
   /** Called for every click the canvas receives, so a guide can move on. */
   onTouch?: () => void;
+  /** The molecule can be turned and looked at, but not changed. */
+  locked?: boolean;
 }
 
-export function SimulatorHostViewport({ skin = "DEFAULT_CPK", className, overlay, onViewer, onTouch }: SimulatorHostViewportProps) {
-  const molecule = useEditor((s) => s.doc.molecule);
+export function SimulatorHostViewport({ skin = "DEFAULT_CPK", className, overlay, onViewer, onTouch, locked = false }: SimulatorHostViewportProps) {
+  const doc = useEditor((s) => s.doc);
+  const { molecule } = doc;
+  const tool = useEditor((s) => s.tool);
+  const element = useEditor((s) => s.element);
   const selected = useEditor((s) => s.selection.atoms);
   const issues = useValidation((s) => s.issues);
   const wrong = useMemo(() => issueAtoms(issues, "error"), [issues]);
@@ -68,6 +77,15 @@ export function SimulatorHostViewport({ skin = "DEFAULT_CPK", className, overlay
   }, []);
   useEffect(() => (viewer ? applyVisualSkin(viewer, skin) : undefined), [viewer, skin]);
 
+  // The atom the next tap would add, for the drawing and the element it was worked out for.
+  const [preview, setPreview] = useState<{ ghost: Ghost | null; doc: Doc; element: string } | null>(null);
+  const ghost = preview && preview.doc === doc && preview.element === element && tool === "atom" ? preview.ghost : null;
+  const onHover = useCallback((target: HoverTarget) => {
+    const now = useEditor.getState();
+    const next = target?.kind === "atom" ? bridge.preview(target.index, target.pick.normal) : null;
+    setPreview((p) => (p && p.doc === now.doc && p.element === now.element && sameGhost(p.ghost, next) ? p : { ghost: next, doc: now.doc, element: now.element }));
+  }, []);
+
   return (
     <div ref={attach} className={cx("relative isolate", className)} data-testid="host-viewport">
       <Viewer3D
@@ -78,8 +96,15 @@ export function SimulatorHostViewport({ skin = "DEFAULT_CPK", className, overlay
         fitKey={molecule.id}
         testId="studio-3d"
         onReady={ready}
-        onAtomClick={(atom, event) => {
-          bridge.clickAtom(atom, event.shiftKey);
+        hoverHighlight={!locked}
+        onHover={onHover}
+        ghost={ghost}
+        onAtomClick={(atom, event, pick) => {
+          bridge.clickAtom(atom, { towards: pick.normal, extend: event.shiftKey });
+          onTouch?.();
+        }}
+        onBondClick={(bond) => {
+          bridge.clickBond(bond);
           onTouch?.();
         }}
         onBackgroundClick={() => {

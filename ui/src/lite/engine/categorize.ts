@@ -1,6 +1,6 @@
 /** Functional-group auto-categorisation and the library grid: a port of compute/mfcompute/data/categorize.py. */
 import type { Molecule } from "@/ipc/schema";
-import { qed, withoutHydrogens } from "./descriptors";
+import { descriptorsOf, qed, withoutHydrogens } from "./descriptors";
 import { matchAtoms, perceive, substructMatches, withMol, type RDMol } from "./rdkit";
 
 export interface Category {
@@ -77,14 +77,9 @@ export function categorize(m: Molecule, mol: RDMol): string {
   if (has("amino_acid") || has("nucleobase")) return "biomolecules";
   const hydroxyls = substructMatches(mol, PATTERNS["alcohol"]!).length;
   if (hydroxyls >= 4 && zs.has(8) && subset([1, 6, 8])) return "biomolecules";
-  let q = 0;
-  try {
-    q = withMol(withoutHydrogens(mol), (heavy) => qed(heavy, m, p, JSON.parse(mol.get_descriptors()) as Record<string, number>)) ?? 0;
-  } catch {
-    q = 0;
-  }
-  const hbd = (JSON.parse(mol.get_descriptors()) as Record<string, number>)["NumHBD"] ?? 0;
-  if (nHeavy >= 10 && has("aromatic") && (zs.has(7) || zs.has(8)) && q >= 0.55 && hbd <= 5) return "drugs-actives";
+  const d = descriptorsOf(m, mol);
+  const q = withMol(withoutHydrogens(mol), (heavy) => qed(heavy, m, p, d)) ?? 0;
+  if (nHeavy >= 10 && has("aromatic") && (zs.has(7) || zs.has(8)) && q >= 0.55 && d.NumHBD <= 5) return "drugs-actives";
   if (has("acyl_halide") || has("anhydride") || has("carboxylic") || has("ester") || has("amide")) return "acids-derivatives";
   if (has("aldehyde") || has("formaldehyde") || has("ketone")) return "carbonyls";
   if (has("nitro") || has("nitrile") || has("amine") || (zs.has(7) && !has("aromatic"))) return "nitrogen-compounds";

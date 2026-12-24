@@ -9,7 +9,7 @@ import type { EarnedReward } from "@shared/api.ts";
 import { MAX_SCHOOL } from "@shared/identity.ts";
 import { mastery } from "@shared/mastery.ts";
 import { ATOM_SKINS, type AtomSkin, COSMETIC_IDS, COSMETICS, type CosmeticId, laureateStars, MEDAL_CODES, type MedalCode, PASS_TIERS, passTier, TRANSCRIPT_MOLECULES } from "@shared/rewards.ts";
-import { isInUse, sourceOf } from "../lab/cosmetics";
+import { isInUse, putToUse, sourceOf } from "../lab/cosmetics";
 import { attempt, cheer } from "../lib/say";
 import { svgUrl } from "../lib/svg";
 import { Orbit } from "../mascot/Orbit";
@@ -18,7 +18,7 @@ import { MedalStage } from "../medals/MedalStage";
 import { Ribbon } from "../medals/Ribbon";
 import type { RibbonId } from "../medals/ribbons";
 import { audio } from "../state/audio";
-import { go, openAuth, remote, saveLab, setAmbient, setSkin, signOut, useGame } from "../state/game";
+import { go, openAuth, remote, saveLab, setSkin, signOut, useGame } from "../state/game";
 import { loadBoard, loadCeremony, openCeremony, useSeason } from "../state/season";
 import { builtEntries, idCardFacts, idCardPicture, monthName, saveCertificate, saveIdCard, saveTranscript, verifyLink } from "../ui/download";
 import { Flashcards, useFlashcardsOpen } from "../ui/Flashcards";
@@ -156,7 +156,7 @@ function Wardrobe() {
       </Section>
       <Section title={t("game:wardrobe.music")}>
         <ul className={grid}>
-          {of("music").map((id) => <li key={id}><Choice on={isInUse(id, { skin, lab, ambient, molecules: [] })} locked={!owned.has(id)} onClick={() => setAmbient(id as never)} label={t(`game:cosmetic.${id}`)} note={note(id)} testId={`music-${id}`}><svg viewBox="0 0 48 48" className="size-11" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#141b2e" /><circle cx="24" cy="24" r="16" fill="none" stroke="#3b4768" /><circle cx="24" cy="24" r="11" fill="none" stroke="#3b4768" /><circle cx="24" cy="24" r="7" fill={id === "MUSIC_COSMIC_SYNTHWAVE" ? "#e36bd2" : "#7da6f0"} /><circle cx="24" cy="24" r="1.6" fill="#141b2e" /></svg></Choice></li>)}
+          {of("music").map((id) => <li key={id}><Choice on={isInUse(id, { skin, lab, ambient, molecules: [] })} locked={!owned.has(id)} onClick={() => attempt(() => putToUse(id, []))} label={t(`game:cosmetic.${id}`)} note={note(id)} testId={`music-${id}`}><svg viewBox="0 0 48 48" className="size-11" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#141b2e" /><circle cx="24" cy="24" r="16" fill="none" stroke="#3b4768" /><circle cx="24" cy="24" r="11" fill="none" stroke="#3b4768" /><circle cx="24" cy="24" r="7" fill={id === "MUSIC_COSMIC_SYNTHWAVE" ? "#e36bd2" : "#7da6f0"} /><circle cx="24" cy="24" r="1.6" fill="#141b2e" /></svg></Choice></li>)}
         </ul>
       </Section>
       <Section title={t("game:wardrobe.furniture")} note={t("game:wardrobe.furnitureNote")}><Button onClick={() => go("decorate")} data-testid="to-decorate">{t("game:decorate.title")}</Button></Section>

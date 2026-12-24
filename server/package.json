@@ -1,7 +1,7 @@
 {
   "name": "@moleculeforge/server",
   "private": true,
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "MoleculeForge game server: accounts, scoring, seasons and rankings. Runs without any configuration on embedded SQLite.",
   "type": "module",
   "engines": {

@@ -1,0 +1,582 @@
+{
+ "source": "NIST Computational Chemistry Comparison and Benchmark Database (CCCBDB), NIST Standard Reference Database 101, Release 22 (May 2022), ed. R. D. Johnson III, https://cccbdb.nist.gov/ — calculated total energies and the geometries they were computed at (Gaussian results).",
+ "units": {
+  "reference": "hartree",
+  "atoms": "ångström"
+ },
+ "cases": [
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-31G*",
+    "geometry": "HF/6-31G*"
+   },
+   "method": "HF",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -76.010747,
+   "tolerance": 2e-06,
+   "checks": "Cartesian 6D d functions of the 6-31G family",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.114694],
+    ["H", 0.0, 0.753989, -0.458775],
+    ["H", 0.0, -0.753989, -0.458775]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "B3LYP (UltraFine grid)",
+    "basis": "6-31G*",
+    "geometry": "B3LYP/6-31G*"
+   },
+   "method": "B3LYP",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -76.408954,
+   "tolerance": 2e-06,
+   "checks": "B3LYP with VWN functional III on the UltraFine grid",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.119662],
+    ["H", 0.0, 0.761641, -0.478648],
+    ["H", 0.0, -0.761641, -0.478648]
+   ]
+  },
+  {
+   "species": "CH4",
+   "formula": "CH4",
+   "cccbdb": {
+    "method": "MP2",
+    "basis": "6-31G*",
+    "geometry": "MP2/6-31G*"
+   },
+   "method": "MP2",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -40.332552,
+   "tolerance": 2e-06,
+   "checks": "frozen-core MP2",
+   "atoms": [
+    ["C", 0.0, 0.0, 0.0],
+    ["H", 0.629338, 0.629338, 0.629338],
+    ["H", -0.629338, -0.629338, 0.629338],
+    ["H", -0.629338, 0.629338, -0.629338],
+    ["H", 0.629338, -0.629338, -0.629338]
+   ]
+  },
+  {
+   "species": "Acetylene",
+   "formula": "C2H2",
+   "cccbdb": {
+    "method": "CISD",
+    "basis": "6-31G*",
+    "geometry": "CISD/6-31G*"
+   },
+   "method": "CISD",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -77.063479,
+   "tolerance": 2e-06,
+   "checks": "frozen-core CISD",
+   "atoms": [
+    ["C", 0.0, 0.0, 0.602284],
+    ["C", 0.0, 0.0, -0.602284],
+    ["H", 0.0, 0.0, 1.667411],
+    ["H", 0.0, 0.0, -1.667411]
+   ]
+  },
+  {
+   "species": "BH3",
+   "formula": "BH3",
+   "cccbdb": {
+    "method": "CCSD(T)",
+    "basis": "cc-pVTZ",
+    "geometry": "CCSD(T)/cc-pVTZ"
+   },
+   "method": "CCSD(T)",
+   "basis": "cc-pVTZ",
+   "options": {},
+   "reference": -26.537723,
+   "tolerance": 2e-06,
+   "checks": "CCSD(T) with spherical (5D 7F) functions",
+   "atoms": [
+    ["B", 0.0, 0.0, 0.0],
+    ["H", 0.0, 1.191026, 0.0],
+    ["H", 1.031458, -0.595513, 0.0],
+    ["H", -1.031458, -0.595513, 0.0]
+   ]
+  },
+  {
+   "species": "Acetylene",
+   "formula": "C2H2",
+   "cccbdb": {
+    "method": "PBEPBE",
+    "basis": "6-31G*",
+    "geometry": "PBEPBE/6-31G*"
+   },
+   "method": "PBEPBE",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -77.214564,
+   "tolerance": 5e-06,
+   "checks": "PBE with the paper's printed constants",
+   "atoms": [
+    ["C", 0.0, 0.0, 0.607877],
+    ["C", 0.0, 0.0, -0.607877],
+    ["H", 0.0, 0.0, 1.682311],
+    ["H", 0.0, 0.0, -1.682311]
+   ]
+  },
+  {
+   "species": "Acetylene",
+   "formula": "C2H2",
+   "cccbdb": {
+    "method": "PBE1PBE",
+    "basis": "6-31G*",
+    "geometry": "PBE1PBE/6-31G*"
+   },
+   "method": "PBE1PBE",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -77.221258,
+   "tolerance": 5e-06,
+   "checks": "PBE0 with the paper's printed constants",
+   "atoms": [
+    ["C", 0.0, 0.0, 0.602202],
+    ["C", 0.0, 0.0, -0.602202],
+    ["H", 0.0, 0.0, 1.669667],
+    ["H", 0.0, 0.0, -1.669667]
+   ]
+  },
+  {
+   "species": "BF3",
+   "formula": "BF3",
+   "cccbdb": {
+    "method": "B2PLYP=FULL (UltraFine grid)",
+    "basis": "6-31G*",
+    "geometry": "B3LYP/6-31G*"
+   },
+   "method": "B2PLYP",
+   "basis": "6-31G(d)",
+   "options": {
+    "frozenCore": false
+   },
+   "reference": -324.309105,
+   "tolerance": 2e-06,
+   "checks": "B2PLYP double hybrid, all-electron MP2 part",
+   "atoms": [
+    ["B", 0.0, 0.0, 0.0],
+    ["F", 0.0, 1.317746, 0.0],
+    ["F", 1.141202, -0.658873, 0.0],
+    ["F", -1.141202, -0.658873, 0.0]
+   ]
+  },
+  {
+   "species": "Ethylene",
+   "formula": "C2H4",
+   "cccbdb": {
+    "method": "wB97X-D",
+    "basis": "6-31G*",
+    "geometry": "wB97X-D/6-31G*"
+   },
+   "method": "wB97XD",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -78.555873,
+   "tolerance": 1e-05,
+   "checks": "range-separated hybrid with Chai–Head-Gordon dispersion",
+   "atoms": [
+    ["C", 0.0, 0.0, 0.664073],
+    ["C", 0.0, 0.0, -0.664073],
+    ["H", 0.0, 0.924216, 1.235853],
+    ["H", 0.0, -0.924216, 1.235853],
+    ["H", 0.0, -0.924216, -1.235853],
+    ["H", 0.0, 0.924216, -1.235853]
+   ]
+  },
+  {
+   "species": "Ethylene",
+   "formula": "C2H4",
+   "cccbdb": {
+    "method": "M06-2X",
+    "basis": "6-31G*",
+    "geometry": "M06-2X/6-31G*"
+   },
+   "method": "M062X",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -78.536839,
+   "tolerance": 3e-05,
+   "checks": "Minnesota meta-GGA hybrid (grid-sensitive)",
+   "atoms": [
+    ["C", 0.0, 0.0, 0.663705],
+    ["C", 0.0, 0.0, -0.663705],
+    ["H", 0.0, 0.923845, 1.234573],
+    ["H", 0.0, -0.923845, 1.234573],
+    ["H", 0.0, -0.923845, -1.234573],
+    ["H", 0.0, 0.923845, -1.234573]
+   ]
+  },
+  {
+   "species": "AsH3",
+   "formula": "AsH3",
+   "cccbdb": {
+    "method": "MP2",
+    "basis": "6-31G*",
+    "geometry": "MP2/6-31G*"
+   },
+   "method": "MP2",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -2233.806338,
+   "tolerance": 2e-06,
+   "checks": "Binning–Curtiss 6-31G(d) for As; FreezeG2 core (3d frozen)",
+   "atoms": [
+    ["As", 0.0, 0.0, 0.071667],
+    ["H", 0.0, 1.274176, -0.788339],
+    ["H", 1.103469, -0.637088, -0.788339],
+    ["H", -1.103469, -0.637088, -0.788339]
+   ]
+  },
+  {
+   "species": "BrH",
+   "formula": "BrH",
+   "cccbdb": {
+    "method": "CCSD(T)",
+    "basis": "cc-pVTZ",
+    "geometry": "CCSD(T)/cc-pVTZ"
+   },
+   "method": "CCSD(T)",
+   "basis": "cc-pVTZ",
+   "options": {},
+   "reference": -2573.30835,
+   "tolerance": 2e-06,
+   "checks": "FreezeNobleGasCore with cc-pVTZ (Br 3d correlated)",
+   "atoms": [
+    ["H", 0.0, 0.0, -1.373812],
+    ["Br", 0.0, 0.0, 0.039252]
+   ]
+  },
+  {
+   "species": "CaCl2",
+   "formula": "CaCl2",
+   "cccbdb": {
+    "method": "MP2",
+    "basis": "cc-pVTZ",
+    "geometry": "MP2/cc-pVTZ"
+   },
+   "method": "MP2",
+   "basis": "cc-pVTZ",
+   "options": {},
+   "reference": -1596.410523,
+   "tolerance": 2e-06,
+   "checks": "FreezeNobleGasCore freezes Ca 3s3p with cc-pVTZ",
+   "atoms": [
+    ["Ca", 0.0, 0.0, 0.0],
+    ["Cl", 0.0, 0.0, 2.515926],
+    ["Cl", 0.0, 0.0, -2.515926]
+   ]
+  },
+  {
+   "species": "KCl",
+   "formula": "KCl",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-31G*",
+    "geometry": "HF/6-31G*"
+   },
+   "method": "HF",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -1058.681248,
+   "tolerance": 2e-06,
+   "checks": "Gaussian's K 6-31G(d) d exponent (0.235)",
+   "atoms": [
+    ["K", 0.0, 0.0, 1.308522],
+    ["Cl", 0.0, 0.0, -1.462466]
+   ]
+  },
+  {
+   "species": "CaCl2",
+   "formula": "CaCl2",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-31G*",
+    "geometry": "HF/6-31G*"
+   },
+   "method": "HF",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -1595.85959,
+   "tolerance": 2e-06,
+   "checks": "Gaussian's Ca 6-31G(d) d exponent (0.216)",
+   "atoms": [
+    ["Ca", 0.0, 0.0, 0.0],
+    ["Cl", 0.0, 0.0, 2.553853],
+    ["Cl", 0.0, 0.0, -2.553853]
+   ]
+  },
+  {
+   "species": "GaCl3",
+   "formula": "GaCl3",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "3-21G*",
+    "geometry": "HF/3-21G*"
+   },
+   "method": "HF",
+   "basis": "3-21G*",
+   "options": {},
+   "reference": -3286.412682,
+   "tolerance": 5e-06,
+   "checks": "Gaussian's 3-21G* d shell on Ga",
+   "atoms": [
+    ["Ga", 0.0, 0.0, 0.0],
+    ["Cl", 0.0, 2.132236, 0.0],
+    ["Cl", 1.846571, -1.066118, 0.0],
+    ["Cl", -1.846571, -1.066118, 0.0]
+   ]
+  },
+  {
+   "species": "Kr",
+   "formula": "Kr",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-31+G**",
+    "geometry": "single atom"
+   },
+   "method": "HF",
+   "basis": "6-31+G(d,p)",
+   "options": {},
+   "reference": -2749.258315,
+   "tolerance": 3e-06,
+   "checks": "Binning–Curtiss basis with Gaussian's diffuse sp shell on Kr",
+   "atoms": [
+    ["Kr", 0.0, 0.0, 0.0]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "B3LYP (UltraFine grid)",
+    "basis": "6-311+G(3df,2p)",
+    "geometry": "B3LYP/6-311+G(3df,2p)"
+   },
+   "method": "B3LYP",
+   "basis": "6-311+G(3df,2p)",
+   "options": {},
+   "reference": -76.463327,
+   "tolerance": 2e-06,
+   "checks": "spherical 6-311+G(3df,2p)",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.116743],
+    ["H", 0.0, 0.763215, -0.466973],
+    ["H", 0.0, -0.763215, -0.466973]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "B3LYP (UltraFine grid)",
+    "basis": "aug-cc-pVTZ",
+    "geometry": "B3LYP/aug-cc-pVTZ"
+   },
+   "method": "B3LYP",
+   "basis": "aug-cc-pVTZ",
+   "options": {},
+   "reference": -76.466198,
+   "tolerance": 2e-06,
+   "checks": "augmented correlation-consistent basis",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.117015],
+    ["H", 0.0, 0.763487, -0.468059],
+    ["H", 0.0, -0.763487, -0.468059]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-31+G**",
+    "geometry": "HF/6-31+G**"
+   },
+   "method": "HF",
+   "basis": "6-31+G(d,p)",
+   "options": {},
+   "reference": -76.031231,
+   "tolerance": 2e-06,
+   "checks": "diffuse and polarised 6-31+G(d,p)",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.112022],
+    ["H", 0.0, 0.758791, -0.448087],
+    ["H", 0.0, -0.758791, -0.448087]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "LSDA",
+    "basis": "6-31G*",
+    "geometry": "LSDA/6-31G*"
+   },
+   "method": "LSDA",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -76.040301,
+   "tolerance": 5e-06,
+   "checks": "SVWN with VWN functional III",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.120382],
+    ["H", 0.0, 0.766684, -0.481529],
+    ["H", 0.0, -0.766684, -0.481529]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "BLYP",
+    "basis": "6-31G*",
+    "geometry": "BLYP/6-31G*"
+   },
+   "method": "BLYP",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -76.388544,
+   "tolerance": 5e-06,
+   "checks": "GGA",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.122364],
+    ["H", 0.0, 0.765385, -0.489456],
+    ["H", 0.0, -0.765385, -0.489456]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "B3PW91",
+    "basis": "6-31G*",
+    "geometry": "B3PW91/6-31G*"
+   },
+   "method": "B3PW91",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -76.381613,
+   "tolerance": 5e-06,
+   "checks": "hybrid with PW91 correlation",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.119117],
+    ["H", 0.0, 0.760503, -0.476468],
+    ["H", 0.0, -0.760503, -0.476468]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "mPW1PW91",
+    "basis": "6-31G*",
+    "geometry": "mPW1PW91/6-31G*"
+   },
+   "method": "mPW1PW91",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -76.388242,
+   "tolerance": 1e-05,
+   "checks": "modified PW91 exchange hybrid",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.118764],
+    ["H", 0.0, 0.75918, -0.475057],
+    ["H", 0.0, -0.75918, -0.475057]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "B1B95",
+    "basis": "6-31G*",
+    "geometry": "B1B95/6-31G*"
+   },
+   "method": "B1B95",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -76.378605,
+   "tolerance": 1e-05,
+   "checks": "meta-GGA hybrid",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.118737],
+    ["H", 0.0, 0.75875, -0.47495],
+    ["H", 0.0, -0.75875, -0.47495]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "TPSSh",
+    "basis": "6-31G*",
+    "geometry": "TPSSh/6-31G*"
+   },
+   "method": "TPSSh",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -76.403429,
+   "tolerance": 2e-05,
+   "checks": "meta-GGA hybrid (grid-sensitive)",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.120241],
+    ["H", 0.0, 0.762285, -0.480965],
+    ["H", 0.0, -0.762285, -0.480965]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "B97D3",
+    "basis": "6-31G*",
+    "geometry": "B97D3/6-31G*"
+   },
+   "method": "B97D3",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -76.36935,
+   "tolerance": 2e-05,
+   "checks": "B97-D with D3(BJ) dispersion",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.120937],
+    ["H", 0.0, 0.761082, -0.483749],
+    ["H", 0.0, -0.761082, -0.483749]
+   ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "MP2",
+    "basis": "cc-pVTZ",
+    "geometry": "MP2/cc-pVTZ"
+   },
+   "method": "MP2",
+   "basis": "cc-pVTZ",
+   "options": {},
+   "reference": -76.318658,
+   "tolerance": 2e-06,
+   "checks": "frozen-core MP2, spherical basis",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.118724],
+    ["H", 0.0, 0.753192, -0.474895],
+    ["H", 0.0, -0.753192, -0.474895]
+   ]
+  }
+ ]
+}

@@ -9,7 +9,7 @@ import type { Config } from "../config.ts";
 import { type Language, text } from "../texts.ts";
 import { GAME_THEMES, type Profile } from "../../../shared/src/api.ts";
 import { type HandleResult, MAX_SCHOOL, checkHandle, cleanEmail, cleanText, passwordOk } from "../../../shared/src/identity.ts";
-import { ATOM_SKINS, type AvatarFrame, type AtomSkin, REWARD_KEYS, type RewardKey } from "../../../shared/src/rewards.ts";
+import { ATOM_SKINS, type AvatarFrame, type AtomSkin, oneOf, REWARD_KEYS, type RewardKey } from "../../../shared/src/rewards.ts";
 import { hmac, randomToken, sameBytes, sha256 } from "./crypto.ts";
 import { checkPassword, hashPassword } from "./passwords.ts";
 import type { Sessions, Tokens } from "./sessions.ts";
@@ -236,15 +236,15 @@ export class Accounts {
   async updateProfile(userId: string, body: Record<string, unknown>, owns: (kind: "skin" | "title", id: string) => Promise<boolean>): Promise<Profile> {
     const set: Record<string, string | null> = {};
     if (body.lang === "TH" || body.lang === "EN") set.preferred_lang = body.lang;
-    if (GAME_THEMES.includes(body.theme as never)) set.preferred_theme = String(body.theme);
+    if (oneOf(GAME_THEMES, body.theme)) set.preferred_theme = body.theme;
     if (body.calcMode === "VISUAL" || body.calcMode === "PRO") set.preferred_calc_mode = body.calcMode;
     if (body.skin !== undefined) {
-      if (!ATOM_SKINS.includes(body.skin as never) || (body.skin !== "DEFAULT_CPK" && !(await owns("skin", String(body.skin))))) throw new ApiError(403, "NOT_OWNED");
-      set.equipped_atom_skin = String(body.skin);
+      if (!oneOf(ATOM_SKINS, body.skin) || (body.skin !== "DEFAULT_CPK" && !(await owns("skin", body.skin)))) throw new ApiError(403, "NOT_OWNED");
+      set.equipped_atom_skin = body.skin;
     }
     if (body.title !== undefined) {
-      if (body.title !== null && (!REWARD_KEYS.includes(body.title as never) || !(await owns("title", String(body.title))))) throw new ApiError(403, "NOT_OWNED");
-      set.equipped_title = body.title as string | null;
+      if (body.title !== null && (!oneOf(REWARD_KEYS, body.title) || !(await owns("title", body.title)))) throw new ApiError(403, "NOT_OWNED");
+      set.equipped_title = body.title;
     }
     if (body.school !== undefined) {
       const school = body.school === null || body.school === "" ? null : cleanText(body.school, MAX_SCHOOL);

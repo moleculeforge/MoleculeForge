@@ -192,8 +192,9 @@ def engine_env(engine: str) -> dict[str, str]:
         env["MOPAC_LICENSE"] = str(root)
     threads = str(recommended_threads())
     env["OMP_NUM_THREADS"] = threads
-    env["OPENBLAS_NUM_THREADS"] = threads
-    env["MKL_NUM_THREADS"] = threads
+    # Each of xtb's own threads calls the linear algebra library. Where that starts threads too, they all wait for one another:
+    # tin(II) bromide, three atoms, took 3 to 20 s on four processors instead of 0.05. MOPAC has no threads but the library's.
+    env["OPENBLAS_NUM_THREADS"] = env["MKL_NUM_THREADS"] = "1" if engine == "xtb" else threads
     return env
 
 
@@ -243,7 +244,7 @@ def detect(refresh: bool = False) -> dict[str, Any]:
             import pyscf
 
             libs["pyscf"] = pyscf.__version__
-        except ImportError:  # not published for Windows: DFT steps report themselves unavailable
+        except ImportError:  # a build without PySCF: DFT steps and the quantum workspace report themselves unavailable
             libs["pyscf"] = "unavailable"
         gpus = gpu_adapters()
         mm_platforms = openmm_platforms()

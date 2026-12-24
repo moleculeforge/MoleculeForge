@@ -11,7 +11,9 @@ Auto-correction
 ---------------
 Fixes are attempted in order of chemical minimality (see ``_fix_valence``) and every
 applied fix is logged as ``{before, reason, fix, after}``; the caller receives the
-corrected molecule, the operations applied, and an old→new atom index map.
+corrected molecule, the operations applied, and an old→new atom index map. An unpaired
+electron is corrected only on an atom that was just edited: elsewhere the structure's
+source says so, and it is a radical.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from __future__ import annotations
 import itertools
 import math
 import time
+from collections.abc import Container
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -28,12 +31,14 @@ from rdkit import Chem
 from ..data import elements
 from ..models import Atom, Bond, BondOrder, Issue, Molecule
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import convert
+from . import convert, donors, large, spin
 from .issues import describe_fix, display_params, make_issue
+from .shapes import MAIN_GROUP
 
 PT = Chem.GetPeriodicTable()
 
 CLASH_LIMIT = 0.70  # Å, minimum non-bonded separation (spec 7.4 acceptance)
+NEIGHBOUR_LIMIT = 0.9  # the same for two neighbours of one atom, as a share of a bond between them
 OVERLAP_LIMIT = 0.20  # Å
 BOND_TOLERANCE = 0.30  # fractional deviation from the covalent-radius estimate before warning
 
@@ -100,6 +105,7 @@ def _rdkit_unsanitized(molecule: Molecule) -> Chem.Mol:
             rd_bond.SetIsAromatic(True)
             rw.GetAtomWithIdx(bond.a).SetIsAromatic(True)
             rw.GetAtomWithIdx(bond.b).SetIsAromatic(True)
+    large.refuse_networks(rw)
     return rw.GetMol()
 
 
@@ -107,8 +113,13 @@ def _bond_index(molecule: Molecule) -> dict[tuple[int, int], int]:
     return {(min(b.a, b.b), max(b.a, b.b)): i for i, b in enumerate(molecule.bonds)}
 
 
-def chemistry_issues(molecule: Molecule) -> tuple[list[Issue], Chem.Mol | None]:
-    """RDKit-level issues. Returns the sanitized RDKit molecule when sanitization succeeds."""
+def chemistry_issues(molecule: Molecule, stated: Container[int] | None = None) -> tuple[list[Issue], Chem.Mol | None]:
+    """RDKit-level issues. Returns the sanitized RDKit molecule when sanitization succeeds.
+
+    An atom with a fixed hydrogen count and a valence left open has unpaired electrons, or a lone pair as in a carbene. That is
+    what its source says of the atoms in ``stated`` (all of them, by default); on the others an edit has left the count out of
+    date.
+    """
     issues: list[Issue] = []
     mol = _rdkit_unsanitized(molecule)
     degree = [0] * len(molecule.atoms)
@@ -149,34 +160,30 @@ def chemistry_issues(molecule: Molecule) -> tuple[list[Issue], Chem.Mol | None]:
     try:
         Chem.SanitizeMol(mol)
     except Exception as exc:
-        raise RpcError(CHEMISTRY_ERROR, f"Structure could not be sanitized: {exc}", {"code": "SANITIZE_FAILED"}) from exc
+        raise RpcError(CHEMISTRY_ERROR, f"Structure could not be sanitized: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
+    left_open = [a.GetNumRadicalElectrons() > 0 and a.GetAtomicNum() in MAIN_GROUP for a in mol.GetAtoms()]
+    unpaired = spin.by_atom(mol) if any(left_open) else []
     for rd_atom in mol.GetAtoms():
         idx = rd_atom.GetIdx()
-        radicals = rd_atom.GetNumRadicalElectrons()
         atom = molecule.atoms[idx]
-        if radicals:
-            if atom.hCount is not None and rd_atom.GetAtomicNum() > 1:
+        if left_open[idx]:
+            if stated is not None and idx not in stated and atom.hCount is not None and rd_atom.GetAtomicNum() > 1:
                 issues.append(make_issue("UNDERSATURATED", atoms=[idx], element=atom.el, atom=idx))
+            elif unpaired[idx]:
+                issues.append(make_issue("RADICAL", atoms=[idx], element=atom.el, atom=idx, radicals=unpaired[idx]))
             else:
-                issues.append(make_issue("RADICAL", atoms=[idx], element=atom.el, atom=idx, radicals=radicals))
+                issues.append(make_issue("LONE_PAIR", atoms=[idx], element=atom.el, atom=idx))
         default = PT.GetDefaultValence(rd_atom.GetAtomicNum())
         total = rd_atom.GetTotalValence()
         if (default > 0 and rd_atom.GetFormalCharge() == 0 and total > default
                 and PT.GetNOuterElecs(rd_atom.GetAtomicNum()) >= 5 and rd_atom.GetAtomicNum() > 10):
             issues.append(make_issue("HYPERVALENT", atoms=[idx], element=atom.el, atom=idx, valence=total))
-        if abs(atom.charge) >= 3 and rd_atom.GetAtomicNum() <= 54 and not _is_metal(atom.el):
+        if abs(atom.charge) >= 3 and rd_atom.GetAtomicNum() <= 54 and not elements.is_metal(atom.el):
             issues.append(make_issue("CHARGE_UNUSUAL", atoms=[idx], element=atom.el, atom=idx, charge=atom.charge))
     fragments = len(Chem.GetMolFrags(mol)) if mol.GetNumAtoms() else 0
     if fragments > 1:
         issues.append(make_issue("FRAGMENTS", count=fragments))
     return issues, mol
-
-
-def _is_metal(symbol: str) -> bool:
-    record = elements.get(symbol=symbol)
-    return record["category"] in {
-        "alkali-metal", "alkaline-earth-metal", "transition-metal", "post-transition-metal", "lanthanide", "actinide",
-    }
 
 
 def geometry_issues(molecule: Molecule) -> list[Issue]:
@@ -185,6 +192,7 @@ def geometry_issues(molecule: Molecule) -> list[Issue]:
     issues: list[Issue] = []
     coords = np.array([[a.x, a.y, a.z] for a in molecule.atoms], dtype=float)
     n = len(coords)
+    overlapping: dict[tuple[int, int], tuple[float, float]] = {}  # atoms: distance, limit
     neighbours: list[set[int]] = [set() for _ in range(n)]
     for bond in molecule.bonds:
         if bond.a != bond.b:
@@ -204,24 +212,35 @@ def geometry_issues(molecule: Molecule) -> list[Issue]:
         elif length < expected * (1 - BOND_TOLERANCE):
             issues.append(make_issue("BOND_TOO_SHORT", atoms=[bond.a, bond.b], bonds=[idx], a=bond.a, b=bond.b,
                                      length=round(length, 3), expected=round(expected, 3)))
+    # Two neighbours of one atom lie closer than a bond between them would be only where they overlap; the force field's
+    # angle term can hold them there (UFF's, for an octahedron, has a minimum at 0°).
+    points = coords.tolist()
+    for near in neighbours:
+        for i, j in itertools.combinations(sorted(near), 2):
+            ends = molecule.atoms[i].el, molecule.atoms[j].el
+            limit = NEIGHBOUR_LIMIT * elements.expected_bond_length(*ends, "single")
+            distance = math.dist(points[i], points[j])
+            if distance < limit and j not in neighbours[i] and not any(elements.is_metal(el) for el in ends):
+                overlapping[i, j] = distance, limit
     if n <= 4000:
         from scipy.spatial import cKDTree
 
         tree = cKDTree(coords)
-        for i, j in sorted(tree.query_pairs(CLASH_LIMIT)):
+        for i, j in tree.query_pairs(CLASH_LIMIT):
             if j in neighbours[i] or neighbours[i] & neighbours[j]:
-                continue  # 1-2 and 1-3 pairs are governed by bond/angle terms
-            distance = float(np.linalg.norm(coords[i] - coords[j]))
-            code = "ATOMS_OVERLAP" if distance < OVERLAP_LIMIT else "CLASH"
-            issues.append(make_issue(code, atoms=[i, j], a=i, b=j, distance=round(distance, 3), limit=CLASH_LIMIT))
+                continue  # bonds and pairs with a common neighbour are checked above
+            overlapping[i, j] = float(np.linalg.norm(coords[i] - coords[j])), CLASH_LIMIT
+    for (i, j), (distance, limit) in sorted(overlapping.items()):
+        code = "ATOMS_OVERLAP" if distance < OVERLAP_LIMIT else "CLASH"
+        issues.append(make_issue(code, atoms=[i, j], a=i, b=j, distance=round(distance, 3), limit=round(limit, 2)))
     return issues
 
 
-def detect(molecule: Molecule, *, geometry: bool = True) -> tuple[list[Issue], Chem.Mol | None]:
+def detect(molecule: Molecule, *, geometry: bool = True, stated: Container[int] | None = None) -> tuple[list[Issue], Chem.Mol | None]:
     issues = graph_issues(molecule)
     rd: Chem.Mol | None = None
     if not any(i.code in ("SELF_BOND", "DUPLICATE_BOND", "UNKNOWN_ELEMENT") for i in issues):
-        chem_issues, rd = chemistry_issues(molecule)
+        chem_issues, rd = chemistry_issues(molecule, stated)
         issues.extend(chem_issues)
     if geometry and not any(i.code in ("SELF_BOND", "UNKNOWN_ELEMENT") for i in issues):
         issues.extend(geometry_issues(molecule))
@@ -233,12 +252,41 @@ def detect(molecule: Molecule, *, geometry: bool = True) -> tuple[list[Issue], C
 # ---------------------------------------------------------------------------
 
 
+def _surroundings(m: Molecule, names: dict[int, int]) -> dict[int, tuple[int, int | None, list[tuple[int, str]]]]:
+    """Each atom's charge, stated hydrogens and bonds, the atoms called by ``names``."""
+    bonds: list[list[tuple[int, str]]] = [[] for _ in m.atoms]
+    for b in m.bonds:
+        bonds[b.a].append((names[b.b], b.order))
+        bonds[b.b].append((names[b.a], b.order))
+    return {names[i]: (atom.charge, atom.hCount, sorted(bonds[i])) for i, atom in enumerate(m.atoms)}
+
+
 @dataclass
 class FixState:
+    given: Molecule
+    focus: set[int]  # atoms of ``given`` the user has just edited
     molecule: Molecule
-    atom_map: list[int]  # original index -> current index (-1 = removed)
+    atom_map: list[int]  # given index -> current index (-1 = removed)
     log: list[dict[str, Any]] = field(default_factory=list)
     ops: list[dict[str, Any]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.surroundings = _surroundings(self.given, {i: i for i in range(len(self.given.atoms))})
+
+    def detect(self, *, geometry: bool = False, candidate: Molecule | None = None, mapping: list[int] | None = None) -> tuple[list[Issue], Chem.Mol | None]:
+        """The issues of the structure as it stands, or as ``candidate`` would leave it (``mapping``: current index -> its
+        index there). An unpaired electron counts as stated on atoms neither the user nor a fix has touched."""
+        molecule = self.molecule if candidate is None else candidate
+        names = {(new if mapping is None else mapping[new]): old for old, new in enumerate(self.atom_map) if new >= 0}
+        now = _surroundings(molecule, names)
+        stated = {new for new, old in names.items() if old not in self.focus and old in now and now[old] == self.surroundings[old]}
+        return detect(molecule, geometry=geometry, stated=stated)
+
+    def error_count(self, candidate: Molecule | None = None) -> int:
+        return sum(i.severity == "error" for i in self.detect(candidate=candidate)[0])
+
+    def atom_errors(self, candidate: Molecule, idx: int, mapping: list[int] | None = None) -> bool:
+        return any(i.severity == "error" and idx in i.atoms for i in self.detect(candidate=candidate, mapping=mapping)[0])
 
 
 def _snapshot_atom(m: Molecule, idx: int) -> dict[str, Any]:
@@ -283,16 +331,6 @@ def _remove_atom(m: Molecule, idx: int) -> tuple[Molecule, list[int]]:
     return m.model_copy(update={"atoms": atoms, "bonds": bonds}), mapping
 
 
-def _error_count(m: Molecule) -> int:
-    issues, _ = detect(m, geometry=False)
-    return sum(1 for i in issues if i.severity == "error")
-
-
-def _atom_errors(m: Molecule, idx: int) -> bool:
-    issues, _ = detect(m, geometry=False)
-    return any(i.severity == "error" and idx in i.atoms for i in issues)
-
-
 def _record(state: FixState, reason: Issue | str, op: dict[str, Any], before: dict[str, Any], after_molecule: Molecule,
             after_ref: tuple[str, int] | None, reason_params: dict[str, Any] | None = None, **describe: Any) -> None:
     """Log one applied fix with everything needed to explain it in any language.
@@ -330,6 +368,11 @@ def _fix_valence(state: FixState, issue: Issue, focus_bonds: set[int]) -> bool:
     incident = [i for i, b in enumerate(m.bonds) if idx in (b.a, b.b)]
     focus = [i for i in incident if i in focus_bonds]
 
+    # 0. Ammonia on platinum, a chloride between two metals: a bond to a metal that the valence has no room for is one the
+    #    atom gives a lone pair for, written with + on the atom and - on the metal.
+    if atom.el not in ("C", "H") and _give_lone_pairs(state, issue, focus):
+        return True
+
     # 1. Free a valence by removing a terminal explicit hydrogen (most natural for "replace H").
     if atom.el != "H":
         h_bonds = [
@@ -344,7 +387,7 @@ def _fix_valence(state: FixState, issue: Issue, focus_bonds: set[int]) -> bool:
                 continue
             candidate, mapping = _remove_atom(m, h_idx)
             new_idx = mapping[idx]
-            if not _atom_errors(candidate, new_idx):
+            if not state.atom_errors(candidate, new_idx, mapping):
                 state.molecule = candidate
                 state.atom_map = [mapping[i] if i >= 0 else -1 for i in state.atom_map]
                 _record(state, issue, {"op": "removeAtom", "atom": h_idx}, before, candidate, ("atom", new_idx), atom=h_idx)
@@ -354,7 +397,7 @@ def _fix_valence(state: FixState, issue: Issue, focus_bonds: set[int]) -> bool:
     # 2. Reduce an explicitly specified hydrogen count.
     if atom.hCount:
         candidate = _set_atom(m, idx, hCount=atom.hCount - 1)
-        if not _atom_errors(candidate, idx):
+        if not state.atom_errors(candidate, idx):
             state.molecule = candidate
             _record(state, issue, {"op": "setHCount", "atom": idx, "hCount": atom.hCount - 1}, before, candidate,
                     ("atom", idx), element=atom.el, atom=idx, hCount=atom.hCount - 1)
@@ -367,7 +410,7 @@ def _fix_valence(state: FixState, issue: Issue, focus_bonds: set[int]) -> bool:
         while order in STEP_DOWN:
             order = STEP_DOWN[order]
             candidate = _set_bond_order(m, bond_idx, order)
-            if not _atom_errors(candidate, idx):
+            if not state.atom_errors(candidate, idx):
                 state.molecule = candidate
                 _record(state, issue, {"op": "setBondOrder", "bond": bond_idx, "order": order}, _snapshot_bond(m, bond_idx),
                         candidate, ("bond", bond_idx), a=bond.a, b=bond.b, **_order_change(bond.order, order))
@@ -378,7 +421,7 @@ def _fix_valence(state: FixState, issue: Issue, focus_bonds: set[int]) -> bool:
         if atom.charge != 0:
             break
         candidate = _set_atom(m, idx, charge=charge)
-        if not _atom_errors(candidate, idx):
+        if not state.atom_errors(candidate, idx):
             state.molecule = candidate
             _record(state, issue, {"op": "setCharge", "atom": idx, "charge": charge}, before, candidate, ("atom", idx),
                     element=atom.el, atom=idx, charge=charge)
@@ -392,7 +435,7 @@ def _fix_valence(state: FixState, issue: Issue, focus_bonds: set[int]) -> bool:
             continue
         order = STEP_DOWN[bond.order]
         candidate = _set_bond_order(m, bond_idx, order)
-        if _error_count(candidate) < _error_count(m):
+        if state.error_count(candidate) < state.error_count():
             state.molecule = candidate
             _record(state, issue, {"op": "setBondOrder", "bond": bond_idx, "order": order}, _snapshot_bond(m, bond_idx),
                     candidate, ("bond", bond_idx), a=bond.a, b=bond.b, **_order_change(bond.order, order))
@@ -403,12 +446,32 @@ def _fix_valence(state: FixState, issue: Issue, focus_bonds: set[int]) -> bool:
     for bond_idx in removal_order:
         bond = m.bonds[bond_idx]
         candidate = _remove_bond(m, bond_idx)
-        if _error_count(candidate) < _error_count(m):
+        if state.error_count(candidate) < state.error_count():
             state.molecule = candidate
             _record(state, issue, {"op": "removeBond", "bond": bond_idx}, _snapshot_bond(m, bond_idx), candidate,
                     ("removed", bond_idx), a=bond.a, b=bond.b)
             return True
     return False
+
+
+def _give_lone_pairs(state: FixState, issue: Issue, focus: list[int]) -> bool:
+    m, idx = state.molecule, issue.atoms[0]
+    count, bonds = donors.beyond_valence(_rdkit_unsanitized(m).GetAtomWithIdx(idx))
+    if not count:
+        return False
+    chosen = sorted((b.GetIdx() for b in bonds), key=lambda i: (i not in focus, i))[:count]  # RDKit's bonds are in our order
+    metals = [m.bonds[i].b if m.bonds[i].a == idx else m.bonds[i].a for i in chosen]
+    candidate = _set_atom(m, idx, charge=m.atoms[idx].charge + count)
+    for metal in metals:
+        candidate = _set_atom(candidate, metal, charge=candidate.atoms[metal].charge - 1)
+    if state.atom_errors(candidate, idx):
+        return False
+    state.molecule = candidate
+    for i in dict.fromkeys([idx, *metals]):
+        atom = candidate.atoms[i]
+        _record(state, issue, {"op": "setCharge", "atom": i, "charge": atom.charge}, _snapshot_atom(m, i), candidate, ("atom", i),
+                element=atom.el, atom=i, charge=atom.charge)
+    return True
 
 
 def _bond_length(m: Molecule, idx: int) -> float:
@@ -457,7 +520,7 @@ def _fix_aromatic(state: FixState, issue: Issue) -> bool:
             degree = sum(1 for b in m.bonds if idx in (b.a, b.b))
             if degree == 2:
                 candidate = _set_atom(m, idx, hCount=1)
-                if _error_count(candidate) < _error_count(m):
+                if state.error_count(candidate) < state.error_count():
                     state.molecule = candidate
                     _record(state, issue, {"op": "setHCount", "atom": idx, "hCount": 1}, _snapshot_atom(m, idx), candidate,
                             ("atom", idx), element="N", atom=idx, hCount=1)
@@ -470,7 +533,7 @@ def _fix_aromatic(state: FixState, issue: Issue) -> bool:
     candidate = m
     for bond_idx, order in assignment.items():
         candidate = _set_bond_order(candidate, bond_idx, order)
-    if _error_count(candidate) < _error_count(m):
+    if state.error_count(candidate) < state.error_count():
         before = {"bonds": [_snapshot_bond(m, i) for i in aromatic_bonds]}
         state.molecule = candidate
         op = {"op": "kekulize", "bonds": {str(k): v for k, v in assignment.items()}}
@@ -561,14 +624,15 @@ def validate(molecule: Molecule, focus_atoms: list[int], focus_bonds: list[int],
         return {"status": "valid", "messageKey": "validation.empty", "message": "The canvas is empty.", "results": [],
                 "issues": [make_issue("EMPTY")], "fixes": [], "ops": [], "molecule": molecule, "atomMap": [],
                 "durationMs": 0}
-    issues, _ = detect(molecule)
     focus_b = set(focus_bonds)
-    state = FixState(molecule=molecule, atom_map=list(range(len(molecule.atoms))))
+    edited = {*focus_atoms, *(end for i in focus_bonds if i < len(molecule.bonds) for end in (molecule.bonds[i].a, molecule.bonds[i].b))}
+    state = FixState(given=molecule, focus=edited, molecule=molecule, atom_map=list(range(len(molecule.atoms))))
+    issues, _ = state.detect(geometry=True)
     errors = [i for i in issues if i.severity == "error"]
     unfixable: list[Issue] = []
     if auto_fix and errors:
         for _ in range(24):
-            current, _ = detect(state.molecule, geometry=False)
+            current, _ = state.detect()
             fixable = [i for i in current if i.severity == "error" and i.code in FIXABLE and i not in unfixable]
             if not fixable:
                 break
@@ -578,7 +642,7 @@ def validate(molecule: Molecule, focus_atoms: list[int], focus_bonds: list[int],
                 unfixable.append(issue)
     if auto_fix:
         _snap_focus_geometry(state, {b for b in focus_b if b < len(state.molecule.bonds)})
-    final_issues, rd = detect(state.molecule)
+    final_issues, rd = state.detect(geometry=True)
     final_errors = [i for i in final_issues if i.severity == "error"]
     if state.log and not final_errors:
         status, key, message = "fixed", "validation.fixed", "Bond connection fixed successfully."
@@ -587,7 +651,7 @@ def validate(molecule: Molecule, focus_atoms: list[int], focus_bonds: list[int],
     else:
         status, key, message = "valid", "validation.valid", "Bond connected correctly."
     results = _entity_results(molecule, issues, focus_atoms, focus_bonds)
-    result_molecule = convert.annotate(state.molecule, rd) if rd is not None else state.molecule
+    result_molecule = convert.annotate(state.molecule) if rd is not None else state.molecule  # with its stereochemistry
     return {
         "status": status,
         "messageKey": key,
@@ -630,18 +694,20 @@ def _entity_results(molecule: Molecule, issues: list[Issue], focus_atoms: list[i
 
 
 def sanitize(molecule: Molecule) -> dict[str, Any]:
-    """Report every issue and return the sanitized molecule (aromaticity perceived, metadata filled)."""
+    """Report every issue and return the sanitized molecule (aromaticity perceived, metadata filled), and how many unpaired
+    electrons it has in its ground state (None if it is no valid structure)."""
     issues, rd = detect(molecule)
     valid = not any(i.severity == "error" for i in issues)
     sanitized = molecule
     if rd is not None:
         perceived_bonds = []
-        for bond, rd_bond in zip(molecule.bonds, rd.GetBonds(), strict=True):
+        for bond, rd_bond in zip(molecule.bonds, large.bonds(rd), strict=True):
             order = "aromatic" if rd_bond.GetIsAromatic() else bond.order if bond.order != "aromatic" else "single"
             perceived_bonds.append(Bond(a=bond.a, b=bond.b, order=order, stereo=bond.stereo))
-        sanitized = convert.annotate(molecule.model_copy(update={"bonds": perceived_bonds}), rd)
+        sanitized = convert.annotate(molecule.model_copy(update={"bonds": perceived_bonds}))
     implicit = []
     if rd is not None:
         implicit = [{"atom": a.GetIdx(), "implicitH": a.GetNumImplicitHs(), "hybridization": str(a.GetHybridization())}
                     for a in rd.GetAtoms()]
-    return {"valid": valid, "issues": issues, "molecule": sanitized, "atoms": implicit}
+    return {"valid": valid, "issues": issues, "molecule": sanitized, "atoms": implicit,
+            "unpaired": None if rd is None else spin.unpaired(rd)}

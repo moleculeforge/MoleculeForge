@@ -16,7 +16,8 @@ from ..rpc import RpcError
 ToolFn = Callable[[dict[str, Any], "ToolContext"], dict[str, Any]]
 
 _MOLECULE_ARG = {
-    "smiles": {"type": "string", "description": "SMILES of the molecule. Omit to use the molecule currently open in MoleculeForge."},
+    "smiles": {"type": "string", "description": ("SMILES of a molecule other than the one open in MoleculeForge. "
+                                                 "Omit to use the open molecule.")},
 }
 
 
@@ -24,13 +25,19 @@ class ToolContext:
     def __init__(self, molecule: Molecule | None, job: JobContext) -> None:
         self.molecule = molecule
         self.job = job
+        #: Each structure a tool was run on, in order: the SMILES the model gave ("" for the open
+        #: molecule) and the structure. The assistant checks that the answer is about what was computed.
+        self.structures: list[tuple[str, Molecule]] = []
 
     def resolve(self, args: dict[str, Any]) -> Molecule:
         smiles = args.get("smiles")
         if isinstance(smiles, str) and smiles.strip():
-            return convert.parse("smiles", smiles.strip())[0]
+            molecule = convert.parse("smiles", smiles.strip())[0]
+            self.structures.append((smiles.strip(), molecule))
+            return molecule
         if self.molecule is None or not self.molecule.atoms:
             raise RpcError(-32002, "No molecule is open and no SMILES was given", {"code": "NO_MOLECULE"})
+        self.structures.append(("", self.molecule))
         return self.molecule
 
 
@@ -77,9 +84,10 @@ def tool_repair_geometry(args: dict[str, Any], ctx: ToolContext) -> dict[str, An
         "largestBondChanges": changes["bonds"][:5],
         "largestAngleChanges": changes["angles"][:5],
         "counts": {k: changes[f"{k}Total"] for k in ("bonds", "angles", "dihedrals")},
-        "bondTable": [{k: row[k] for k in ("type", "count", "mean", "unit", "withinTenPercent")} | {"reference": row["reference"]}
+        "bondTable": [{k: row[k] for k in ("type", "aromatic", "count", "mean", "unit", "withinRange", "reference")}
                       for row in report["geometryCheck"]["bondTable"]],
-        "angleTable": [{k: row[k] for k in ("class", "count", "mean", "unit", "ideal")} for row in report["geometryCheck"]["angleTable"]],
+        "angleTable": [{k: row[k] for k in ("element", "class", "count", "mean", "unit", "ideal", "range", "withinRange")}
+                       for row in report["geometryCheck"]["angleTable"]],
         "minNonBondedDistance": report["geometryCheck"]["minNonBondedDistance"],
     }
 
@@ -105,9 +113,15 @@ def tool_simulate(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
     freqs = props.get("vibrationalFrequencies")
     if freqs is not None:
         values = freqs["value"] if isinstance(freqs, dict) else freqs.value
-        intens = props["irIntensities"]["value"] if isinstance(props["irIntensities"], dict) else props["irIntensities"].value
-        strongest = sorted([(f, i) for f, i in zip(values, intens, strict=False) if f > 10], key=lambda x: -x[1])[:6]
-        out["strongestIrBands"] = [{"frequency": round(f, 1), "unit": "cm-1", "intensity": round(i, 2), "intensityUnit": "km/mol"} for f, i in strongest]
+        ir = props.get("irIntensities")
+        if ir is not None:
+            intens = ir["value"] if isinstance(ir, dict) else ir.value
+            strongest = sorted([(f, i) for f, i in zip(values, intens, strict=False) if f > 10], key=lambda x: -x[1])[:6]
+            out["strongestIrBands"] = [{"frequency": round(f, 1), "unit": "cm-1", "intensity": round(i, 2), "intensityUnit": "km/mol"}
+                                       for f, i in strongest]
+        else:
+            # Isotope labels: the frequencies are redone with the isotopes' masses, and come without intensities.
+            out["vibrationalFrequencies"] = {"value": [round(f, 1) for f in values if f > 10], "unit": "cm-1"}
     return out
 
 
@@ -151,6 +165,9 @@ def tool_get_element(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
 def tool_lookup_molecule(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
     query = str(args.get("query", "")).strip()
     items = library.STORE().list(LibraryListParams(query=query, limit=5))["items"]
+    if not items:  # asked in Spanish, a model looks up "cafeína", and gave up
+        return {"matches": [], "next": ("The library has English names only. If this was the name in another language, call lookupMolecule again "
+                                        "with the English one; otherwise call the other tools with the SMILES of the substance.")}
     return {"matches": [{"name": i["name"], "formula": i["formula"], "smiles": i["smiles"], "category": i["category"],
                          "source": i["source"], "descriptors": i["descriptors"]} for i in items]}
 
@@ -159,7 +176,7 @@ TOOLS: dict[str, tuple[ToolFn, str, dict[str, Any], list[str]]] = {
     "sanitize": (tool_sanitize, "Check valence, charges, aromaticity and radicals of a molecule.", _MOLECULE_ARG, []),
     "validateBonds": (tool_validate_bonds, "Validate every bond and propose minimal fixes for invalid ones.", _MOLECULE_ARG, []),
     "repairGeometry": (tool_repair_geometry,
-                       "Repair chemistry and optimise 3D geometry; returns bond/angle changes, methods, convergence and energy.",
+                       "Repair chemistry and optimise 3D geometry; returns bond lengths and angles by type, their changes, methods and energy.",
                        _MOLECULE_ARG, []),
     "descriptors": (tool_descriptors,
                     "Cheminformatics descriptors: MW, exact mass, logP, TPSA, H-bond donors/acceptors, Lipinski, Veber, QED, pKa estimates.",
@@ -172,8 +189,8 @@ TOOLS: dict[str, tuple[ToolFn, str, dict[str, Any], list[str]]] = {
              {**_MOLECULE_ARG, "receptor": {"type": "string", "description": "Library name of the receptor molecule."}}, ["receptor"]),
     "getElement": (tool_get_element, "Look up an element's data (mass, configuration, electronegativity, radii, physical properties, isotopes).",
                    {"element": {"type": "string", "description": "Symbol, name or atomic number."}}, ["element"]),
-    "lookupMolecule": (tool_lookup_molecule, "Search the molecule library by name, formula or SMILES.",
-                       {"query": {"type": "string", "description": "Name, formula or SMILES fragment."}}, ["query"]),
+    "lookupMolecule": (tool_lookup_molecule, "Look up a substance other than the open one by its English name: formula, SMILES and descriptors.",
+                       {"query": {"type": "string", "description": "English name, formula or SMILES fragment."}}, ["query"]),
 }
 
 

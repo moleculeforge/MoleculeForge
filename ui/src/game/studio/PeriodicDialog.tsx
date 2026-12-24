@@ -2,6 +2,7 @@
 import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "@/design-system/overlays";
+import { formatNumber } from "@/lib/i18n";
 import { ELEMENTS } from "@shared/chemistryConstants.ts";
 import { atomColor, inkOn } from "../lib/colors";
 
@@ -12,7 +13,7 @@ const PLACES: Readonly<Record<number, readonly [number, number]>> = {
 };
 
 export function PeriodicDialog({ open, onOpenChange, onPick, current }: { open: boolean; onOpenChange: (open: boolean) => void; onPick: (symbol: string) => void; current: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={t("game:periodic.title")} description={t("game:periodic.note")} width="xl">
       <div className="grid grid-cols-5 gap-1.5 md:grid-cols-[repeat(18,minmax(0,1fr))] md:grid-rows-6 md:gap-1" data-testid="periodic-28">
@@ -27,7 +28,7 @@ export function PeriodicDialog({ open, onOpenChange, onPick, current }: { open: 
               aria-pressed={current === e.symbol}
               className="flex aspect-square min-w-0 flex-col items-center justify-center rounded-sm outline-offset-2 transition-transform duration-2 hover:scale-105 aria-pressed:ring-2 aria-pressed:ring-accent md:[grid-column:var(--group)] md:[grid-row:var(--period)]"
               style={{ "--group": group, "--period": period, background: color, color: inkOn(color) } as CSSProperties}
-              title={`${t(`elements:element.${e.symbol}`)}, ${e.weight}`}
+              title={`${t(`elements:element.${e.symbol}`)}, ${formatNumber(e.weight, i18n.language, 3)} g/mol`}
               data-testid={`element-${e.symbol}`}
             >
               <span className="self-start ps-1 text-[9px] leading-none opacity-80 md:max-lg:hidden">{e.z}</span>

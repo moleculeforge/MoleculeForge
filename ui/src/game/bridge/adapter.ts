@@ -8,10 +8,14 @@
  * own functions are neither replaced nor changed.
  */
 import { create } from "zustand";
-import { type EditReviewer, setEditReviewer, validate } from "@/features/canvas/actions";
-import type { Issue } from "@/ipc/schema";
-import { addAtom, addBond, addBondedAtom, bondIndex, type Doc, emptyDoc, removeAtoms, removeBonds, setBondOrder, updateAtom } from "@/lib/molecule";
-import { useEditor } from "@/state/editor";
+import { type EditReviewer, redoEdit, setEditReviewer, undoEdit, validate } from "@/features/canvas/actions";
+import { checkOpenDocument } from "@/features/canvas/io";
+import type { BondOrderT, Issue } from "@/ipc/schema";
+import { deleteAtoms, deleteBonds, growAtom, isFailure, sitesOf, trimHydrogens } from "@/lib/build3d";
+import { addAtom, addBond, addBondedAtom, bondIndex, type Doc, emptyDoc, NEXT_ORDER, pos3, removeBonds, setBondOrder, updateAtom, type Vec3 as Point } from "@/lib/molecule";
+import { useApp } from "@/state/app";
+import { type Selection, useEditor } from "@/state/editor";
+import { keepInstead } from "@/state/lastDocument";
 import { useValidation } from "@/state/validation";
 import { type Analysis, analyze } from "@shared/canonical.ts";
 import { elementBySymbol, isMetal } from "@shared/chemistryConstants.ts";
@@ -22,8 +26,8 @@ import { MAX_ATOMS } from "@shared/submission.ts";
 import { mapNativeStateToCanonicalSnapshot, sameGraph, wedgesFor, withSnapshot } from "./snapshot";
 import { placeTemplate, type Template } from "./templates";
 
-const EDITOR_KEYS = ["doc", "past", "future", "selection", "tool", "element", "bondOrder", "dirty"] as const;
-const VALIDATION_KEYS = ["status", "issues", "implicitH", "hybridization", "lastLatencyMs", "showCarbon", "hideCarbonH", "wedges", "relaxing"] as const;
+const EDITOR_KEYS = ["doc", "past", "future", "selection", "tool", "element", "bondOrder", "fragment", "fragmentAtom", "autoH", "dirty"] as const;
+const VALIDATION_KEYS = ["status", "issues", "implicitH", "hybridization", "unpaired", "lastLatencyMs", "showCarbon", "hideCarbonH", "wedges", "relaxing"] as const;
 type Kept<T, K extends keyof T> = Pick<T, K>;
 interface Borrowed {
   editor: Kept<ReturnType<typeof useEditor.getState>, (typeof EDITOR_KEYS)[number]>;
@@ -63,6 +67,8 @@ export interface StudioEdit {
   /** Order of the bond that was formed or changed, as a number (1.5 when delocalised). */
   order: number;
   atomsAdded: number;
+  /** Hydrogens that left to make room for a bond. */
+  gaveWay: number;
   /** Atoms or bonds were taken away. */
   removed: boolean;
   snapshot: Snapshot;
@@ -71,12 +77,54 @@ export interface StudioEdit {
 }
 type EditListener = (edit: StudioEdit) => void;
 
-/** The one atom whose element or charge differs between two drawings with the same atoms and bonds; -1 when there is no such atom. */
-function changedAtom(now: Doc, before: Doc): number {
+/** A drawing with one bond more: where that bond is (null when none was needed) and how many hydrogens left for it. */
+interface Grown {
+  doc: Doc;
+  bond: number | null;
+  gaveWay: number;
+}
+
+/** The one atom (element, charge) or bond (order) that differs between two drawings with the same atoms and bonds; -1 when there is no such one. */
+function changedOne(now: Doc, before: Doc): { atom: number; bond: number } {
   const [a, b] = [now.molecule, before.molecule];
-  if (a.atoms.length !== b.atoms.length || a.bonds.length !== b.bonds.length) return -1;
-  const at = a.atoms.flatMap((x, i) => (x.el !== b.atoms[i]!.el || x.charge !== b.atoms[i]!.charge ? [i] : []));
-  return at.length === 1 ? at[0]! : -1;
+  if (a.atoms.length !== b.atoms.length || a.bonds.length !== b.bonds.length) return { atom: -1, bond: -1 };
+  const atoms = a.atoms.flatMap((x, i) => (x.el !== b.atoms[i]!.el || x.charge !== b.atoms[i]!.charge ? [i] : []));
+  const bonds = a.bonds.flatMap((x, i) => (x.order !== b.bonds[i]!.order ? [i] : []));
+  return { atom: atoms.length === 1 && bonds.length === 0 ? atoms[0]! : -1, bond: bonds.length === 1 && atoms.length === 0 ? bonds[0]! : -1 };
+}
+
+/**
+ * Let hydrogens go where the given bonds need their place, as the workbench's own builder does. A hydrogen never
+ * makes room for another hydrogen: that atom is simply too full, and Orbit says so.
+ */
+function makeRoom(doc: Doc, bonds: readonly number[]): { doc: Doc; map: (atom: number) => number; gaveWay: number } {
+  const pairs = bonds.map((k) => doc.molecule.bonds[k]!).filter((b) => doc.molecule.atoms[b.a]!.el !== "H" && doc.molecule.atoms[b.b]!.el !== "H");
+  const { doc: next, map } = trimHydrogens(doc, pairs.flatMap((b) => [b.a, b.b]), pairs.flatMap((b) => [b.b, b.a]));
+  return { doc: next, map: (atom) => map[atom] ?? -1, gaveWay: doc.molecule.atoms.length - next.molecule.atoms.length };
+}
+
+/** Points in every direction: 24 around the drawing, 26 around an atom in space. */
+const AROUND = Array.from({ length: 24 }, (_v, k) => [Math.cos((k * Math.PI) / 12), Math.sin((k * Math.PI) / 12)] as const);
+const SPHERE = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z): Point => [x, y, z]))).filter((v) => v.some(Boolean)).map((v): Point => {
+  const n = Math.hypot(...v);
+  return [v[0] / n, v[1] / n, v[2] / n];
+});
+
+/** The point as far from `centre` as `own` with the most room between `others`, unless `own` has enough. */
+function roomyPlace(own: readonly number[], centre: readonly number[], others: readonly (readonly number[])[], ways: readonly (readonly number[])[]): readonly number[] {
+  const gap = (p: readonly number[]) => Math.min(...others.map((o) => Math.hypot(...o.map((v, k) => v - p[k]!))));
+  const reach = Math.hypot(...own.map((v, k) => v - centre[k]!));
+  if (gap(own) > reach * 0.8) return own;
+  return ways.map((w) => w.map((v, k) => centre[k]! + v * reach)).reduce((best, p) => (gap(p) > gap(best) + 1e-6 ? p : best), own);
+}
+
+/** Ions have no bond that keeps them apart: one that landed on another atom goes round its partner to where there is most room. */
+function besideOthers(doc: Doc, atom: number, partner: number): Doc {
+  const others = doc.molecule.atoms.map((_a, i) => i).filter((i) => i !== atom && i !== partner);
+  const place = (points: readonly (readonly number[])[], ways: readonly (readonly number[])[]) => roomyPlace(points[atom]!, points[partner]!, others.map((i) => points[i]!), ways);
+  const [u, v] = place(doc.layout, AROUND);
+  const [x, y, z] = place(doc.molecule.atoms.map(pos3), SPHERE);
+  return { ...updateAtom(doc, atom, { x: x!, y: y!, z: z! }), layout: doc.layout.map((p, i) => (i === atom ? [u!, v!] : p)) };
 }
 
 /** Move one electron from a metal to its partner instead of sharing it; null when the pair does not make ions. */
@@ -100,13 +148,10 @@ class GameSimulationBridge {
   private readonly listeners = new Set<EditListener>();
   /** Document written by the bridge itself while atoms move. */
   private ownFrame: Doc | null = null;
-  /** What the change that is being reviewed added, and the drawing it started from. */
-  private added = { atoms: 0, bonds: 0, removed: false };
-  private before: Doc = emptyDoc();
   /** Settle the drawing by itself after an edit. */
   autoRelax = true;
-  /** While a molecule is being scored its drawing can be turned and looked at, but not changed. */
-  locked = false;
+  /** While a molecule is being scored its drawing can be turned and looked at, but not changed; a closed studio changes nothing. */
+  locked = true;
   /** Order of the bonds drawn from now on. "ionic" moves electrons instead: Na–Cl becomes Na⁺ Cl⁻. */
   bondMode: BondMode = "single";
   /** What a tap with the charge tool does. */
@@ -120,6 +165,8 @@ class GameSimulationBridge {
   open(doc: Doc = emptyDoc()): void {
     if (!this.borrowed) {
       this.borrowed = { editor: pick(useEditor.getState(), EDITOR_KEYS), validation: pick(useValidation.getState(), VALIDATION_KEYS) };
+      // Until the canvas is given back, the document kept for the next start is still the workbench's.
+      keepInstead(this.borrowed.editor);
       setEditReviewer(this.review);
       this.stopListening = useEditor.subscribe((state, before) => {
         if (state.doc !== before.doc) this.changed(state.doc, before.doc);
@@ -128,9 +175,10 @@ class GameSimulationBridge {
     this.locked = false;
     this.bondMode = "single";
     this.chargeStep = 1;
-    useValidation.getState().set({ status: "idle", issues: [], implicitH: [], hybridization: [], showCarbon: true, hideCarbonH: false, wedges: [], relaxing: false });
+    useValidation.getState().set({ status: "idle", issues: [], implicitH: [], hybridization: [], unpaired: null, showCarbon: true, hideCarbonH: false, wedges: [], relaxing: false });
     this.start(doc);
-    useEditor.setState({ tool: "atom", element: "C", bondOrder: "single" });
+    // Hydrogens are the player's to place (or to fill in with one key), so the builder's own do not appear by themselves.
+    useEditor.setState({ tool: "atom", element: "C", bondOrder: "single", autoH: false });
   }
 
   /** Give the workbench back exactly what it had. */
@@ -142,10 +190,14 @@ class GameSimulationBridge {
     setEditReviewer(null);
     const { editor, validation } = this.borrowed;
     this.borrowed = null;
+    this.locked = true;
     useEditor.setState(editor);
+    keepInstead(null);
     useValidation.getState().set({ ...validation, relaxing: false });
-    // Opening the studio cancelled a check that was still running; it is asked for again.
+    // Opening the studio cancelled a check that was still running, and an engine that became ready in the meantime
+    // found the canvas on loan: the check is asked for now.
     if (validation.status === "checking") void validate({ atoms: [], bonds: [] }, false, { relax: false });
+    else if (useApp.getState().sidecar === "ready") checkOpenDocument();
     useStudio.setState({ open: false, ...nothing, relaxing: false });
   }
 
@@ -164,56 +216,91 @@ class GameSimulationBridge {
   }
 
   /** Edits made in the flat drawing arrive here. */
-  private readonly review: EditReviewer = (edit) => {
-    const bond = this.reinterpret();
-    this.finish(bond === null ? edit : { focus: { atoms: [], bonds: [bond] }, bondFormed: true });
+  private readonly review: EditReviewer = ({ focus, bondFormed }) => {
+    const { doc, past, amend } = useEditor.getState();
+    const before = past.at(-1)?.before ?? emptyDoc();
+    const read = this.reinterpret(doc, before);
+    if (read) amend(read.doc);
+    this.finish(read ? read.bond : bondFormed ? (focus.bonds[0] ?? null) : null, read?.gaveWay ?? 0);
   };
 
   /**
-   * A tap on an atom means the same in the flat drawing as on the stage: the chosen element is attached
-   * to it (the workbench would replace the atom), and charges follow the chosen sign. Returns the new bond.
+   * A tap means the same in the flat drawing as on the stage: the chosen element is attached to the atom (the
+   * workbench would replace the atom), charges follow the chosen sign, and a bond takes the chosen order.
    */
-  private reinterpret(): number | null {
-    const { doc, tool, element, amend } = useEditor.getState();
-    const { before } = this;
-    const atom = changedAtom(doc, before);
+  private reinterpret(doc: Doc, before: Doc): Grown | null {
+    const { tool, element } = useEditor.getState();
+    const { atom, bond } = changedOne(doc, before);
+    if (bond >= 0 && this.bondMode !== "ionic") return { doc: setBondOrder(before, bond, this.nextOrder(before.molecule.bonds[bond]!.order)).doc, bond, gaveWay: 0 };
     if (atom < 0) return null;
     const [now, old] = [doc.molecule.atoms[atom]!, before.molecule.atoms[atom]!];
-    if (tool === "charge" && this.chargeStep < 0) amend(updateAtom(before, atom, { charge: Math.max(-4, Math.min(4, old.charge - (now.charge - old.charge))) }));
-    if (tool !== "atom" || now.el === old.el) return null;
-    const grown = this.tapped(before, atom, element);
-    if (grown.bond === null) return null;
-    amend(grown.doc);
-    return grown.bond;
+    if (tool === "charge" && this.chargeStep < 0) return { doc: updateAtom(before, atom, { charge: Math.max(-4, Math.min(4, old.charge - (now.charge - old.charge))) }), bond: null, gaveWay: 0 };
+    return tool === "atom" && now.el !== old.el ? this.tapped(before, atom, element) : null;
   }
 
-  /** What a tap on an atom with an element in hand makes. A lonely hydrogen gives way to the element instead of holding on to it. */
-  private tapped(doc: Doc, atom: number, element: string): { doc: Doc; bond: number | null } {
-    const target = doc.molecule.atoms[atom]!;
-    if (target.el === "H" && element !== "H" && doc.molecule.bonds.every((b) => b.a !== atom && b.b !== atom)) return { doc: updateAtom(doc, atom, { el: element, hCount: null }), bond: null };
-    return addBondedAtom(doc, atom, element, "single");
+  /** The order a tap gives a bond: the chosen one, or the next one when it has that already. */
+  private nextOrder(order: BondOrderT): BondOrderT {
+    const { bondMode } = this;
+    return (bondMode === "double" || bondMode === "triple") && order !== bondMode ? bondMode : NEXT_ORDER[order];
   }
 
-  private finish({ focus, bondFormed }: Parameters<EditReviewer>[0]): void {
-    const { atoms: atomsAdded, bonds: bondsAdded, removed } = this.added;
-    const index = bondFormed ? focus.bonds[0] : undefined;
-    const pair = index === undefined ? undefined : useEditor.getState().doc.molecule.bonds[index];
-    let refused = false;
-    const mode = this.bondMode;
-    if (pair && mode === "ionic") {
-      const ions = ionsFrom(useEditor.getState().doc, pair.a, pair.b);
-      if (ions) useEditor.getState().amend(ions);
-      else refused = bondsAdded > 0;
-    } else if (pair && mode !== "single" && mode !== "ionic" && bondsAdded === 1) {
-      const current = useEditor.getState().doc;
-      const ends = [pair.a, pair.b].map((i) => current.molecule.atoms[i]!.el);
-      if (pair.order === "single" && !ends.some((el) => SINGLE_ONLY.has(el) || isMetal(elementBySymbol(el)?.z ?? 0))) useEditor.getState().amend(setBondOrder(current, index!, mode).doc);
+  /**
+   * What a tap on an atom with an element in hand makes. The element grows into free space first, on the side that
+   * was tapped, and otherwise in the place of a hydrogen; tapping a hydrogen puts the element in its place. A lonely
+   * hydrogen gives way altogether. An atom with neither room nor a hydrogen to give takes the bond all the same:
+   * then Orbit explains what is wrong with it.
+   */
+  private tapped(doc: Doc, atom: number, element: string, towards?: Point): Grown {
+    const { atoms, bonds } = doc.molecule;
+    const hydrogen = atoms[atom]!.el === "H";
+    const alone = bonds.every((b) => b.a !== atom && b.b !== atom);
+    if (hydrogen && alone && element !== "H") return { doc: updateAtom(doc, atom, { el: element, hCount: null }), bond: null, gaveWay: 0 };
+    const sites = hydrogen && !alone ? [] : sitesOf(doc, atom, towards);
+    const site = sites.find((x) => x.hydrogen === null) ?? sites[0];
+    // A hydrogen that replaced a hydrogen would look as if nothing had happened.
+    if (element !== "H" || site?.hydrogen === null) {
+      const grown = growAtom(doc, atom, element, "single", false, towards, site);
+      if (!isFailure(grown)) {
+        const [anchor, added] = grown.atoms as [number, number];
+        return { doc: grown.doc, bond: bondIndex(grown.doc.molecule, anchor, added), gaveWay: atoms.length + 1 - grown.doc.molecule.atoms.length };
+      }
     }
-    const { doc } = useEditor.getState();
+    return { ...addBondedAtom(doc, atom, element, "single"), gaveWay: 0 };
+  }
+
+  /** Complete an edit that has been recorded: ions, bond orders, room for new bonds, then tell the studio. `bond` was formed or changed. */
+  private finish(bond: number | null, made = 0): void {
+    const { doc: recorded, past, selection, amend, setSelection } = useEditor.getState();
+    const before = past.at(-1)?.before ?? emptyDoc();
+    const mode = this.bondMode;
+    let [doc, index, gaveWay, refused] = [recorded, bond, made, false];
+    const pair = index === null ? undefined : doc.molecule.bonds[index];
+    const isNew = doc.molecule.bonds.length + made > before.molecule.bonds.length;
+    const grew = doc.molecule.atoms.length + made > before.molecule.atoms.length;
+    if (pair && mode === "ionic") {
+      const ions = ionsFrom(doc, pair.a, pair.b);
+      if (ions) [doc, index] = [grew ? besideOthers(ions, Math.max(pair.a, pair.b), Math.min(pair.a, pair.b)) : ions, null];
+      else refused = isNew;
+    } else if (pair && (mode === "double" || mode === "triple") && isNew && pair.order === "single") {
+      const ends = [pair.a, pair.b].map((i) => doc.molecule.atoms[i]!.el);
+      if (!ends.some((el) => SINGLE_ONLY.has(el) || isMetal(elementBySymbol(el)?.z ?? 0))) doc = setBondOrder(doc, index!, mode).doc;
+    }
+    if (pair && index !== null) {
+      const room = makeRoom(doc, [index]);
+      if (room.gaveWay > 0) {
+        [doc, gaveWay] = [room.doc, gaveWay + room.gaveWay];
+        index = bondIndex(doc.molecule, room.map(pair.a), room.map(pair.b));
+        setSelection({ atoms: selection.atoms.map(room.map).filter((i) => i >= 0), bonds: selection.bonds.length ? [index] : [] });
+      }
+    }
+    if (doc !== recorded) amend(doc);
     const { snapshot } = useStudio.getState();
-    const order = index === undefined ? 1 : (snapshot.bonds[index]?.order ?? 1);
-    for (const listener of this.listeners) listener({ doc, bondFormed, order, atomsAdded, removed, snapshot, notIonic: refused });
-    this.added = { atoms: 0, bonds: 0, removed: false };
+    const [atoms, bonds] = [doc.molecule.atoms.length + gaveWay - before.molecule.atoms.length, doc.molecule.bonds.length + gaveWay - before.molecule.bonds.length];
+    const edit: StudioEdit = {
+      doc, bondFormed: bond !== null, order: index === null ? 1 : (snapshot.bonds[index]?.order ?? 1),
+      atomsAdded: Math.max(0, atoms), gaveWay, removed: atoms < 0 || bonds < 0, snapshot, notIonic: refused,
+    };
+    for (const listener of this.listeners) listener(edit);
     if (this.autoRelax && doc.molecule.bonds.length > 0) {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.relax(), 260);
@@ -230,9 +317,6 @@ class GameSimulationBridge {
       return;
     }
     this.stopSettling();
-    this.before = before;
-    const [atoms, bonds] = [doc.molecule.atoms.length - before.molecule.atoms.length, doc.molecule.bonds.length - before.molecule.bonds.length];
-    this.added = { atoms: Math.max(0, atoms), bonds: Math.max(0, bonds), removed: atoms < 0 || bonds < 0 };
     this.evaluate(doc);
     useStudio.setState((s) => ({ revision: s.revision + 1 }));
   }
@@ -300,30 +384,34 @@ class GameSimulationBridge {
     useValidation.getState().set({ relaxing: false });
   }
 
-  /** Commit an edit made by one of the studio's own tools. */
-  private edit(label: string, next: Doc, bondFormed = false, bonds: number[] = []): void {
-    if (!this.borrowed || next === useEditor.getState().doc || next.molecule.atoms.length > MAX_ATOMS) return;
-    useEditor.getState().execute(label, next);
-    this.finish({ focus: { atoms: [], bonds }, bondFormed });
+  /** Commit an edit made by one of the studio's own tools; `bond` is the one it formed or changed. */
+  private edit(label: string, next: Doc, { bond = null, gaveWay = 0, selection }: { bond?: number | null; gaveWay?: number; selection?: Selection } = {}): void {
+    if (this.locked || next === useEditor.getState().doc || next.molecule.atoms.length > MAX_ATOMS) return;
+    useEditor.getState().execute(label, next, selection);
+    this.finish(bond, gaveWay);
   }
 
   /** Add the hydrogens every unfinished atom still needs. Returns how many. */
   addHydrogens(): number {
     const { doc } = useEditor.getState();
     const snapshot = mapNativeStateToCanonicalSnapshot(doc.molecule);
-    if (snapshot.atoms.length === 0 || snapshot.atoms.some((a) => a.z === 0)) return 0;
+    if (this.locked || snapshot.atoms.length === 0 || snapshot.atoms.some((a) => a.z === 0)) return 0;
     const filled = fillHydrogens(snapshot);
     const added = filled.atoms.length - snapshot.atoms.length;
-    if (added > 0) this.edit("hydrogens", withSnapshot(doc, filled), true);
+    if (added > 0) this.edit("hydrogens", withSnapshot(doc, filled), { bond: doc.molecule.bonds.length });
     return added;
   }
 
   insert(template: Template): void {
+    if (this.locked) return;
     const { doc, selection } = useEditor.getState();
     const target = selection.bonds.length === 1 && template.ring ? { bond: selection.bonds[0] } : selection.atoms.length === 1 ? { atom: selection.atoms[0] } : {};
-    const placed = placeTemplate(doc, template, target);
-    this.edit("template", placed.doc, true);
-    useEditor.getState().setSelection({ atoms: [], bonds: [] });
+    const placed = placeTemplate(doc, template, target).doc;
+    // The atoms of the drawing that got a new bond give up hydrogens for it.
+    const joints = placed.molecule.bonds.flatMap((b, k) => (k >= doc.molecule.bonds.length && Math.min(b.a, b.b) < doc.molecule.atoms.length ? [k] : []));
+    const room = makeRoom(placed, joints);
+    const last = room.doc.molecule.bonds.length - 1;
+    this.edit("template", room.doc, { bond: last < 0 ? null : last, gaveWay: room.gaveWay, selection: { atoms: [], bonds: [] } });
   }
 
   /** Mirror one stereocentre (R ↔ S). */
@@ -339,6 +427,7 @@ class GameSimulationBridge {
   }
 
   private reshape(doc: Doc, snapshot: Snapshot): void {
+    if (this.locked) return;
     this.stopSettling();
     const next = withSnapshot(doc, snapshot);
     this.ownFrame = next;
@@ -353,11 +442,13 @@ class GameSimulationBridge {
     this.edit("charge", doc);
   }
 
-  /** Turn the chosen atoms into another element, keeping their bonds. */
+  /** Turn the chosen atoms into another element. They keep their bonds, and the hydrogens they still have room for. */
   changeElement(atoms: readonly number[], el: string): void {
-    let { doc } = useEditor.getState();
-    for (const i of atoms) if (doc.molecule.atoms[i]!.el !== el) doc = updateAtom(doc, i, { el, hCount: null });
-    this.edit("element", doc);
+    const { doc, selection } = useEditor.getState();
+    const others = atoms.filter((i) => doc.molecule.atoms[i]!.el !== el);
+    if (others.length === 0) return;
+    const { doc: next, map } = trimHydrogens(others.reduce((d, i) => updateAtom(d, i, { el, hCount: null }), doc), [...others]);
+    this.edit("element", next, { selection: { atoms: selection.atoms.map((i) => map[i]!).filter((i) => i >= 0), bonds: [] } });
   }
 
   /** Give the chosen bonds the bond mode in use, or join the two chosen atoms with it. False when nothing fitting is chosen. */
@@ -368,35 +459,53 @@ class GameSimulationBridge {
     const bonds = selection.atoms.length === 2 ? (between >= 0 ? [between] : []) : selection.bonds;
     if (bonds.length === 0 && selection.atoms.length !== 2) return false;
     const mode = this.bondMode;
-    if (bonds.length === 0) this.edit("bond", addBond(doc, a!, b!, "single").doc, true, [doc.molecule.bonds.length]);
+    if (bonds.length === 0) this.edit("bond", addBond(doc, a!, b!, "single").doc, { bond: doc.molecule.bonds.length });
     else if (mode === "ionic") {
       const pair = doc.molecule.bonds[bonds[0]!]!;
       this.edit("bond", ionsFrom(doc, pair.a, pair.b) ?? doc);
     } else {
-      let next = doc;
-      for (const i of bonds) next = setBondOrder(next, i, mode).doc;
-      this.edit("bond", next, true, [...bonds]);
+      const changed = bonds.reduce((d, i) => setBondOrder(d, i, mode).doc, doc);
+      const room = makeRoom(changed, bonds);
+      const ends = bonds.map((i) => changed.molecule.bonds[i]!).map((x) => bondIndex(room.doc.molecule, room.map(x.a), room.map(x.b)));
+      this.edit("bond", room.doc, { bond: ends[0]!, gaveWay: room.gaveWay, selection: { atoms: selection.atoms.map(room.map).filter((i) => i >= 0), bonds: selection.bonds.length ? ends : [] } });
     }
     return true;
   }
 
-  /** A tap on an atom of the stage. */
-  clickAtom(atom: number, extend = false): void {
+  /** A tap on an atom of the stage; `towards` points to the side that was tapped. */
+  clickAtom(atom: number, { towards, extend = false }: { towards?: Point; extend?: boolean } = {}): void {
     if (this.locked) return;
-    const { doc, tool, element, bondOrder, selection, setSelection } = useEditor.getState();
+    const { doc, tool, element, selection, setSelection } = useEditor.getState();
     if (!doc.molecule.atoms[atom]) return;
     if (tool === "atom") {
-      const { doc: next, bond } = this.tapped(doc, atom, element);
-      this.edit("atom", next, bond !== null, bond === null ? [] : [bond]);
-    } else if (tool === "bond") {
-      const grown = addBondedAtom(doc, atom, "C", bondOrder);
-      this.edit("atom", grown.doc, true, [grown.bond]);
-    } else if (tool === "erase") this.edit("erase", removeAtoms(doc, new Set([atom])).doc);
+      const { doc: next, bond, gaveWay } = this.tapped(doc, atom, element, towards);
+      this.edit("atom", next, { bond, gaveWay });
+    } else if (tool === "erase") this.edit("erase", deleteAtoms(doc, [atom], false).doc, { selection: { atoms: [], bonds: [] } });
     else if (tool === "charge") this.changeCharge([atom], extend ? -this.chargeStep : this.chargeStep);
     else {
       const chosen = selection.atoms.includes(atom);
       setSelection({ atoms: extend ? (chosen ? selection.atoms.filter((i) => i !== atom) : [...selection.atoms, atom]) : [atom], bonds: [] });
     }
+  }
+
+  /** A tap on a bond: with an element in hand it takes the chosen order, or the next one; in ionic mode its electrons move over. */
+  clickBond(bond: number): void {
+    if (this.locked) return;
+    const { doc, tool, setSelection } = useEditor.getState();
+    const pair = doc.molecule.bonds[bond];
+    if (!pair) return;
+    if (tool === "erase") this.edit("erase", deleteBonds(doc, [bond], false).doc, { selection: { atoms: [], bonds: [] } });
+    else if (tool === "select") setSelection({ atoms: [], bonds: [bond] });
+    else if (tool === "atom") this.edit("bond", this.bondMode === "ionic" ? (ionsFrom(doc, pair.a, pair.b) ?? doc) : setBondOrder(doc, bond, this.nextOrder(pair.order)).doc, { bond: this.bondMode === "ionic" ? null : bond });
+  }
+
+  /** The atom that the next tap on `atom` would add, for the ghost on the stage; null when it would add none. */
+  preview(atom: number, towards: Point): { from: Point; to: Point; el: string } | null {
+    const { doc, tool, element } = useEditor.getState();
+    if (this.locked || tool !== "atom" || !doc.molecule.atoms[atom]) return null;
+    const { doc: next, bond } = this.tapped(doc, atom, element, towards);
+    const pair = bond === null ? undefined : next.molecule.bonds[bond];
+    return pair ? { from: pos3(next.molecule.atoms[pair.a]!), to: pos3(next.molecule.atoms[pair.b]!), el: element } : null;
   }
 
   /** Put the first atom on an empty stage. */
@@ -411,21 +520,22 @@ class GameSimulationBridge {
   removeSelection(): void {
     const { doc, selection } = useEditor.getState();
     if (selection.atoms.length + selection.bonds.length === 0) return;
-    const next = selection.bonds.length ? removeBonds(doc, new Set(selection.bonds)) : doc;
-    this.edit("erase", selection.atoms.length ? removeAtoms(next, new Set(selection.atoms)).doc : next);
+    this.edit("erase", (selection.atoms.length ? deleteAtoms(doc, selection.atoms, false) : deleteBonds(doc, selection.bonds, false)).doc, { selection: { atoms: [], bonds: [] } });
   }
 
   clear(): void {
     if (useEditor.getState().doc.molecule.atoms.length > 0) this.edit("clear", emptyDoc());
   }
 
-  undo(): void {
+  undoEdit(): void {
+    if (this.locked) return;
     this.stopSettling();
-    useEditor.getState().undo();
+    undoEdit();
   }
-  redo(): void {
+  redoEdit(): void {
+    if (this.locked) return;
     this.stopSettling();
-    useEditor.getState().redo();
+    redoEdit();
   }
 }
 

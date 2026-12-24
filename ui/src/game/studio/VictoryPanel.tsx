@@ -3,6 +3,7 @@ import { Check, Images, Repeat, Share2, Sprout } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/design-system/primitives";
+import { formatNumber } from "@/lib/i18n";
 import { useApp } from "@/state/app";
 import type { SynthesisScored } from "@shared/api.ts";
 import { ALBUMS } from "@shared/albums.ts";
@@ -87,7 +88,8 @@ export function VictoryPanel({ built, result, challenge, onReplay, primary, onKe
     }
   };
 
-  const terms = [["base", String(score.base)], ["precision", score.precision.toFixed(2)], ["calculation", score.calculation.toFixed(2)], ["autonomy", score.autonomy.toFixed(2)]] as const;
+  const factor = (value: number) => formatNumber(value, lang, 2, true);
+  const terms = [["base", String(score.base)], ["precision", factor(score.precision)], ["calculation", factor(score.calculation)], ["autonomy", factor(score.autonomy)]] as const;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="victory-panel" data-score={score.final}>
       <div className="min-h-0 flex-1 overflow-auto p-5">

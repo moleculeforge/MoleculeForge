@@ -2,6 +2,7 @@
  * One challenge from the first atom to the card: drawing → calculation → worked solution → victory.
  * The hook talks to the referee (the game service); the panels only show what it says.
  */
+import i18next from "i18next";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MysteryState, SynthesisScored } from "@shared/api.ts";
 import type { CalcAnswer, ProField } from "@shared/calculations.ts";
@@ -28,6 +29,7 @@ export type Remark =
   | { readonly kind: "miss" }
   | { readonly kind: "chooseAtom"; readonly step: 1 | -1 }
   | { readonly kind: "notIonic" }
+  | { readonly kind: "madeRoom"; readonly count: number }
   | { readonly kind: "hint"; readonly hint: Hint };
 
 /** A molecule at the moment it was submitted. */
@@ -56,6 +58,8 @@ export function useFlow() {
   const [aim, setAim] = useState<string | null>(null);
   const [blueprint, setBlueprint] = useState<string | null>(null);
   const working = useRef(false);
+  /** Orbit points out only the first time that hydrogens make room for something else. */
+  const roomNoted = useRef(false);
 
   const target = challenge?.target ?? aim;
   const entry = target ? (catalog.get(target) ?? null) : null;
@@ -69,8 +73,10 @@ export function useFlow() {
   }, [phase]);
 
   // Every edit makes the last remark stale and has a sound.
-  useEffect(() => bridge.onEdit(({ atomsAdded, bondFormed, order, removed, notIonic, snapshot }) => {
-    setRemark(notIonic ? { kind: "notIonic" } : null);
+  useEffect(() => bridge.onEdit(({ atomsAdded, bondFormed, order, gaveWay, removed, notIonic, snapshot }) => {
+    const note = gaveWay > 0 && !roomNoted.current;
+    if (note) roomNoted.current = true;
+    setRemark(notIonic ? { kind: "notIonic" } : note ? { kind: "madeRoom", count: gaveWay } : null);
     if (atomsAdded > 0) audio.play({ kind: "atom", z: snapshot.atoms.at(-1)?.z ?? 6 });
     if (bondFormed) audio.play({ kind: "bond", order });
     else if (atomsAdded === 0) audio.play({ kind: removed ? "erase" : "pick" });
@@ -176,7 +182,7 @@ export function useFlow() {
       audio.play({ kind: "think" });
       return;
     }
-    const outcome = await send(built.snapshot, how === "skip" ? { mode: "SKIPPED" } : pro ? proAnswer(draft) : visualAnswer(facts, draft));
+    const outcome = await send(built.snapshot, how === "skip" ? { mode: "SKIPPED" } : pro ? proAnswer(facts, draft, i18next.language) : visualAnswer(facts, draft));
     if (outcome.status === "SCORED") {
       setResult(outcome);
       setPhase("solution");

@@ -80,8 +80,8 @@ export function Drawer({ live, className }: { live: Live | null; className?: str
               {ELEMENTS.map((e) => (
                 <tr key={e.z} className="border-t border-line">
                   <td className="py-1"><span className="me-2 inline-block size-2.5 rounded-full align-baseline" style={{ background: atomColor(e.symbol) }} aria-hidden="true" /><span className="inline-block w-6 font-mono font-semibold">{e.symbol}</span><span className="text-ink-3">{t(`elements:element.${e.symbol}`)}</span></td>
-                  <td className="text-end tabular-nums">{e.weight}</td>
-                  <td className="text-end tabular-nums">{e.en === null ? "–" : e.en.toFixed(2)}</td>
+                  <td className="text-end tabular-nums">{formatNumber(e.weight, i18n.language, 3)}</td>
+                  <td className="text-end tabular-nums">{e.en === null ? "–" : n(e.en, 2)}</td>
                 </tr>
               ))}
             </tbody>

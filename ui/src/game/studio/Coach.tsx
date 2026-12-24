@@ -60,6 +60,7 @@ function RemarkText({ remark }: { remark: Remark }) {
       </>
     );
   }
+  if (remark.kind === "madeRoom") return <>{t("game:remark.madeRoom", { count: remark.count })}</>;
   if (remark.kind !== "hint") return <>{t(`game:remark.${remark.kind}`)}</>;
   const { hint } = remark;
   const name = nameOf(hint.target, i18n.language);

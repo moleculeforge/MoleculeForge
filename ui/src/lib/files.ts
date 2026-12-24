@@ -4,12 +4,20 @@
  * (MoleculeForge Lite, development, e2e) a file input and a download link are used instead, and
  * the Android app saves through its own bridge (the system "save as" picker).
  */
+import i18next from "i18next";
 import { IS_LITE } from "./edition";
 
 export interface FileFilter {
   name: string;
   extensions: string[];
 }
+
+/** The largest file that can be opened, in MB (the desktop shell's MAX_OPEN_BYTES, app-shell/src-tauri/src/files.rs). */
+export const MAX_OPEN_MB = 64;
+
+/** An error's own text (a DOMException is not an Error everywhere). */
+const messageOf = (err: unknown): string =>
+  typeof (err as { message?: unknown } | null)?.message === "string" ? (err as { message: string }).message : String(err);
 
 const isTauri = () => typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
 
@@ -19,20 +27,31 @@ export function fileStem(name: string): string {
   return (name || "molecule").replace(/[^\p{L}\p{M}\p{N}_-]+/gu, "_");
 }
 
+/**
+ * The text of a file the person picks, or null if they cancel. A file that cannot be opened rejects with the error
+ * the desktop shell sends ({ code, ...parameters }, shown by errorText): larger than MAX_OPEN_MB, not UTF-8 text, or
+ * unreadable. The browser reads any file as text and says nothing of why it cannot, so here only the size is checked.
+ */
 export async function openTextFile(filters: FileFilter[]): Promise<{ name: string; text: string } | null> {
   if (isTauri()) {
     const { invoke } = await import("@tauri-apps/api/core");
     return invoke<{ name: string; text: string } | null>("open_text_file", { filters });
   }
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = filters.flatMap((f) => f.extensions.map((e) => `.${e}`)).join(",");
-    input.onchange = async () => {
+    input.onchange = () => {
       const file = input.files?.[0];
       if (!file) return resolve(null);
-      if (file.size > 64 * 1024 * 1024) return resolve(null);
-      resolve({ name: file.name, text: await file.text() });
+      if (file.size > MAX_OPEN_MB * 1024 * 1024) {
+        reject({ code: "FILE_TOO_LARGE", size: Math.ceil(file.size / (1024 * 1024)), limit: MAX_OPEN_MB });
+        return;
+      }
+      file.text().then(
+        (text) => resolve({ name: file.name, text }),
+        (err: unknown) => reject({ code: "FILE_UNREADABLE", detail: messageOf(err) }),
+      );
     };
     input.oncancel = () => resolve(null);
     input.click();
@@ -45,7 +64,7 @@ export const canChooseModel = (): boolean => isTauri();
 export async function chooseModelFile(): Promise<{ name: string; path: string; sizeBytes: number } | null> {
   if (!isTauri()) return null;
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<{ name: string; path: string; sizeBytes: number } | null>("choose_model");
+  return invoke<{ name: string; path: string; sizeBytes: number } | null>("choose_model", { filterName: i18next.t("assistant.model.fileType") });
 }
 
 declare global {
@@ -108,11 +127,12 @@ export async function saveFile(defaultName: string, data: string | Uint8Array, f
   return true;
 }
 
-/** Files the app can open. MoleculeForge Lite reads SDF, MOL and SMILES; InChI, XYZ (bond
- * perception) and PDB need the desktop app's RDKit build. */
-export const MOLECULE_FILTERS: FileFilter[] = IS_LITE
-  ? [{ name: "Molecule files", extensions: ["sdf", "mol", "smi", "smiles"] }]
-  : [{ name: "Molecule files", extensions: ["sdf", "mol", "smi", "smiles", "inchi", "xyz", "pdb"] }];
+/** Files the app can open, named in the reader's language. MoleculeForge Lite reads SDF, MOL and SMILES; InChI,
+ * XYZ (bond perception) and PDB need the desktop app's RDKit build. */
+export function moleculeFilters(): FileFilter[] {
+  const extensions = IS_LITE ? ["sdf", "mol", "smi", "smiles"] : ["sdf", "mol", "smi", "smiles", "inchi", "xyz", "pdb"];
+  return [{ name: i18next.t("io.moleculeFiles"), extensions }];
+}
 
 export function formatFromName(name: string): "sdf" | "mol" | "smiles" | "inchi" | "xyz" | "pdb" | null {
   const ext = name.toLowerCase().split(".").pop() ?? "";

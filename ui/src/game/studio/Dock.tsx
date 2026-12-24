@@ -124,8 +124,8 @@ export function Dock({ tools, ready, busy, onSynthesize, beckon }: {
         <IconButton label={t("game:studio.fill")} shortcut="F" disabled={empty} onClick={() => bridge.addHydrogens()} className="font-mono text-xs font-semibold disabled:opacity-40" data-testid="studio-fill">+H</IconButton>
         <IconButton label={t("game:studio.relax")} shortcut="R" active={relaxing} disabled={empty} onClick={() => bridge.relax()} className="disabled:opacity-40" data-testid="studio-relax"><Waves className="size-4" /></IconButton>
         <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
-        <IconButton label={t("game:studio.undo")} shortcut="Ctrl Z" disabled={!canUndo} onClick={() => bridge.undo()} className="disabled:opacity-40" data-testid="studio-undo"><Undo2 className="size-4" /></IconButton>
-        <IconButton label={t("game:studio.redo")} shortcut="Ctrl Y" disabled={!canRedo} onClick={() => bridge.redo()} className="disabled:opacity-40" data-testid="studio-redo"><Redo2 className="size-4" /></IconButton>
+        <IconButton label={t("game:studio.undo")} shortcut="Ctrl Z" disabled={!canUndo} onClick={() => bridge.undoEdit()} className="disabled:opacity-40" data-testid="studio-undo"><Undo2 className="size-4" /></IconButton>
+        <IconButton label={t("game:studio.redo")} shortcut="Ctrl Y" disabled={!canRedo} onClick={() => bridge.redoEdit()} className="disabled:opacity-40" data-testid="studio-redo"><Redo2 className="size-4" /></IconButton>
         <IconButton label={t("game:studio.clear")} disabled={empty} onClick={() => bridge.clear()} className="disabled:opacity-40" data-testid="studio-clear"><Trash2 className="size-4" /></IconButton>
       </div>
 
@@ -140,7 +140,7 @@ export function Dock({ tools, ready, busy, onSynthesize, beckon }: {
       >
         <Sparkles className="size-5" aria-hidden="true" />
         {t("game:studio.synthesize")}
-        <span className="max-md:hidden"><Kbd>Space</Kbd></span>
+        <span className="max-md:hidden"><Kbd>{t("game:studio.spaceKey")}</Kbd></span>
       </button>
       <PeriodicDialog
         open={table}

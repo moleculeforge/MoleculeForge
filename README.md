@@ -1,11 +1,15 @@
 # MoleculeForge
 
-An offline desktop workbench for building, validating and simulating molecules. You draw in 2D and
-see 3D at the same time, every bond is checked as you draw it, and geometry repair takes one click.
-It includes a sourced periodic table of all 118 elements, a library of more than 180 prebuilt
-molecules, and real property calculations: force fields, GFN2-xTB, PM7 and B3LYP, molecular
-dynamics and docking. A local AI assistant answers by calling those same tools. It runs entirely on
-your computer, with no network access at runtime, in English and Thai.
+An offline desktop workbench for building, validating and simulating molecules. You build in 3D, with a
+2D sketch kept in step; every bond is checked as you build, and geometry repair takes one click. It
+includes a sourced periodic table of all 118 elements, a library of more than 180 prebuilt molecules,
+real property calculations (force fields, GFN2-xTB, PM7 and B3LYP, molecular dynamics and docking) and
+a quantum-chemistry workspace that runs Gaussian-style calculations: Hartree–Fock, 40 functionals, MP2
+and coupled cluster; optimisations, transition states, reaction paths and scans; IR, Raman, NMR and
+UV-Vis spectra. With the same method and basis set its energies agree with Gaussian 16's to within
+10⁻⁵ hartree on 28 reference cases. A built-in manual explains how to use it and the science behind
+it, and a local AI assistant answers by calling the same tools. It runs entirely on your computer,
+with no network access at runtime, in 12 languages.
 
 * **Try it first:** MoleculeForge Lite, a free trial, runs in your browser at
   **https://moleculeforge.github.io** and on Android; see
@@ -13,7 +17,11 @@ your computer, with no network access at runtime, in English and Thai.
 * **For users:** see [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 * **For developers:** see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [BUILD_LOG.md](BUILD_LOG.md).
 * **Scientific validation:** see [docs/VALIDATION_REPORT.md](docs/VALIDATION_REPORT.md).
+* **What changed in each version:** see [CHANGELOG.md](CHANGELOG.md).
 * **Licences:** MoleculeForge is MIT-licensed. Bundled third-party components keep their own licences; see [LICENSES/THIRD_PARTY_NOTICES.md](LICENSES/THIRD_PARTY_NOTICES.md).
+  One of them, geomeTRIC (the Quantum workspace's geometry optimiser), adds to its BSD licence a
+  condition that it may not be included in datasets for training AI or machine-learning models;
+  whoever redistributes the installers passes that condition on.
 
 ## Install
 
@@ -24,8 +32,8 @@ language model; there is nothing else to set up and the app never goes online. T
 installers are larger than GitHub's 2 GB limit per file, so they are published in two parts that are
 joined with one command before installing. The installers are not code-signed, so Windows and macOS
 ask for confirmation on first launch. On Windows, installing can take several minutes. Windows
-installers cannot exceed 2 GB, so they bundle a smaller model, and B3LYP (PySCF) is not available on
-Windows. The [user guide](docs/USER_GUIDE.md#installing) covers all of this step by step.
+installers cannot exceed 2 GB, so they bundle a smaller model. The
+[user guide](docs/USER_GUIDE.md#installing) covers all of this step by step.
 
 ## Try it: MoleculeForge Lite (web and Android)
 
@@ -33,7 +41,7 @@ MoleculeForge Lite is the trial edition: the same interface running on a chemist
 WebAssembly (RDKit, the same release as the desktop app, plus OpenChemLib's MMFF94), entirely on the
 device. It draws, validates and repairs structures live, computes descriptors, MMFF94 geometries,
 shape and surface areas, and includes the periodic table and the molecule library (saved molecules
-stay in the browser or app). Molecular dynamics, docking, quantum chemistry (GFN2-xTB, PM7, B3LYP),
+stay in the browser or app). Molecular dynamics, docking, quantum chemistry (GFN2-xTB, PM7, DFT and the Quantum workspace),
 the AI assistant, PDF reports and InChI/XYZ/PDB import are desktop-only; the trial shows where each
 one would be and links to the download. It works on phones (touch drawing, pinch zoom).
 
@@ -54,7 +62,7 @@ one would be and links to the download. It works on phones (touch drawing, pinch
 |---|---|---|
 | Rust | ≥ 1.90 | desktop shell (Tauri 2) |
 | Node.js + pnpm | Node ≥ 20, pnpm ≥ 9 | UI |
-| Python + uv | Python 3.12 (uv installs it) | compute sidecar |
+| uv | ≥ 0.13.13 (it downloads Python 3.12.16) | compute sidecar |
 | CMake + a C++ compiler | CMake ≥ 3.24 | building `llama-server` |
 | Linux only | `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev spirv-headers` (+ Vulkan headers for GPU builds) | Tauri / llama.cpp |
 
@@ -64,8 +72,11 @@ one would be and links to the download. It works on phones (touch drawing, pinch
 pnpm install
 ```
 
+The sidecar runs on uv's own build of CPython (python-build-standalone) at the version the release
+pins, never on a Python the system has:
+
 ```bash
-(cd compute && uv sync --all-groups)
+(cd compute && uv sync --all-groups --managed-python --python 3.12.16)
 ```
 
 ```bash
@@ -81,6 +92,10 @@ python3 scripts/slim_engines.py --platform windows-x64
 ```bash
 (cd compute && uv run pyinstaller packaging/moleculeforge-compute.spec --noconfirm)
 ```
+
+The licence notices come after the freeze: besides the bundled packages and engines, they list the
+libraries built into the sidecar's Python interpreter that the frozen sidecar ships. The script
+stops if the virtualenv's interpreter is not uv's CPython 3.12.
 
 ```bash
 compute/.venv/bin/python scripts/collect_licenses.py
@@ -196,7 +211,8 @@ README, choose *Settings > Pages > Build and deployment > Source: Deploy from a 
 MoleculeForge has no accounts and makes no network requests at run time. Every edition treats
 opened files and the language model's output as untrusted. A summary of the protections:
 
-- **Desktop:** the web view can call four commands and only reaches files through native dialogs.
+- **Desktop:** the web view can call four commands (and set its own zoom) and only reaches files
+  through native dialogs.
   The compute engine accepts an allowlist of methods with schema-checked, size-limited
   parameters. The window can only show the app itself. The local model server listens on
   `127.0.0.1`, needs a per-session key that never appears on a command line, and has no web UI or
@@ -220,9 +236,10 @@ opened files and the language model's output as untrusted. A summary of the prot
   platform against the sidecar its installers contain.
   Published files are never replaced; to fix a release, publish a new version.
 - **Assistant:** requests to make, obtain or weaponise hazardous substances are declined before
-  the model sees them, in English and Thai, in any wording or word order, also when split over
-  two messages or when the substance is only open as a structure. An answer runs at most eight
-  tools, with docking at most once.
+  the model sees them, in each of the 12 interface languages, in any wording or word order, also when split over
+  two messages, when the substance is only open as a structure or under its name, or when the open
+  molecule's name itself asks for it. A name from a file reaches the model as quoted data, never as
+  instructions. An answer runs at most eight tools, with docking at most once.
 
 ### Android signing key
 

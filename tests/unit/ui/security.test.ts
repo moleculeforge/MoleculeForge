@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { renderAssistantMarkdown } from "@/features/assistant/markdown";
-import { FRAMED_LINK, FRAMED_MESSAGE, isFramed, renderFramedNotice } from "@/lib/frame-guard";
+import { EARLY_TEXT } from "@/lib/early-text";
+import { isFramed, renderFramedNotice } from "@/lib/frame-guard";
 
 function dom(html: string): HTMLElement {
   const host = document.createElement("div");
@@ -97,9 +98,9 @@ describe("frame guard (F-10)", () => {
     renderFramedNotice(doc, "https://example.github.io/MoleculeForge/");
     expect(doc.getElementById("root")).toBeNull();
     expect(doc.querySelector("button")).toBeNull();
-    expect(doc.body.textContent).toContain(FRAMED_MESSAGE);
+    expect(doc.body.textContent).toContain(EARLY_TEXT.en.framed);
     const link = doc.querySelector("a")!;
-    expect(link.textContent).toBe(FRAMED_LINK);
+    expect(link.textContent).toBe(EARLY_TEXT.en.openInTab);
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(link.getAttribute("href")).toBe("https://example.github.io/MoleculeForge/");

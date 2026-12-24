@@ -5,9 +5,13 @@
  * implementations (rdkit/Chem/QED.py, GraphMol/PartialCharges, ConjugHybrid.cpp) on top of it.
  */
 import type { Molecule } from "@/ipc/schema";
-import { formulaOf, REMOVE_HS, toRDKitStrict } from "./convert";
-import { perceive, pyRound, rdkit, substructMatches, withMol, type Perception, type RDMol } from "./rdkit";
-import { DEFAULT_VALENCE, GASTEIGER_PARAMS, OUTER_ELECTRONS, QED_PARAMS, SYMBOLS, VALENCE_LISTS } from "./tables.generated";
+import { gasteigerCharges, graphOf, type Graph } from "./charges";
+import { formulaOf, toRDKitStrict } from "./convert";
+import { moleculesOf } from "./generate";
+import { perceive, pyRound, rdkit, REMOVE_HS, substructMatches, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
+import { unpaired } from "./spin";
+import { count } from "./stereocentres";
+import { QED_PARAMS, SYMBOLS } from "./tables.generated";
 
 type PV = { value: unknown; unit: string; method: string; uncertainty?: number };
 
@@ -16,170 +20,40 @@ const pv = (value: unknown, unit: string, method: string, uncertainty?: number):
 
 const round = pyRound;
 
-export interface Graph {
-  n: number;
-  neighbours: number[][];
-  bondOf: Map<string, number>;
-  bonds: { a: number; b: number; order: number; aromatic: boolean }[];
-  /** Atoms with a fixed hydrogen count (RDKit counts those hydrogens as explicit valence). */
-  fixedH: boolean[];
-}
+/** Atoms RDKit is asked about at once. Of the descriptors it works out together, some that the app has no use for take a time
+ * that grows with the square of their number. */
+const AT_ONCE = 500;
+/** The descriptors in use. Those of separate molecules add up, but for the share of sp³ carbon atoms. */
+const USED = ["amw", "exactmw", "CrippenClogP", "CrippenMR", "NumHBD", "NumHBA", "lipinskiHBD", "lipinskiHBA", "tpsa", "NumRotatableBonds", "NumRings", "NumAromaticRings", "FractionCSP3"] as const;
+type Descriptors = Record<(typeof USED)[number], number>;
 
-export function graphOf(m: Molecule, perception: Perception): Graph {
-  const neighbours = m.atoms.map(() => [] as number[]);
-  const bondOf = new Map<string, number>();
-  m.bonds.forEach((b, i) => {
-    neighbours[b.a]!.push(b.b);
-    neighbours[b.b]!.push(b.a);
-    bondOf.set(`${b.a}-${b.b}`, i);
-    bondOf.set(`${b.b}-${b.a}`, i);
-  });
-  return {
-    n: m.atoms.length, neighbours, bondOf,
-    bonds: m.bonds.map((b, i) => ({ a: b.a, b: b.b, order: perception.kekule[i] ?? 1, aromatic: perception.aromaticBonds.has(i) })),
-    fixedH: m.atoms.map((a) => a.hCount !== null && a.hCount !== undefined),
-  };
-}
-
-// ---------------------------------------------------------------------------------------------
-// Conjugation (RDKit ConjugHybrid.cpp setConjugation) for the Gasteiger charge split
-// ---------------------------------------------------------------------------------------------
-
-function valenceContrib(g: Graph, bond: number): number {
-  const b = g.bonds[bond]!;
-  return b.aromatic ? 1.5 : b.order;
-}
-
-function countAtomElec(g: Graph, p: Perception, i: number): number {
-  const a = p.atoms[i]!;
-  const dv = DEFAULT_VALENCE[a.z] ?? -1;
-  if (dv <= 1) return -1;
-  const degree = g.neighbours[i]!.length + a.hs;
-  if (degree > 3) return -1;
-  const nlp = Math.max((OUTER_ELECTRONS[a.z] ?? 0) - dv - a.charge, 0);
-  let res = dv - degree + nlp - a.radicals;
-  if (res > 1) {
-    const explicitValence = a.totalValence - (g.fixedH[i] ? 0 : a.hs);
-    const unsaturations = explicitValence - g.neighbours[i]!.length;
-    if (unsaturations > 1) res = 1;
+/** RDKit's descriptors of a molecule, or of what is left of it without its hydrogen atoms (`bare`). */
+export function descriptorsOf(m: Molecule, mol: RDMol, bare = false): Descriptors {
+  const all = (one: RDMol) => JSON.parse(one.get_descriptors()) as Descriptors;
+  if (m.atoms.length <= AT_ONCE) return all(mol);
+  const near: { atom: number }[][] = m.atoms.map(() => []);
+  for (const { a, b } of m.bonds) {
+    near[a]!.push({ atom: b });
+    near[b]!.push({ atom: a });
   }
-  return res;
-}
-
-function isConjugationCandidate(g: Graph, p: Perception, i: number): boolean {
-  const a = p.atoms[i]!;
-  const vals = VALENCE_LISTS[a.z] ?? [-1];
-  if (!a.charge && vals[0]! >= 0 && a.totalValence > vals[0]!) return false;
-  const nouter = OUTER_ELECTRONS[a.z] ?? 0;
-  const totalDegree = g.neighbours[i]!.length + a.hs;
-  return (a.z <= 10 || (nouter !== 5 && nouter !== 6) || (nouter === 6 && totalDegree < 2)) && countAtomElec(g, p, i) > 0;
-}
-
-export function conjugatedBonds(g: Graph, p: Perception): boolean[] {
-  const conj = g.bonds.map((b) => b.aromatic);
-  const info = p.atoms.map((a, i) => {
-    const candidate = isConjugationCandidate(g, p, i);
-    return { candidate, substituents: candidate ? g.neighbours[i]!.length + a.hs : 0 };
-  });
-  p.atoms.forEach((_, i) => {
-    const me = info[i]!;
-    if (!me.candidate || me.substituents < 2 || me.substituents > 3) return;
-    const incident = g.neighbours[i]!.map((n) => g.bondOf.get(`${i}-${n}`)!);
-    for (const b1 of incident) {
-      const other1 = g.bonds[b1]!.a === i ? g.bonds[b1]!.b : g.bonds[b1]!.a;
-      if (valenceContrib(g, b1) < 1.5 || !info[other1]!.candidate) continue;
-      for (const b2 of incident) {
-        if (b1 === b2) continue;
-        const other2 = g.bonds[b2]!.a === i ? g.bonds[b2]!.b : g.bonds[b2]!.a;
-        if (info[other2]!.substituents > 3) continue;
-        if (info[other2]!.candidate) {
-          conj[b1] = true;
-          conj[b2] = true;
-        }
-      }
-    }
-  });
-  return conj;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Gasteiger–Marsili PEOE (RDKit GasteigerCharges.cpp)
-// ---------------------------------------------------------------------------------------------
-
-const IONXH = 20.02;
-const DAMP = 0.5;
-const DAMP_SCALE = 0.5;
-
-function gasteigerParams(element: string, mode: string): [number, number, number] {
-  return GASTEIGER_PARAMS[`${element}|${mode}`] ?? GASTEIGER_PARAMS["X|*"]!;
-}
-
-export function gasteigerCharges(m: Molecule, p: Perception, nIter = 12): (number | null)[] {
-  const g = graphOf(m, p);
-  const n = g.n;
-  const charges = new Array<number>(n).fill(0);
-  const conj = conjugatedBonds(g, p);
-  // splitChargeConjugated
-  p.atoms.forEach((atom, aix) => {
-    let formal = atom.charge;
-    if (Math.abs(formal) > 1e-12 && Math.abs(charges[aix]!) < 1e-12) {
-      const marker = [aix];
-      for (const aax of g.neighbours[aix]!) {
-        const b1 = g.bondOf.get(`${aix}-${aax}`)!;
-        if (!conj[b1]) continue;
-        for (const yax of g.neighbours[aax]!) {
-          const b2 = g.bondOf.get(`${aax}-${yax}`)!;
-          if (b2 === b1 || !conj[b2]) continue;
-          if (p.atoms[yax]!.z === atom.z) {
-            formal += p.atoms[yax]!.charge;
-            marker.push(yax);
-          }
-        }
-      }
-      for (const mci of marker) charges[mci] = formal / marker.length;
-    }
-  });
-  const params = p.atoms.map((atom, i) => {
-    const elem = SYMBOLS[atom.z] ?? "X";
-    let mode = atom.hybridization === "sp3" ? "sp3" : atom.hybridization === "sp2" ? "sp2" : atom.hybridization === "sp" ? "sp" : "";
-    if (!mode) {
-      if (atom.z === 1) mode = "*";
-      else if (atom.z === 16) {
-        const no = g.neighbours[i]!.filter((nb) => p.atoms[nb]!.z === 8).length;
-        mode = no === 2 ? "so2" : no === 1 ? "so" : "sp3";
-      }
-    }
-    return gasteigerParams(elem, mode);
-  });
-  const ionX = p.atoms.map((atom, i) => (atom.z === 1 ? IONXH : params[i]![0] + params[i]![1] + params[i]![2]));
-  const hParams = gasteigerParams("H", "*");
-  const hChrg = new Array<number>(n).fill(0);
-  const energ = new Array<number>(n).fill(0);
-  let damp = DAMP;
-  for (let it = 0; it < nIter; it++) {
-    for (let a = 0; a < n; a++) energ[a] = params[a]![0] + charges[a]! * (params[a]![1] + params[a]![2] * charges[a]!);
-    for (let aix = 0; aix < n; aix++) {
-      let dq = 0;
-      for (const nbr of g.neighbours[aix]!) {
-        const dx = energ[nbr]! - energ[aix]!;
-        const sgn = dx < 0 ? 0 : 1;
-        dq += dx / (sgn * (ionX[aix]! - ionX[nbr]!) + ionX[nbr]!);
-      }
-      const niHs = p.atoms[aix]!.hs;
-      if (niHs > 0) {
-        const qHs = hChrg[aix]! / niHs;
-        const enr = hParams[0] + qHs * (hParams[1] + hParams[2] * qHs);
-        const dx = enr - energ[aix]!;
-        const sgn = dx < 0 ? 0 : 1;
-        const dqH = dx / (sgn * (ionX[aix]! - IONXH) + IONXH);
-        dq += niHs * dqH;
-        hChrg[aix]! -= niHs * dqH * damp;
-      }
-      charges[aix]! += damp * dq;
-    }
-    damp *= DAMP_SCALE;
+  const parts: number[][] = [];
+  for (const piece of moleculesOf(near)) {
+    if (parts.length && parts.at(-1)!.length + piece.length <= AT_ONCE) parts.at(-1)!.push(...piece);
+    else parts.push(piece);
   }
-  return charges.map((q) => (Number.isFinite(q) ? round(q, 4) : null));
+  const sums = Object.fromEntries(USED.map((name) => [name, 0])) as Descriptors;
+  let carbons = 0;
+  for (const part of parts) {
+    const place = new Map(part.map((atom, i) => [atom, i]));
+    const atoms = part.map((atom, i) => ({ ...m.atoms[atom]!, i }));
+    const bonds = m.bonds.flatMap((b) => (place.has(b.a) ? [{ ...b, a: place.get(b.a)!, b: place.get(b.b)! }] : []));
+    const found = withMol(toRDKitStrict({ ...m, atoms, bonds }), (one) => (bare ? withMol(withoutHydrogens(one), all) : all(one)));
+    const share = atoms.filter((a) => a.el === "C").length;
+    for (const name of USED) sums[name] += name === "FractionCSP3" ? share * found[name] : found[name];
+    carbons += share;
+  }
+  sums.FractionCSP3 /= carbons || 1;
+  return sums;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -217,7 +91,7 @@ function cyclomatic(g: Graph, removed: Set<number>, heavy: boolean[]): number {
   return edges - nodes + components;
 }
 
-export function qed(heavyMol: RDMol, m: Molecule, p: Perception, descriptorsJson: Record<string, number>): number | null {
+export function qed(heavyMol: RDMol, m: Molecule, p: Perception, whole: Descriptors): number | null {
   try {
     const g = graphOf(m, p);
     const heavy = p.atoms.map((a) => a.z !== 1);
@@ -230,14 +104,14 @@ export function qed(heavyMol: RDMol, m: Molecule, p: Perception, descriptorsJson
     const removed = new Set([...aliphatic].map((k) => heavyIndex[k]!));
     const arom = cyclomatic(g, removed, heavy);
     // QED reads its properties from the hydrogen-stripped molecule (rotatable bonds differ otherwise).
-    const hd = JSON.parse(heavyMol.get_descriptors()) as Record<string, number>;
+    const hd = heavy.includes(false) ? descriptorsOf(m, heavyMol, true) : whole;
     const props: Record<string, number> = {
-      MW: hd["amw"] ?? descriptorsJson["amw"]!,
-      ALOGP: hd["CrippenClogP"] ?? descriptorsJson["CrippenClogP"]!,
+      MW: hd.amw,
+      ALOGP: hd.CrippenClogP,
       HBA: hba,
-      HBD: hd["NumHBD"] ?? descriptorsJson["NumHBD"]!,
-      PSA: hd["tpsa"] ?? descriptorsJson["tpsa"]!,
-      ROTB: hd["NumRotatableBonds"] ?? descriptorsJson["NumRotatableBonds"]!,
+      HBD: hd.NumHBD,
+      PSA: hd.tpsa,
+      ROTB: hd.NumRotatableBonds,
       AROM: arom,
       ALERTS: alerts,
     };
@@ -246,7 +120,8 @@ export function qed(heavyMol: RDMol, m: Molecule, p: Perception, descriptorsJson
     const d = names.map((name) => ads(props[name]!, (QED_PARAMS.ads as Record<string, readonly number[]>)[name]!));
     const t = names.reduce((s, _, i) => s + weights[i]! * Math.log(d[i]!), 0);
     return Math.exp(t / weights.reduce((s, w) => s + w, 0));
-  } catch {
+  } catch (error) {
+    unlessCrashed(error);
     return null;
   }
 }
@@ -322,15 +197,8 @@ export function withoutHydrogens(mol: RDMol): RDMol {
 
 export function computeRDKit(m: Molecule, mol: RDMol): Record<string, PV> {
   const p = perceive(mol);
-  const d = JSON.parse(mol.get_descriptors()) as Record<string, number>;
-  const mw = d["amw"]!;
-  const logp = d["CrippenClogP"]!;
-  const hbd = d["NumHBD"]!;
-  const hba = d["NumHBA"]!;
-  const nhoh = d["lipinskiHBD"]!;
-  const noCount = d["lipinskiHBA"]!;
-  const tpsa = d["tpsa"]!;
-  const rot = d["NumRotatableBonds"]!;
+  const d = descriptorsOf(m, mol);
+  const { amw: mw, CrippenClogP: logp, NumHBD: hbd, NumHBA: hba, lipinskiHBD: nhoh, lipinskiHBA: noCount, tpsa, NumRotatableBonds: rot } = d;
   const lipinskiChecks = { "molecularWeight≤500": mw <= 500, "logP≤5": logp <= 5, "hBondDonors(NH+OH)≤5": nhoh <= 5, "hBondAcceptors(N+O)≤10": noCount <= 10 };
   const violations = Object.values(lipinskiChecks).filter((ok) => !ok).length;
   const veberChecks = { "rotatableBonds≤10": rot <= 10, "tpsa≤140": tpsa <= 140 };
@@ -340,21 +208,21 @@ export function computeRDKit(m: Molecule, mol: RDMol): Record<string, PV> {
   return {
     formula: pv(formulaOf(m, p), "", "RDKit CalcMolFormula"),
     molecularWeight: pv(round(mw, 4), "g/mol", "IUPAC standard atomic weights (RDKit MolWt)"),
-    exactMass: pv(round(d["exactmw"]!, 6), "Da", "Monoisotopic mass (RDKit ExactMolWt)"),
+    exactMass: pv(round(d.exactmw, 6), "Da", "Monoisotopic mass (RDKit ExactMolWt)"),
     atomCount: pv(m.atoms.length, "", "Atoms in the structure, hydrogens included (RDKit)"),
     heavyAtomCount: pv(heavyCount, "", "Non-hydrogen atoms (RDKit)"),
     netCharge: pv(p.atoms.reduce((s, a) => s + a.charge, 0), "e", "sum of formal charges"),
-    radicalElectrons: pv(p.atoms.reduce((s, a) => s + a.radicals, 0), "", "Unpaired electrons from valence analysis (RDKit)"),
+    radicalElectrons: pv(unpaired(p), "", "Unpaired electrons of the ground state, from bonds, charges and ligands"),
     logP: pv(round(logp, 3), "", "Wildman–Crippen atomic contributions (RDKit)", 0.68),
-    molarRefractivity: pv(round(d["CrippenMR"]!, 3), "cm³/mol", "Wildman–Crippen (RDKit)"),
+    molarRefractivity: pv(round(d.CrippenMR, 3), "cm³/mol", "Wildman–Crippen (RDKit)"),
     tpsa: pv(round(tpsa, 2), "Å²", "Ertl topological polar surface area (N,O)"),
     hBondDonors: pv(hbd, "", "RDKit Lipinski.NumHDonors"),
     hBondAcceptors: pv(hba, "", "RDKit Lipinski.NumHAcceptors"),
     rotatableBonds: pv(rot, "", "RDKit strict rotatable-bond definition"),
-    ringCount: pv(d["NumRings"]!, "", "SSSR ring count"),
-    aromaticRingCount: pv(d["NumAromaticRings"]!, "", "RDKit aromaticity model"),
-    fractionCsp3: pv(round(d["FractionCSP3"]!, 4), "", "RDKit"),
-    stereocenters: pv(d["NumAtomStereoCenters"]!, "", "RDKit CIP stereocentre perception"),
+    ringCount: pv(d.NumRings, "", "SSSR ring count"),
+    aromaticRingCount: pv(d.NumAromaticRings, "", "RDKit aromaticity model"),
+    fractionCsp3: pv(round(d.FractionCSP3, 4), "", "RDKit"),
+    stereocenters: pv(count(mol), "", "Atoms with four different neighbours, or that define an isomer (RDKit)"),
     gasteigerCharges: pv(gasteigerCharges(m, p), "e", "Gasteiger–Marsili PEOE"),
     lipinski: pv(
       { checks: lipinskiChecks, violations, passes: violations <= 1, values: { molecularWeight: round(mw, 3), logP: round(logp, 3), nhOhCount: nhoh, noCount } },

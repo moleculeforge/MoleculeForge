@@ -1,6 +1,5 @@
 /** The game: eight screens on one stage, with its own looks, sounds and keeper of progress. */
 import "./themes/themes.css";
-import "./strings";
 import i18next from "i18next";
 import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -100,7 +99,7 @@ export default function GameApp() {
   useEffect(
     () => () => {
       bridge.close();
-      useGame.setState({ challenge: null, auth: null, ...(useGame.getState().screen === "studio" ? { screen: "hub" as const } : {}) });
+      useGame.setState({ challenge: null, ...(useGame.getState().screen === "studio" ? { screen: "hub" as const } : {}) });
     },
     [],
   );

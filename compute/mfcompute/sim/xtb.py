@@ -10,10 +10,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from rdkit import Chem
+from rdkit.Chem import rdMolTransforms
 
 from .. import capabilities, paths
+from ..chem import shapes, spin
 from ..jobs import JobContext, run_process
+from ..progress import say
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 HARTREE_TO_EV = 27.211386245988
@@ -21,6 +25,31 @@ HARTREE_TO_KCAL = 627.509474
 AU_DIPOLE_TO_DEBYE = 2.541746473
 BOHR3_TO_ANG3 = 0.148184711
 MAX_Z = 86  # GFN parametrisations cover H–Rn
+#: Up to this size an optimised structure's vibrations take no longer than its optimisation.
+CHECKED_ATOMS = 60
+MAX_ROUNDS = 6
+#: Imaginary vibrations up to this (cm⁻¹) are taken for the noise of xtb's Hessian, as xtb takes them itself.
+NOISE = 20.0
+IMAGINARY = -10.0  # cm⁻¹; the search for a minimum follows weaker ones too, where the energy then tells which they are
+PUSH = 0.25  # Å, of the atom that moves most
+#: What a push past a saddle point has to gain (Eh, 0.01 kcal/mol): methyl groups that turn freely have vibrations that come
+#: out imaginary by the noise of the calculation.
+LEVEL = 1.6e-5
+#: Along a vibration as slow as this (cm⁻¹) the forces are too weak to tell where the energy is lowest: the acetyl group of
+#: ethyl acetate came to rest 15° short of its place.
+SLOW = 40.0
+#: Two C=O groups side by side in an open chain lie flat, their oxygens on opposite sides, as measured and by SCS-MP2/
+#: def2-TZVP. GFN2-xTB is 1 to 5.6 kcal/mol too low when they are at right angles, so it turns oxalic acid by 91°, dimethyl
+#: oxalate by 73° and biacetyl by 29°. A term k(1 − cos φ), nil where they are flat, holds those that start within 45° of it;
+#: what it adds at 30° (1.1 kcal/mol) is what GFN2-xTB lacks there (0.1 to 1.2). Crowded ones (benzil) are turned in truth, so
+#: one that still ends up more than ``LET_GO`` from flat is let go; carboxylates may be turned too.
+HOLD = 0.0128  # Eh
+LET_GO = 15.0  # degrees
+DIONE = Chem.MolFromSmarts("[OX1]=[CX3;!$(C[O-])]-&!@[CX3;!$(C[O-])]=[OX1]")
+#: GFN2-xTB's bonds to mercury, thallium and lead, and those of divalent tin and germanium, are 0.1 to 0.4 Å too long: Hg(CH₃)₂
+#: 2.35 Å (measured 2.08), PbF₂ 2.48 (2.04). The app's rule is within 0.05 of 45 measured ones, so a bond this much (Å)
+#: longer than the rule has it is the method's error.
+STRETCHED = 0.12
 
 
 @dataclass
@@ -30,6 +59,8 @@ class XtbResult:
     gap_ev: float | None = None
     homo_ev: float | None = None
     lumo_ev: float | None = None
+    # The highest occupied level's index in ``orbital_energies_ev`` (None: no orbitals, as with GFN-FF).
+    homo: int | None = None
     dipole_debye: float | None = None
     dipole_vector_debye: list[float] | None = None
     charges: list[float] = field(default_factory=list)
@@ -41,8 +72,14 @@ class XtbResult:
     ir_intensities: list[float] = field(default_factory=list)
     reduced_masses: list[float] = field(default_factory=list)
     normal_modes: list[list[list[float]]] = field(default_factory=list)
+    # The Cartesian Hessian (Eh/bohr², 3N × 3N, row-major) of a --hess or --ohess run, at ``coordinates``.
+    hessian: list[float] | None = None
     converged: bool = True
     cycles: int = 0
+    # Whether ``optimize`` came upon a saddle point first, the structure's own or one on its way, and went on from it.
+    from_saddle: bool = False
+    # The bonds held flat (``HOLD``), as the app names them (C2–C4).
+    held: list[str] = field(default_factory=list)
     version: str = ""
     raw_tail: str = ""
 
@@ -64,8 +101,49 @@ def _write_xyz(mol: Chem.Mol, path: Path) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def _unpaired(mol: Chem.Mol) -> int:
-    return sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms())
+def _folded(mol: Chem.Mol, four: tuple[int, ...]) -> float:
+    """How far (degrees) an O=C–C=O group is from flat with its oxygens on opposite sides."""
+    return float(180.0 - abs(rdMolTransforms.GetDihedralDeg(mol.GetConformer(), *four)))
+
+
+def flat_diones(mol: Chem.Mol) -> list[tuple[int, ...]]:
+    """The O=C–C=O groups to be held flat, each by its four atoms."""
+    return [four for four in mol.GetSubstructMatches(DIONE) if _folded(mol, four) < 45]
+
+
+def _holding(mol: Chem.Mol, held: list[tuple[int, ...]]) -> float:
+    """What ``HOLD`` adds to the energy (Eh)."""
+    return float(sum(HOLD * (1 - np.cos(np.radians(_folded(mol, four)))) for four in held))
+
+
+@dataclass
+class Stretched:
+    """A bond that GFN2-xTB makes far longer (Å) than it is, as the app names it (Hg2–C1)."""
+
+    bond: str
+    length: float
+    usual: float
+
+
+def _weakly_bound(atom: Chem.Atom) -> bool:
+    z = atom.GetAtomicNum()
+    return z in (80, 81, 82) or (z in (32, 50) and shapes.electron_pairs(atom) > atom.GetDegree())
+
+
+def stretched(mol: Chem.Mol) -> Stretched | None:
+    """The bond that is furthest beyond ``STRETCHED``, if any is."""
+    position = mol.GetConformer().GetPositions()
+    worst: Stretched | None = None
+    for bond in mol.GetBonds():
+        ends = bond.GetBeginAtom(), bond.GetEndAtom()
+        for metal, other in (ends, ends[::-1]):
+            if not _weakly_bound(metal) or metal.GetDegree() > 4 or metal.GetFormalCharge() < 0 or bond.IsInRing() or shapes.holds_twice(other, metal):
+                continue
+            length = float(np.linalg.norm(position[metal.GetIdx()] - position[other.GetIdx()]))
+            usual = shapes.bond_length(metal, other.GetIdx())
+            if length - usual > max(STRETCHED, worst.length - worst.usual if worst else 0.0):
+                worst = Stretched(f"{metal.GetSymbol()}{metal.GetIdx() + 1}–{other.GetSymbol()}{other.GetIdx() + 1}", round(length, 2), round(usual, 2))
+    return worst
 
 
 def run(
@@ -81,18 +159,19 @@ def run(
     solvent: str | None = None,
     timeout: float = 3600.0,
     max_cycles: int | None = None,
+    held: list[tuple[int, ...]] | None = None,
 ) -> XtbResult:
     exe = paths.executable("xtb", "xtb")
     if exe is None:
-        raise RpcError(ENGINE_UNAVAILABLE, "xtb is not bundled on this platform", {"engine": "xtb"})
+        raise RpcError(ENGINE_UNAVAILABLE, "xtb is not bundled on this platform", {"code": "ENGINE_NOT_BUNDLED", "engine": "xtb", "program": "GFN2-xTB"})
     if not supports(mol):
-        raise RpcError(ENGINE_UNAVAILABLE, "GFN methods cover elements up to Rn (Z=86)", {"engine": "xtb", "code": "ELEMENT_COVERAGE"})
+        raise RpcError(ENGINE_UNAVAILABLE, "GFN methods cover elements up to Rn (Z=86)", {"code": "ELEMENT_COVERAGE", "engine": "xtb"})
     work = paths.scratch_dir() / f"xtb-{uuid.uuid4().hex[:10]}"
     work.mkdir(parents=True)
     try:
         _write_xyz(mol, work / "input.xyz")
-        charge = Chem.GetFormalCharge(mol)
-        args = [str(exe), "input.xyz", "--chrg", str(charge), "--uhf", str(_unpaired(mol)), "--json"]
+        charge, unpaired = Chem.GetFormalCharge(mol), spin.unpaired(mol, f_shell=False)
+        args = [str(exe), "input.xyz", "--chrg", str(charge), "--uhf", str(unpaired), "--json"]
         args += ["--gfnff"] if gfn == "ff" else ["--gfn", gfn]
         if task == "opt":
             args += ["--opt", opt_level]
@@ -102,6 +181,10 @@ def run(
             args += ["--hess"]
         if solvent:
             args += ["--alpb", solvent]
+        if held:
+            angles = [f"   dihedral: {','.join(str(i + 1) for i in four)},180.0" for four in held]
+            (work / "held.inp").write_text("\n".join(["$constrain", f"   force constant={HOLD}", *angles, "$end", ""]), encoding="utf-8")
+            args += ["--input", "held.inp"]
         if task in ("opt", "ohess"):
             # xtb's default cycle budget can stop floppy molecules short of the minimum.
             args += ["--cycles", str(max_cycles or max(500, 12 * mol.GetNumAtoms()))]
@@ -119,21 +202,105 @@ def run(
             if match:
                 cycles = int(match.group(1))
                 frac = min(0.95, cycles / expected_cycles)
-                ctx.progress(percent_from + (percent_to - percent_from) * frac, stage, f"GFN{gfn}-xTB optimisation cycle {cycles}")
+                ctx.progress(percent_from + (percent_to - percent_from) * frac, stage, say("methodCycle", method=f"GFN{gfn}-xTB", cycle=cycles))
             elif "Hessian" in line and "calculation" in line.lower():
-                ctx.progress(percent_from + (percent_to - percent_from) * 0.6, stage, "Computing Hessian (vibrational analysis)")
+                ctx.progress(percent_from + (percent_to - percent_from) * 0.6, stage, say("vibrationalHessian"))
             conf_lines.append(line)
 
         code, output = run_process(ctx, args, cwd=str(work), env=env, timeout=timeout, on_line=on_line)
         if code != 0 or not (work / "xtbout.json").exists():
             tail = "".join(output.splitlines(True)[-25:])
-            raise RpcError(ENGINE_UNAVAILABLE, "xtb calculation failed", {"engine": "xtb", "exitCode": code, "log": tail})
-        result = _parse(work, output, gfn)
+            raise RpcError(ENGINE_UNAVAILABLE, "xtb calculation failed",
+                           {"code": "ENGINE_FAILED", "engine": "xtb", "exitCode": code, "log": tail, "program": "GFN2-xTB"})
+        result = _parse(work, output, gfn, unpaired)
         result.cycles = cycles
         result.converged = "FAILED TO CONVERGE" not in output.upper() and "NOT CONVERGED" not in output.upper()
         return result
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def optimize(
+    mol: Chem.Mol,
+    ctx: JobContext,
+    *,
+    gfn: str = "2",
+    checked: int = CHECKED_ATOMS,
+    percent_from: float = 0.0,
+    percent_to: float = 100.0,
+    stage: str = "xtb",
+) -> XtbResult:
+    """Optimise ``mol``, in place, until it is at a minimum. The forces vanish on a saddle point as well, where a structure
+    stays that symmetry holds there (biphenyl drawn flat, the flat NH₂ groups of urea), so one of up to ``checked`` atoms is
+    looked at by its vibrations: where one is imaginary, the next round starts a little further along it, and where that ends on
+    a slope too gentle to feel, a little further still. An O=C–C=O group that is flat is held so (``HOLD``)."""
+    task = "ohess" if 1 < mol.GetNumAtoms() <= checked else "opt"
+    held = flat_diones(mol) if gfn == "2" else []
+    found: list[XtbResult] = []  # where the forces vanish, each lower than the one before
+    ahead, reach, resting = np.zeros(0), 1, False
+    cycles, start, width = 0, percent_from, (percent_to - percent_from) / 2
+    for left in reversed(range(MAX_ROUNDS)):
+        result = run(mol, ctx, task=task, gfn=gfn, opt_level="tight", percent_from=start, percent_to=start + width, stage=stage, held=held)
+        cycles, start, width = cycles + result.cycles, start + width, width / 2
+        place(mol, result.coordinates)
+        if not result.converged:
+            continue
+        flat = [four for four in held if _folded(mol, four) < LET_GO]
+        if len(flat) < len(held) and left:
+            held, found = flat, []
+            continue
+        gain = (found[-1].energy_hartree or 0.0) - (result.energy_hartree or 0.0) if found else np.inf
+        step = _downhill(result)
+        if gain > LEVEL or (step is None and gain > -LEVEL and not resting):
+            resting = step is None
+            if resting and (not found or min(result.frequencies, default=np.inf) > SLOW):
+                found.append(result)
+                break
+            if step is None:
+                step = ahead
+            elif found and np.vdot(step, _displacement(found[-1], result)) < 0:
+                step = -step  # on along the way it came, not back over the top
+            found.append(result)
+            ahead, reach = step, 1
+        elif resting:
+            break
+        elif reach == 1:
+            reach = 2
+        else:
+            break  # nothing to gain: a methyl group that turns freely
+        if left:
+            place(mol, (np.array(found[-1].coordinates) + reach * ahead).tolist())
+    if found:
+        result = found[-1]
+        place(mol, result.coordinates)
+    result.cycles, result.from_saddle = cycles, len(found) > 1
+    if held and result.energy_hartree is not None:
+        result.energy_hartree -= _holding(mol, held)  # GFN2-xTB's own
+    result.held = ["–".join(f"{mol.GetAtomWithIdx(i).GetSymbol()}{i + 1}" for i in sorted(four[1:3])) for four in held]
+    return result
+
+
+def _downhill(result: XtbResult) -> np.ndarray | None:
+    """A step along the lowest vibration if that is imaginary, the same way on every computer."""
+    if not result.frequencies or min(result.frequencies) > IMAGINARY:
+        return None
+    mode = np.array(result.normal_modes[int(np.argmin(result.frequencies))])
+    mode *= PUSH / np.linalg.norm(mode, axis=1).max()
+    return mode if mode.flat[int(np.argmax(np.abs(mode)))] > 0 else -mode
+
+
+def _displacement(before: XtbResult, after: XtbResult) -> np.ndarray:
+    """How each atom has moved, but for a move of the whole molecule."""
+    a, b = (p - p.mean(axis=0) for p in (np.array(before.coordinates), np.array(after.coordinates)))
+    u, _, vt = np.linalg.svd(a.T @ b)
+    turn = u @ np.diag([1.0, 1.0, np.sign(np.linalg.det(u @ vt))]) @ vt
+    return np.asarray(b - a @ turn)
+
+
+def place(mol: Chem.Mol, coordinates: list[list[float]] | None) -> None:
+    conf = mol.GetConformer()
+    for idx, xyz in enumerate(coordinates or []):
+        conf.SetAtomPosition(idx, xyz)
 
 
 def load_xtb_json(path: Path) -> dict[str, Any]:
@@ -153,7 +320,7 @@ def load_xtb_json(path: Path) -> dict[str, Any]:
     return data
 
 
-def _parse(work: Path, output: str, gfn: str) -> XtbResult:
+def _parse(work: Path, output: str, gfn: str, unpaired: int = 0) -> XtbResult:
     data = load_xtb_json(work / "xtbout.json")
     method = "GFN-FF" if gfn == "ff" else f"GFN{gfn}-xTB"
     result = XtbResult(method=method, version=str(data.get("xtb version", "")))
@@ -170,22 +337,47 @@ def _parse(work: Path, output: str, gfn: str) -> XtbResult:
     occ = [float(o) for o in data.get("fractional occupation", [])]
     result.orbital_energies_ev = energies
     result.occupations = occ
-    if energies and occ and len(energies) == len(occ):
-        occupied = [e for e, o in zip(energies, occ, strict=True) if o > 1e-3]
-        virtual = [e for e, o in zip(energies, occ, strict=True) if o <= 1e-3]
-        result.homo_ev = max(occupied) if occupied else None
-        result.lumo_ev = min(virtual) if virtual else None
+    if energies and len(energies) == len(occ):
+        # xtb spreads the electrons over near levels (an electron temperature of 300 K), so a level holding a
+        # thousandth of one is not the HOMO: that is the last level the electrons fill one after another, the
+        # unpaired ones each a level of its own. xtb's own gap is counted the same way.
+        filled = (round(sum(occ)) + unpaired) // 2
+        if 0 < filled <= len(energies):
+            result.homo, result.homo_ev = filled - 1, energies[filled - 1]
+        if filled < len(energies):
+            result.lumo_ev = energies[filled]
     match = re.search(r"Mol\.\s+α\(0\)\s+/au\s+:\s+([-\d.Ee+]+)", output)
     if match:
         result.polarizability_au = float(match.group(1))
-    opt = work / "xtbopt.xyz"
-    if opt.exists():
-        rows = opt.read_text(encoding="utf-8").splitlines()[2:]
-        result.coordinates = [[float(v) for v in row.split()[1:4]] for row in rows if row.strip()]
+    result.coordinates = _read_xyz(work / "xtbopt.xyz")
     if (work / "g98.out").exists():
         _parse_g98(work / "g98.out", result)
+    if (work / "hessian").exists():
+        result.hessian = _parse_hessian(work / "hessian")
     result.raw_tail = "".join(output.splitlines(True)[-12:])
     return result
+
+
+def _read_xyz(path: Path) -> list[list[float]] | None:
+    if not path.exists():
+        return None
+    return [[float(v) for v in row.split()[1:4]] for row in path.read_text(encoding="utf-8").splitlines()[2:] if row.strip()]
+
+
+def _parse_hessian(path: Path) -> list[float] | None:
+    """xtb's ``hessian`` file (Turbomole's $hessian block: the 3N × 3N matrix, five numbers to a line), or None
+    when it is not a whole square matrix."""
+    values: list[float] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        text = line.strip()
+        if not text or text.startswith("$"):
+            continue
+        try:
+            values.extend(float(v) for v in text.split())
+        except ValueError:
+            return None
+    side = round(len(values) ** 0.5)
+    return values if values and side * side == len(values) and side % 3 == 0 else None
 
 
 def _parse_g98(path: Path, result: XtbResult) -> None:
@@ -204,8 +396,10 @@ def _parse_g98(path: Path, result: XtbResult) -> None:
             # lines[j] is the "Atom AN X Y Z" header
             j += 1
             displacements: list[list[list[float]]] = [[] for _ in freqs]
-            while j < len(lines) and lines[j].strip() and lines[j].split()[0].isdigit():
+            while j < len(lines):
                 parts = lines[j].split()
+                if len(parts) != 2 + 3 * len(freqs) or not parts[0].isdigit():
+                    break  # the next block's mode numbers
                 vals = [float(x) for x in parts[2:]]
                 for k in range(len(freqs)):
                     displacements[k].append(vals[3 * k: 3 * k + 3])

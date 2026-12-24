@@ -220,7 +220,10 @@ strictly-schematised tools (sanitize, validateBonds, repairGeometry, descriptors
 getElement, lookupMolecule) that call the real engines. A question that asks for a quantity of the
 open molecule, or of a library molecule it names, is computed by the app before the model writes: the
 wording is matched in the 12 interface languages (`_QUANTITIES` in `assistant.py`), because small
-models choose tools badly in languages other than English. Before an answer is shown, every number in
+models choose tools badly in languages other than English. A question that names neither is first
+given to the model to translate the substance's name (`llm.name_substance`), as the library's names
+are English; values found that way give medium confidence at most, and an answer about a substance
+that no tool computed gives low. Before an answer is shown, every number in
 it must match a tool result, the user's message or a retrieved reference (one about another substance
 does not count while the open molecule has not been computed), and the structures computed must be the
 ones the question is about. Otherwise the draft is discarded and the model must call a tool before

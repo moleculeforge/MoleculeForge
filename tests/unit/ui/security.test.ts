@@ -76,6 +76,33 @@ describe("assistant Markdown (F-05)", () => {
     expect(host.querySelector("table td")?.textContent).toBe("HBD");
     expect(host.querySelector("pre code")?.textContent).toContain("C1=CC=CC=C1");
   });
+
+  it("draws the equations that a model writes in LaTeX", () => {
+    const text = (markdown: string) => dom(renderAssistantMarkdown(markdown));
+    const value = text("El momento dipolar es de $2.007\\, D$.");
+    expect(value.querySelectorAll("math")).toHaveLength(1);
+    expect(value.querySelector("mspace")).not.toBeNull(); // "\\," is a space, not Markdown's escaped comma
+    expect(value.textContent).toBe("El momento dipolar es de 2.007D.\n");
+    expect(text("$\\text{H}_2\\text{O}$, \\(x^2\\) and \\[E = mc^2\\] or $$\\frac{a}{b}$$").querySelectorAll("math")).toHaveLength(4);
+    expect(text("**$\\Delta H$** is\n\n| a | $b$ |\n|---|---|\n| $c$ | d |").querySelectorAll("strong math, table math")).toHaveLength(3);
+    for (const plain of ["It costs $5 and $6.", "a lone $ sign", "`$x$` and\n\n```\n$y$\n```", "$ x $"]) {
+      expect(text(plain).querySelector("math")).toBeNull();
+      expect(text(plain).textContent).toContain("$");
+    }
+  });
+
+  it("lets nothing in through an equation", () => {
+    for (const attack of [
+      "$\\text{<img src=x onerror=alert(1)>}$", "$<script>alert(1)</script>$", "$\\href{https://evil.example}{x}$",
+      '$$<a href="https://evil.example">x</a>$$', "\\(</math><img src=x onerror=alert(1)>\\)", '$a" onclick="alert(1)$',
+    ]) {
+      const host = dom(renderAssistantMarkdown(attack));
+      expect(host.querySelector("img,script,a,[href],[src],[onerror],[onclick]"), attack).toBeNull();
+    }
+    const forged = dom(renderAssistantMarkdown("$a$ \uE0000\uE001 \uE0007\uE001")); // the stand-ins, written by the model
+    expect(forged.querySelectorAll("math")).toHaveLength(2);
+    expect(forged.textContent?.trim()).toBe("a a");
+  });
 });
 
 describe("frame guard (F-10)", () => {

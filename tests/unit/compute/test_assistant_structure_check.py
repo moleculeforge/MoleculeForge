@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -55,18 +55,25 @@ def _says(text: str) -> dict[str, Any]:
 class Script:
     """A model that gives the turns it is handed, in order, and records what it was sent."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, turns: list[dict[str, Any]]) -> None:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, turns: list[dict[str, Any]], names: list[str] | None = None) -> None:
         self.turns: Iterator[dict[str, Any]] = iter(turns)
+        self.names = names or []  # what it calls a question's substance in English
+        self.asked: list[str] = []  # the questions whose substance it was asked for
         self.sent: list[list[dict[str, Any]]] = []
         self.choices: list[str] = []
         self.events: list[str] = []
         monkeypatch.setattr(llm, "ensure_running", lambda *a, **k: None)
         monkeypatch.setattr(llm, "overflow", lambda *a: -1)
+        monkeypatch.setattr(llm, "name_substance", self.name_substance)
         monkeypatch.setattr(llm, "stream_chat", self.chat)
         monkeypatch.setattr(llm, "name_tool", self.name_tool)
 
     def chat(self, messages: list[dict[str, Any]], _schemas: Any, _ctx: Any, _stream: Any) -> dict[str, Any]:
         return self.turn(messages, "auto")
+
+    def name_substance(self, question: str, _ctx: Any) -> list[str]:
+        self.asked.append(question)
+        return self.names
 
     def name_tool(self, messages: list[dict[str, Any]], _schemas: Any, _ctx: Any, _question: str) -> dict[str, Any]:
         turn = self.turn(messages, "required")
@@ -272,7 +279,7 @@ def test_the_open_molecules_values_are_not_given_as_another_substances(monkeypat
     assert script.ask("Wie fettlöslich ist Ibuprofen?", _open(ASPIRIN, "aspirin"), locale="de")["confidence"] == "high" and len(script.sent) == 3
 
     script = Script(monkeypatch, [_tools(("descriptors", {})), _says("Its logP is 1.31.")] * 2)  # it never says whose
-    assert script.ask("What is its logP?", _open(ASPIRIN, "aspirin"))["confidence"] == "medium"
+    assert script.ask("What is its logP?", _open(ASPIRIN, "aspirin"))["confidence"] == "low"  # they may be passed off as another substance's
     assert len(script.sent) == 4
 
 
@@ -355,13 +362,25 @@ def test_a_molecule_that_the_library_has_by_name_is_computed_from_it(monkeypatch
     named = {
         "Berapa logP ibuprofen?": ["(S)-Ibuprofen"], "logP of trimethyl phosphate?": ["Trimethyl phosphate"], "Dipole moment of Acetic Acid": ["Acetic acid"],
         "Is methane heavier than ethane?": ["Methane", "Ethane"], "How many hydrogen bonds?": [], "The octanol/water logP": [], "Wie schwer ist Koffein?": [],
+        "Mass of L-alanine and D-glucose?": ["L-Alanine", "beta-D-Glucose"], "The dipole moment of ozone": ["Ozone"], "pKa of aspirin in water": ["Aspirin"],
+        "Is the C-O bond longer in ethanol or in methanol?": ["Ethanol", "Methanol"], "dipole moment of o-xylene": ["o-Xylene"],
+        # part of another substance's name
+        "mass of sodium chloride": [], "logP of propane-1,2-diol": [], "dipole moment of p-xylene": [], "logP of butyl acetate": [], "mass of heavy water": [],
+        "logP of 4-chloro-phenol": [], "mass of aniline hydrochloride": [], "logP of benzene sulfonic acid": [], "logP of ethyl benzene": [],
+        "mass of ethylene glycol dimethyl ether": [], "mass of acetic acid ethyl ester": [], "mass of ammonium nitrate": [], "mass of nitro benzene": [],
+        "mass of iron(III) chloride": [],
     }
     assert {question: [name for name, _ in assistant._library_named(question)] for question in named} == named
-    calls = assistant._first_calls(AiQueryParams(prompt="Compare the dipole moments of aspirin and ethanol.", molecule=aspirin), "BSYNRYMUTXBXSQ")
-    assert calls == [("simulate", {"level": "standard"}), ("lookupMolecule", {"query": "Ethanol"}), ("simulate", {"level": "standard", "smiles": "CCO"})]
-    assert assistant._first_calls(AiQueryParams(prompt="Is ethanol a good solvent?", molecule=aspirin), "BSYNRYMUTXBXSQ") == []
+
+    def first(question: str, molecule: Molecule, block: str = "BSYNRYMUTXBXSQ") -> Any:
+        return assistant._first_calls(AiQueryParams(prompt=question, molecule=molecule), block, cast(Any, None))
+
+    ethanol = [("lookupMolecule", {"query": "Ethanol"}), ("simulate", {"level": "standard", "smiles": "CCO"})]
+    assert first("Compare the dipole moments of aspirin and ethanol.", aspirin) == ([("simulate", {"level": "standard"}), *ethanol], False, "")
+    assert first("What is the dipole moment of aspirin?", _open(ASPIRIN, "Untitled")) == ([("simulate", {"level": "standard"})], False, "")
+    assert first("Is ethanol a good solvent?", aspirin) == ([], False, "")
     chain = _open("C" * 301, "chain")  # the full property battery would take many minutes
-    assert assistant._first_calls(AiQueryParams(prompt="The dipole moment of this molecule?", molecule=chain), "X") == [("simulate", {"level": "fast"})]
+    assert first("The dipole moment of this molecule?", chain, "X") == ([("simulate", {"level": "fast"})], False, "")
 
     saved = library.STORE().save(LibrarySaveParams(molecule=_open("CCCCF", "Mass")))  # a name of the user's
     assert assistant._library_named("What is the molecular mass of this molecule?") == []
@@ -418,6 +437,58 @@ def test_an_answer_that_ran_away_is_asked_for_again(monkeypatch: pytest.MonkeyPa
 
     script = Script(monkeypatch, [{**_says(passage), "finish_reason": "runaway"}, _says("")])
     assert script.ask(OWN_WORDS, _open("CCO", "ethanol"))["confidence"] == "low"
+
+
+def test_a_substance_named_in_another_language_is_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit loop 57: asked in Thai, Spanish, Portuguese, Korean or Russian for caffeine's mass, the 1.7B model gave that of the open
+    aspirin. The library has English names; the model is only asked to translate, and its word for that is worth "medium"."""
+    aspirin, question = _open(ASPIRIN, "aspirin"), "คาเฟอีนมีมวลโมเลกุลเท่าไร"
+    script = Script(monkeypatch, [_says("คาเฟอีนมีมวลโมเลกุล 194.194 g/mol")], names=["coffee", "mass of caffeine", "theine"])
+    result = script.ask(question, aspirin, locale="th")
+    assert script.asked == [question] and result["confidence"] == "medium"
+    assert [(call["name"], call["arguments"].get("query")) for call in result["toolCalls"]] == [("lookupMolecule", "Caffeine"), ("descriptors", None)]
+    assert round(result["toolCalls"][1]["result"]["molecularWeight"]["value"], 2) == 194.19
+
+    script = Script(monkeypatch, [_says("แอสไพรินมีมวลโมเลกุล 180.159 g/mol")], names=["aspirin"])  # the open molecule, by its Thai name
+    result = script.ask("แอสไพรินมีมวลโมเลกุลเท่าไร", aspirin, locale="th")
+    assert [call["arguments"] for call in result["toolCalls"]] == [{}] and result["confidence"] == "medium" and len(script.sent) == 1
+
+    script = Script(monkeypatch, [_says("อะซูลีนมีมวลโมเลกุล 128.174 g/mol")], names=["azulene"])  # which the library does not have
+    assert script.ask("อะซูลีนมีมวลโมเลกุลเท่าไร", _open("c1ccc2cccc-2cc1", "Azulene"), locale="th")["toolCalls"][0]["arguments"] == {}
+
+    names = ["mass of azulene", "azulene"]  # not in the library: the model is told, once more if it computes the open molecule all the same
+    for answer in ("อะซูลีนมีมวลโมเลกุล 180.159 g/mol", "aspirin 180.159 g/mol"):
+        script = Script(monkeypatch, [_tools(("descriptors", {})), _says(answer)] * 2, names=names)
+        assert script.ask("อะซูลีนมีมวลโมเลกุลเท่าไร", aspirin, locale="th")["confidence"] == "low" and len(script.sent) == 4
+        assert 'about "azulene"' in script.sent[0][-1]["content"] and 'SMILES of "azulene"' in script.sent[2][-1]["content"]
+        assert script.choices == ["auto", "auto", "required", "auto"]
+        assert "nothing but the molecule open in the editor" in script.sent[2][-1]["content"]
+    for molecule in (aspirin, None):  # an answer without any value of it is no better
+        script = Script(monkeypatch, [_tools(("getElement", {"element": "C"})), _says("Carbon has 12.011 u")] * 2, names=names)
+        assert script.ask("What is the molar mass of azulene?", molecule)["confidence"] == "low" and script.choices == ["auto", "auto", "required", "auto"]
+        assert "the tools have computed nothing. " in script.sent[2][-1]["content"]
+    script = Script(monkeypatch, [_tools(("descriptors", {"smiles": "c1ccc2cccc-2cc1"})), _says("อะซูลีน 128.174 g/mol")], names=names)
+    assert script.ask("อะซูลีนมีมวลโมเลกุลเท่าไร", aspirin, locale="th")["confidence"] == "medium"
+
+    script = Script(monkeypatch, [_tools(("descriptors", {})), _says("La masa de la aspirina es 180.159 g/mol")], names=["molecular mass", "none"])
+    assert script.ask("¿Cuál es la masa molecular?", aspirin, locale="es")["confidence"] == "high"  # names no substance
+    assert "seems to be about" not in script.sent[0][-1]["content"]
+
+    for known in ("What is the molecular weight of this molecule?", "What is the molecular weight of caffeine?", "What is oil?"):
+        script = Script(monkeypatch, [_says("It is a molecule.")] * 3, names=["ethanol"])
+        script.ask(known, aspirin)
+        assert script.asked == [], known  # nothing to translate
+
+
+def test_numbers_are_read_in_every_script() -> None:
+    """Audit loop 57: a number straight after a letter was taken for part of a name (C9, B3LYP). Chinese and Japanese set no spaces, so
+    that masses given from memory in these languages went unchecked."""
+    read = {
+        "咖啡因的分子量是194.12 g/mol。": ["194.12"], "カフェインの分子量は194.19 g/molです。": ["194.19"], "มวลโมเลกุลคือ194.19 g/mol": ["194.19"],
+        "분자량은 약1.31이며": ["1.31"], "偶极矩为−2.007 D，按B3LYP/def2-SVP计算C9H8O4": ["-2.007"], "1,2-二氯乙烷": ["1", "2"], "logP は1.31、pH7.4": ["1.31"],
+        "GFN2-xTB, sp3, C9H8O4, B3LYP": [], "Молекула C9 весит 180.159 г/моль": ["180.159"],
+    }
+    assert {text: assistant._numbers(text) for text in read} == read
 
 
 def test_a_name_that_the_library_does_not_know_gets_advice(monkeypatch: pytest.MonkeyPatch) -> None:

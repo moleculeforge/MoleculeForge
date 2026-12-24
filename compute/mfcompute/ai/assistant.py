@@ -24,7 +24,8 @@ Grounding guarantees (spec 7.10, X4):
   and neither the question nor the answer says that it is about that (asked for ibuprofen's logP
   with aspirin open, a small model gave aspirin's as ibuprofen's), the draft goes back too.
 * A structure whose SMILES the model wrote from memory can be another substance's: an answer with
-  numbers from it is shown with confidence "medium" at most.
+  numbers from it is shown with confidence "medium" at most. Asked about a substance that neither the
+  editor nor the library has, an answer that no tool computed any structure for is shown with "low".
 """
 
 from __future__ import annotations
@@ -55,9 +56,12 @@ LANGUAGE = {
     "pt-BR": "Brazilian Portuguese (português do Brasil)", "ru": "Russian (русский)", "vi": "Vietnamese (Tiếng Việt)",
     "id": "Indonesian (Bahasa Indonesia)",
 }
+#: The letters of the scripts whose words are not set apart by spaces (or, in Korean, carry particles).
+UNSPACED = r"\u0e00-\u0e7f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff"
 # A number as written: digits with decimal marks or digit-group separators (space, no-break or thin
 # space), an optional exponent. _readings says what it can stand for.
-NUMBER = re.compile(r"(?<![\w.,])(?P<number>[-−]?\d+(?:[.,\u00a0\u202f\u2009 ]\d+)*(?:[eE][-+]?\d+)?)(?P<locants>-[^\W\d_])?")
+# A letter before it belongs to a name (C9, B3LYP), except in the scripts that set no spaces between words ("是2.007 D").
+NUMBER = re.compile(rf"(?:(?<![\w.,])|(?<=[{UNSPACED}]))(?P<number>[-−]?\d+(?:[.,\u00a0\u202f\u2009 ]\d+)*(?:[eE][-+]?\d+)?)(?P<locants>-[^\W\d_])?")
 _SEPARATOR = re.compile(r"[.,\u00a0\u202f\u2009 ]")
 
 # Tool runs per answer (security review F-29). Text in an opened file can reach the model, which
@@ -292,9 +296,8 @@ _THIS_MOLECULE_UNSPACED = re.compile(
     r"|(?:这个|这种|这一|这|此|该)(?:分子|化合物|结构)"                                             # zh-Hans
     r"|この(?:分子|化合物|構造|物質)"                                                                # ja
 )
-# Scripts whose words are not set apart by spaces (or, in Korean, carry particles): a name written in
-# them is found anywhere in a text.
-_UNSPACED = re.compile(r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff]")
+# A name written in such a script is found anywhere in a text.
+_UNSPACED = re.compile(f"[{UNSPACED}]")
 
 
 #: The quantities that a question can ask for and the tool that computes them, in the interface languages: en, es, fr, de, pt-BR,
@@ -328,36 +331,69 @@ def _asked_for(question: str) -> list[tuple[str, dict[str, Any]]]:
             if any(re.search(words, text) for text in (texts if _UNSPACED.search(norm) else texts[:1]))]
 
 
-def _library_named(question: str) -> list[tuple[str, str]]:
-    """The bundled molecules that a question names, with their SMILES. Not the elements: "hydrogen" is a word of other questions."""
-    def names(name: str, text: str) -> bool:
-        return re.search(rf"(?<![\w/]){re.escape(name)}(?![\w/])", text) is not None
+#: The marks of a mirror image or a sugar's form, which people leave out: "ibuprofen" is (S)-Ibuprofen in the library, "glucose" beta-D-Glucose.
+_FORM = re.compile(r"(?<![\w-])(?:\([rs]\)|[ld]|beta-d)-")
+#: Words that make a longer name of the one they stand next to: "ethyl benzene", "heavy water"; "aniline hydrochloride", "benzene sulfonic acid".
+_NAME_GOES_ON = (
+    re.compile(r"(?:ium|yl|oxy|(?:chlor|brom|fluor|iod|nitr|amin|cyan)o)$|^(?:heavy|silver|copper|zinc|iron|lead|gold|nickel|tin|cobalt|glycol)$"),
+    re.compile(r"(?:ate|ide|ium|yl|ane|ether|hydrate)$|^(?:acid|ester|salt|red|sulf[io]nic|glycol)$"),
+)
 
-    norm = _normalised(question)
+
+def _library_named(question: str) -> list[tuple[str, str]]:
+    """The bundled molecules that a question names, with their SMILES. A name that is part of a longer one is another substance's
+    ("sodium chloride", "propane-1,2-diol"). Not the ions and the elements: "hydrogen" and "acetate" are words of other questions."""
+    norm = _FORM.sub("", _normalised(question))
+
+    def named(name: str) -> bool:
+        for match in re.finditer(rf"(?<![\w/-]){re.escape(name)}(?![\w/-])", norm):
+            before, after = re.search(r"([\w-]+) $", norm[:match.start()]), re.match(r" ([\w-]+)", norm[match.end():])
+            if not (before and _NAME_GOES_ON[0].search(before.group(1))) and not (after and _NAME_GOES_ON[1].search(after.group(1))):
+                return True
+        return False
+
     found: dict[str, tuple[str, str]] = {}
     with contextlib.suppress(Exception):  # an answer does not hang on the library, which is a file of the user's
         for word in list(dict.fromkeys(re.findall(r"[a-z][a-z0-9]{2,}", norm)))[:24]:
             for item in library.STORE().list(LibraryListParams(query=word, source="prebuilt", limit=50))["items"]:
-                name = re.sub(r"^(?:\([rs]\)|[ld]|beta-d|[omp])-", "", _normalised(item["name"]))
-                if not re.fullmatch(r"[A-Z][a-z]?\d*", item["formula"]) and names(name, norm):
+                name = _FORM.sub("", _normalised(item["name"]))
+                if not re.fullmatch(r"[A-Z][a-z]?2?|.*[-+]\d*", item["formula"]) and named(name):
                     found[name] = (item["name"], item["smiles"])
-    return [entry for name, entry in found.items() if not any(name != other and names(name, other) for other in found)]
+    solvents = {name for name in found if re.search(rf"\bin {re.escape(name)}(?!\w)", norm)}
+    return [entry for name, entry in found.items() if name not in solvents or len(solvents) == len(found)]
 
 
-def _first_calls(params: AiQueryParams, open_block: str) -> list[tuple[str, dict[str, Any]]]:
+def _first_calls(params: AiQueryParams, open_block: str, ctx: JobContext) -> tuple[list[tuple[str, dict[str, Any]]], bool, str]:
     """What the app computes before the model writes: the quantities that the question asks for, of the open molecule if it is about
-    that, and of up to two molecules that it names and the library has."""
+    that, and of up to two molecules that it names and the library has. Also whether it took the model to tell which substance is
+    meant, as the library has English names only, and the name of one that neither the editor nor the library has."""
     wanted = _asked_for(params.prompt)
     if not wanted:
-        return []
-    molecule = params.molecule
+        return [], False, ""
+    molecule = params.molecule if open_block else None
+    is_open = molecule is not None and _refers_to(params.prompt, molecule.name, molecule.formula, question=True)
+    named = _library_named(params.prompt)[:2]
+    translated = not is_open and not named
+    unknown = ""
+    if translated:
+        names = llm.name_substance(params.prompt, ctx)
+        is_open = molecule is not None and _refers_to(", ".join(names), molecule.name, molecule.formula)
+        named = [] if is_open else _library_named(", ".join(names))[:1]
+        if not is_open and not named:  # a question that names no substance gets its quantity back
+            unknown = next((name.rsplit(" of ", 1)[-1] for name in names if name.casefold() not in ("", "none") and not _asked_for(name)), "")
+    others = []
+    for name, smiles in named:
+        if molecule is not None and _smiles_block(smiles) == open_block:
+            is_open = True  # drawn or opened under another name
+        else:
+            others.append((name, smiles))
     calls = []
-    if molecule is not None and open_block and _refers_to(params.prompt, molecule.name, molecule.formula, question=True):
+    if molecule is not None and is_open:
         level = "standard" if len(molecule.atoms) <= FULL_BATTERY else "fast"  # which goes without PM7 and vibrations
         calls = [(tool, {"level": level} if tool == "simulate" else {}) for tool, _ in wanted]
-    for name, smiles in [(name, smiles) for name, smiles in _library_named(params.prompt) if _smiles_block(smiles) != open_block][:2]:
+    for name, smiles in others:
         calls += [("lookupMolecule", {"query": name}), *((tool, {**arguments, "smiles": smiles}) for tool, arguments in wanted)]
-    return calls
+    return calls, translated, unknown
 
 
 def _normalised(text: str) -> str:
@@ -506,9 +542,15 @@ def _opened(molecule: Molecule) -> str:
     return f"{_quoted(molecule.name, 120)} ({formula}, SMILES {smiles})" if molecule.name.strip() else f"{formula} (SMILES {smiles})"
 
 
-def _whose_message(molecule: Molecule) -> str:
-    """What the model is told when its tools computed only the open molecule and it does not say whose values it gives."""
-    return (f"Check: the tools computed only the molecule open in the editor, {_opened(molecule)}, and your answer does not say that the values "
+def _whose_message(molecule: Molecule | None, unknown: str, computed: list[Computed]) -> str:
+    """What the model is told when no tool computed the substance ``unknown`` to the library that the question is about, or when they
+    computed only the open molecule and the answer does not say whose values it gives."""
+    opened = _opened(molecule) if molecule is not None else ""
+    if unknown:
+        only = f" but the molecule open in the editor, {opened}" if computed else ""
+        return (f"Check: the question is about {_quoted(unknown, 60)}, and the tools have computed nothing{only}. "
+                f"Call the tool that computes what was asked with the SMILES of {_quoted(unknown, 60)}.")
+    return (f"Check: the tools computed only the molecule open in the editor, {opened}, and your answer does not say that the values "
             "are of that molecule. If the question is about another substance, they are not its values: call lookupMolecule with the "
             "English name of that substance and answer with what it returns. If the question is about the open molecule, name it in the answer.")
 
@@ -563,7 +605,7 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
     computed: list[Computed] = []
     calls: list[dict[str, Any]] = []
     noted: list[float] = []  # the numbers of the notes
-    remembered: list[float] = []  # those of tools run on a structure that the model wrote from memory
+    remembered: list[float] = []  # those of tools run on a structure that the model wrote from memory, or a substance whose name it translated
     pool: list[float] = []  # those of the question, of the other tool runs, and of what the notes say about the open molecule
     _collect(params.prompt, pool)
     for note in notes:
@@ -587,8 +629,15 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
     def stream(text: str) -> None:
         ctx.notify("ai.delta", {"text": text})
 
-    def looked_up() -> bool:
-        return any(call["name"] == "lookupMolecule" and call["result"].get("matches") for call in calls)
+    def strayed(text: str) -> bool:
+        """Whether an answer about a substance that the library lacks was written without any tool computing it, or gives the open
+        molecule's values without saying so, when the question may be about something else."""
+        looked_up = any(call["name"] == "lookupMolecule" and call["result"].get("matches") for call in calls)
+        if settled or looked_up:
+            return False
+        if unknown:
+            return all(not smiles or _block(structure) == open_block for _, smiles, structure in computed)
+        return _unnamed(params, open_block, computed, text)
 
     final = ""
     runaway = False  # the last draft ran away and was cut off
@@ -597,14 +646,19 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
     verifying = False  # a check sent the draft back: the next turn must call a tool
     verified = False
     checked = False  # the structure check sent a draft back
-    wanted = _first_calls(params, open_block)
+    ctx.notify("ai.status", {"stage": "thinking"})
+    wanted, translated, unknown = _first_calls(params, open_block, ctx)
+    settled = bool(wanted)  # the app knew what the question is about
+    if unknown:
+        messages[-1]["content"] += (f"\n\n(The question seems to be about {_quoted(unknown, 60)}, which is neither the open molecule nor in the "
+                                    "library: call the tools with its SMILES.)")
     earlier = len(messages) - 2
     for _round in range(MAX_ROUNDS):
         ctx.notify("ai.status", {"stage": "thinking"})
         if not wanted:  # the first of a question's prompts also keeps room for the results of its tools
             earlier = _fit(messages, earlier, 0 if calls else ROOM_FOR_RESULTS)
         turn: dict[str, Any]
-        if wanted:  # the app's own first turn
+        if first := bool(wanted):  # the app's own turn
             turn = {"content": "", "finish_reason": "tool_calls",
                     "tool_calls": [{"id": "", "name": name, "arguments": json.dumps(arguments)} for name, arguments in wanted]}
             wanted = []
@@ -629,11 +683,11 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
                 messages.append({"role": "assistant", "content": final})
                 messages.append({"role": "user", "content": _check_message(params.molecule, others, asked) + in_language})
                 continue
-            if params.molecule is not None and not checked and not looked_up() and _unnamed(params, open_block, computed, final):
+            if not checked and strayed(final):
                 checked = verifying = True
                 ctx.notify("ai.reset", {})
                 messages.append({"role": "assistant", "content": final})
-                messages.append({"role": "user", "content": _whose_message(params.molecule) + in_language})
+                messages.append({"role": "user", "content": _whose_message(params.molecule, unknown, computed) + in_language})
                 continue
             missing, borrowed = unsupported(final)
             if (missing or borrowed or runaway) and not verified:
@@ -663,7 +717,7 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
                 ok, result, duration = tools.execute(name, call["arguments"], tool_ctx)
                 run = [(name, given, structure) for given, structure in tool_ctx.structures[before:]]
                 computed += run
-                if _from_memory(params, open_block, run, calls):
+                if _from_memory(params, open_block, run, calls) or (translated and first):
                     source = remembered
             _collect(result, source)
             summary = _summary(call["name"], result)
@@ -681,10 +735,9 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
         final = final or "I could not complete the request within the tool-call limit."
 
     missing, borrowed = unsupported(final)
-    if missing or borrowed or runaway or _structure_check(params, open_block, computed, final)[0]:
+    if missing or borrowed or runaway or _structure_check(params, open_block, computed, final)[0] or strayed(final):
         confidence = "low"
-    elif (calls and all(c["ok"] for c in calls) and all(_grounded(n, pool + noted) for n in _numbers(final))
-          and (looked_up() or not _unnamed(params, open_block, computed, final))):
+    elif calls and all(c["ok"] for c in calls) and all(_grounded(n, pool + noted) for n in _numbers(final)):
         confidence = "high"
     else:
         confidence = "medium"

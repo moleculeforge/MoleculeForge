@@ -355,10 +355,13 @@ typical laptop CPU an answer takes from several seconds to a few minutes; a GPU 
 Write *this molecule* or its name when you ask for a value: the app then computes it from the open
 structure (mass, logP, pKa, dipole moment, orbital energies, IR bands, heat of formation, bond lengths
 and angles) before the assistant writes. Values of a molecule in the library are computed the same way
-when the question gives its English name. For any other substance the assistant writes the structure
-from memory, and says no more than *medium* confidence: open the structure to be sure. Its
-explanations come from the language model, and the smaller one that Windows installs explains less
-reliably, above all in languages other than English.
+when you give its name. The library's names are English: a name in another language is translated by the
+language model first, and the answer shows *medium* confidence at most, so check in the list of tools
+that the right substance was looked up. For a substance that the library does not have, the assistant
+writes the structure from memory, also with *medium* confidence at most: open the structure to be sure.
+When it computes none, the answer shows *low* confidence. Its explanations come from the language model,
+and the smaller one that Windows installs explains less reliably, above all in languages other than
+English.
 
 To use a different model, open **Language model** (the chip button in the assistant's header),
 choose **Choose a model file…** and pick any GGUF language model on your computer. Larger models answer

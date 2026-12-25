@@ -55,7 +55,11 @@ entry for its version (`scripts/release_assets.py`).
   the model finds for names in other languages ("medium" confidence at most). For any other substance it
   says that the library does not have it, and how to give it the structure.
 * The check that every number in an answer has a source did not read a number written straight after a
-  letter, which happens in Thai and is the rule in Chinese and Japanese.
+  letter, which happens in Thai and is the rule in Chinese and Japanese. It also took any number within 1 %
+  of any value from the tools or the notes, so that "140.23 g/mol" passed for a surface of 140 Å². A number
+  now has to be its source's value, rounded, and with its source's unit (once kilograms per mole for grams).
+* The assistant understands questions for a mass in everyday words ("How heavy is nicotine?") in all 12
+  languages, and says whose values it gives when a question names no substance.
 * The assistant answers questions about a quantity of the open molecule (its mass, logP, pKa, dipole
   moment, orbital energies, IR bands, heat of formation, bond lengths …) in all 12 languages. Asked in
   another language than English, it often replied that no structure was given, computed something
@@ -85,6 +89,9 @@ entry for its version (`scripts/release_assets.py`).
   the language's decimal mark. It now names the source of every value.
 * Molar masses used atomic weights that IUPAC has since revised (selenium 78.96 instead of 78.971): sulfuric
   acid is 98.072 g/mol, not 98.079.
+* Simulate keeps its results so that a repeated calculation is served at once, but it found them again by a name
+  that all shapes of a molecule share: gauche butane, simulated after anti butane, got the anti form's
+  energies and geometry, and an amino acid those of its zwitterion. It now compares the structures themselves.
 * PDF repair reports printed the angle sign (∠) of each bond-angle row as an empty box.
 * A molecule's name, which can come from any file, reached the assistant as if it were the app's
   own instructions, and the check that declines requests to make hazardous substances did not read

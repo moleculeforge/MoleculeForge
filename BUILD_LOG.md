@@ -330,47 +330,68 @@ it holds the licences of the code CPython itself includes.
 
 ## Element data cross-check (§7.5)
 
-`scripts/build_elements.py` compares every element against Periodic-Table-JSON
-(`data/elements.crosscheck.json`). All 118 elements and their symbols match; 33 values differ by more
-than the tolerance (1 % for masses and ionisation energies, 2 % for temperatures and
-electronegativity, 5 % for densities). In every case MoleculeForge keeps mendeleev's value, which
-names its source, and shows the status listed.
+`scripts/build_elements.py` writes `data/elements.json` from mendeleev 1.4.0 and the reviewed tables of
+`scripts/element_values.py`. In audit round 58 every quantity of every element was compared with
+independent sources (the changelog and round 58 below say what was wrong; the script gives the source
+of each value it replaces, and the element's card shows it): atomic weights with IUPAC's table of
+2024, electron affinities with Ning & Lu (2022, 2023), heats, temperatures and conductivities with the
+CRC Handbook, Lange's Handbook and Zhang, Evans & Yang (2011), densities with the crystal's own cell
+(61 elements), ionic radii with the rule that Shannon's two scales differ by 14 pm, isotopes with
+NUBASE2020 and IUPAC's representative compositions, discoverers, crystal structures and oxidation
+states with the reference tables named there. `tests/unit/compute/test_elements.py` (290 tests) holds
+the file to what handbooks and physics say.
 
-| Z | Element | Property | MoleculeForge (mendeleev) | Periodic-Table-JSON | Status shown in the app | Note |
+The script also compares every element against Periodic-Table-JSON
+(`data/elements.crosscheck.json`), which no value comes from. All 118 elements and their symbols match;
+44 values differ by more than the tolerance (1 % for masses and ionisation energies, 2 % for
+temperatures and electronegativity, 5 % for densities), for these reasons:
+
+| Z | Element | Property | MoleculeForge | Periodic-Table-JSON | Status shown in the app | Note |
 |---|---|---|---|---|---|---|
 | 5 | B | Density (g/cm³) | 2.34 | 2.08 | measured | Solid β-rhombohedral boron vs the density of the liquid at the melting point. |
-| 6 | C | Density (g/cm³) | 2.2 | 1.821 | measured | Different forms of carbon (graphite vs a lower-density form). |
+| 6 | C | Density (g/cm³) | 2.267 | 1.821 | measured | Graphite's crystal vs a less dense form of carbon. |
 | 6 | C | Boiling point (K) | 4098.15 | 3915 | measured | Carbon sublimes; the sources quote different sublimation temperatures. |
 | 28 | Ni | Boiling point (K) | 3186.15 | 3003 | measured | Different compilations of the boiling point. |
 | 31 | Ga | Boiling point (K) | 2502.15 | 2673 | measured | Different compilations of the boiling point. |
 | 33 | As | Melting point (K) | 1090.15 | 887 | measured | Arsenic sublimes at 1 atm (≈ 887 K); 1090 K is its melting point under pressure (triple point). |
 | 39 | Y | Boiling point (K) | 3618.15 | 3203 | measured | Different compilations of the boiling point. |
-| 43 | Tc | Atomic mass (u) | 97.0 | 98 | longest-lived isotope | No stable isotope; the sources pick different long-lived isotopes (⁹⁷Tc and ⁹⁸Tc have similar half-lives). |
-| 43 | Tc | 1st ionisation energy (kJ/mol) | 686.916 | 702 | measured | Different compilations; mendeleev takes NIST ASD values. |
+| 43 | Tc | Atomic mass (u) | 97 | 98 | longest-lived isotope | No stable isotope; the sources pick different long-lived isotopes (⁹⁷Tc and ⁹⁸Tc have similar half-lives). |
+| 43 | Tc | 1st ionisation energy (kJ/mol) | 686.916 | 702 | measured | Different compilations; MoleculeForge takes NIST ASD values. |
 | 51 | Sb | Boiling point (K) | 1860.15 | 1908 | measured | Different compilations of the boiling point. |
 | 59 | Pr | Boiling point (K) | 3793.15 | 3403 | measured | Different compilations of the boiling point. |
 | 62 | Sm | Boiling point (K) | 2067.15 | 2173 | measured | Different compilations of the boiling point. |
 | 64 | Gd | Boiling point (K) | 3546.15 | 3273 | measured | Different compilations of the boiling point. |
 | 65 | Tb | Boiling point (K) | 3503.15 | 3396 | measured | Different compilations of the boiling point. |
 | 67 | Ho | Boiling point (K) | 2973.15 | 2873 | measured | Different compilations of the boiling point. |
-| 73 | Ta | 1st ionisation energy (kJ/mol) | 728.423 | 761 | measured | Different compilations; mendeleev takes NIST ASD values. |
+| 73 | Ta | 1st ionisation energy (kJ/mol) | 728.423 | 761 | measured | Different compilations; MoleculeForge takes NIST ASD values. |
 | 74 | W | Boiling point (K) | 5828.15 | 6203 | measured | Different compilations of the boiling point. |
-| 74 | W | 1st ionisation energy (kJ/mol) | 758.764 | 770 | measured | Different compilations; mendeleev takes NIST ASD values. |
-| 76 | Os | 1st ionisation energy (kJ/mol) | 814.165 | 840 | measured | Different compilations; mendeleev takes NIST ASD values. |
+| 74 | W | 1st ionisation energy (kJ/mol) | 758.764 | 770 | measured | Different compilations; MoleculeForge takes NIST ASD values. |
+| 76 | Os | 1st ionisation energy (kJ/mol) | 814.165 | 840 | measured | Different compilations; MoleculeForge takes NIST ASD values. |
 | 77 | Ir | Boiling point (K) | 4701.15 | 4403 | measured | Different compilations of the boiling point. |
-| 77 | Ir | 1st ionisation energy (kJ/mol) | 865.186 | 880 | measured | Different compilations; mendeleev takes NIST ASD values. |
+| 77 | Ir | 1st ionisation energy (kJ/mol) | 865.186 | 880 | measured | Different compilations; MoleculeForge takes NIST ASD values. |
 | 79 | Au | Boiling point (K) | 3109.15 | 3243 | measured | Different compilations of the boiling point. |
-| 85 | At | Density (g/cm³) | 7.0 | 6.35 | predicted | Prediction; the two sources quote different predictions. |
-| 87 | Fr | Electronegativity (Pauling) | 0.7 | 0.79 | predicted | Prediction; the two sources quote different predictions. |
-| 87 | Fr | 1st ionisation energy (kJ/mol) | 392.96 | 380 | measured | Different compilations; mendeleev takes NIST ASD values. |
-| 88 | Ra | Density (g/cm³) | 5.0 | 5.5 | measured | Different compilations. |
+| 85 | At | Density (g/cm³) | 8.91 | 6.35 | predicted | Prediction for the metal that calculations give vs an older extrapolation. |
+| 87 | Fr | Density (g/cm³) | 2.46 | 1.87 | predicted | Prediction from the lattice vs an older extrapolation. |
+| 87 | Fr | Electronegativity (Pauling) | 0.7 | 0.79 | predicted | Estimates; nobody has measured francium's. |
+| 87 | Fr | 1st ionisation energy (kJ/mol) | 392.96 | 380 | measured | Different compilations; MoleculeForge takes NIST ASD values. |
 | 88 | Ra | Melting point (K) | 969.15 | 1233 | measured | Different compilations of the melting point. |
 | 89 | Ac | Melting point (K) | 1323.15 | 1500 | measured | Different compilations of the melting point. |
-| 89 | Ac | 1st ionisation energy (kJ/mol) | 519.114 | 499 | measured | Different compilations; mendeleev takes NIST ASD values. |
-| 90 | Th | 1st ionisation energy (kJ/mol) | 608.504 | 587 | measured | Different compilations; mendeleev takes NIST ASD values. |
-| 103 | Lr | 1st ionisation energy (kJ/mol) | 478.567 | 470 | measured | Different compilations; mendeleev takes NIST ASD values. |
-| 114 | Fl | Density (g/cm³) | 9.928 | 14 | predicted | Prediction; the two sources quote different predictions. |
-| 118 | Og | Density (g/cm³) | 7.0 | 4.95 | predicted | Prediction; the two sources quote different predictions. |
+| 89 | Ac | 1st ionisation energy (kJ/mol) | 519.114 | 499 | measured | Different compilations; MoleculeForge takes NIST ASD values. |
+| 90 | Th | 1st ionisation energy (kJ/mol) | 608.504 | 587 | measured | Different compilations; MoleculeForge takes NIST ASD values. |
+| 95 | Am | Density (g/cm³) | 13.67 | 12 | measured | From the crystal's cell (McWhan 1962) vs the value of an early, impure sample. |
+| 95 | Am | Boiling point (K) | 2284.15 | 2880 | measured | Different extrapolations of the vapour pressure. |
+| 103 | Lr | Atomic mass (u) | 262 | 266 | longest-lived isotope | No stable isotope; the mass number of IUPAC's table vs that of the isotope found in 2014. |
+| 103 | Lr | 1st ionisation energy (kJ/mol) | 478.567 | 470 | measured | Different compilations; MoleculeForge takes NIST ASD values. |
+| 104 | Rf | Density (g/cm³) | 17 | 23.2 | predicted | Density functional calculations of 2011 vs extrapolations of the 1970s. |
+| 105 | Db | Density (g/cm³) | 21.6 | 29.3 | predicted | Density functional calculations of 2011 vs extrapolations of the 1970s. |
+| 106 | Sg | Density (g/cm³) | 23.5 | 35 | predicted | Density functional calculations of 2011 vs extrapolations of the 1970s. |
+| 107 | Bh | Density (g/cm³) | 26.5 | 37.1 | predicted | Density functional calculations of 2011 vs extrapolations of the 1970s. |
+| 108 | Hs | Density (g/cm³) | 28 | 40.7 | predicted | Density functional calculations of 2011 vs extrapolations of the 1970s. |
+| 109 | Mt | Density (g/cm³) | 27.5 | 37.4 | predicted | Density functional calculations of 2011 vs extrapolations of the 1970s. |
+| 110 | Ds | Density (g/cm³) | 26.5 | 34.8 | predicted | Density functional calculations of 2011 vs extrapolations of the 1970s. |
+| 111 | Rg | Density (g/cm³) | 23 | 28.7 | predicted | Density functional calculations of 2011 vs extrapolations of the 1970s. |
+| 114 | Fl | Density (g/cm³) | 11.4 | 14 | predicted | Density functional calculation of 2022 vs an older extrapolation. |
+| 118 | Og | Density (g/cm³) | 7 | 4.95 | predicted | Predictions for the solid; the two sources quote different ones. |
 
 ## Requirement status
 

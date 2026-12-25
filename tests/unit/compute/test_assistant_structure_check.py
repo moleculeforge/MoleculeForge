@@ -693,6 +693,29 @@ def test_the_app_says_whose_values_they_are_when_a_question_names_nothing(monkey
     assert script.ask("What is the molar mass of this molecule?", _open(ASPIRIN, "aspirin"))["answer"] == "It weighs 180.159 g/mol."
 
 
+def test_a_value_is_written_with_the_unit_of_its_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit round 58: the 4B model wrote oxygen's molar mass as "31.998 กิโลกรัมต่อโมล (g/mol)", in kilograms."""
+    aspirin, question = _open(ASPIRIN, "aspirin"), "What is the molar mass of caffeine?"
+    right = "The molar mass of caffeine is 194.194 g/mol."
+    for wrong, seen in (("194.194 กิโลกรัมต่อโมล (g/mol)", "194.194 kg/mol"), ("194.194 kg/mol", "194.194 kg/mol"), ("**194.194** kJ/mol", "194.194 kJ/mol")):
+        script = Script(monkeypatch, [_says(f"The molar mass of caffeine is {wrong}."), _says(right)])
+        result = script.ask(question, aspirin)
+        assert (result["answer"], result["confidence"], result["unsupportedNumbers"]) == (right, "high", []) and script.choices == ["auto", "auto"]  # no tool has to run again
+        assert f"have another unit than the tool gave: {seen}. Rewrite" in script.sent[1][-1]["content"]
+        script = Script(monkeypatch, [_says(f"The molar mass of caffeine is {wrong}.")] * 2)
+        result = script.ask(question, aspirin)
+        assert (result["confidence"], result["unsupportedNumbers"]) == ("low", [seen])
+    for fine in ("194.194 g/mol", "194.194 Da", "194.194", "194.2 g·mol⁻¹", "194.194 (g/mol), and its logP -1.029", "194.194 g/mol, for 2 K and 3 D"):
+        script = Script(monkeypatch, [_says(f"The molar mass of caffeine is {fine}.")])
+        assert script.ask(question, aspirin)["confidence"] == "high" and len(script.sent) == 1, fine
+    # melting point in the table: 1811 K
+    script = Script(monkeypatch, [_says("Iron melts at 1811 °C."), _says("Iron melts at 1811 K.")], names=["iron"])
+    assert script.ask("Molar mass and melting point of iron?", aspirin)["answer"] == "Iron melts at 1811 K."
+    # a number of the question is the user's, whatever its unit
+    script = Script(monkeypatch, [_says("At 194.194 kg/mol it would be a protein.")])
+    assert script.ask("Molar mass of caffeine: 194.194 kg/mol?", aspirin)["confidence"] == "high"
+
+
 ASKS = {  # for a value, and for an explanation
     "en": ("What is the dipole moment?", "What is a dipole moment?", "How is the molar mass calculated?"), "es": ("¿Cuál es el momento dipolar?", "¿Qué es el momento dipolar?", "¿Por qué?"),
     "fr": ("Quelle est la masse molaire ?", "Qu’est-ce que la masse molaire ?", "Comment calcule-t-on la masse molaire ?"),

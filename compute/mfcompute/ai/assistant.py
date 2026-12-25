@@ -16,6 +16,8 @@ Grounding guarantees (spec 7.10, X4):
   and the model must call a tool before answering again (``llm.name_tool``: told in words alone, a
   small model says that a tool confirmed its number); if numbers are still unsupported the answer
   is shown with confidence "low" and the unsupported values listed.
+* A number written with another unit than the tool gave (1811 °C for 1811 K, kilograms per mole for
+  grams) counts as unsupported too.
 * A number that only a note gives, of something other than the open molecule, does not answer for
   the open molecule while no tool has computed it (a small model gave water's dipole moment as
   aspirin's): it counts as unsupported.
@@ -309,6 +311,59 @@ def _grounded(written: str, pool: list[float]) -> bool:
     except ValueError:
         return True
     return any(all(_grounded_value(x, decimals, pool) for x, decimals in reading) for reading in readings)
+
+
+#: The units of the tools' values, and those that a slip makes of them, as they are written after a number in the interface languages.
+_UNITS = {unit: re.compile(written.replace(" MOL-1", r"(?:[ ·⋅]|\\[ ,;:]|\\cdot ?)?mol ?(?:⁻¹|\^?\{?-1)")) for unit, written in {
+    "kg/mol": r"kg ?/ ?mol|kg MOL-1|kDa\b|кг/моль|килограмм\w* на моль|(?i:[kq]uilogram\w* por mol|kilogram\w*(?: (?:per|por|par|pro|je)|/) ?mol|kilogramos por mol"
+              r"|k[iy]l[oô]gam ?(?:trên|mỗi|/) ?mol)|กิโลกรัม ?(?:ต่อ|/) ?โมล|(?:千克|公斤) ?[每/] ?摩尔|キログラム ?(?:毎|/|パー) ?モル|킬로그램 ?(?:/|퍼|매) ?몰",
+    "g/mol": r"g ?/ ?mol|g MOL-1|Da(?:lton)?\b|u\b(?!\.? ?\d)|amu\b|г/моль|а\. ?е\. ?м",
+    "kJ/mol": r"kJ ?/ ?mol|kJ MOL-1|кДж/моль|(?i:kilojoule|quilojoule|kilojulio|килоджоул)|กิโลจูล|千焦|キロジュール|킬로줄",
+    "kcal/mol": r"kcal ?/ ?mol|kcal MOL-1|ккал/моль|(?i:kilocalor|quilocalor|kilokalor|килокалор)|กิโลแคลอรี|千卡|キロカロリー|킬로칼로리",
+    "J/(mol·K)": r"J ?/ ?\(? ?(?:mol|K)|J MOL-1|Дж/\(? ?моль",
+    "km/mol": r"km ?/ ?mol|км/моль",
+    "cm³/mol": r"cm(?:³|\^?\{?3)\}? ?/ ?mol|см³/моль",
+    "eV": r"eV\b|эВ\b",
+    "Eh": r"Eh\b|E_h\b|E_\{h\}|(?i:hartrees?\b|хартри)",
+    "D": r"D\b|(?i:debye)|Д\b|дебай|เดบาย|德拜|デバイ|디바이",
+    "°C": r"° ?C\b|℃|\^ ?\{?\\circ ?\}?[$ ]*(?:\\(?:text|mathrm)\{ ?)?C\b",
+    "K": r"K\b(?! ?/)|К\b|(?i:kelvins?\b)|кельвин|เคลวิน|开尔文|ケルビン|켈빈",
+    "Å²": r"Å ?(?:²|\^?\{?2)", "Å³": r"Å ?(?:³|\^?\{?3)", "Å": r"Å(?! ?[²³^\d])", "pm": r"pm\b|пм\b", "nm": r"nm\b|нм\b",
+    "cm⁻¹": r"cm ?(?:⁻¹|\^?\{?-1)|см ?(?:⁻¹|\^?\{?-1)", "GHz": r"GHz\b|ГГц\b",
+    "g/cm³": r"g ?/ ?cm|г/см", "W/(m·K)": r"W ?/ ?\(? ?(?:m|K)|Вт/\(? ?м",
+}.items()}
+#: What may stand between a number and its unit: spaces, emphasis, and LaTeX's.
+_BEFORE_UNIT = re.compile(r"(?:[\s*$~{(]|\\[ ,;:!]|\\(?:text|mathrm|rm)\b)*")
+#: A value without a unit, such as logP.
+_NO_UNIT = "1"
+#: The units of the values that the library lists without them.
+_UNIT_OF = {"molecularWeight": "g/mol", "exactMass": "g/mol", "tpsa": "Å²", "logP": _NO_UNIT}
+
+
+def _unit(text: str, at: int = 0) -> str:
+    """The unit that stands at a place of a text, or "" for none that is known."""
+    start = _BEFORE_UNIT.match(text, at)
+    return next((unit for unit, written in _UNITS.items() if written.match(text, start.end() if start else at)), "")
+
+
+def _measured(obj: Any, out: list[tuple[float, str]], unit: str = "") -> None:
+    """The numbers of a tool's result, each with its unit; "" where the result does not say it."""
+    if isinstance(obj, dict):
+        given = obj.get("unit")
+        own = "" if not isinstance(given, str) else _unit(given) if given else _NO_UNIT if "value" in obj else ""
+        for key, value in obj.items():
+            if key not in ("unit", "intensityUnit"):
+                _measured(value, out, "km/mol" if key == "intensity" else own if key in ("value", "values", "frequency") else _UNIT_OF.get(key, ""))
+    elif isinstance(obj, (list, tuple)):
+        for value in obj:
+            _measured(value, out, unit)
+    elif isinstance(obj, str):
+        for match in NUMBER.finditer(obj):
+            found: list[float] = []
+            _collect(match.group("number"), found)
+            out.extend((x, _unit(obj, match.end())) for x in found)
+    elif isinstance(obj, (int, float)) and not isinstance(obj, bool):
+        out.append((float(obj), unit))
 
 
 def _collect(obj: Any, out: list[float]) -> None:
@@ -769,10 +824,16 @@ def _about(text: str, molecule: Molecule) -> list[str]:
     return [clause for clause in re.split(r"[,;.]\s", text) if _refers_to(clause, molecule.name, molecule.formula)]
 
 
-def _verification(missing: list[str], borrowed: list[str], runaway: bool = False, refused: bool = False) -> str:
-    """What the model is told when numbers of its answer have no source, or one that speaks of something else, or when it ran on
-    without end; ``refused``: about a substance that it knows only from memory, which the tools do not compute."""
+def _verification(missing: list[str], borrowed: list[str], runaway: bool = False, refused: bool = False, misread: list[str] | None = None) -> str:
+    """What the model is told when numbers of its answer have no source, or one that speaks of something else, or another unit than their
+    source (``misread``), or when it ran on without end; ``refused``: about a substance that it knows only from memory, which the tools
+    do not compute."""
     faults = ["your answer ran on without end"] if runaway else []
+    if misread:
+        units = f"these numbers in your answer have another unit than the tool gave: {', '.join(misread)}"
+        if not (missing or borrowed or runaway):
+            return f"Verification: {units}. Rewrite the answer with the units of the tool results."
+        faults.append(units)
     if missing:
         faults.append(f"these numbers in your answer are not supported by any tool result or reference note: {', '.join(sorted(set(missing))[:12])}")
     if borrowed:
@@ -878,6 +939,7 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
     noted: list[float] = []  # the numbers of the notes
     remembered: list[float] = []  # those of tools run on a SMILES of the library's that the model wrote itself, or for a name that it translated
     pool: list[float] = []  # those of the question, of the other tool runs, and of what the notes say about the open molecule
+    measured: list[tuple[float, str]] = []  # those of all tool runs with their units
     _collect(params.prompt, pool)
     for note in notes:
         _collect(note.text, noted)
@@ -885,6 +947,17 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
             _collect(_about(note.text, params.molecule), pool)
     if params.molecule is not None:
         _collect(params.molecule.formula, pool)
+    unitless = [*pool, *noted]  # numbers whose unit is not known
+
+    def misread(text: str) -> list[str]:
+        """The numbers of an answer that a tool gave with another unit, and the unit they are written with ("31.998 kg/mol", "1811 °C")."""
+        out = []
+        for match in NUMBER.finditer(text):
+            written, unit = match.group("number").replace("−", "-"), _unit(text, match.end())
+            if unit and not match.group("locants") and not _grounded(written, unitless):
+                units = {given for value, given in measured if _grounded(written, [value])}
+                out += [f"{written} {unit}"] if units and "" not in units and unit not in units else []
+        return list(dict.fromkeys(out))
 
     def unsupported(text: str) -> tuple[list[str], list[str]]:
         """The numbers of an answer that have no source, and those that a note gives of something other than the open molecule, when
@@ -967,11 +1040,13 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
                 messages.append({"role": "user", "content": _whose_message(params.molecule) + in_language})
                 continue
             missing, borrowed = unsupported(final)
-            if (missing or borrowed or runaway) and not verified:
-                verified = verifying = True
+            other_units = misread(final)
+            if (missing or borrowed or runaway or other_units) and not verified:
+                verified = True
+                verifying = bool(missing or borrowed or runaway)  # for a unit the results are there
                 ctx.notify("ai.reset", {})
                 messages.append({"role": "assistant", "content": final})
-                messages.append({"role": "user", "content": _verification(missing, borrowed, runaway, refusals >= MAX_REFUSALS) + in_language})
+                messages.append({"role": "user", "content": _verification(missing, borrowed, runaway, refusals >= MAX_REFUSALS, other_units) + in_language})
                 continue
             break
         ids = [c["id"] or f"call_{len(calls) + i}" for i, c in enumerate(turn["tool_calls"])]  # the app tells the calls of an answer apart by them
@@ -1002,6 +1077,7 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
                 if recalled and ok:
                     result = {"substance": recalled[0], **result}  # the model may have meant another one
             _collect(result, source)
+            _measured(result, measured)
             summary = _summary(call["name"], result)
             try:
                 parsed_args = json.loads(call["arguments"]) if call["arguments"] else {}
@@ -1033,8 +1109,9 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
         ctx.notify("ai.delta", {"text": said})
 
     missing, borrowed = unsupported(final)
+    other_units = misread(final)
     numbers = _numbers(final)
-    if missing or borrowed or runaway or _structure_check(params, open_block, computed, final)[0] or strayed(final):
+    if missing or borrowed or runaway or other_units or _structure_check(params, open_block, computed, final)[0] or strayed(final):
         confidence = "low"
     elif calls and all(c["ok"] for c in calls) and (numbers or not remembered) and all(
             _grounded(n, pool) or (_grounded(n, noted) and not _grounded(n, remembered)) for n in numbers):
@@ -1047,7 +1124,7 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
         "toolCalls": calls,
         "sources": sources,
         "confidence": confidence,
-        "unsupportedNumbers": sorted({*missing, *borrowed}),
+        "unsupportedNumbers": sorted({*missing, *borrowed, *other_units}),
         "model": llm.status()["model"]["name"] or "local model",
         "durationMs": int((time.perf_counter() - started) * 1000),
         "refused": False,

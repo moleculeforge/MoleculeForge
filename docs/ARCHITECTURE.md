@@ -230,13 +230,16 @@ substance's name (`llm.name_substance`), as the library's names are English; val
 medium confidence at most. A substance that the library does not have is answered by the app itself
 (`NOT_IN_LIBRARY`): of 92 common substances the bundled models wrote the right SMILES of three and of
 one, so the tools take a SMILES or a formula only from the user, the editor or the library (`vouch`),
-and refuse any other. Before an answer is shown, every number in
-it must match a tool result, the user's message or a retrieved reference (one about another substance
-does not count while the open molecule has not been computed), and the structures computed must be the
-ones the question is about. Otherwise the draft is discarded and the model must call a tool before
-answering again: its reply is held to a JSON schema of the tools (`llm.name_tool`), as the server's
-own `tool_choice: required` does not make the model call one. Numbers still unsupported after that are
-flagged and confidence drops to low. Text that repeats itself or never ends is cut off as it streams. A prompt longer
+and refuse any other. When the model recites such a structure all the same, the app looks the question's
+substance up itself. Before an answer is shown, every number in it must be the value of a tool result,
+the user's message or a retrieved reference, rounded to the digits it is written with (one about another
+substance does not count while the open molecule has not been computed), its unit the tool's (`_UNITS`),
+and the structures computed must be the ones the question is about. Otherwise the draft is discarded and
+the model must call a tool before answering again: its reply is held to a JSON schema of the tools
+(`llm.name_tool`), as the server's own `tool_choice: required` does not make the model call one. Numbers
+still unsupported after that are flagged and confidence drops to low. To an answer that gives values
+without saying whose, for a question that names no substance, the app adds the open molecule's name
+(`OF_THE_OPEN`). Text that repeats itself or never ends is cut off as it streams. A prompt longer
 than the model's context, by the server's own count, loses the oldest turns of the conversation, then
 the ends of the longest tool results. Requests outside chemistry or that are unsafe are refused. Tool
 calls stream to the UI as they happen. Any GGUF model can be chosen in the assistant

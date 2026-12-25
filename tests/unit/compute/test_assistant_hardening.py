@@ -356,6 +356,32 @@ def test_a_number_is_its_sources_value_as_rounded(value: float, rounded: list[st
     assert [text for text in wrong if assistant._grounded(text, [value])] == []
 
 
+def test_units_are_read_as_they_are_written_after_a_number() -> None:
+    written = {
+        "g/mol": ["18 g/mol", "18 g / mol", "18\u00a0г/моль", "18 Da", "18 u.", "$18\\,\\mathrm{g\\,mol^{-1}}$", "**18** g·mol⁻¹", "18 (g/mol)", "18 $\\text{g/mol}$"],
+        "kg/mol": ["18 kg/mol", "18 kDa", "18 กิโลกรัมต่อโมล (g/mol)", "18 kilograms per mole", "18 kilogramos por mol", "18 kilogrammes par mole", "18 Kilogramm pro Mol",
+                   "18 quilogramas por mol", "18 килограммов на моль", "18 kilôgam trên mol", "18 kilogram per mol", "18 千克/摩尔", "18キログラム/モル", "18킬로그램/몰"],
+        "kJ/mol": ["18 kJ/mol", "18 кДж/моль", "18 กิโลจูลต่อโมล", "18 kilojoules per mole"], "kcal/mol": ["18 kcal/mol", "18 ккал/моль", "18 kcal mol⁻¹"],
+        "K": ["18 K", "18 K.", "18 К"], "°C": ["18 °C", "18°C", "18 ℃", "18 $^\\circ$C", "$18^{\\circ}\\text{C}$"], "D": ["18 D", "18 debye", "18\\ \\text{D}"], "eV": ["18 eV", "18 эВ"],
+        "Å": ["18 Å", "18 Å."], "Å²": ["18 Å²", "18 Å^2", "18 Å2"], "Å³": ["18 Å³"], "cm⁻¹": ["18 cm⁻¹", "18 cm-1", "18 cm^{-1}"], "km/mol": ["18 km/mol"],
+        "g/cm³": ["18 g/cm³"], "cm³/mol": ["18 cm³/mol"], "J/(mol·K)": ["18 J/(mol·K)", "18 J/mol·K"], "W/(m·K)": ["18 W/(m·K)"], "Eh": ["18 Eh", "18 hartree"], "pm": ["18 pm"],
+        "": ["18", "18 Kohlenstoffatome", "18 Dipole", "18 atoms", "7 u 8", "18 u. 19", "18. Da die Masse", "18 %", "18 utensils", "18 Karat", "18 กรัมต่อโมล"],
+    }
+    for unit, texts in written.items():
+        for text in texts:
+            number = assistant.NUMBER.search(text)
+            assert number and (text, assistant._unit(text, number.end())) == (text, unit)
+
+
+def test_every_value_of_a_tool_keeps_its_unit() -> None:
+    out: list[tuple[float, str]] = []
+    assistant._measured({"molecularWeight": {"value": 18.015, "unit": "g/mol", "method": "of 298.15 K and 7 steps"}, "logP": {"value": -0.825, "unit": ""},
+                         "strongestIrBands": [{"frequency": 1595.1, "unit": "cm-1", "intensity": 71.93, "intensityUnit": "km/mol"}], "ok": True, "n": None,
+                         "ionization": {"values": [762.5, 1561.9], "unit": "kJ/mol", "uncertainty": 0.3}, "matches": [{"descriptors": {"molecularWeight": 46.069, "tpsa": 20.23}}]}, out)
+    assert out == [(18.015, "g/mol"), (298.15, "K"), (7.0, ""), (-0.825, "1"), (1595.1, "cm⁻¹"), (71.93, "km/mol"), (762.5, "kJ/mol"), (1561.9, "kJ/mol"), (0.3, ""),
+                   (46.069, "g/mol"), (20.23, "Å²")]
+
+
 def test_numbers_in_tool_text_join_the_pool() -> None:
     pool: list[float] = []
     assistant._collect({"note": "Fundamental at 3,657 cm-1", "energy": -76.4}, pool)

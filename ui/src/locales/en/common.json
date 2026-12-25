@@ -197,6 +197,7 @@
     "atomicMass": "Atomic mass",
     "boilingPoint": "Boiling point",
     "configuration": "Electron configuration",
+    "coordinationNumber": "Coordination number",
     "crystalRadius": "Crystal radius",
     "crystalStructure": "Crystal structure",
     "decay": "Decay",
@@ -226,6 +227,8 @@
     "molarHeatCapacity": "Molar heat capacity",
     "noteFor": {
       "boilingPointK": "Boiling point",
+      "electronAffinity": "Electron affinity",
+      "heatOfVaporization": "Heat of vaporisation",
       "meltingPointK": "Melting point"
     },
     "oxidationStates": "Oxidation states",
@@ -241,6 +244,7 @@
     "shellDiagram": "Electron shells: {shells}",
     "shells": "Electrons per shell",
     "showAllIsotopes": "Show all {count} isotopes",
+    "sources": "Sources",
     "stable": "Stable",
     "temperatureUnit": "Temperature unit",
     "thermalConductivity": "Thermal conductivity",
@@ -1344,7 +1348,7 @@
     "light": "Switch to light theme"
   },
   "simWarning": {
-    "cached": "Result served from the local cache (same InChIKey and method).",
+    "cached": "Result served from the local cache (same structure and method).",
     "dftFailed": "DFT step skipped: {reason}",
     "dftNotConverged": "DFT SCF did not fully converge; DFT values are approximate.",
     "dftSizeLimit": "DFT skipped: {heavy, plural, one {# heavy atom exceeds} other {# heavy atoms exceed}} the {level, select, fast {Fast} standard {Standard} thorough {Thorough} other {{level}}} limit of {limit, number}; tight-binding values are reported.",

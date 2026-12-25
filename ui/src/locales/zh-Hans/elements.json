@@ -151,6 +151,7 @@
   },
   "note": {
     "As": {
+      "heatOfVaporization": "灰砷的升华热。",
       "meltingPointK": "灰砷在其三相点（约 3.6 MPa）熔化；在 101.325 kPa 下，它在约 887 K 升华。"
     },
     "C": {
@@ -171,6 +172,9 @@
     },
     "Sn": {
       "meltingPointK": "白锡（β 锡）。"
+    },
+    "any": {
+      "electronAffinity": "该原子不能束缚额外的电子：其负离子不稳定。"
     }
   },
   "use": {
@@ -182,6 +186,7 @@
     "biological-role": "生物学作用",
     "catalysts": "催化剂",
     "coatings-plating": "涂层与电镀",
+    "construction": "建筑",
     "cryogenics": "低温技术",
     "dating": "放射性测年",
     "electronics": "电子产品",

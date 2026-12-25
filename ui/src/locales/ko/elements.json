@@ -151,6 +151,7 @@
   },
   "note": {
     "As": {
+      "heatOfVaporization": "회색 비소의 승화열.",
       "meltingPointK": "회색 비소는 삼중점(약 3.6 MPa)에서 녹습니다. 101.325 kPa에서는 약 887 K에서 승화합니다."
     },
     "C": {
@@ -171,6 +172,9 @@
     },
     "Sn": {
       "meltingPointK": "백색 주석(β-주석)."
+    },
+    "any": {
+      "electronAffinity": "이 원자는 전자를 더 붙잡아 두지 못합니다. 음이온이 안정하지 않습니다."
     }
   },
   "use": {
@@ -182,6 +186,7 @@
     "biological-role": "생물학적 역할",
     "catalysts": "촉매",
     "coatings-plating": "코팅 및 도금",
+    "construction": "건설",
     "cryogenics": "극저온 기술",
     "dating": "방사성 연대 측정",
     "electronics": "전자 제품",

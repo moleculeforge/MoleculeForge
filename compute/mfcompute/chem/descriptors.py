@@ -7,6 +7,7 @@ from typing import Any
 from rdkit import Chem
 from rdkit.Chem import QED, AllChem, Crippen, Descriptors, Lipinski, rdMolDescriptors
 
+from ..data import elements
 from ..models import Molecule
 from . import convert, pka, spin, stereocentres
 
@@ -18,6 +19,14 @@ def _pv(value: Any, unit: str, method: str, uncertainty: float | None = None) ->
     return record
 
 
+def molar_mass(mol: Chem.Mol) -> float:
+    """In g/mol, from the atomic weights of the app's periodic table, and from its isotope's mass for a labelled atom. RDKit's MolWt
+    takes older weights (germanium 72.61 for 72.630, selenium 78.96 for 78.971) and a wrong one (vanadium 50.944 for 50.9415)."""
+    hydrogen = elements.atomic_weight("H")
+    return sum((atom.GetMass() if atom.GetIsotope() else elements.atomic_weight(atom.GetSymbol())) + atom.GetTotalNumHs() * hydrogen
+               for atom in mol.GetAtoms())
+
+
 def compute(molecule: Molecule) -> dict[str, dict[str, Any]]:
     mol = convert.to_rdkit(molecule)
     return compute_rdkit(mol)
@@ -25,7 +34,7 @@ def compute(molecule: Molecule) -> dict[str, dict[str, Any]]:
 
 def compute_rdkit(mol: Chem.Mol) -> dict[str, dict[str, Any]]:
     heavy = Chem.RemoveHs(mol)
-    mw = Descriptors.MolWt(mol)
+    mw = molar_mass(mol)
     logp = Crippen.MolLogP(mol)
     hbd = Lipinski.NumHDonors(mol)
     hba = Lipinski.NumHAcceptors(mol)
@@ -53,7 +62,7 @@ def compute_rdkit(mol: Chem.Mol) -> dict[str, dict[str, Any]]:
         qed = None
     props: dict[str, dict[str, Any]] = {
         "formula": _pv(rdMolDescriptors.CalcMolFormula(mol), "", "RDKit CalcMolFormula"),
-        "molecularWeight": _pv(round(mw, 4), "g/mol", "IUPAC standard atomic weights (RDKit MolWt)"),
+        "molecularWeight": _pv(round(mw, 4), "g/mol", "IUPAC standard atomic weights (CIAAW 2024)"),
         "exactMass": _pv(round(Descriptors.ExactMolWt(mol), 6), "Da", "Monoisotopic mass (RDKit ExactMolWt)"),
         "atomCount": _pv(mol.GetNumAtoms(), "", "Atoms in the structure, hydrogens included (RDKit)"),
         "heavyAtomCount": _pv(heavy.GetNumAtoms(), "", "Non-hydrogen atoms (RDKit)"),

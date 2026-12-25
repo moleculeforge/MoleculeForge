@@ -27,6 +27,14 @@ def test_molecular_weight_is_the_sum_of_standard_atomic_weights(smiles: str) -> 
     assert props["molecularWeight"]["unit"] == "g/mol"
 
 
+@pytest.mark.parametrize(("smiles", "mass"), json.loads((ROOT / "tests" / "fixtures" / "weights.json").read_text(encoding="utf-8")))
+def test_molar_masses_are_what_the_present_atomic_weights_add_up_to(smiles: str, mass: float) -> None:
+    """RDKit's are older: selenium 78.96 for 78.971, germanium 72.61 for 72.630, sulfur 32.067 for 32.06, vanadium 50.944 for 50.9415. The web
+    edition is held to the same list (tests/unit/lite/weights.test.ts). A labelled atom weighs what its isotope does."""
+    molecule = convert.parse("smiles", smiles, embed3d=False)[0]
+    assert descriptors.compute(molecule)["molecularWeight"]["value"] == pytest.approx(mass, abs=1e-4)
+
+
 def test_every_descriptor_has_unit_key_and_method() -> None:
     props = descriptors.compute_rdkit(Chem.AddHs(Chem.MolFromSmiles("CC(=O)Oc1ccccc1C(=O)O")))
     for name, pv in props.items():

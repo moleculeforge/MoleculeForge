@@ -197,6 +197,7 @@
     "atomicMass": "Atommasse",
     "boilingPoint": "Siedepunkt",
     "configuration": "Elektronenkonfiguration",
+    "coordinationNumber": "Koordinationszahl",
     "crystalRadius": "Kristallradius",
     "crystalStructure": "Kristallstruktur",
     "decay": "Zerfall",
@@ -226,6 +227,8 @@
     "molarHeatCapacity": "Molare Wärmekapazität",
     "noteFor": {
       "boilingPointK": "Siedepunkt",
+      "electronAffinity": "Elektronenaffinität",
+      "heatOfVaporization": "Verdampfungsenthalpie",
       "meltingPointK": "Schmelzpunkt"
     },
     "oxidationStates": "Oxidationsstufen",
@@ -241,6 +244,7 @@
     "shellDiagram": "Elektronenschalen: {shells}",
     "shells": "Elektronen pro Schale",
     "showAllIsotopes": "Alle {count} Isotope anzeigen",
+    "sources": "Quellen",
     "stable": "Stabil",
     "temperatureUnit": "Temperatureinheit",
     "thermalConductivity": "Wärmeleitfähigkeit",
@@ -1344,7 +1348,7 @@
     "light": "Zum hellen Design wechseln"
   },
   "simWarning": {
-    "cached": "Ergebnis aus dem lokalen Cache (gleicher InChIKey und gleiche Methode).",
+    "cached": "Ergebnis aus dem lokalen Cache (gleiche Struktur und gleiche Methode).",
     "dftFailed": "DFT-Schritt übersprungen: {reason}",
     "dftNotConverged": "Das DFT-SCF ist nicht vollständig konvergiert; die DFT-Werte sind Näherungen.",
     "dftSizeLimit": "DFT übersprungen: {heavy, plural, one {# Schweratom überschreitet} other {# Schweratome überschreiten}} die Grenze von {limit, number} der Stufe {level, select, fast {„Schnell“} standard {„Standard“} thorough {„Gründlich“} other {{level}}}; angegeben sind die Tight-Binding-Werte.",

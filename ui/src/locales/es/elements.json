@@ -151,6 +151,7 @@
   },
   "note": {
     "As": {
+      "heatOfVaporization": "Entalpía de sublimación del arsénico gris.",
       "meltingPointK": "El arsénico gris funde en su punto triple (unos 3,6 MPa); a 101,325 kPa sublima cerca de 887 K."
     },
     "C": {
@@ -171,6 +172,9 @@
     },
     "Sn": {
       "meltingPointK": "Estaño blanco (beta)."
+    },
+    "any": {
+      "electronAffinity": "El átomo no retiene un electrón adicional: su ion negativo no es estable."
     }
   },
   "use": {
@@ -182,6 +186,7 @@
     "biological-role": "Función biológica",
     "catalysts": "Catalizadores",
     "coatings-plating": "Recubrimientos y galvanoplastia",
+    "construction": "Construcción",
     "cryogenics": "Criogenia",
     "dating": "Datación radiométrica",
     "electronics": "Electrónica",

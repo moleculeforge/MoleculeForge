@@ -197,6 +197,7 @@
     "atomicMass": "Khối lượng nguyên tử",
     "boilingPoint": "Nhiệt độ sôi",
     "configuration": "Cấu hình electron",
+    "coordinationNumber": "Số phối trí",
     "crystalRadius": "Bán kính tinh thể",
     "crystalStructure": "Cấu trúc tinh thể",
     "decay": "Phân rã",
@@ -226,6 +227,8 @@
     "molarHeatCapacity": "Nhiệt dung mol",
     "noteFor": {
       "boilingPointK": "Nhiệt độ sôi",
+      "electronAffinity": "Ái lực electron",
+      "heatOfVaporization": "Nhiệt hóa hơi",
       "meltingPointK": "Nhiệt độ nóng chảy"
     },
     "oxidationStates": "Số oxi hóa",
@@ -241,6 +244,7 @@
     "shellDiagram": "Các lớp electron: {shells}",
     "shells": "Số electron mỗi lớp",
     "showAllIsotopes": "Hiện tất cả {count} đồng vị",
+    "sources": "Nguồn dữ liệu",
     "stable": "Bền",
     "temperatureUnit": "Đơn vị nhiệt độ",
     "thermalConductivity": "Độ dẫn nhiệt",
@@ -1344,7 +1348,7 @@
     "light": "Chuyển sang giao diện sáng"
   },
   "simWarning": {
-    "cached": "Kết quả lấy từ bộ nhớ đệm cục bộ (cùng InChIKey và phương pháp).",
+    "cached": "Kết quả lấy từ bộ nhớ đệm cục bộ (cùng cấu trúc và phương pháp).",
     "dftFailed": "Đã bỏ qua bước DFT: {reason}",
     "dftNotConverged": "SCF của DFT chưa hội tụ hoàn toàn; các giá trị DFT chỉ là gần đúng.",
     "dftSizeLimit": "Đã bỏ qua DFT: phân tử có {heavy, plural, other {# nguyên tử nặng}}, vượt giới hạn {limit, number} của mức {level, select, fast {Nhanh} standard {Tiêu chuẩn} thorough {Kỹ lưỡng} other {{level}}}; các giá trị hiển thị lấy từ phương pháp liên kết chặt (tight-binding).",

@@ -102,6 +102,42 @@ def test_property_calculations_run_with_a_damaged_cache(data_dir: Path) -> None:
     assert {"code": "cached", "params": {}} in again["warningCodes"], "the new cache serves the next run"
 
 
+def test_a_result_is_kept_for_the_structure_and_not_for_its_inchikey(data_dir: Path) -> None:
+    """Audit round 58 (1.0.x too): the cache knew a molecule by its InChIKey, which its conformers share, and its tautomers. Gauche butane,
+    run after the anti form, got that one's energies and its geometry."""
+    from rdkit import Chem
+    from rdkit.Chem import AllChem, rdMolTransforms
+
+    from mfcompute.jobs import JobContext
+    from mfcompute.models import Molecule, PropertiesParams
+
+    def run(molecule: Molecule) -> tuple[dict, bool]:
+        out = properties.run(PropertiesParams(molecule=molecule, level="fast"), JobContext("j"))
+        return out, {"code": "cached", "params": {}} in out["warningCodes"]
+
+    butane = Chem.AddHs(Chem.MolFromSmiles("CCCC"))
+    AllChem.EmbedMolecule(butane, randomSeed=7)
+    energy = {}
+    for angle in (180.0, 60.0):
+        rdMolTransforms.SetDihedralDeg(butane.GetConformer(), 0, 1, 2, 3, angle)
+        out, cached = run(convert.from_rdkit(butane, name="butane"))
+        found = rdMolTransforms.GetDihedralDeg(convert.to_rdkit(out["geometry"]).GetConformer(), 0, 1, 2, 3)
+        assert not cached and abs(found - angle) < 10
+        energy[angle] = out["properties"]["potentialEnergy"]["value"]
+    assert energy[60.0] - energy[180.0] == pytest.approx(0.78, abs=0.03)  # MMFF94, kcal/mol
+
+    neutral, zwitterion = (convert.parse("smiles", smiles)[0] for smiles in ("NCC(=O)O", "[NH3+]CC(=O)[O-]"))
+    assert neutral.meta.inchikey == zwitterion.meta.inchikey
+    first, second = run(neutral)[0], run(zwitterion)[0]
+    assert abs(first["properties"]["dipoleMoment"]["value"] - second["properties"]["dipoleMoment"]["value"]) > 2 or first["geometry"].bonds != second["geometry"].bonds
+
+    # The same structure under another name: the kept result, with the name that it has now.
+    again, cached = run(neutral.model_copy(update={"id": "now", "name": "Glycine", "props": {"note": "mine"}}))
+    assert cached and again["properties"]["molecularWeight"] == first["properties"]["molecularWeight"]
+    assert (again["geometry"]["id"], again["geometry"]["name"], again["geometry"]["props"]) == ("now", "Glycine", {"note": "mine"})
+    Molecule.model_validate(again["geometry"])
+
+
 # -- the library -----------------------------------------------------------------------------------------
 
 

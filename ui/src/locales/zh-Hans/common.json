@@ -197,6 +197,7 @@
     "atomicMass": "原子量",
     "boilingPoint": "沸点",
     "configuration": "电子排布",
+    "coordinationNumber": "配位数",
     "crystalRadius": "晶体半径",
     "crystalStructure": "晶体结构",
     "decay": "衰变",
@@ -226,6 +227,8 @@
     "molarHeatCapacity": "摩尔热容",
     "noteFor": {
       "boilingPointK": "沸点",
+      "electronAffinity": "电子亲和能",
+      "heatOfVaporization": "汽化热",
       "meltingPointK": "熔点"
     },
     "oxidationStates": "氧化态",
@@ -241,6 +244,7 @@
     "shellDiagram": "电子层：{shells}",
     "shells": "各层电子数",
     "showAllIsotopes": "显示全部 {count} 种同位素",
+    "sources": "数据来源",
     "stable": "稳定",
     "temperatureUnit": "温度单位",
     "thermalConductivity": "热导率",
@@ -1344,7 +1348,7 @@
     "light": "切换到浅色主题"
   },
   "simWarning": {
-    "cached": "结果来自本地缓存（InChIKey 和方法均相同）。",
+    "cached": "结果来自本地缓存（结构和方法均相同）。",
     "dftFailed": "已跳过 DFT 步骤：{reason}",
     "dftNotConverged": "DFT 的 SCF 未完全收敛；DFT 结果为近似值。",
     "dftSizeLimit": "已跳过 DFT：分子含 {heavy, plural, other {# 个重原子}}，超过{level, select, fast {“快速”} standard {“标准”} thorough {“精细”} other { {level} }}级别的上限 {limit, number}；现显示紧束缚（tight-binding）方法的结果。",

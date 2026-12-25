@@ -14,7 +14,7 @@ import type { PropertyValue, SimulationResult } from "@/ipc/schema";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { saveFile } from "@/lib/files";
-import { formatNumber } from "@/lib/i18n";
+import { formatNumber, formatPercent } from "@/lib/i18n";
 import { formulaOf, sameStructure } from "@/lib/molecule";
 import { progressText } from "@/lib/progress";
 import { warningLines } from "@/lib/warnings";
@@ -266,7 +266,7 @@ export function SimulateView() {
           <div className="space-y-2" data-testid="sim-progress">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-ink">{t(`simulate.stage.${running.stage}`, { defaultValue: running.stage })}</span>
-              <span className="font-mono text-ink-3">{Math.round(running.percent)}%</span>
+              <span className="font-mono text-ink-3">{formatPercent(running.percent / 100, i18n.language)}</span>
             </div>
             <ProgressBar value={running.percent} label={t("simulate.progress")} />
             <p className="truncate text-2xs text-ink-3" data-testid="sim-progress-detail">{progressText(running)}</p>

@@ -197,6 +197,7 @@
     "atomicMass": "原子量",
     "boilingPoint": "沸点",
     "configuration": "電子配置",
+    "coordinationNumber": "配位数",
     "crystalRadius": "結晶半径",
     "crystalStructure": "結晶構造",
     "decay": "崩壊",
@@ -226,6 +227,8 @@
     "molarHeatCapacity": "モル熱容量",
     "noteFor": {
       "boilingPointK": "沸点",
+      "electronAffinity": "電子親和力",
+      "heatOfVaporization": "蒸発熱",
       "meltingPointK": "融点"
     },
     "oxidationStates": "酸化数",
@@ -241,6 +244,7 @@
     "shellDiagram": "電子殻：{shells}",
     "shells": "各電子殻の電子数",
     "showAllIsotopes": "同位体を全{count}種表示",
+    "sources": "出典",
     "stable": "安定",
     "temperatureUnit": "温度の単位",
     "thermalConductivity": "熱伝導率",
@@ -1344,7 +1348,7 @@
     "light": "ライトテーマに切り替える"
   },
   "simWarning": {
-    "cached": "ローカルキャッシュの結果を表示しています（InChIKeyと手法が同一）。",
+    "cached": "ローカルキャッシュの結果を表示しています（構造と手法が同一）。",
     "dftFailed": "DFTの段階をスキップしました：{reason}",
     "dftNotConverged": "DFTのSCFが完全には収束しませんでした。DFTの値は近似値です。",
     "dftSizeLimit": "DFTをスキップしました：重原子数が{heavy, plural, other {#}}で、{level, select, fast {「高速」} standard {「標準」} thorough {「精密」} other {{level}}}レベルの上限{limit, number}を超えています。タイトバインディング法の値を表示しています。",

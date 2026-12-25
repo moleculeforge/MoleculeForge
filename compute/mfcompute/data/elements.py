@@ -36,6 +36,15 @@ def known_symbol(symbol: str) -> str | None:
     return sym if sym in _by_symbol() else None
 
 
+SPELLINGS = {"aluminium": "Al", "caesium": "Cs", "sulphur": "S"}
+
+
+def named(text: str) -> dict[str, Any] | None:
+    """The element with this symbol, atomic number or English name, IUPAC's spellings included."""
+    name = text.strip().lower()
+    return next((e for e in dataset()["elements"] if name in (e["symbol"].lower(), e["nameEn"].lower(), str(e["Z"])) or SPELLINGS.get(name) == e["symbol"]), None)
+
+
 def get(z: int | None = None, symbol: str | None = None) -> dict[str, Any]:
     if z is not None:
         if 1 <= z <= 118:
@@ -45,6 +54,14 @@ def get(z: int | None = None, symbol: str | None = None) -> dict[str, Any]:
         if sym in _by_symbol():
             return dict(_by_symbol()[sym])
     raise RpcError(NOT_FOUND, "Element not found", {"code": "ELEMENT_NOT_FOUND", "z": z, "symbol": symbol})
+
+
+@lru_cache(maxsize=128)
+def atomic_weight(symbol: str) -> float:
+    """The standard atomic weight as the periodic table shows it, the mass number of the longest-lived isotope for an element without
+    one, and 0 for no element."""
+    record = _by_symbol().get(symbol)
+    return float(record["atomicMass"]["value"]) if record else 0.0
 
 
 @lru_cache(maxsize=512)

@@ -12,7 +12,7 @@ import type { RepairReport } from "@/ipc/schema";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { base64ToBytes, saveFile } from "@/lib/files";
-import { decimalMark, formatNumber } from "@/lib/i18n";
+import { decimalMark, formatNumber, formatPercent } from "@/lib/i18n";
 import { applyCorrected, forgetFamily, sameStructure, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
@@ -134,7 +134,7 @@ export function RepairDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         <div className="space-y-3 py-4" data-testid="repair-progress">
           <div className="flex items-center justify-between text-sm">
             <span className="font-medium text-ink">{t(`repair.stage.${phase.stage}`, { defaultValue: phase.stage })}</span>
-            <span className="font-mono text-xs text-ink-3">{Math.round(phase.percent)}%</span>
+            <span className="font-mono text-xs text-ink-3">{formatPercent(phase.percent / 100, i18n.language)}</span>
           </div>
           <ProgressBar value={phase.percent} label={t("repair.title")} />
           <p className="text-xs text-ink-3">{t("repair.watch")}</p>

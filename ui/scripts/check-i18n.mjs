@@ -266,7 +266,8 @@ for (const el of elements) {
   if (el.electricalType?.value) requireKey("elements", `electrical.${el.electricalType.value}`, `electrical type of ${el.symbol}`);
   for (const use of el.commonUses ?? []) requireKey("elements", `use.${use}`, `use of ${el.symbol}`);
   for (const key of Object.keys(el.notes ?? {})) {
-    requireKey("elements", `note.${el.symbol}.${key}`, `note on ${el.symbol}`);
+    // One text for every element where they share the note ("The atom does not bind an extra electron").
+    if (!has("elements", `note.any.${key}`)) requireKey("elements", `note.${el.symbol}.${key}`, `note on ${el.symbol}`);
     requireKey("common", `element.noteFor.${key}`, `note label for ${key}`);
   }
 }

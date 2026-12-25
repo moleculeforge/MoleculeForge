@@ -197,6 +197,7 @@
     "atomicMass": "Massa atom",
     "boilingPoint": "Titik didih",
     "configuration": "Konfigurasi elektron",
+    "coordinationNumber": "Bilangan koordinasi",
     "crystalRadius": "Jari-jari kristal",
     "crystalStructure": "Struktur kristal",
     "decay": "Peluruhan",
@@ -226,6 +227,8 @@
     "molarHeatCapacity": "Kapasitas kalor molar",
     "noteFor": {
       "boilingPointK": "Titik didih",
+      "electronAffinity": "Afinitas elektron",
+      "heatOfVaporization": "Kalor penguapan",
       "meltingPointK": "Titik leleh"
     },
     "oxidationStates": "Bilangan oksidasi",
@@ -241,6 +244,7 @@
     "shellDiagram": "Kulit elektron: {shells}",
     "shells": "Elektron per kulit",
     "showAllIsotopes": "Tampilkan semua {count} isotop",
+    "sources": "Sumber",
     "stable": "Stabil",
     "temperatureUnit": "Satuan suhu",
     "thermalConductivity": "Konduktivitas termal",
@@ -1344,7 +1348,7 @@
     "light": "Beralih ke tema terang"
   },
   "simWarning": {
-    "cached": "Hasil diambil dari cache lokal (InChIKey dan metode yang sama).",
+    "cached": "Hasil diambil dari cache lokal (struktur dan metode yang sama).",
     "dftFailed": "Langkah DFT dilewati: {reason}",
     "dftNotConverged": "SCF DFT tidak sepenuhnya konvergen; nilai DFT bersifat perkiraan.",
     "dftSizeLimit": "DFT dilewati: molekul memiliki {heavy, plural, other {# atom berat}}, melebihi batas {limit, number} untuk tingkat {level, select, fast {Cepat} standard {Standar} thorough {Menyeluruh} other {{level}}}; yang ditampilkan adalah nilai tight-binding.",

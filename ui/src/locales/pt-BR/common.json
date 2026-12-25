@@ -197,6 +197,7 @@
     "atomicMass": "Massa atômica",
     "boilingPoint": "Ponto de ebulição",
     "configuration": "Configuração eletrônica",
+    "coordinationNumber": "Número de coordenação",
     "crystalRadius": "Raio cristalino",
     "crystalStructure": "Estrutura cristalina",
     "decay": "Decaimento",
@@ -226,6 +227,8 @@
     "molarHeatCapacity": "Capacidade calorífica molar",
     "noteFor": {
       "boilingPointK": "Ponto de ebulição",
+      "electronAffinity": "Afinidade eletrônica",
+      "heatOfVaporization": "Entalpia de vaporização",
       "meltingPointK": "Ponto de fusão"
     },
     "oxidationStates": "Estados de oxidação",
@@ -241,6 +244,7 @@
     "shellDiagram": "Camadas eletrônicas: {shells}",
     "shells": "Elétrons por camada",
     "showAllIsotopes": "Mostrar todos os {count} isótopos",
+    "sources": "Fontes",
     "stable": "Estável",
     "temperatureUnit": "Unidade de temperatura",
     "thermalConductivity": "Condutividade térmica",
@@ -1344,7 +1348,7 @@
     "light": "Mudar para o tema claro"
   },
   "simWarning": {
-    "cached": "Resultado obtido do cache local (mesma InChIKey e mesmo método).",
+    "cached": "Resultado obtido do cache local (mesma estrutura e mesmo método).",
     "dftFailed": "Etapa de DFT ignorada: {reason}",
     "dftNotConverged": "O SCF do DFT não convergiu totalmente; os valores de DFT são aproximados.",
     "dftSizeLimit": "DFT ignorado: {heavy, plural, one {# átomo pesado excede} many {# de átomos pesados excedem} other {# átomos pesados excedem}} o limite de {limit, number} do nível {level, select, fast {Rápido} standard {Padrão} thorough {Completo} other {{level}}}; são informados os valores de tight-binding.",

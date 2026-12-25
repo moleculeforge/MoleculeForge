@@ -103,10 +103,14 @@ def _keep(key: str, result: dict[str, Any]) -> None:
         _cache_failed(exc, "written")
 
 
-def _cache_key(params: PropertiesParams, inchikey: str) -> str:
+def _cache_key(params: PropertiesParams) -> str:
+    """Of the structure as it stands, its shape included, and of what computes it. Not of its InChIKey: the conformers of a molecule have
+    one, and so have its tautomers, or an amino acid and its zwitterion."""
     caps = capabilities.detect()
     engines = {k: caps["engines"][k].get("version") for k in ("xtb", "mopac") if isinstance(caps["engines"].get(k), dict)}
-    material = json.dumps({"inchikey": inchikey, "level": params.level, "include": sorted(params.include), "md": params.md,
+    atoms = [[a.el, a.charge, a.isotope, a.hCount, *(round(v, 4) + 0.0 for v in (a.x, a.y, a.z))] for a in params.molecule.atoms]
+    bonds = [[b.a, b.b, b.order, b.stereo] for b in params.molecule.bonds]
+    material = json.dumps({"atoms": atoms, "bonds": bonds, "level": params.level, "include": sorted(params.include), "md": params.md,
                            "engines": engines, "compute": __version__, "libs": caps["engines"]["libraries"]}, sort_keys=True)
     return hashlib.sha256(material.encode()).hexdigest()
 
@@ -173,12 +177,14 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     methods_used: list[str] = []
     ctx.progress(1, "prepare", say("prepare"), force=True)
     mol = convert.with_hydrogens(convert.to_rdkit(params.molecule))
-    inchikey = convert.annotate(params.molecule).meta.inchikey
-    use_cache = "nocache" not in params.include and bool(inchikey)
-    key = _cache_key(params, inchikey) if use_cache else ""
+    use_cache = "nocache" not in params.include
+    key = _cache_key(params) if use_cache else ""
     cached = _cached(key) if use_cache else None
     if cached is not None:
         cached["jobId"] = ctx.job_id
+        if isinstance(geometry := cached.get("geometry"), dict):  # the structure may have another name by now
+            geometry.update(id=params.molecule.id, name=params.molecule.name, props=params.molecule.props)
+            geometry["meta"].update(source=params.molecule.meta.source, category=params.molecule.meta.category)
         served = single("cached")
         cached["warnings"] = [*cached.get("warnings", []), *served["warnings"]]
         cached["warningCodes"] = [*cached.get("warningCodes", []), *served["warningCodes"]]

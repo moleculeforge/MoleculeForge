@@ -197,6 +197,7 @@
     "atomicMass": "มวลอะตอม",
     "boilingPoint": "จุดเดือด",
     "configuration": "การจัดเรียงอิเล็กตรอน",
+    "coordinationNumber": "เลขโคออร์ดิเนชัน",
     "crystalRadius": "รัศมีผลึก",
     "crystalStructure": "โครงสร้างผลึก",
     "decay": "การสลายตัว",
@@ -226,6 +227,8 @@
     "molarHeatCapacity": "ความจุความร้อนต่อโมล",
     "noteFor": {
       "boilingPointK": "จุดเดือด",
+      "electronAffinity": "สัมพรรคภาพอิเล็กตรอน",
+      "heatOfVaporization": "ความร้อนของการกลายเป็นไอ",
       "meltingPointK": "จุดหลอมเหลว"
     },
     "oxidationStates": "เลขออกซิเดชัน",
@@ -241,6 +244,7 @@
     "shellDiagram": "ชั้นอิเล็กตรอน: {shells}",
     "shells": "อิเล็กตรอนในแต่ละชั้น",
     "showAllIsotopes": "แสดงไอโซโทปทั้งหมด {count} ไอโซโทป",
+    "sources": "แหล่งข้อมูล",
     "stable": "เสถียร",
     "temperatureUnit": "หน่วยอุณหภูมิ",
     "thermalConductivity": "สภาพนำความร้อน",
@@ -1344,7 +1348,7 @@
     "light": "เปลี่ยนเป็นธีมสว่าง"
   },
   "simWarning": {
-    "cached": "แสดงผลจากแคชบนเครื่อง (InChIKey และวิธีคำนวณเดียวกัน)",
+    "cached": "แสดงผลจากแคชบนเครื่อง (โครงสร้างและวิธีคำนวณเดียวกัน)",
     "dftFailed": "ข้ามขั้นตอน DFT: {reason}",
     "dftNotConverged": "SCF ของ DFT ยังลู่เข้าไม่สมบูรณ์ ค่าจาก DFT จึงเป็นค่าโดยประมาณ",
     "dftSizeLimit": "ข้าม DFT: อะตอมหนัก {heavy, number} อะตอมเกินขีดจำกัด {limit, number} อะตอมของระดับ{level, select, fast {เร็ว} standard {มาตรฐาน} thorough {ละเอียด} other {{level}}} จึงรายงานค่าจากวิธีไทต์ไบน์ดิงแทน",

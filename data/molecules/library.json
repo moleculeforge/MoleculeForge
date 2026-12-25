@@ -773,7 +773,7 @@
     "toxic gas"
    ],
    "descriptors": {
-    "molecularWeight": 34.083,
+    "molecularWeight": 34.076,
     "exactMass": 33.987721,
     "logP": 0.113,
     "tpsa": 0.0,
@@ -864,7 +864,7 @@
     "pollutant"
    ],
    "descriptors": {
-    "molecularWeight": 64.065,
+    "molecularWeight": 64.058,
     "exactMass": 63.9619,
     "logP": -0.67,
     "tpsa": 34.14,
@@ -973,7 +973,7 @@
    "wedges": [],
    "tags": [],
    "descriptors": {
-    "molecularWeight": 80.064,
+    "molecularWeight": 80.057,
     "exactMass": 79.956815,
     "logP": -1.004,
     "tpsa": 51.21,
@@ -1224,7 +1224,7 @@
     "acid"
    ],
    "descriptors": {
-    "molecularWeight": 36.461,
+    "molecularWeight": 36.458,
     "exactMass": 35.976678,
     "logP": 0.422,
     "tpsa": 0.0,
@@ -1295,7 +1295,7 @@
     "acid"
    ],
    "descriptors": {
-    "molecularWeight": 20.006,
+    "molecularWeight": 20.0064,
     "exactMass": 20.006228,
     "logP": 0.153,
     "tpsa": 0.0,
@@ -1495,7 +1495,7 @@
    "wedges": [],
    "tags": [],
    "descriptors": {
-    "molecularWeight": 33.998,
+    "molecularWeight": 33.9978,
     "exactMass": 33.997237,
     "logP": 0.058,
     "tpsa": 0.0,
@@ -1624,7 +1624,7 @@
    "wedges": [],
    "tags": [],
    "descriptors": {
-    "molecularWeight": 32.118,
+    "molecularWeight": 32.117,
     "exactMass": 32.008227,
     "logP": -1.452,
     "tpsa": 0.0,
@@ -1735,7 +1735,7 @@
     "Lewis acid"
    ],
    "descriptors": {
-    "molecularWeight": 67.806,
+    "molecularWeight": 67.8052,
     "exactMass": 68.004515,
     "logP": 0.88,
     "tpsa": 0.0,
@@ -1906,7 +1906,7 @@
     "acid"
    ],
    "descriptors": {
-    "molecularWeight": 98.079,
+    "molecularWeight": 98.072,
     "exactMass": 97.96738,
     "logP": -0.653,
     "tpsa": 74.6,
@@ -2228,7 +2228,7 @@
     "acid"
    ],
    "descriptors": {
-    "molecularWeight": 97.994,
+    "molecularWeight": 97.9938,
     "exactMass": 97.976895,
     "logP": -0.929,
     "tpsa": 77.76,
@@ -2451,7 +2451,7 @@
     "halogen"
    ],
    "descriptors": {
-    "molecularWeight": 70.906,
+    "molecularWeight": 70.9,
     "exactMass": 69.937705,
     "logP": 1.379,
     "tpsa": 0.0,
@@ -2595,7 +2595,7 @@
     "halogen"
    ],
    "descriptors": {
-    "molecularWeight": 253.808,
+    "molecularWeight": 253.8089,
     "exactMass": 253.808946,
     "logP": 1.771,
     "tpsa": 0.0,
@@ -2766,7 +2766,7 @@
     "hypervalent"
    ],
    "descriptors": {
-    "molecularWeight": 146.055,
+    "molecularWeight": 146.0504,
     "exactMass": 145.96249,
     "logP": 3.169,
     "tpsa": 0.0,
@@ -3737,7 +3737,7 @@
     "anion"
    ],
    "descriptors": {
-    "molecularWeight": 96.063,
+    "molecularWeight": 96.056,
     "exactMass": 95.952827,
     "logP": -1.338,
     "tpsa": 80.26,
@@ -3868,7 +3868,7 @@
     "anion"
    ],
    "descriptors": {
-    "molecularWeight": 94.97,
+    "molecularWeight": 94.9698,
     "exactMass": 94.955066,
     "logP": -2.825,
     "tpsa": 86.25,
@@ -3990,7 +3990,7 @@
     "anion"
    ],
    "descriptors": {
-    "molecularWeight": 35.453,
+    "molecularWeight": 35.45,
     "exactMass": 34.969401,
     "logP": -2.996,
     "tpsa": 0.0,
@@ -4040,7 +4040,7 @@
     "cation"
    ],
    "descriptors": {
-    "molecularWeight": 22.99,
+    "molecularWeight": 22.9898,
     "exactMass": 22.989221,
     "logP": -2.996,
     "tpsa": 0.0,
@@ -4090,7 +4090,7 @@
     "cation"
    ],
    "descriptors": {
-    "molecularWeight": 39.098,
+    "molecularWeight": 39.0983,
     "exactMass": 38.963158,
     "logP": -2.996,
     "tpsa": 0.0,
@@ -12841,7 +12841,7 @@
     "solvent"
    ],
    "descriptors": {
-    "molecularWeight": 112.559,
+    "molecularWeight": 112.556,
     "exactMass": 112.007978,
     "logP": 2.34,
     "tpsa": 0.0,
@@ -13850,7 +13850,7 @@
     "heterocycle"
    ],
    "descriptors": {
-    "molecularWeight": 84.143,
+    "molecularWeight": 84.136,
     "exactMass": 84.003371,
     "logP": 1.748,
     "tpsa": 0.0,
@@ -20770,7 +20770,7 @@
     "acyl halide"
    ],
    "descriptors": {
-    "molecularWeight": 78.498,
+    "molecularWeight": 78.495,
     "exactMass": 77.987242,
     "logP": 0.772,
     "tpsa": 17.07,
@@ -23305,7 +23305,7 @@
    "wedges": [],
    "tags": [],
    "descriptors": {
-    "molecularWeight": 50.488,
+    "molecularWeight": 50.485,
     "exactMass": 49.992328,
     "logP": 0.855,
     "tpsa": 0.0,
@@ -23434,7 +23434,7 @@
    "wedges": [],
    "tags": [],
    "descriptors": {
-    "molecularWeight": 34.033,
+    "molecularWeight": 34.0334,
     "exactMass": 34.021878,
     "logP": 0.586,
     "tpsa": 0.0,
@@ -23563,7 +23563,7 @@
    "wedges": [],
    "tags": [],
    "descriptors": {
-    "molecularWeight": 153.823,
+    "molecularWeight": 153.811,
     "exactMass": 151.875411,
     "logP": 2.553,
     "tpsa": 0.0,
@@ -23903,7 +23903,7 @@
     "monomer"
    ],
    "descriptors": {
-    "molecularWeight": 62.499,
+    "molecularWeight": 62.496,
     "exactMass": 61.992328,
     "logP": 1.369,
     "tpsa": 0.0,
@@ -24054,7 +24054,7 @@
     "monomer"
    ],
    "descriptors": {
-    "molecularWeight": 100.014,
+    "molecularWeight": 100.0156,
     "exactMass": 99.993613,
     "logP": 1.991,
     "tpsa": 0.0,
@@ -26055,7 +26055,7 @@
     "thiol"
    ],
    "descriptors": {
-    "molecularWeight": 48.11,
+    "molecularWeight": 48.103,
     "exactMass": 48.003371,
     "logP": 0.546,
     "tpsa": 0.0,
@@ -26266,7 +26266,7 @@
     "thioether"
    ],
    "descriptors": {
-    "molecularWeight": 62.137,
+    "molecularWeight": 62.13,
     "exactMass": 62.019021,
     "logP": 0.979,
     "tpsa": 0.0,
@@ -26637,7 +26637,7 @@
     "phosphate ester"
    ],
    "descriptors": {
-    "molecularWeight": 140.075,
+    "molecularWeight": 140.0748,
     "exactMass": 140.023845,
     "logP": 1.034,
     "tpsa": 44.76,
@@ -26848,7 +26848,7 @@
     "acid"
    ],
    "descriptors": {
-    "molecularWeight": 96.107,
+    "molecularWeight": 96.1,
     "exactMass": 95.988115,
     "logP": -0.496,
     "tpsa": 54.37,
@@ -27843,7 +27843,7 @@
     "halogenated"
    ],
    "descriptors": {
-    "molecularWeight": 84.933,
+    "molecularWeight": 84.927,
     "exactMass": 83.953355,
     "logP": 1.421,
     "tpsa": 0.0,
@@ -27974,7 +27974,7 @@
     "halogenated"
    ],
    "descriptors": {
-    "molecularWeight": 119.378,
+    "molecularWeight": 119.369,
     "exactMass": 117.914383,
     "logP": 1.986,
     "tpsa": 0.0,
@@ -29732,7 +29732,7 @@
     "aprotic"
    ],
    "descriptors": {
-    "molecularWeight": 78.136,
+    "molecularWeight": 78.129,
     "exactMass": 78.013936,
     "logP": -0.005,
     "tpsa": 17.07,
@@ -34747,7 +34747,7 @@
     "amino acid"
    ],
    "descriptors": {
-    "molecularWeight": 149.215,
+    "molecularWeight": 149.208,
     "exactMass": 149.05105,
     "logP": 0.151,
     "tpsa": 63.32,
@@ -35763,7 +35763,7 @@
     "amino acid"
    ],
    "descriptors": {
-    "molecularWeight": 121.161,
+    "molecularWeight": 121.154,
     "exactMass": 121.019749,
     "logP": -0.672,
     "tpsa": 63.32,
@@ -50665,7 +50665,7 @@
     "antibiotic"
    ],
    "descriptors": {
-    "molecularWeight": 334.397,
+    "molecularWeight": 334.39,
     "exactMass": 334.098728,
     "logP": 0.861,
     "tpsa": 86.71,
@@ -51214,7 +51214,7 @@
     "tetrahedral"
    ],
    "descriptors": {
-    "molecularWeight": 189.679,
+    "molecularWeight": 189.667,
     "exactMass": 187.823357,
     "logP": 2.755,
     "tpsa": 0.0,
@@ -51346,7 +51346,7 @@
     "tetrahedral"
    ],
    "descriptors": {
-    "molecularWeight": 260.523,
+    "molecularWeight": 260.51,
     "exactMass": 259.777605,
     "logP": 2.377,
     "tpsa": 0.0,
@@ -51458,7 +51458,7 @@
     "trigonal planar"
    ],
    "descriptors": {
-    "molecularWeight": 133.341,
+    "molecularWeight": 133.3315,
     "exactMass": 131.888097,
     "logP": 1.688,
     "tpsa": 0.0,
@@ -51549,7 +51549,7 @@
     "linear"
    ],
    "descriptors": {
-    "molecularWeight": 271.496,
+    "molecularWeight": 271.492,
     "exactMass": 271.908348,
     "logP": 1.377,
     "tpsa": 0.0,
@@ -51853,7 +51853,7 @@
     "actinide"
    ],
    "descriptors": {
-    "molecularWeight": 352.017,
+    "molecularWeight": 352.0193,
     "exactMass": 352.041208,
     "logP": 2.521,
     "tpsa": 0.0,

@@ -151,6 +151,7 @@
   },
   "note": {
     "As": {
+      "heatOfVaporization": "Kalor sublimasi arsen abu-abu.",
       "meltingPointK": "Arsen abu-abu meleleh pada titik tripelnya (sekitar 3,6 MPa); pada 101,325 kPa, arsen menyublim di dekat 887 K."
     },
     "C": {
@@ -171,6 +172,9 @@
     },
     "Sn": {
       "meltingPointK": "Timah putih (timah beta)."
+    },
+    "any": {
+      "electronAffinity": "Atom ini tidak mengikat elektron tambahan: ion negatifnya tidak stabil."
     }
   },
   "use": {
@@ -182,6 +186,7 @@
     "biological-role": "Peran biologis",
     "catalysts": "Katalis",
     "coatings-plating": "Pelapisan dan penyepuhan",
+    "construction": "Konstruksi",
     "cryogenics": "Kriogenika",
     "dating": "Penanggalan radiometrik",
     "electronics": "Elektronik",

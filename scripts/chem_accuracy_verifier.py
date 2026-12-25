@@ -8,7 +8,8 @@
 * its 3D shape (bond lengths, angles, flat double bonds, room for every atom) with the workbench's checks;
 * its functional groups, all sixteen kinds, against SMARTS patterns;
 * its handedness and double bonds against the R, S, E and Z in its IUPAC name;
-* identities against the workbench's own InChIKey-checked library where both know a molecule;
+* identities against the workbench's own InChIKey-checked library where both know a molecule, and
+  against the public databases for large molecules that the library does not have;
 * one canonical hash per InChIKey.
 
 Run from compute/:  uv run python ../scripts/chem_accuracy_verifier.py
@@ -38,6 +39,19 @@ UNSTATED_FORMULAS = {
     98: "C21H21CoN6", 99: "C55H72MgN4O5",
 }
 
+# What the databases call the molecules that the workbench's library lacks and whose names do not describe them.
+DATABASE_KEYS = {
+    "cisplatin": "LXZZYRPGZAFOLE-UHFFFAOYSA-L",  # CHEBI:27899
+    "lactose": "GUBGYTABKSRVRQ-DCSYEGIMSA-N",  # CHEBI:36218, the β form
+    "heme-b": "KABFMIBPWCXCRK-RGGAHWMASA-L",  # CHEBI:17627
+    "nadh": "BOPGDPNILDQYTO-NNYOXOHSSA-N",  # CHEBI:16908
+    "chlorophyll-core": "ANWUQYTXRXCEMZ-NYABAGMLSA-L",  # CHEBI:16900, chlorophyllide a
+    "fad": "VWWQXMAJTJZDQX-UYBVJOGSSA-N",  # CHEBI:16238
+    "erythromycin": "ULGZDMOVFRHVEP-RWJQBGPGSA-N",  # CHEMBL532
+    "heme-c": "XSWPXBWSKQRBRZ-CCWHGNGXSA-L",  # PubChem CID 444125
+    "chlorophyll-a": "ATNHDLDRLWWWCB-AENOIHSZSA-M",  # CHEBI:18230
+    "paclitaxel": "RCINICONZNJXQF-MZXODVADSA-N",  # CHEMBL428647
+}
 
 ACYL = "[#6]=[OX1]"
 #: The sixteen groups of section 4.1 as patterns, each matching once for every time the group occurs.
@@ -176,6 +190,9 @@ def main() -> int:
     library = json.loads((ROOT / "data/molecules/library.json").read_text(encoding="utf-8"))["molecules"]
     known = {m["molecule"]["name"].lower(): m["molecule"]["meta"]["inchikey"] for m in library}
     shared = 0
+    for key, identity in DATABASE_KEYS.items():
+        if catalog[key]["inchikey"] != identity:
+            problems.append(f"{key}: InChIKey {catalog[key]['inchikey']}, the databases have {identity}")
     for e in catalog.values():
         names = {e["en"].lower(), re.sub(r"\s*\(.*\)", "", e["en"]).lower(), e["key"].replace("-", " ")}
         for name in names & known.keys():

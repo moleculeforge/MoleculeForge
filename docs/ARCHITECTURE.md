@@ -449,7 +449,12 @@ client and the server share, so the game needs no engine and works the same ever
   specification's, rounded for mental arithmetic; a test holds them within 0.005 u of
   `data/elements.json`. The catalogue
   (`shared/data/catalog.json`, 167 molecules in ten bands) is built by
-  `scripts/build_game_catalog.py` and checked against RDKit by `scripts/chem_accuracy_verifier.py`.
+  `scripts/build_game_catalog.py`: RDKit draws each molecule from its SMILES, and its 3D shape comes
+  from the workbench's own library where that knows the molecule and from GFN2-xTB otherwise
+  (`--reshape` rebuilds every shape; without it a molecule whose drawing has not changed keeps the
+  shape it had, so a new text needs no engine). `scripts/chem_accuracy_verifier.py`, which CI runs,
+  checks all of it again: against RDKit, the workbench's geometry tables, the public databases and
+  the locked specification.
 * **The screens** (`ui/src/game/`). Portal, hub, studio, Codex, arena, lab, profile and ceremony,
   in three themes (`themes/themes.css`). Sound is synthesised in the browser (a pentatonic engine
   with one limiter, `audio/`). Two canvases lie over the 3D view (`vfx/`): the living effects, with an

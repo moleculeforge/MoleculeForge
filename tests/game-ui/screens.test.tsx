@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthDialog } from "@/game/auth/AuthDialog";
+import DecorateScreen from "@/game/screens/DecorateScreen";
 import { SimulatorHostViewport } from "@/game/bridge/viewportHost";
 import { Drawer } from "@/game/studio/Drawer";
 import type { Live } from "@/game/studio/live";
@@ -16,6 +17,12 @@ import { TooltipProvider } from "@/design-system/primitives";
 /** The 3D viewer needs a graphics card; here it only has to say how it was asked to lay itself out. */
 vi.mock("@/features/canvas/Viewer3D", () => ({
   Viewer3D: ({ className, testId }: { className?: string; testId?: string }) => <div data-testid={testId} className={className} />,
+}));
+/** The lab's room is 3D as well; here only the molecules it was given matter. */
+vi.mock("@/game/lab/LabStage", () => ({
+  LabStage: ({ layout }: { layout: { items: readonly { molecule?: string }[] } }) => (
+    <div data-testid="lab-stage" data-molecules={layout.items.flatMap((i) => i.molecule ?? []).join(" ")} />
+  ),
 }));
 
 let i18next: Awaited<ReturnType<typeof initI18n>>;
@@ -55,7 +62,7 @@ const settle = async () => {
 };
 
 beforeEach(() => {
-  useGame.setState({ auth: null, profile: null, service: null, health: null });
+  useGame.setState({ auth: null, profile: null, service: null, health: null, codex: null, visiting: null });
 });
 afterEach(async () => {
   act(() => root?.unmount());
@@ -150,6 +157,27 @@ describe("the drawer during a calculation", () => {
   it("says a molecule is made of ions instead of printing a dipole", () => {
     render(<Drawer live={{ ...live, ionic: true, polar: true }} />);
     expect(container!.textContent).toContain("made of ions");
+  });
+});
+
+describe("the decorating screen", () => {
+  const codex = (keys: readonly string[]) => ({
+    cards: keys.map((key) => ({ key, hash: key, formula: "H2O", best: 100, timesBuilt: 1, discoveredAt: "2026-12-01" })),
+    albums: [], quests: [], storyMolecules: [], tips: {}, owned: [], stardust: 0, mysteryDays: [],
+  });
+
+  it("waits for the Codex instead of showing a lab without its molecules", async () => {
+    // A terrarium holds a molecule the player has built, so a lab drawn before the Codex arrives is empty.
+    useGame.setState({ service: { online: false } as never, codex: null, visiting: null, lab: { items: [{ item: "TERRARIUM", molecule: "caffeine", x: 0, z: 0, turn: 0 }], outfit: null } as never });
+    render(<DecorateScreen />);
+    expect(testId("decorate")).toBeNull();
+    expect(testId("lab-stage")).toBeNull();
+    expect(document.querySelector('[role="status"]')).not.toBeNull();
+
+    act(() => useGame.setState({ codex: codex(["caffeine"]) as never }));
+    await settle();
+    expect(testId("decorate")).not.toBeNull();
+    expect(testId("lab-stage")!.getAttribute("data-molecules")).toContain("caffeine");
   });
 });
 

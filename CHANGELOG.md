@@ -8,25 +8,30 @@ entry for its version (`scripts/release_assets.py`).
 ### New
 
 * **Molecular Alchemy Lab** (*Play*, Ctrl+7): a chemistry game on the workbench itself, in Thai and
-  English. You build a molecule on the real simulator — the same validation, the same relaxation,
-  the same 3D view — answer one calculation about it (molar mass, formal charge, polarity,
-  unsaturation or bond enthalpy), and a referee scores precision, calculation and autonomy out of
-  1000. Five ways to play: Zen Sandbox, a Story Clinic of twelve visitors, a Daily Mystery with six
-  clues, a monthly Ranked Arena, and a Codex of 167 molecules with eight sticker albums. What you
-  build furnishes a 3D lab you can decorate, and other players can visit.
+  English. You build a molecule on the simulator's own canvas and in its 3D view, answer one
+  calculation about it (molar mass, formal charge, polarity, unsaturation or bond enthalpy), and a
+  referee scores it from 1 to 1000: how big and varied the molecule is, how cleanly you drew it,
+  whether the calculation was right first time, and how few hints you took. Four ways to play: Zen
+  Sandbox, a Story Clinic of twelve visitors, a Daily Mystery with six clues, and a monthly Ranked
+  Arena. A Codex of 167 molecules with eight sticker albums records what you have built, and it
+  furnishes a 3D lab you can decorate and others can visit.
   * Three looks of its own (Quantum Midnight, Cozy Botanical, Daylight Studio), sound synthesised
     in the browser, living effects over the 3D view that shed particles rather than drop a frame, a
-    colour-blind mode that labels the elements, and reduced motion respected throughout.
-  * The workbench is untouched: the game borrows the canvas through one bridge, which snapshots
-    everything on entry and gives it back on exit.
+    letter on every atom (on from the start, and black or white by what the eye can tell apart),
+    and reduced motion respected throughout.
+  * The workbench is untouched: the game borrows the canvas through one bridge, which sets aside
+    your drawing, undo history, selection and tools on the way in and puts them back on the way
+    out. The chemistry the game judges by is its own, in `shared/`, and the server uses the same
+    source files, so a score cannot differ between the two.
   * **Offline as ever.** The desktop app, MoleculeForge Lite and the Android app still make no
     network requests. Played there, the game keeps your scores on the device, and nothing is sent.
 * **A game server** (`server/`), for those who want to play together: accounts, global and school
   rankings, medals, certificates with a QR code anyone can check, and visits to other labs. It runs
   on Node with no configuration at all (embedded SQLite, the ranking in memory, mail in a
-  development outbox), and uses PostgreSQL, Redis, SMTP or Resend and OAuth when their environment
-  variables are set. Scores, times, hint counts and first tries are computed by the server from a
-  signed single-use nonce, never by the client. The page talks to it only where the server itself
+  development outbox; Node 22.18 or newer), and uses PostgreSQL, Redis, SMTP or Resend and OAuth
+  when their environment variables are set. Scores, times, hint counts and first tries are computed
+  by the server from its own record of each challenge, which can be used once, never by the client.
+  Last month's top three can leave a tip on a molecule they have built, for everyone to read. The page talks to it only where the server itself
   serves the page and says so; nothing ever probes for one.
 * **Quantum workspace** (**Quantum**, Ctrl+5): Gaussian-style calculations on the molecule you are
   building. Hartree–Fock, 35 density functionals, MP2, CISD, CCSD and CCSD(T); energies,

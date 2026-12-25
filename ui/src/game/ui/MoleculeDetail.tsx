@@ -86,6 +86,7 @@ export function MoleculeDetail({ molecule, onClose }: { molecule: string | null;
   const codex = useGame((s) => s.codex);
   const lab = useGame((s) => s.lab);
   const skin = useGame((s) => s.skin);
+  const letters = useGame((s) => s.letters);
   const [busy, setBusy] = useState(false);
   const entry = molecule ? catalog.get(molecule) : undefined;
   if (!entry) return null;
@@ -131,7 +132,7 @@ export function MoleculeDetail({ molecule, onClose }: { molecule: string | null;
       <div className="flex gap-6 max-md:flex-col max-md:items-center" data-testid="molecule-detail" data-molecule={entry.key}>
         <div className="h-72 w-56 shrink-0">
           {card ? (
-            <CardFrame band={entry.band}><MoleculeStage snapshot={structureOf(entry.key)!} id={entry.key} skin={skin} label={t("game:codex.stage", { name: nameOf(entry.key, lang) })} className="size-full" /></CardFrame>
+            <CardFrame band={entry.band}><MoleculeStage snapshot={structureOf(entry.key)!} id={entry.key} skin={skin} letters={letters} label={t("game:codex.stage", { name: nameOf(entry.key, lang) })} className="size-full" /></CardFrame>
           ) : <CardCover band={entry.band} />}
         </div>
         <div className="min-w-0 flex-1 self-stretch">

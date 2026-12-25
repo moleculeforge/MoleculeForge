@@ -15,6 +15,16 @@ export function reach(snapshot: Snapshot): number {
   return Math.max(1.4, ...snapshot.atoms.map((a) => Math.hypot(...a.pos.map((v, k) => v - c[k]!)) + 0.5));
 }
 
+/** Radius (Å) of an element's ball in these scenes. */
+export const ballRadius = (z: number): number => Math.max(0.2, Math.min(0.48, (elementByZ(z)?.radius ?? 0.8) * 0.5));
+/** Where the balls of `moleculeObject` are: the atoms' places around their own middle. */
+export function ballCentres(snapshot: Snapshot): THREE.Vector3[] {
+  const at = snapshot.atoms.map((a) => new THREE.Vector3(...a.pos));
+  const centre = new THREE.Vector3();
+  for (const p of at) centre.addScaledVector(p, 1 / at.length);
+  return at.map((p) => p.sub(centre));
+}
+
 export function moleculeObject(snapshot: Snapshot, options: { skin?: AtomSkin; renderer?: THREE.WebGLRenderer; software?: boolean } = {}): THREE.Group {
   const { atoms, bonds } = snapshot;
   const group = new THREE.Group();
@@ -23,17 +33,14 @@ export function moleculeObject(snapshot: Snapshot, options: { skin?: AtomSkin; r
   const ball = dressed?.atoms ?? new THREE.MeshStandardMaterial({ roughness: 0.36, metalness: 0.05 });
   const stick = dressed?.bonds ?? new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.03 });
   const detail = atoms.length > 80 ? [18, 12] : [30, 20];
-  const centre = new THREE.Vector3();
-  const at = atoms.map((a) => new THREE.Vector3(...a.pos));
-  for (const p of at) centre.addScaledVector(p, 1 / at.length);
-  for (const p of at) p.sub(centre);
+  const at = ballCentres(snapshot);
 
   const color = new THREE.Color();
   const matrix = new THREE.Matrix4();
   const spheres = new THREE.InstancedMesh(new THREE.SphereGeometry(1, detail[0], detail[1]), ball, atoms.length);
   const paint = atoms.map((a) => atomColor(elementByZ(a.z)?.symbol ?? "C"));
   atoms.forEach((a, i) => {
-    const r = Math.max(0.2, Math.min(0.48, (elementByZ(a.z)?.radius ?? 0.8) * 0.5));
+    const r = ballRadius(a.z);
     spheres.setMatrixAt(i, matrix.makeScale(r, r, r).setPosition(at[i]!));
     spheres.setColorAt(i, color.set(paint[i]!));
   });

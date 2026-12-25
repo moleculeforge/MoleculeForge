@@ -3,12 +3,12 @@ import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import * as Popover from "@radix-ui/react-popover";
 import { Check, Languages, SlidersHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { cx, IconButton, Segmented } from "@/design-system/primitives";
+import { cx, IconButton, Segmented, Switch } from "@/design-system/primitives";
 import { LOCALES, type LocaleCode } from "@/lib/i18n";
 import { GAME_THEMES, type GameTheme } from "@shared/api.ts";
 import { COSMETIC_IDS, oneOf } from "@shared/rewards.ts";
 import { AMBIENTS } from "../audio/ambient";
-import { type Ambient, setAmbient, setCalcMode, setLanguage, setLevels, setTheme, useGame } from "../state/game";
+import { type Ambient, setAmbient, setCalcMode, setLanguage, setLetters, setLevels, setTheme, useGame } from "../state/game";
 
 /** Stage, panel and accent of each theme, for its swatch. */
 const SWATCH: Readonly<Record<GameTheme, readonly [string, string, string]>> = {
@@ -88,6 +88,7 @@ export function SettingsPanel() {
   const music = useGame((s) => s.musicLevel);
   const ambient = useGame((s) => s.ambient);
   const calcMode = useGame((s) => s.calcMode);
+  const letters = useGame((s) => s.letters);
   const owned = useGame((s) => s.codex?.owned);
   // Two of the soundscapes are rewards of the season pass.
   const scenes: Ambient[] = ["NONE", ...AMBIENTS.filter((a) => !oneOf(COSMETIC_IDS, a) || owned?.includes(a))];
@@ -97,6 +98,7 @@ export function SettingsPanel() {
         <ThemeSwitch />
         <LanguageSwitch />
       </div>
+      <Switch id="game-letters" checked={letters} onChange={setLetters} label={t("game:settings.letters")} />
       <fieldset>
         <legend className="mb-1.5 text-xs text-ink-3">{t("game:settings.soundscape")}</legend>
         <div className="grid gap-0.5" role="radiogroup" aria-label={t("game:settings.soundscape")}>

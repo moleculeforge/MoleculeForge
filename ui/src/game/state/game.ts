@@ -55,6 +55,8 @@ interface GameState {
   readonly theme: GameTheme;
   readonly calcMode: "VISUAL" | "PRO";
   readonly skin: AtomSkin;
+  /** The letter of its element on every atom, for whoever cannot go by the colours. */
+  readonly letters: boolean;
   readonly effectsLevel: number;
   readonly musicLevel: number;
   readonly ambient: Ambient;
@@ -86,6 +88,7 @@ export const useGame = create<GameState>(() => ({
   theme: read("game.theme", ["quantum-midnight", "cozy-botanical", "daylight-studio"], "quantum-midnight"),
   calcMode: read("game.calcMode", ["VISUAL", "PRO"], "VISUAL"),
   skin: read("game.skin", ATOM_SKINS, "DEFAULT_CPK"),
+  letters: read("game.letters", ["on", "off"], "on") === "on",
   effectsLevel: level("game.effects", 0.8),
   musicLevel: level("game.music", 0.4),
   ambient: read<Ambient>("game.ambient", ["NONE", ...AMBIENTS], "LOFI_RAINY_LAB"),
@@ -155,6 +158,10 @@ export function setSkin(skin: AtomSkin): void {
   writePreference("game.skin", skin);
   set({ skin });
   sync({ skin });
+}
+export function setLetters(letters: boolean): void {
+  writePreference("game.letters", letters ? "on" : "off");
+  set({ letters });
 }
 export async function setLanguage(code: LocaleCode): Promise<void> {
   await changeLanguage(code);

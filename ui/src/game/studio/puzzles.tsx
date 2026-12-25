@@ -6,7 +6,7 @@ import { cx } from "@/design-system/primitives";
 import { formatNumber } from "@/lib/i18n";
 import { type CalcFacts, enthalpyLabel } from "@shared/calculations.ts";
 import { elementBySymbol, elementByZ } from "@shared/chemistryConstants.ts";
-import { atomColor, inkOn } from "../lib/colors";
+import { atomColor, swatch } from "../lib/colors";
 import type { Draft } from "./answers";
 
 export interface PuzzleProps {
@@ -39,8 +39,8 @@ export function Stepper({ value, onChange, label, max = 999, testId }: { value: 
 }
 
 export function Atom({ symbol, size = 34, className }: { symbol: string; size?: number; className?: string }) {
-  const color = atomColor(symbol);
-  return <span className={cx("inline-grid shrink-0 place-items-center rounded-full font-mono font-semibold shadow-1", className)} style={{ width: size, height: size, fontSize: size * 0.4, background: color, color: inkOn(color) }}>{symbol}</span>;
+  const { color, ink } = swatch(symbol);
+  return <span className={cx("inline-grid shrink-0 place-items-center rounded-full font-mono font-semibold shadow-1", className)} style={{ width: size, height: size, fontSize: size * 0.4, background: color, color: ink }}>{symbol}</span>;
 }
 
 /** Molar mass: put the right atoms in the other pan and the beam comes level. */
@@ -196,8 +196,8 @@ function TugOfWar({ facts, draft, onDraft }: PuzzleProps) {
         <line x1="70" x2="250" y1="54" y2="54" className="stroke-ink" strokeWidth="5" strokeLinecap="round" strokeDasharray="9 7" />
         {[[a, 62], [b, 258]].map(([symbol, x], i) => (
           <g key={i} transform={`translate(${x} 54)`}>
-            <circle r="27" fill={atomColor(String(symbol))} stroke="hsl(var(--ink) / 0.4)" />
-            <text textAnchor="middle" dy="0.35em" fontSize="19" fontWeight="600" fontFamily="var(--font-mono)" fill={inkOn(atomColor(String(symbol)))}>{symbol}</text>
+            <circle r="27" fill={swatch(String(symbol)).color} stroke="hsl(var(--ink) / 0.4)" />
+            <text textAnchor="middle" dy="0.35em" fontSize="19" fontWeight="600" fontFamily="var(--font-mono)" fill={swatch(String(symbol)).ink}>{symbol}</text>
             {shift !== 0 && <text textAnchor="middle" y="50" fontSize="14" className="fill-ink-2">{(i === 0) === (shift < 0) ? "δ−" : "δ+"}</text>}
           </g>
         ))}

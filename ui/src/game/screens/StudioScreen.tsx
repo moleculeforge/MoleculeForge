@@ -33,6 +33,7 @@ import { VictoryPanel } from "../studio/VictoryPanel";
 import { BandGauge } from "../ui/parts";
 import { SettingsMenu } from "../ui/SettingsMenu";
 import { AROMAS } from "../vfx/effects";
+import { ElementLetters } from "../vfx/ElementLetters";
 import { type EffectCue, LivingVfxOverlayCanvas } from "../vfx/LivingVfxOverlayCanvas";
 
 const livePositions = () => useEditor.getState().doc.molecule.atoms.map((a) => [a.x, a.y, a.z] as const);
@@ -42,6 +43,7 @@ export default function StudioScreen() {
   const phone = useIsPhone();
   const theme = useGame((s) => s.theme);
   const skin = useGame((s) => s.skin);
+  const letters = useGame((s) => s.letters);
   const outfit = useGame((s) => s.lab.outfit);
   const codex = useGame((s) => s.codex);
   const flow = useFlow();
@@ -135,6 +137,7 @@ export default function StudioScreen() {
       onViewer={setViewer}
       overlay={(box) => (
         <>
+          {letters && <ElementLetters box={box} viewer={viewer} />}
           <LivingVfxOverlayCanvas box={box} viewer={viewer} analysis={built?.analysis ?? analysis} positions={livePositions} cue={cue} />
           {guide.beckon === "stage" && <span className="beckon pointer-events-none absolute start-1/2 top-1/2 z-20 -ms-8 -mt-8 size-16 !rounded-full border-2 border-accent" data-testid="beckon-stage" />}
           {drawing && flow.blueprint && <Blueprint molecule={flow.blueprint} onClose={flow.closeBlueprint} />}

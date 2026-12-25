@@ -23,6 +23,8 @@ export interface StageContent {
   readonly object: THREE.Object3D;
   /** Called for every frame with the time since the scene began. */
   readonly update?: (seconds: number, delta: number) => void;
+  /** Called after a frame has been drawn, for what lies flat over it. */
+  readonly after?: () => void;
   readonly dispose?: () => void;
   /** Called with what was clicked, nearest first. */
   readonly onClick?: (hits: THREE.Intersection[], ray: THREE.Ray) => void;
@@ -248,6 +250,7 @@ export function Stage3D({ build, scene: name, view, label, spin = 0, draggable =
       if (!dirty && (still || !content.update)) return;
       place();
       renderer.render(scene, camera);
+      content.after?.();
       dirty = false;
     };
     frame = requestAnimationFrame(paint);

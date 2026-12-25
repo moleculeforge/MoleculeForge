@@ -830,6 +830,7 @@
     "calcMode": "การคำนวณ",
     "effects": "เสียงประกอบ",
     "formulas": "สูตร",
+    "letters": "ตัวอักษรธาตุบนอะตอม",
     "music": "เพลง",
     "puzzles": "ปริศนา",
     "soundscape": "เสียงบรรยากาศ",
@@ -896,7 +897,7 @@
     "phosphate": "ฟอสเฟต",
     "indole": "อินโดล",
     "purine": "พิวรีน",
-    "steroid": "โครงสเตียรอยด์",
+    "steroid": "สเตียรอยด์",
     "porphyrin": "พอร์ไฟริน"
   },
   "theme": {

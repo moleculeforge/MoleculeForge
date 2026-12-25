@@ -5,7 +5,7 @@ import { cx } from "@/design-system/primitives";
 import { formatNumber } from "@/lib/i18n";
 import type { AvatarFrame, CosmeticId } from "@shared/rewards.ts";
 import { bandOf } from "@shared/scoring.ts";
-import { atomColor, inkOn } from "../lib/colors";
+import { swatch } from "../lib/colors";
 import { monogram } from "../lib/svg";
 import { Orbit, type OrbitMood } from "../mascot/Orbit";
 
@@ -73,8 +73,9 @@ export function Stardust({ amount, className }: { amount: number; className?: st
 
 /** A glass vial whose liquid has the element's colour; its symbol is always written on the label. */
 export function Vial({ element, hotkey, name, active, className, ...rest }: { element: string; hotkey?: string; name: string; active: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  const { color, ink } = swatch(element);
   return (
-    <button type="button" className={cx("vial", className)} style={{ "--vial": atomColor(element), "--vial-ink": inkOn(atomColor(element)) } as CSSProperties} aria-pressed={active} aria-label={name} title={hotkey ? `${name} (${hotkey})` : name} {...rest}>
+    <button type="button" className={cx("vial", className)} style={{ "--vial": color, "--vial-ink": ink } as CSSProperties} aria-pressed={active} aria-label={name} title={hotkey ? `${name} (${hotkey})` : name} {...rest}>
       <span className="vial-label">{element}</span>
       {hotkey && <span className="vial-key" aria-hidden="true">{hotkey}</span>}
     </button>

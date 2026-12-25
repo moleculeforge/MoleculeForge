@@ -13,6 +13,7 @@ import pytest
 from mfcompute.chem import convert
 from mfcompute.jobs import JobContext
 from mfcompute.models import DockParams, Molecule
+from mfcompute.rpc import RpcError
 from mfcompute.sim import dock
 
 CROWN = "C1COCCOCCOCCOCCOCCO1"
@@ -49,3 +50,15 @@ def test_a_receptor_of_water_alone_is_kept() -> None:
     out = docked("O.O.O.O")
     assert not any(note["code"] == "receptorWater" for note in out["warningCodes"])
     assert out["data"]["receptorAtomCount"] == 12
+
+
+@pytest.mark.parametrize("letter", ["\N{SUPERSCRIPT TWO}", "é", "漢", "🙂"])
+def test_a_damaged_file_is_still_refused_politely_after_a_docking(letter: str) -> None:
+    """Meeko sends RDKit's log through Python's when it is imported. There, a message that quotes half of a letter written in
+    several bytes raises, and the next file that was damaged like this ended in "SystemError" instead of a refusal."""
+    dock._typed(convert.to_rdkit(built("CO")))
+    for column in range(9):  # the count of atoms is read three bytes at a time: some of these cut the letter in two
+        atoms = ["    0.0000    0.0000    0.0000 C   0  0", "    1.4000    0.0000    0.0000 O   0  0"]
+        with pytest.raises(RpcError) as refused:
+            convert.parse("mol", "\n".join(["name", "  made", "", f"{' ' * column}{letter}  0", *atoms, "M  END", ""]))
+        assert refused.value.data == {"code": "PARSE_FAILED", "format": "mol"}, f"column {column}"

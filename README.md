@@ -58,22 +58,26 @@ one would be and links to the download. It works on phones (touch drawing, pinch
 
 ## The game: Molecular Alchemy Lab
 
-A chemistry game built on the workbench, for learners from about twelve upwards, in Thai and English.
-You build a molecule on the real simulator — the same validation, the same relaxation, the same 3D —
-answer one calculation about it (molar mass, formal charge, polarity, unsaturation or bond enthalpy),
-and the referee scores precision, calculation and autonomy out of 1000. There are five ways to play:
-a sandbox with no clock, a story clinic of twelve visitors, a daily mystery with six clues, a monthly
-ranked arena, and the Codex of 167 molecules with its eight sticker albums. What you build furnishes
-a small 3D lab you can decorate and let other players visit.
+A chemistry game in the workbench's own 3D editor, in Thai and English. You build a molecule atom by
+atom; the game checks it by the 15 rules of its own chemistry core, settles it into shape and asks
+for one calculation about it (molar mass, formal charge, polarity, unsaturation or bond enthalpies),
+as a puzzle or as a formula. Then it scores it: every molecule is worth between 1 and 1000 points (water
+30, caffeine 584), attempts that do not hold together, hints and a skipped calculation cost a few per
+cent each, and a formula that is right the first time adds some. There are five ways to play: a
+sandbox that never counts for the monthly table, a story clinic with twelve visitors, a daily mystery with six clues, eight
+sticker albums and a monthly ranked arena. The Codex keeps what you have found of its 167 molecules,
+and each of them can stand in a small 3D lab that you furnish yourself.
 
-* **Alone, with no server:** press *Play* (Ctrl+7). Everything above works offline, on this device,
-  and the desktop app, MoleculeForge Lite and the Android app still make no network requests
-  whatsoever. There are no accounts, and the monthly table shows only your own scores.
+* **Alone, with no server:** press *Play* (Ctrl+7). All five ways to play work offline, on this
+  device, and the desktop app, MoleculeForge Lite and the Android app still make no network requests
+  whatsoever. There are no accounts, and you race against your own earlier months.
 * **With other people:** someone hosts `server/`, which serves the built web app and announces its
-  API in the page itself. Then there are accounts, global and school rankings, medals, certificates
-  and visits. The page never looks for a server that has not announced itself.
+  API in the page itself. Then there are accounts, monthly tables of chemists and schools, medals,
+  certificates, tips from the best three and visits to other labs. The page never looks for a server
+  that has not announced itself.
 
-Running it needs nothing but Node:
+With Node.js 22.18 or newer and pnpm, this builds the page and starts the server, without any
+configuration:
 
 ```
 pnpm install && pnpm --dir ui build:lite && pnpm --dir server start
@@ -81,14 +85,14 @@ pnpm install && pnpm --dir ui build:lite && pnpm --dir server start
 
 It listens on `http://127.0.0.1:8787` with an embedded SQLite database, the ranking in memory and
 mail in a development outbox at `/api/dev/outbox` (which does not exist when `NODE_ENV=production`).
-Set `DATABASE_URL`, `REDIS_URL`, `SMTP_URL` or `RESEND_API_KEY` and OAuth credentials to use
-PostgreSQL, Redis, real mail and sign-in with another account instead; see
-[server/.env.example](server/.env.example). For development with the UI's own server, run
+Environment variables switch it to PostgreSQL, Redis, real mail and sign-in with Google, Microsoft or
+Apple; [.env.example](.env.example) lists them all. For development with the UI's own server, run
 `pnpm --dir server start` and `pnpm --dir ui dev:game` side by side.
 
-The game's rules, chemistry constants and scoring live in `shared/`, and the server computes every
-score, elapsed time, hint count and first try itself from a signed challenge nonce, so the client
-cannot award itself anything.
+The game's rules, chemistry constants and scoring live in `shared/`, which the client and the server
+import alike. The client sends a drawing and an answer. The server works out the score itself, and it
+takes the elapsed time, the hints and the first try from its own record of the single-use challenge it
+gave out, so a client cannot award itself anything.
 
 ## Build from source
 
@@ -97,7 +101,7 @@ cannot award itself anything.
 | Tool | Version | Used for |
 |---|---|---|
 | Rust | ≥ 1.90 | desktop shell (Tauri 2) |
-| Node.js + pnpm | Node ≥ 20, pnpm ≥ 9 | UI |
+| Node.js + pnpm | Node ≥ 20 (≥ 22.18 for the game server), pnpm ≥ 9 | UI, game server |
 | uv | ≥ 0.13.13 (it downloads Python 3.12.16) | compute sidecar |
 | CMake + a C++ compiler | CMake ≥ 3.24 | building `llama-server` |
 | Linux only | `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev spirv-headers` (+ Vulkan headers for GPU builds) | Tauri / llama.cpp |
@@ -238,8 +242,9 @@ README, choose *Settings > Pages > Build and deployment > Source: Deploy from a 
 | Lite engine: parity with the desktop engine (Vitest, part of the UI suite) | `pnpm --dir ui exec vitest run ../tests/unit/lite` |
 | Lite end to end: desktop and phone sizes, offline, accessibility | `pnpm --dir ui build:lite && pnpm --dir ui e2e:lite` |
 | Android: lint, build, instrumented test on a device or emulator | `cd android && ./gradlew lintRelease assembleRelease connectedDebugAndroidTest` |
-| Game server: accounts, scoring, seasons, adapters, red team (Vitest) | `pnpm --dir server test` |
-| Game in a browser: a first visit, phones, and the vectors only a browser can answer | `pnpm --dir ui e2e:game` |
+| Game rules and server: chemistry, scoring, accounts, seasons, adapters, red team (Vitest) | `pnpm --dir server test` |
+| Game screens, bridge, sound and effects (Vitest, part of the UI suite) | `pnpm --dir ui exec vitest run ../tests/game-ui` |
+| Game in a browser: a first visit, every screen on a phone, sound, and the red-team vectors only a browser can answer | `pnpm --dir ui e2e:game` |
 | All 35 red-team vectors and the 15 precision rules, in one run | `node scripts/redteam.mjs` |
 | Dependency audit | `osv-scanner scan source --config osv-scanner.toml --lockfile compute/uv.lock --lockfile pnpm-lock.yaml --lockfile app-shell/src-tauri/Cargo.lock --lockfile android/app/gradle.lockfile` |
 | Validation report | `compute/.venv/bin/python scripts/validation_report.py` |
@@ -261,12 +266,15 @@ language model's output as untrusted. A summary of the protections:
 - **Web trial and Android:** a strict Content Security Policy, no network access in the Android
   app, a message bridge limited to the app's own origin, and no running inside another site's
   frame.
-- **Game server:** passwords are hashed with Argon2id, sessions are short-lived tokens with
-  rotating refresh cookies bound to the browser that signed in, and every answer the client sends
-  is recomputed from a signed, single-use challenge nonce. Certificate signatures are compared with
-  `crypto.timingSafeEqual`. Sign-up, sign-in, one-time codes and mail are rate-limited per account
-  and per /64 of the address; the secrets are refused at start-up in production unless they are set.
-  Thirty-five red-team vectors (`tests/redteam/`) run in CI against both database adapters.
+- **Game server:** passwords are hashed with Argon2id. Access tokens last 15 minutes; the refresh
+  token lives in an HttpOnly cookie, is replaced at every use, and ends the whole session when an old
+  one turns up again. The code in the sign-up mail works only in the browser that asked for it.
+  Scores, times, hints and first tries come from the server's own single-use challenges, never from
+  the client. Guest passes and certificates are signed, and signatures are compared with
+  `crypto.timingSafeEqual`. Every route is limited per network address (IPv6: per /64), sign-ins per
+  account and mail per address. In production the server refuses to start without its three secrets
+  and an `https://` address, and the development outbox does not exist. Thirty-five red-team vectors
+  (`node scripts/redteam.mjs`) run in CI, the server's on SQLite, PostgreSQL and Redis.
 - **CI/CD:** read-only tokens for everything that runs third-party code, every Action pinned to
   a commit, the Android key used only in a signing job that runs no third-party code, and
   checksums for every downloaded tool, engine and model.

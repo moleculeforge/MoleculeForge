@@ -424,45 +424,53 @@ that import to a stub, so none of it is in the installers.
 
 A game on top of the workbench, in Thai and English, written against
 [docs/GAME_UPGRADE_SPEC_LOCKED.md](GAME_UPGRADE_SPEC_LOCKED.md); how it maps to this repository is
-in [docs/CODEBASE_AUDIT.md](CODEBASE_AUDIT.md). It adds no chemistry of its own: a player builds on
-the real simulator, and the game reads the result.
+in [docs/CODEBASE_AUDIT.md](CODEBASE_AUDIT.md). A player builds with the workbench's own editor and 3D
+view; what the drawing means, and what it is worth, is decided by a small chemistry core that the
+client and the server share, so the game needs no engine and works the same everywhere.
 
 * **The bridge** (`ui/src/game/bridge/`). `GameSimulationBridge` is the only way in. On entry it
-  snapshots the workbench (document, selection, camera, tools) and borrows the canvas; on exit it
-  gives both back unchanged. Every edit the studio makes — grow an atom by one tap, join a
-  selection, change an element or a charge, fill hydrogens, relax — goes through it, and it refuses
-  to touch the editor when the canvas is not on loan. `<SimulatorHostViewport>` keeps the host box
-  and the 3D view in step with a `ResizeObserver`, so a tap lands on the atom under the finger
-  (0 px drift) whatever opens or closes beside it.
+  sets the open document aside, with its undo history, selection, tool and validation results, and
+  borrows the canvas; on exit it puts everything back unchanged. Every edit the studio makes — grow
+  an atom by one tap, join a selection, change an element or a charge, fill hydrogens, relax — goes
+  through it, and it refuses to touch the editor when the canvas is not on loan. New atoms grow
+  beside the one that was tapped as the player sees it, and hydrogens start at their VSEPR angle.
+  `<SimulatorHostViewport>` keeps the host box and the 3D view in step with a `ResizeObserver`, so a
+  tap lands on the atom under it (0 px drift) whatever opens or closes beside the stage; a fingertip
+  may miss by up to 22 px, and the view steps back when a molecule outgrows the stage.
 * **One source of chemistry** (`shared/src/`). 28 elements and 25 bond enthalpies
   (`chemistryConstants.ts`), the 15 precision rules (duet and octet, hypervalence, radicals, metal
   coordination, ionic formula units, resonance, tautomers, VSEPR, finite physics, isomers, E/Z,
   R/S, dipoles, immutable constants), the Weisfeiler–Leman hash that identifies a molecule, the
   16 functional groups, the five calculation topics and the scoring. Client and server import the
-  same files, so a score is the same wherever it is computed. The catalogue
+  same files, so a score is the same wherever it is computed. Atomic weights are the
+  specification's, rounded for mental arithmetic; a test holds them within 0.005 u of
+  `data/elements.json`. The catalogue
   (`shared/data/catalog.json`, 167 molecules in ten bands) is built by
   `scripts/build_game_catalog.py` and checked against RDKit by `scripts/chem_accuracy_verifier.py`.
 * **The screens** (`ui/src/game/`). Portal, hub, studio, Codex, arena, lab, profile and ceremony,
   in three themes (`themes/themes.css`). Sound is synthesised in the browser (a pentatonic engine
-  with one limiter, `audio/`), the living effects are drawn on a 2D canvas over the 3D view with an
-  Auto-LOD governor that sheds particles to keep a frame under 2 ms (`vfx/`), and Orbit, the mascot,
-  speaks only in catalogue facts and coaching texts.
+  with one limiter, `audio/`). Two canvases lie over the 3D view (`vfx/`): the living effects, with an
+  Auto-LOD governor that sheds particles to keep a frame under 2 ms, and the letters on the atoms, for
+  players who cannot rely on colours. Orbit, the mascot, explains what is wrong with a drawing and
+  gives the hints.
 * **Offline, or with other people** (`ui/src/game/service/`). Without a server everything is
   computed on the device and kept in `localStorage`; the page never probes for a server. Where
   `server/` serves the page it says so in a `<meta name="mf-game-api">` tag, and the same interface
   is answered by the server instead.
-* **The server** (`server/`). Node with no framework: 18 REST endpoints, Argon2id passwords, short
-  session tokens with rotating refresh cookies, one-time codes by mail, OAuth where configured, and
-  a schema that runs on embedded SQLite (WAL) or PostgreSQL, with the ranking in process or in
-  Redis. The client sends a drawing and an answer; the server recomputes the score, the elapsed
-  time, the hint count and the first try from a signed single-use nonce
-  (`workspace_challenge_nonces`), rolls the season over at midnight UTC+7, and signs certificates
-  whose signatures are compared with `crypto.timingSafeEqual`.
-* **Tests.** `tests/game/` (rules, catalogue, scoring), `tests/chem-precision/` (the 15 rules),
-  `tests/game-ui/` (bridge, services, studio, cards, progress, screens), `tests/redteam/` (the
-  server's half of the 35 vectors, on both adapters) and `tests/e2e-game/` (a first visit, phones,
-  and the vectors only a browser can answer). `node scripts/redteam.mjs` runs all of them and
-  reports V01–V35.
+* **The server** (`server/`). Node with no framework: the specification's 18 REST endpoints and a few
+  more (health, profile, labs, hints, OAuth callbacks), Argon2id passwords, 15-minute access tokens
+  with refresh cookies that are replaced at every use, one-time codes by mail, OAuth where
+  configured, and a schema that runs on embedded SQLite (WAL) or PostgreSQL, with the ranking in
+  process or in Redis. The client sends a drawing and an answer. The server computes the score
+  itself, and takes the elapsed time, the hints and the first try from its own record of the
+  single-use nonce it issued (`workspace_challenge_nonces`). It rolls the season over at midnight
+  UTC+7 and signs certificates; signatures are compared with `crypto.timingSafeEqual`.
+* **Tests.** `tests/game/` (catalogue, scoring, calculations, seasons), `tests/chem-precision/` (the
+  15 rules), `tests/redteam/` (the server's vectors and its adapters), `tests/game-ui/` (bridge,
+  services, studio, cards, screens, themes, sound, effects, letters, and the vectors of the page) and
+  `tests/e2e-game/` (a first visit, every screen on a phone in both languages, the soundscapes as the
+  browser renders them, and the vectors only a browser can answer). `node scripts/redteam.mjs` runs
+  all of them and reports V01–V35.
 
 ## Repository layout
 

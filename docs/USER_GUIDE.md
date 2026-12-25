@@ -480,43 +480,58 @@ English, with a note saying so.
 
 ## The game: Molecular Alchemy Lab (Play)
 
-Press **Ctrl 7** or choose *Play*. The game is in Thai and English, and it runs on the same
-simulator as the rest of the app: what you build is a real molecule, checked the same way.
+Press **Ctrl 7** or choose *Play*. The game is in Thai and English; with the app in another language it
+opens in English. You build with 28 elements on the same 3D stage as in *Build*, and the molecule you
+had open waits there unchanged. The game checks drawings by rules of its own, without the calculation
+engines: a molecule has to be complete, and every atom needs a possible number of bonds and a possible
+charge. Where something is wrong, Orbit, the little mascot, says what and points at the atom.
 
-**Your first molecule takes about half a minute.** Orbit, the little mascot, asks for water: pick
-oxygen from the vials, tap the stage, pick hydrogen, tap the oxygen twice, and press *Synthesize and
-score*. One question follows — which atom pulls the shared electrons, and whether the pulls cancel —
-and then the card: precision, calculation and autonomy, out of 1000, and the molecule takes its
-place in your Codex.
+**Your first molecule takes about half a minute.** Orbit shows you how to make water: tap the stage to
+put down an oxygen, pick the vial marked H, tap the oxygen twice, and press *Synthesize and score*. One
+question follows (who holds the shared electrons closer, and do the two pulls cancel?), then your score,
+and water has its place in your Codex.
 
 **Five ways to play.**
 
-* **Zen Sandbox** — no target, no clock. Anything you finish goes into the Codex.
-* **Story Clinic** — twelve visitors, each with a wish that one molecule answers.
-* **Daily Mystery** — one hidden molecule a day, six clues as the minutes pass, three minutes to
-  find it. The answer is never in the page: the server checks what you built.
-* **Ranked Arena** — harder molecules, and a monthly table. The month ends at midnight in Bangkok
-  (UTC+7), and the ceremony hands out the medals.
-* **Codex** — all 167 molecules, eight sticker albums, and flashcards for what you have built.
+* **Story Clinic**: twelve visitors, each with a wish that one molecule answers.
+* **Daily Mystery**: one hidden molecule a day. Its six clues come out within two and a half minutes, and
+  a hint brings the next one at once. There is no time limit: after the last clue, take as long as you like.
+* **Ranked Arena**: pick a challenge one step above what you have built so far, or build anything else.
+  Each molecule counts once a month, with its best score.
+* **Sticker Albums**: eight collections, with a gift in each.
+* **Zen Sandbox**: no target and no clock. What you build goes into your Codex, but not on the monthly table.
 
-**Your lab.** What you build furnishes a small 3D room: a terrarium for every molecule, furniture
-and an outfit you can unlock. Other players can visit it, and leave a tip on a molecule you know
-well.
+**How a score is made.** Every molecule is worth between 1 and 1000 points: water 30, caffeine 584. One
+that the catalogue does not know is judged by its size, rings, groups and shape. Three factors then change
+that number:
 
-**Hints cost 5%.** Orbit gives three, each saying more than the last. Skipping the calculation
-costs its share of the score, not the molecule.
+* *Precision*: 3% less for every attempt that did not hold together, 12% at most.
+* *Calculation*: the puzzle keeps the full number. A formula that is right the first time adds 8%, or 12%
+  above 600 points. Skipping the calculation, or a formula that needed another look, takes 6% off.
+* *Without hints*: 5% less for each of the three hints.
 
-**Playing alone, or with other people.** On the desktop app, in MoleculeForge Lite and on Android
-the game is entirely offline: no account, no network, and the monthly table shows only your own
-scores. Where someone hosts the game server and serves the page from it, you can make an account
-(a name, an address and a password, or sign in with another account), and then there are global and
-school rankings, medals, certificates with a QR code that anyone can check, and visits to other
-labs. A guest's work is merged into the account the first time you sign in.
+**Your Codex and your lab.** The Codex lists all 167 molecules of the catalogue; the story of each opens
+when you build it. Every molecule you have built can also stand in your lab, a small 3D room, in a terrarium
+of its own. Completed albums and the monthly pass, which is free, bring furniture, clothes for Orbit, music and
+new looks for the atoms: they wait in *Profile > Wardrobe*. The first step of the pass opens flashcards of
+your own molecules, on your profile.
 
-**Settings.** The game has three looks of its own (Quantum Midnight, Cozy Botanical, Daylight
-Studio), music and effects you can turn off, a colour-blind mode that labels the elements, and the
-calculation in two modes: multiple choice, or the formula typed in full. Reduced motion is
-respected everywhere.
+**Playing alone, or with other people.** In the desktop app, in MoleculeForge Lite and on Android the game
+is entirely offline: no account, no network, and you race against your own earlier months. Where someone
+hosts the game server and serves the page from it, you can play as a guest or make an account with a chemist
+name, an email address and a password (or with Google, Microsoft or Apple, where the host has set that up).
+What you built as a guest in the same browser moves into your account when you sign in. If the server cannot
+be reached, the game says so and tries again as soon as the connection is back. With an account come
+
+* the monthly tables of chemists and schools. A month ends at midnight in Bangkok (UTC+7) with a ceremony;
+* medals for the ten best chemists of the month, and certificates with a QR code that anyone can check;
+* visits: a link lets others look around your lab. The three best of a month may leave tips in the Codex.
+
+**Look and sound.** The button with the sliders holds the game's settings. It has three looks (Quantum
+Midnight, Cozy Botanical and Daylight Studio), and music and effects have a volume each. *Letters on atoms*
+writes every element's symbol on its atoms, so that nobody has to tell elements apart by colour; it is on
+from the start. *Calculations* come as puzzles or as formulas. When your system asks for less motion, the
+game moves less. On a phone the bench is below the stage; turn the phone on its side and it stands next to it.
 
 ## Keyboard shortcuts
 
@@ -560,6 +575,20 @@ or opens a search result.
 | Arrow keys | Turn the structure; with Shift, in smaller steps |
 | + and - | Zoom in and out |
 | 0 or Home | Fit the structure to the view |
+
+| The game's studio (Play) | |
+|---|---|
+| 1 … 8 | Pick a vial: H, C, N, O and so on, in the order they stand |
+| 9 | Pick the metal; press it again for the next one |
+| B | Next kind of bond: single, double, triple, ionic |
+| F | Fill with hydrogen |
+| R | Relax the shape |
+| V, E | Select, erase |
+| + and - | Raise or lower the charge of the chosen atoms, or of the atom you tap next |
+| Ctrl Z; Ctrl Y or Ctrl Shift Z | Undo; redo |
+| Delete or Backspace | Remove the selection |
+| H | Ask Orbit for a hint |
+| Space or Enter | Synthesize and score |
 
 ## Troubleshooting
 

@@ -7,8 +7,8 @@ of `GAME_UPGRADE_SPEC_LOCKED.md` onto this repository.
 
 | Part | What it is | Role for the game |
 |---|---|---|
-| `ui/` | React 18, TypeScript, Vite, zustand, Three.js, i18next (ICU, English and Thai) | Host. The game is a new top-level view, `ui/src/game/` |
-| `ui/src/lite/` | The chemistry engine compiled to WebAssembly, in a Web Worker | Used for layouts only; the game's own checks need no engine |
+| `ui/` | React 18, TypeScript, Vite, zustand, Three.js, i18next (ICU, 12 languages) | Host. The game is a new top-level view, `ui/src/game/`, written in English and Thai |
+| `ui/src/lite/` | The chemistry engine compiled to WebAssembly, in a Web Worker | Not used: the game's checks, shapes and drawings need no engine |
 | `compute/` | Python sidecar (RDKit, OpenMM, xtb, PySCF) | RDKit is the reference the game's chemistry is verified against |
 | `app-shell/`, `android/` | Tauri shell and Android WebView | Unchanged. No network access, so the game runs in its offline form |
 | `shared/` (new) | Chemistry core, catalogue, scoring, calculations, seasons, certificates | Imported by both the browser and the server |
@@ -49,7 +49,7 @@ from the first click; replaced meshes were not disposed.
 
 `useEditor` (`ui/src/state/editor.ts`) holds an immutable `Doc`: `molecule.atoms[] {i, el, x, y, z,
 charge, isotope, hCount}`, `molecule.bonds[] {a, b, order, stereo}` and the 2D `layout[]`, with
-unlimited undo. `mapNativeStateToCanonicalSnapshot()` (`ui/src/game/bridge/adapter.ts`) reads it into
+unlimited undo. `mapNativeStateToCanonicalSnapshot()` (`ui/src/game/bridge/snapshot.ts`) reads it into
 the shared `Snapshot`; no native field is renamed.
 
 `useValidation` (`ui/src/state/validation.ts`) holds issues, implicit hydrogens and wedges; both
@@ -61,26 +61,38 @@ canvases draw their halos and labels from it.
 * Edits go through `commit()` in `ui/src/features/canvas/actions.ts`, which then calls `validate()`
   (engine check, automatic fixes, live physics). One additive hook, `setEditReviewer()`, lets the
   studio review edits itself: in the game an impossible bond is coached, not silently repaired.
-* On entry the bridge keeps the open workbench document, history, selection and tool, and puts them
-  back on exit.
+* On entry the bridge keeps the open workbench document, history, selection, tool with its settings
+  and validation results, and puts them back on exit. `keepInstead()` in
+  `ui/src/state/lastDocument.ts` makes the workbench's document the one that is saved meanwhile.
 
 ## Layer 4: appearance
 
-`Viewer3D` gained one additive prop, `onReady(handle)`, which exposes the atom and bond materials and
-the renderer's memory counters. `applyVisualSkin()` changes the material uniforms for *Liquid Glass*,
-*Aurora Gem* and *Cozy Wooden Toy*. The simulator's colours are CSS variables, so a game theme restyles
-the wrapped canvases by redefining the same variables while the game is open.
+`Viewer3D` gained two additive props. `onReady(handle)` hands out the scene, a projection from ångström
+to pixels, the direction to the player's eye and `setMaterials()`, with which `applyVisualSkin()` puts on
+*Liquid Glass*, *Aurora Gem* and *Cozy Wooden Toy*. `fingerReach` lets a fingertip that lands beside an
+atom or a bond mean it; without it, touch works as before. The simulator's colours are CSS variables, so a
+game theme restyles the wrapped canvases by redefining the same variables while the game is open.
 
 ## Event and hook map
 
 | Event or hook | Where | Used by the game |
 |---|---|---|
-| `keydown` (global) | `App.tsx`, `CanvasView.tsx` | the game view replaces them with its own while it is open |
-| `mf:fit2d`, `mf:fit3d` | `Sketch2D`, `Viewer3D` | fit after templates, layout changes and drawer toggles |
-| `commit`, `validate`, `relaxNow` | `features/canvas/actions.ts` | `commit`; validation through the reviewer |
-| `insertFragment`, `applyCorrected`, `withCoordinates` | `lib/molecule.ts` | building blocks, added hydrogens, relaxed geometry |
-| `api.layout2d` | `ipc/api.ts` | tidy the drawing |
-| `pushToast` | `state/app.ts` | not used; Orbit speaks instead |
+| `keydown` (global) | `App.tsx`, `CanvasView.tsx` | Ctrl+1 to Ctrl+7 change the view as before; everything else is the game's own while it is open |
+| `useEditor.execute`, `amend`, `setSelection`, undo and redo | `state/editor.ts`, `features/canvas/actions.ts` | every edit in the studio, on the stage and in the flat drawing |
+| `growAtom`, `trimHydrogens`, `deleteAtoms`, `deleteBonds` | `lib/build3d.ts` | one tap builds, and hydrogens make room |
+| `setEditReviewer` | `features/canvas/actions.ts` | the shared rules answer instead of the engine |
+| `fitKey` | `Viewer3D` | the view fits a new drawing, and steps back when a molecule outgrows the stage |
+| `pushToast` | `state/app.ts` | short notices, such as a server that cannot be reached; Orbit does the coaching |
+
+## What the game changed in the workbench
+
+Everything outside `ui/src/game/` that the workbench shares: the *Play* view and its shortcut (`App.tsx`,
+`CommandPalette.tsx`, `state/app.ts`, `help.ts`), the reviewer hook (`actions.ts`), the kept document
+(`lastDocument.ts`), the two props of `Viewer3D`, the place of a new atom in the flat drawing when
+hydrogens are not automatic (`build3d.ts`), dialogs that take no clicks while they fade out
+(`overlays.tsx`), the theme's `gold`, `scrim` and `short` (`tailwind.config.ts`), and a service worker
+that leaves `/api/` and `/verify/` to the game server (`vite.config.ts`). In the compute engine, a
+damaged file is refused politely after a docking as well (`sim/dock.py`).
 
 ## Baseline (before any change)
 
@@ -93,7 +105,7 @@ standard input or watch mode.
 |---|---|
 | T01–T03 audit, invariants, chemistry verifier, baseline | this document, `CLAUDE.md`, `scripts/chem_accuracy_verifier.py`, `.claude/` |
 | T04 `GameSimulationBridge` | `ui/src/game/bridge/adapter.ts`, `snapshot.ts` |
-| T05 SSSR, aromaticity, ionic units, Weisfeiler–Leman identity | `shared/src/graph.ts`, `identity.ts` |
+| T05 SSSR, aromaticity, ionic units, Weisfeiler–Leman identity | `shared/src/graph.ts`, `rings.ts`, `aromatic.ts`, `canonical.ts` |
 | T06 CIP R/S, E/Z, the 15 precision rules | `shared/src/stereo.ts`, `precision.ts`, `tests/chem-precision/` |
 | T07 `<SimulatorHostViewport>` | `ui/src/game/bridge/viewportHost.tsx` |
 | T08–T09 constants and catalogue | `shared/src/chemistryConstants.ts`, `shared/data/catalog.json`, `scripts/build_game_catalog.py` |
@@ -102,14 +114,16 @@ standard input or watch mode.
 | T12–T13 pentatonic engine, limiter, three soundscapes | `ui/src/game/audio/synth.ts`, `ambient.ts`, `noise.ts` |
 | T14 eight living effects with Auto-LOD | `ui/src/game/vfx/effects.ts`, `governor.ts`, `LivingVfxOverlayCanvas.tsx` |
 | T15 Orbit | `ui/src/game/mascot/`, `ui/src/game/studio/Coach.tsx`, `ui/src/game/studio/flow.ts` |
-| T16–T17 three themes, eight screens, shortcuts, colour-blind labels, the 30-second tour | `ui/src/game/themes/themes.css`, `ui/src/game/screens/`, `ui/src/game/studio/guide.ts` |
+| T16 three themes, eight screens, shortcuts, touch | `ui/src/game/themes/`, `ui/src/game/screens/`, `ui/src/game/studio/keys.ts`, `ui/src/game/bridge/viewportHost.tsx` |
+| T16 labels that need no colours | `ui/src/game/vfx/letters.ts`, `ElementLetters.tsx`, `ui/src/game/lib/colors.ts` |
+| T17 the 30-second tour | `ui/src/game/studio/guide.ts` |
 | T18 five modes | `shared/src/submission.ts`, `ui/src/game/screens/HubScreen.tsx`, `StudioScreen.tsx` |
 | T19 Codex and eight albums | `shared/src/albums.ts`, `ui/src/game/screens/CodexScreen.tsx` |
 | T20 the 3D lab and visits | `ui/src/game/lab/`, `ui/src/game/screens/DecorateScreen.tsx` |
 | T21 schema and dual adapters | `server/src/adapters/`, `server/db/schema.sql` |
-| T22 accounts | `server/src/auth/accounts.ts` |
-| T23 guest merge and the ID card | `server/src/auth/accounts.ts` (merge), `ui/src/game/cards/idCard.ts` |
-| T24 18 REST endpoints, nonce timing, UTC+7 rollover | `server/src/app.ts`, `shared/src/seasons.ts` |
+| T22 accounts, sessions and OAuth | `server/src/auth/` |
+| T23 guest merge and the ID card | `server/src/game/play.ts` (`mergeGuest`), `ui/src/game/cards/idCard.ts` |
+| T24 18 REST endpoints, nonce timing, UTC+7 rollover | `server/src/app.ts`, `server/src/game/play.ts`, `server/src/leaderboard/seasons.ts`, `shared/src/seasons.ts` |
 | T25 medals, ceremony, 15 rewards, certificates | `shared/src/rewards.ts`, `ui/src/game/medals/`, `server/src/rewards/` |
 | T26–T28 integration, the 15 rules, the 35 vectors, convergence | `tests/`, `scripts/redteam.mjs`, `docs/DEFECT_LEDGER.md` |
 

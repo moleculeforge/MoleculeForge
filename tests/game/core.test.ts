@@ -85,6 +85,28 @@ describe("catalogue", () => {
       expect(e.factTh.includes(thai), `${e.key}: ${thai}`).toBe(false);
     }
   });
+  it("shows molecules in their real shapes, metal rings and gases included", () => {
+    const length = (key: string, x: number, y: number) => {
+      const { atoms, bonds } = known(key);
+      return bonds.filter((b) => [atoms[b.a]!.z, atoms[b.b]!.z].sort((p, q) => p - q).join() === `${x},${y}`).map((b) => dist(atoms[b.a]!.pos, atoms[b.b]!.pos));
+    };
+    // Measured lengths, Å. Drawn by a force field, nitrogen was 1.46 long and heme's iron stood 2.75 from one of its nitrogens.
+    for (const [key, x, y, measured, within] of [
+      ["nitrogen", 7, 7, 1.098, 0.02], ["carbon-dioxide", 6, 8, 1.16, 0.02], ["hydrogen-chloride", 1, 17, 1.275, 0.02], ["nitric-oxide", 7, 8, 1.154, 0.03],
+      ["sulfur-dioxide", 8, 16, 1.431, 0.03], ["boron-trifluoride", 5, 9, 1.307, 0.03], ["heme-b", 7, 26, 2.0, 0.08], ["heme-c", 7, 26, 2.0, 0.08],
+      ["b12-core", 7, 27, 1.89, 0.08], ["chlorophyll-a", 7, 12, 2.07, 0.12], ["cisplatin", 17, 78, 2.33, 0.02],
+    ] as const) {
+      const found = length(key, x, y);
+      expect(found.length, key).toBeGreaterThan(0);
+      for (const l of found) expect(Math.abs(l - measured), `${key} ${l.toFixed(2)}`).toBeLessThan(within);
+    }
+    // Nothing runs through anything else: the vitamin B12 core had a cyanide in a hydrogen.
+    for (const e of catalog.entries) {
+      const { atoms, bonds } = known(e.key);
+      const bound = new Set(bonds.map((b) => `${Math.min(b.a, b.b)}-${Math.max(b.a, b.b)}`));
+      for (let i = 0; i < atoms.length; i++) for (let j = i + 1; j < atoms.length; j++) if (!bound.has(`${i}-${j}`)) expect(dist(atoms[i]!.pos, atoms[j]!.pos), `${e.key} ${i} ${j}`).toBeGreaterThan(1.4);
+    }
+  });
   it("has eight albums of 78 different molecules", () => {
     expect(ALBUMS.map((a) => a.molecules.length)).toEqual([10, 10, 10, 8, 10, 10, 12, 8]);
     const all = ALBUMS.flatMap((a) => a.molecules);
@@ -105,6 +127,10 @@ describe("catalogue", () => {
 describe("functional groups", () => {
   it.each([
     ["aspirin", { ESTER: 1, CARBOXYL: 1 }],
+    ["formic-acid", { CARBOXYL: 1 }],
+    ["carbonic-acid", {}],
+    ["sodium-bicarbonate", {}],
+    ["calcium-carbonate", {}],
     ["penicillin-g", { AMIDE: 2, CARBOXYL: 1 }],
     ["vanillin", { ALDEHYDE: 1, ETHER: 1, HYDROXYL: 1 }],
     ["tnt", { NITRO: 3 }],
@@ -232,8 +258,8 @@ describe("calculations", () => {
   });
   it("knows which molecules are polar", () => {
     const polar = (key: string) => identify(known(key), catalog).facts.polar;
-    for (const key of ["water", "ammonia", "acetic-acid", "ethyl-acetate", "phenol", "pyrrole", "phosphine", "chloroform", "sodium-chloride", "acetone"]) expect(polar(key), key).toBe(true);
-    for (const key of ["carbon-dioxide", "methane", "carbon-tetrachloride", "benzene", "boron-trifluoride", "sulfur-hexafluoride", "hydrogen", "beta-carotene", "carbon-monoxide"]) expect(polar(key), key).toBe(false);
+    for (const key of ["water", "ammonia", "acetic-acid", "ethyl-acetate", "phenol", "pyrrole", "phosphine", "chloroform", "sodium-chloride", "acetone", "niacin", "dimethyl-sulfide"]) expect(polar(key), key).toBe(true);
+    for (const key of ["carbon-dioxide", "methane", "carbon-tetrachloride", "benzene", "boron-trifluoride", "sulfur-hexafluoride", "hydrogen", "beta-carotene", "carbon-monoxide", "nitrous-oxide"]) expect(polar(key), key).toBe(false);
   });
   it("counts unsaturation and formal charges", () => {
     const facts = (key: string) => calcFacts(analyze(known(key)), { dipole: 1 });

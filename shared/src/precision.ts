@@ -192,5 +192,5 @@ export function dipoleVector(mol: Mol): Vec3 {
 }
 export const dipoleMagnitude = (mol: Mol): number => norm(dipoleVector(mol));
 
-/** Above this the vector sum counts as a polar molecule (hydrocarbons stay below it). */
-export const POLAR_THRESHOLD = 0.45;
+/** Above this the vector sum counts as a polar molecule. Hydrocarbons stay below 0.2 even as the studio draws them. */
+export const POLAR_THRESHOLD = 0.25;

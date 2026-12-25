@@ -5,6 +5,8 @@
 * the 100 benchmark formulas and scores against the locked specification;
 * every catalogue structure as the shared TypeScript core sees it (formula, mass, rings, aromatic
   rings, R/S, E/Z) against RDKit;
+* its 3D shape (bond lengths, angles, flat double bonds, room for every atom) with the workbench's checks;
+* its functional groups, all sixteen kinds, against SMARTS patterns;
 * identities against the workbench's own InChIKey-checked library where both know a molecule;
 * one canonical hash per InChIKey.
 
@@ -23,7 +25,7 @@ from rdkit import Chem, RDLogger
 from rdkit.Chem import Descriptors, rdMolDescriptors
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_game_catalog import cip, inchikey, to_rdkit
+from build_game_catalog import cip, faults, inchikey, to_rdkit
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / "docs" / "GAME_UPGRADE_SPEC_LOCKED.md"
@@ -33,6 +35,34 @@ UNSTATED_FORMULAS = {
     61: "Cl2H6N2Pt", 93: "C35H34MgN4O5", 94: "C27H33N9O15P2", 96: "C37H67NO13", 97: "C34H36FeN4O4S2",
     98: "C21H21CoN6", 99: "C55H72MgN4O5",
 }
+
+
+ACYL = "[#6]=[OX1]"
+#: The sixteen groups of section 4.1 as patterns, each matching once for every time the group occurs.
+GROUPS = {
+    "HYDROXYL": [f"[#8X2H1;$([#8][#6]);!$([#8]{ACYL})]"],
+    "ETHER": [f"[#8X2;!a;$([#8]([#6])[#6]);!$([#8]{ACYL})]"],
+    "ALDEHYDE": ["[#6X3;$([#6](=[OX1])[#6]);H1]", "[#6X3H2]=[OX1]"],
+    "KETONE": ["[#6X3;$([#6](=[OX1])([#6])[#6])]"],
+    "CARBOXYL": ["[#8X2H1,#8X1-;$([#8][#6;!$([#6](~[#8])(~[#8])~[#8])]=[OX1])]"],
+    "ESTER": [f"[#8X2;$([#8]([#6]){ACYL})]"],
+    "AMINE": [f"[#7;!a;$([#7][#6]);!$([#7]{ACYL});!$([#7][SX4](=O)=O);!$([#7]=*);!$([#7]#*);!$([#7]->*)]"],
+    "AMIDE": ["[#6X3;$([#6](=[OX1])[#7])]"],
+    "NITRILE": ["[#7X1;$([#7]#[#6])]"],
+    "NITRO": ["[#7+;$([#7](=O)[O-])]"],
+    "THIOL": ["[#16X2H1;$([#16][#6])]", "[#16X2]-[#16X2]"],
+    "SULFONYL": ["[#16X4;$([#16](=O)(=O)[#7,#8X2,#8-])]"],
+    "PHOSPHATE": ["[#15;$([#15](=O)(O)(O)O)]"],
+    "ORGANOHALIDE": ["[F,Cl,Br,I;$(*[#6])]"],
+    "ALKENE": ["[#6]=,#[#6]"],
+    "METAL_CHELATE": ["[Mg,Fe,Co,Pt;!D0;!D1]"],
+}
+
+
+def groups_of(mol: Chem.Mol) -> dict[str, int]:
+    bare = Chem.RemoveHs(mol)
+    counts = {group: sum(len(bare.GetSubstructMatches(Chem.MolFromSmarts(p))) for p in patterns) for group, patterns in GROUPS.items()}
+    return {group: n for group, n in counts.items() if n}
 
 
 def spec_benchmarks() -> list[tuple[int, str, str, int]]:
@@ -113,9 +143,11 @@ def main() -> int:
         if not complexed:  # delocalisation through a metal is outside RDKit's model
             checks["E/Z"] = (m["doubles"], doubles)
             checks["aromatic rings"] = (m["aromaticRings"], sum(all(mol.GetAtomWithIdx(i).GetIsAromatic() for i in r) for r in mol.GetRingInfo().AtomRings()))
+        checks["groups"] = (catalog[key]["groups"], groups_of(mol))
         for what, (ours, theirs) in checks.items():
             if ours != theirs:
                 problems.append(f"{key}: {what} {ours}, RDKit {theirs}")
+        problems += [f"{key}: {fault}" for fault in faults(mol)]
         if abs(m["mw"] - Descriptors.MolWt(mol)) > 0.02 + 1e-4 * m["mw"]:
             problems.append(f"{key}: molar mass {m['mw']:.3f}, RDKit {Descriptors.MolWt(mol):.3f}")
         if catalog[key]["hash"] != m["hash"]["full"]:

@@ -21,8 +21,13 @@ const data = new URL("../shared/data/", import.meta.url);
 const rows = JSON.parse(readFileSync(0, "utf8")) as Row[];
 const structures = JSON.parse(readFileSync(new URL("structures.json", data), "utf8")) as Record<string, CompactStructure>;
 
-/** Lone pairs, not bond arrows, decide these; gas-phase dipoles in debye (CRC Handbook of Chemistry and Physics). */
-const MEASURED: Record<string, number> = { pyrrole: 1.77, indole: 2.11, phosphine: 0.57, thiophene: 0.55, "nitric-oxide": 0.16, "carbon-monoxide": 0.11 };
+/**
+ * Lone pairs, not bond arrows, decide these: gas-phase dipoles in debye from the CRC Handbook of Chemistry and Physics. The
+ * tables of NSRDS-NBS 10 (1967) agree to 0.01 D, but for pyrrole, of which they have an older 1.84, and indole, which they lack.
+ */
+const MEASURED: Record<string, number> = {
+  pyrrole: 1.77, indole: 2.11, phosphine: 0.57, thiophene: 0.55, "nitric-oxide": 0.16, "carbon-monoxide": 0.11, "nitrous-oxide": 0.16,
+};
 /** The Story Clinic asks these about a particular idea. */
 const TOPIC: Record<string, CatalogEntry["topic"]> = {
   water: "POLARITY", "acetic-acid": "UNSATURATION", "isoamyl-acetate": "MOLAR_MASS", "ethyl-acetate": "MOLAR_MASS", menthol: "UNSATURATION",

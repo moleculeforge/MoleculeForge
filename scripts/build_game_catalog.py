@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Build the game's molecule catalogue from shared/data/molecules.psv.
 
-RDKit turns every SMILES into an explicit-hydrogen structure with 3D coordinates and a 2D layout,
-computes formula, weight and InChIKey, and proves that the 3D structure has the stereochemistry the
-SMILES names. scripts/index_game_catalog.ts then adds what the game itself computes (canonical
-hashes, functional groups, scores), so client and server share one precomputed index.
+RDKit turns every SMILES into an explicit-hydrogen structure with a 2D layout and computes formula,
+weight and InChIKey. A molecule that the workbench's library has takes its 3D shape from there; any
+other gets the one that GFN2-xTB finds. The shape has to have the stereochemistry the SMILES names
+and to pass the workbench's own checks (``faults``). scripts/index_game_catalog.ts then adds what the
+game itself computes (canonical hashes, functional groups, scores), so client and server share one
+precomputed index.
 
-Outputs shared/data/structures.json and shared/data/catalog.json.
-Run from compute/:  uv run python ../scripts/build_game_catalog.py
+Outputs shared/data/structures.json and shared/data/catalog.json. A molecule whose drawing has not
+changed keeps its shape, so new texts and scores need no engine and take seconds.
+Run from compute/:  uv run python ../scripts/build_game_catalog.py [--reshape]
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import subprocess
@@ -22,8 +26,14 @@ from typing import TypedDict
 
 import numpy as np
 from rdkit import Chem, RDLogger
-from rdkit.Chem import AllChem, Descriptors, rdCIPLabeler, rdDepictor, rdMolDescriptors
+from rdkit.Chem import AllChem, Descriptors, rdCIPLabeler, rdDepictor, rdMolDescriptors, rdMolTransforms
 from rdkit.Geometry import Point3D
+
+from mfcompute import capabilities
+from mfcompute.chem import convert, geometry, validate
+from mfcompute.jobs import JobContext
+from mfcompute.models import Molecule
+from mfcompute.sim import xtb
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "shared" / "data"
@@ -33,6 +43,11 @@ EFFECTS = {"AQUA_RIPPLE", "ENERGETIC_SPARK", "FROST_BLOOM", "AROMA_PASTEL_PLUME"
 FIELDS = ("key", "score", "effect", "smiles", "en", "th", "iupac", "factEn", "factTh", "aliases")
 CORRIN = "C1CC2=CC3=NC(=CC4=NC(=CC5=NC(C1N2)CC5)CC4)CC3"
 SEED = 20261224
+METALS = (12, 26, 27, 78)
+#: How far (degrees) from flat a double bond may be. At the head of a bridge it cannot be flat: a taxane's is 34° off.
+TWISTED, AT_BRIDGE = 20.0, 40.0
+#: How many forms of a free porphyrin are built, at most, to find a flat one: one in three to eight is.
+FLAT_TRIES = 50
 
 
 class Exported(TypedDict):
@@ -72,14 +87,14 @@ def zwitterion(mol: Chem.Mol) -> Chem.Mol:
     return out
 
 
-def embed(mol: Chem.Mol) -> Chem.Mol:
+def embed(mol: Chem.Mol, seed: int = SEED) -> Chem.Mol:
     """Explicit hydrogens and a force-field geometry with exactly the named stereochemistry."""
     mol = Chem.AddHs(mol)
     if mol.GetNumAtoms() == 1:
         mol.AddConformer(Chem.Conformer(1), assignId=True)
         return mol
     params = AllChem.ETKDGv3()
-    params.randomSeed = SEED
+    params.randomSeed = seed
     params.useSmallRingTorsions = True
     params.maxIterations = 200
     if AllChem.EmbedMolecule(mol, params) != 0:
@@ -152,7 +167,7 @@ def contact_site(mol: Chem.Mol, xyz: np.ndarray, taken: list[np.ndarray]) -> np.
     centre = first.GetNeighbors()[0] if first.GetNeighbors() else None
     if centre is None:
         return np.array([2.6 if not taken else -2.6, 0.0, 0.0])
-    ends = [n for n in centre.GetNeighbors() if n.GetAtomicNum() == 8 and n.GetDegree() == 1]
+    ends = sorted((n for n in centre.GetNeighbors() if n.GetAtomicNum() == 8 and n.GetDegree() == 1), key=lambda n: n.GetFormalCharge())
     if len(ends) >= 2:
         middle = (xyz[ends[0].GetIdx()] + xyz[ends[1].GetIdx()]) / 2
         out = middle - xyz[centre.GetIdx()]
@@ -184,7 +199,12 @@ def salt(mol: Chem.Mol) -> Structure:
 
 def macrocycle(symbol: str, smiles: str, axial: bool = False) -> Structure:
     """Replace the two inner hydrogens of a porphyrin-like ligand by a metal bound to all four nitrogens."""
-    ligand = embed(Chem.MolFromSmiles(smiles))
+    for seed in range(SEED, SEED + FLAT_TRIES):  # most forms of such a ring are crumpled, and GFN2-xTB would leave them so
+        ligand = embed(Chem.MolFromSmiles(smiles), seed)
+        if all(twist(ligand, bond) < TWISTED for bond in ligand.GetBonds()):
+            break
+    else:
+        raise ValueError("the ring does not get flat")
     nitrogens = [a.GetIdx() for a in ligand.GetAtoms() if a.GetAtomicNum() == 7]
     if len(nitrogens) != 4:
         raise ValueError("expected four nitrogen donors")
@@ -262,6 +282,12 @@ def structure_of(smiles: str) -> Structure:
     return out
 
 
+def metal_rings(mol: Chem.Mol) -> list[set[int]]:
+    """The rings that a metal closes, which RDKit leaves out unless asked."""
+    metals = {a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() in METALS}
+    return [{*ring} for ring in Chem.GetSymmSSSR(mol, includeDativeBonds=True) if metals.intersection(ring)] if metals else []
+
+
 def to_rdkit(data: Exported) -> Chem.Mol:
     """Rebuild an RDKit molecule from an exported structure (used to check it, here and in the verifier)."""
     rw = Chem.RWMol()
@@ -277,7 +303,7 @@ def to_rdkit(data: Exported) -> Chem.Mol:
         conformer.SetAtomPosition(i, Point3D(*pos[3 * i : 3 * i + 3]))
     types = {1: Chem.BondType.SINGLE, 2: Chem.BondType.DOUBLE, 3: Chem.BondType.TRIPLE}
     b = data["b"]
-    metals = {i for i, z in enumerate(data["z"]) if z in (12, 26, 27, 78) and any(i in b[k : k + 2] for k in range(0, len(b), 3))}
+    metals = {i for i, z in enumerate(data["z"]) if z in METALS and any(i in b[k : k + 2] for k in range(0, len(b), 3))}
     for k in range(0, len(b), 3):
         a, c, order = b[k : k + 3]
         rw.AddBond(a, c, Chem.BondType.DATIVE if c in metals else types[order])
@@ -291,9 +317,11 @@ def to_rdkit(data: Exported) -> Chem.Mol:
     mol.AddConformer(conformer, assignId=True)
     Chem.SanitizeMol(mol)
     Chem.AssignStereochemistryFrom3D(mol)
-    # Proton exchange makes P(=O)(OH) and C=NH orientations meaningless; only the drawing has them.
+    # Proton exchange makes P(=O)(OH) and C=NH orientations meaningless; only the drawing has them. A ring decides by itself
+    # how its nitrogens stand around the metal within.
+    around = metal_rings(mol)
     for atom in mol.GetAtoms():
-        if atom.GetAtomicNum() == 15 or atom.GetDegree() > 4:
+        if atom.GetAtomicNum() == 15 or atom.GetDegree() > 4 or (atom.GetAtomicNum() in METALS and any(atom.GetIdx() in ring for ring in around)):
             atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
     for bond in mol.GetBonds():
         ends = (bond.GetBeginAtom(), bond.GetEndAtom())
@@ -323,16 +351,110 @@ def cip(mol: Chem.Mol) -> tuple[list[str], list[str]]:
     return centres, sorted(doubles)
 
 
-def build(row: dict[str, str]) -> tuple[str, Exported | None, dict[str, object] | None, str]:
+def identity(mol: Chem.Mol) -> str:
+    return str(Chem.MolToSmiles(Chem.RemoveHs(mol)))
+
+
+@functools.cache
+def library() -> dict[str, Chem.Mol]:
+    """The workbench's own molecules, whose shapes scripts/build_library.py has worked out."""
+    entries = json.loads((ROOT / "data" / "molecules" / "library.json").read_text(encoding="utf-8"))["molecules"]
+    known = [convert.to_rdkit(Molecule.model_validate(e["molecule"])) for e in entries]
+    return {identity(mol): mol for mol in known}
+
+
+def laid_on(mol: Chem.Mol, known: Chem.Mol) -> np.ndarray:
+    """The coordinates of a molecule in the order of another copy of it. Its hydrogens follow the atoms they are on: as atoms
+    like any other there are too many ways to match them."""
+    bare = []
+    for whole in (mol, known):
+        for atom in whole.GetAtoms():
+            atom.SetIntProp("place", atom.GetIdx())
+        bare.append(Chem.RemoveHs(whole))
+    held = [[a.GetTotalNumHs() for a in one.GetAtoms()] for one in bare]
+    match = next(m for m in bare[1].GetSubstructMatches(bare[0], uniquify=False, useChirality=True) if [held[1][i] for i in m] == held[0])
+    source = [-1] * mol.GetNumAtoms()
+    for atom, there in zip(bare[0].GetAtoms(), match, strict=True):
+        a, b = mol.GetAtomWithIdx(atom.GetIntProp("place")), known.GetAtomWithIdx(bare[1].GetAtomWithIdx(there).GetIntProp("place"))
+        source[a.GetIdx()] = b.GetIdx()
+        if a.GetAtomicNum() > 1:
+            hydrogens = ([n.GetIdx() for n in end.GetNeighbors() if n.GetAtomicNum() == 1] for end in (a, b))
+            for mine, theirs in zip(*hydrogens, strict=True):
+                source[mine] = theirs
+    return coordinates(known)[source]
+
+
+def positions(mol: Chem.Mol) -> np.ndarray:
+    """Where the atoms of a molecule are, of which only the drawing and the stereochemistry are sure."""
+    if mol.GetNumAtoms() == 1 or any(a.GetAtomicNum() == 78 for a in mol.GetAtoms()):
+        return coordinates(mol)  # cisplatin() has the measured lengths
+    known = library().get(identity(mol))
+    if known is not None:
+        return laid_on(mol, known)
+    result = xtb.run(mol, JobContext("game-catalogue"), task="opt")
+    if not result.converged or result.coordinates is None:
+        raise ValueError("GFN2-xTB found no minimum")
+    return np.array(result.coordinates)
+
+
+def shaped(data: Exported) -> Exported:
+    pos = positions(to_rdkit(data))
+    return {**data, "p": [round(float(v), 3) + 0.0 for v in (pos - pos.mean(axis=0)).reshape(-1)]}
+
+
+def twist(mol: Chem.Mol, bond: Chem.Bond) -> float:
+    """How far (degrees) a double or an aromatic bond is from flat."""
+    a, b = bond.GetBeginAtom(), bond.GetEndAtom()
+    if bond.GetBondTypeAsDouble() not in (1.5, 2) or any(end.GetHybridization() != Chem.HybridizationType.SP2 for end in (a, b)):
+        return 0.0
+    before, after = ([n.GetIdx() for n in end.GetNeighbors() if n.GetIdx() != other.GetIdx() and n.GetAtomicNum() not in METALS] for end, other in ((a, b), (b, a)))
+    turns = [abs(rdMolTransforms.GetDihedralDeg(mol.GetConformer(), x, a.GetIdx(), b.GetIdx(), y)) for x in before for y in after if x != y]
+    return max((min(turn, 180 - turn) for turn in turns), default=0.0)
+
+
+def faults(mol: Chem.Mol) -> list[str]:
+    """What is wrong with the shape of a molecule: a bond or an angle that is unusual for its kind, atoms in each other's way,
+    a twisted double bond."""
+    found = [f"{issue.code} {issue.atoms}" for issue in validate.geometry_issues(convert.from_rdkit(mol))]
+    if mol.GetNumAtoms() > 1:
+        rings, around, shared = mol.GetRingInfo().AtomRings(), metal_rings(mol), Chem.Mol(mol)
+        for bond in shared.GetBonds():  # around a metal the bonds of a ring are all of one kind, however they are drawn
+            if bond.GetIsConjugated() and any({bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()} <= ring for ring in around):
+                bond.SetBondType(Chem.BondType.AROMATIC)
+                bond.SetIsAromatic(True)
+        tables = geometry.geometry_tables(shared)
+        found += [f"{row['type']} {row['min']:.2f} to {row['max']:.2f} Å" for row in tables["bondTable"] if not row["withinRange"]]
+        # Two rings of five leave 360 − 2 × 108° for the third angle at an atom that is in both.
+        both = any(sum(len(ring) == 5 and atom.GetIdx() in ring for ring in rings) > 1 for atom in mol.GetAtoms())
+        found += [f"angles at {row['element']} {row['min']:.0f} to {row['max']:.0f}°" for row in tables["angleTable"]
+                  if not row["withinRange"] and not (both and row["min"] >= row["range"][0] and row["max"] <= 146)]
+    heads: list[int] = []
+    rdMolDescriptors.CalcNumBridgeheadAtoms(mol, heads)
+    for bond in mol.GetBonds():
+        a, b = bond.GetBeginAtom(), bond.GetEndAtom()
+        if (turned := twist(mol, bond)) > (AT_BRIDGE if a.GetIdx() in heads or b.GetIdx() in heads else TWISTED):
+            found.append(f"{a.GetSymbol()}{a.GetIdx()}={b.GetSymbol()}{b.GetIdx()} twisted by {turned:.0f}°")
+    return found
+
+
+def build(row: dict[str, str], former: Exported | None) -> tuple[str, Exported | None, dict[str, object] | None, str]:
     """One catalogue row: (key, structure, record, error)."""
     RDLogger.DisableLog("rdApp.*")
+    capabilities.recommended_threads = lambda: 1  # every process has one processor
     key, smiles = row["key"], row["smiles"]
     try:
         if row["effect"] not in EFFECTS:
             raise ValueError(f"unknown effect {row['effect']}")
         data = structure_of(smiles).export()
+        drawn = identity(to_rdkit(data))
+        unchanged = former is not None and all(data[part] == former[part] for part in ("z", "q", "b", "f"))
+        data = former if unchanged and former is not None else shaped(data)
         mol = to_rdkit(data)
-        got = Chem.MolToSmiles(Chem.RemoveHs(mol))
+        got = identity(mol)
+        if got != drawn:
+            raise ValueError(f"the shape is that of {got}, not {drawn}")
+        if wrong := faults(mol):
+            raise ValueError("; ".join(wrong))
         if not smiles.startswith("@") and "." not in smiles and "[H]" not in smiles:
             expected = Chem.MolToSmiles(Chem.MolFromSmiles(smiles))
             if len(data["z"]) > 1 and Chem.CanonSmiles(got) != expected:
@@ -352,15 +474,17 @@ def build(row: dict[str, str]) -> tuple[str, Exported | None, dict[str, object] 
         return key, None, None, str(error)
 
 
-def main() -> int:
+def main(reshape: bool) -> int:
     rows = read_source()
     if len({r["key"] for r in rows}) != len(rows):
         print("duplicate keys")
         return 1
     # The big molecules first, so the last worker is not left with paclitaxel.
     order = sorted(rows, key=lambda r: -len(r["smiles"]))
+    stored = DATA / "structures.json"
+    former: dict[str, Exported] = {} if reshape or not stored.exists() else json.loads(stored.read_text(encoding="utf-8"))
     with ProcessPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
-        built = {key: (data, record, error) for key, data, record, error in pool.map(build, order)}
+        built = {key: (data, record, error) for key, data, record, error in pool.map(build, order, [former.get(r["key"]) for r in order])}
     failures = [f"{key}: {error}" for key, (_d, _r, error) in built.items() if error]
     for failure in failures:
         print("FAIL", failure)
@@ -373,10 +497,10 @@ def main() -> int:
         print("duplicate InChIKeys:", duplicates)
         return 1
     structures = {r["key"]: built[r["key"]][0] for r in rows}
-    (DATA / "structures.json").write_text(json.dumps(structures, separators=(",", ":")) + "\n", encoding="utf-8")
+    stored.write_text(json.dumps(structures, separators=(",", ":")) + "\n", encoding="utf-8")
     done = subprocess.run(["node", "--no-warnings", str(ROOT / "scripts" / "index_game_catalog.ts")], input=json.dumps(records), text=True, check=False)
     return done.returncode
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main("--reshape" in sys.argv[1:]))

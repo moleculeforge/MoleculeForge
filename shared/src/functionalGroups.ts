@@ -29,6 +29,8 @@ export function detectGroups(analysis: Analysis): GroupReport {
   const orderTo = (a: number, b: number) => mol.bonds[mol.atoms[a]!.covalent.find((i) => other(mol.bonds[i]!, a) === b)!]!.order;
   const carbonylOxygen = (c: number) => neighbors(mol, c).find((n) => z(n) === 8 && orderTo(c, n) === 2 && neighbors(mol, n).length === 1);
   const isCarbonyl = (i: number) => z(i) === 6 && carbonylOxygen(i) !== undefined;
+  /** Of a carboxylic acid or its ion. With a third oxygen it is carbonic acid's, and chalk is no carboxylic acid. */
+  const isCarboxyl = (i: number) => isCarbonyl(i) && neighbors(mol, i).filter((n) => z(n) === 8).length === 2;
   const doubleOxygens = (i: number) => neighbors(mol, i).filter((n) => z(n) === 8 && orderTo(i, n) === 2).length;
 
   let strainedLactam = false;
@@ -40,12 +42,12 @@ export function detectGroups(analysis: Analysis): GroupReport {
       const carbons = near.filter((n) => z(n) === 6);
       const acyl = carbons.filter(isCarbonyl).length;
       if (count(1) === 1 && carbons.length === 1 && acyl === 0) hit("HYDROXYL");
-      if (count(1) === 1 && acyl === 1) hit("CARBOXYL");
+      if (count(1) === 1 && carbons.some(isCarboxyl)) hit("CARBOXYL");
       if (carbons.length === 2 && acyl > 0) hit("ESTER");
       if (carbons.length === 2 && acyl === 0 && !aromaticAtoms.has(i)) hit("ETHER");
       if (count(15) === 2) anhydride = true;
     }
-    if (atom.z === 8 && atom.charge === -1 && near.length === 1 && isCarbonyl(near[0]!)) hit("CARBOXYL");
+    if (atom.z === 8 && atom.charge === -1 && near.length === 1 && isCarboxyl(near[0]!)) hit("CARBOXYL");
     if (isCarbonyl(i)) {
       const rest = near.filter((n) => n !== carbonylOxygen(i));
       if (rest.some((n) => z(n) === 1) && rest.every((n) => z(n) === 1 || z(n) === 6)) hit("ALDEHYDE");

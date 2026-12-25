@@ -101,6 +101,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y cmake spirv-headers libvulkan-dev glslc
       - run: python3 scripts/fetch_engines.py
       - run: pnpm install --frozen-lockfile && cd compute && uv sync
+      - name: The game's chemistry, against its specification, RDKit and the workbench's own checks
+        run: cd compute && uv run python ../scripts/chem_accuracy_verifier.py
       - run: pnpm --dir ui exec playwright install --with-deps chromium
       - run: PW_CHROMIUM="" pnpm --dir ui e2e
 

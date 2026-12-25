@@ -215,6 +215,14 @@ CUMULATED: dict[tuple[str, str], BondRef] = {
 #: these as their order does (``_oxide``): ClO₄⁻ 1.45, ClO₃⁻ 1.49, ClO₂⁻ 1.56, BrO₄⁻ 1.61, BrO₃⁻ 1.65, BrO₂⁻ 1.72, IO₄⁻ 1.78.
 OXIDES: dict[str, tuple[float, float, float]] = {"Cl": (1.41, 1.64, 1.70), "Br": (1.58, 1.75, 1.83), "I": (1.75, 1.89, 1.99), "Xe": (1.74, 1.86, 1.86)}
 
+#: The same for other atoms, by the centre and what shares its ion's charge, and with all their bonds alike: CO₃²⁻ 1.28 and RCO₂⁻
+#: 1.26, a nitro group 1.22 and NO₃⁻ 1.24, O₃ 1.28, RSO₃⁻ 1.45 and SO₄²⁻ 1.47, R₂PO₂⁻ 1.51 and PO₄³⁻ 1.54, SeO₄²⁻ 1.65, AsO₄³⁻ 1.69,
+#: R₂NCS₂⁻ 1.70, (RO)₂PS₂⁻ 1.98. A nitrogen's or oxygen's positive charge is a double bond more, that it has no room for.
+SHARED: dict[tuple[str, str], tuple[float, float]] = {
+    ("C", "O"): (1.21, 1.31), ("N", "O"): (1.22, 1.29), ("O", "O"): (1.28, 1.35), ("S", "O"): (1.43, 1.51), ("P", "O"): (1.47, 1.56), ("Se", "O"): (1.60, 1.70),
+    ("As", "O"): (1.65, 1.70), ("C", "S"): (1.65, 1.74), ("P", "S"): (1.93, 2.03), ("C", "Se"): (1.79, 1.90),
+}
+
 #: How far outside its range (as a share of it) a bond may lie, and an angle (degrees), before the report marks it.
 BOND_MARGIN = 0.05
 ANGLE_MARGIN = 2.0
@@ -292,6 +300,31 @@ def _oxide(halogen: Chem.Atom, oxygen: Chem.Atom) -> BondRef | None:
     return BondRef(round(length, 3), round(length * 0.96, 3), round(length * 1.06, 3), "NIST CCCBDB")
 
 
+def _shared(centre: Chem.Atom, end: Chem.Atom) -> BondRef | None:
+    """The length of a bond in an ion whose charge is on several atoms of one element that ``centre`` alone holds, or shares with
+    a metal: the same for all of them, whichever is drawn with the double bond or the charge."""
+    if (lengths := SHARED.get((centre.GetSymbol(), end.GetSymbol()))) is None:
+        return None
+    mol, x = centre.GetOwningMol(), centre.GetIdx()
+    missing: dict[int, float] = {}  # from a double bond
+    for other in (n for n in centre.GetNeighbors() if n.GetAtomicNum() == end.GetAtomicNum() and not n.GetTotalNumHs()):
+        rest = [n for n in other.GetNeighbors() if n.GetIdx() != x]
+        order = mol.GetBondBetweenAtoms(x, other.GetIdx()).GetBondTypeAsDouble()
+        if all(elements.is_metal(n.GetSymbol()) for n in rest) and (order == 2.0 or rest or other.GetFormalCharge() < 0):
+            missing[other.GetIdx()] = 2.0 - order
+    if end.GetIdx() not in missing or len(missing) < 2 or max(missing.values()) < 1 or (min(missing.values()) > 0 and centre.GetFormalCharge() <= 0):
+        return None
+    double, single = lengths
+    length = double + min(1.0, max(0.0, (sum(missing.values()) - centre.GetFormalCharge()) / len(missing))) * (single - double)
+    return BondRef(round(length, 3), round(double * 0.96, 3), round(single * 1.06, 3))
+
+
+def shared(bond: Chem.Bond) -> BondRef | None:
+    """The length of a bond that is as long as others of its atom because they share a charge."""
+    ends = bond.GetBeginAtom(), bond.GetEndAtom()
+    return _oxide(*ends) or _oxide(*ends[::-1]) or _shared(*ends) or _shared(*ends[::-1])
+
+
 def bond_type(bond: Chem.Bond) -> tuple[str, bool, BondRef]:
     """How the report names a bond, whether it is aromatic, and its expected length. A double bond of an atom with two shows
     that (``=C=O``); one drawn single to an anion whose charge is shared shows the charge (``N–O⁻`` in a nitro group)."""
@@ -302,14 +335,14 @@ def bond_type(bond: Chem.Bond) -> tuple[str, bool, BondRef]:
         for x in ends:
             if x.GetAtomicNum() in (6, 7) and x.GetDegree() == 2 and all(n.GetBondType() == Chem.BondType.DOUBLE for n in x.GetBonds()):
                 return f"={x.GetSymbol()}={bond.GetOtherAtom(x).GetSymbol()}", False, bond_reference(a, b, order, cumulated=True)
-    oxide = _oxide(*ends) or _oxide(*ends[::-1])
+    alike = shared(bond)
     anion = [x for x in ends if x.GetFormalCharge() < 0 and x.GetDegree() == 1]
     if order == "single" and len(anion) == 1:
         centre = bond.GetOtherAtom(anion[0])
         if centre.GetFormalCharge() > 0 or any(bond_order(x) != "single" for x in centre.GetBonds()):
-            return f"{centre.GetSymbol()}–{anion[0].GetSymbol()}⁻", False, oxide or bond_reference(a, b, order, anion=True)
+            return f"{centre.GetSymbol()}–{anion[0].GetSymbol()}⁻", False, alike or bond_reference(a, b, order, anion=True)
     four = order == "single" and any(x.GetAtomicNum() == 5 and x.GetDegree() == 4 for x in ends)
-    return f"{a}{BOND_SIGN[order]}{b}", order == "aromatic", oxide or bond_reference(a, b, order, four=four)
+    return f"{a}{BOND_SIGN[order]}{b}", order == "aromatic", alike or bond_reference(a, b, order, four=four)
 
 
 def vsepr_class(steric_bonds: int, lone_pairs: int) -> str:

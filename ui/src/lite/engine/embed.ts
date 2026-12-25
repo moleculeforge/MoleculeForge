@@ -10,7 +10,7 @@ import { flatLonePairs, formsOf, lonePairs, rotors, saturatedRings, toChairs, tu
 import { expectedBondLength, vdwRadius } from "./elements";
 import { angleReference, vseprClass } from "./reference";
 import { COULOMB } from "./packing";
-import { besidePair, heldBond, METALS, shapeOf, typicalLengths, type Graph, type Shape, type Shown, type Stated } from "./shapes";
+import { besidePair, heldBond, METALS, shapeOf, typicalBonds, type Graph, type Shape, type Shown, type Stated } from "./shapes";
 import { SYMBOLS } from "./tables.generated";
 import { centroid, cross, DEGREE, dihedral, dot, rng, sub, thirdSide, unit, type Vec3 } from "./vectors";
 
@@ -71,12 +71,13 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
 
   const length = new Map<number, number>();
   const key = (a: number, b: number) => Math.min(a, b) * n + Math.max(a, b);
-  const typical = typicalLengths(d, d.bonds);
+  const usual = typicalBonds(d, d.bonds);
   // A single bond between flat atoms is shorter than the table's, 1.48 Å in biphenyl, where that is not an amide's or an ester's already.
   const conjugated = (b: Drawn["bonds"][number]) => b.order === 1 && !b.aromatic && [b.a, b.b].every((i) => [6, 7, 8, 16].includes(d.z[i]!) && d.hybrid[i] === "sp2");
   const bonds = d.bonds.map((b, k): Pair => {
     const together = b.order === 1 && d.near[b.a]!.some((x) => heldBy(x.atom, b.a) && heldBy(x.atom, b.b));
-    const value = together ? heldBond(d, b.a, b.b) : conjugated(b) ? Math.min(typical[k]!, (typical[k]! + expectedBondLength(SYMBOLS[d.z[b.a]!]!, SYMBOLS[d.z[b.b]!]!, "aromatic")) / 2) : typical[k]!;
+    const { length: typical, alike } = usual[k]!;
+    const value = together ? heldBond(d, b.a, b.b) : conjugated(b) && !alike ? Math.min(typical, (typical + expectedBondLength(SYMBOLS[d.z[b.a]!]!, SYMBOLS[d.z[b.b]!]!, "aromatic")) / 2) : typical;
     length.set(key(b.a, b.b), value);
     return [b.a, b.b, value, 600];
   });

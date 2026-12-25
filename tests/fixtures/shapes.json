@@ -292,6 +292,26 @@
       ["[O-][Cl+3]([O-])([O-])c1ccccc1", "Cl", [1.4, 1.4, 1.4]]
     ]
   },
+  "sharing": {
+    "$comment": "Ions (and ozone) whose charge is on several atoms of one element: the atom that holds them, that element, and the length of its bonds to them (Å), all the same: measured, ozone's in the gas and the others' in crystals.",
+    "rows": [
+      ["O=C([O-])[O-]", "C", "O", 1.284],
+      ["O=C([O-])[O-].[Na+].[Na+]", "C", "O", 1.284],
+      ["O=C([O-])[O-].[Ca+2]", "C", "O", 1.284],
+      ["N[Co-](N)(N)(N)(N)OC(=O)[O-]", "C", "O", 1.27],
+      ["CC(=O)[O-]", "C", "O", 1.255],
+      ["CN(C)C(=S)[S-]", "C", "S", 1.71],
+      ["O=[O+][O-]", "O", "O", 1.278],
+      ["O=[N+]([O-])[O-]", "N", "O", 1.25],
+      ["O=N[O-]", "N", "O", 1.24],
+      ["C[N+](=O)[O-]", "N", "O", 1.224],
+      ["O=S(=O)([O-])[O-]", "S", "O", 1.473],
+      ["O=P([O-])([O-])[O-]", "P", "O", 1.537],
+      ["O=[As]([O-])([O-])[O-]", "As", "O", 1.69],
+      ["O=[Se](=O)([O-])[O-]", "Se", "O", 1.64],
+      ["O=[Se]([O-])[O-]", "Se", "O", 1.69]
+    ]
+  },
   "arrangements": {
     "$comment": "A complex whose isomer is stated, and the angle between its two chlorine atoms.",
     "rows": [

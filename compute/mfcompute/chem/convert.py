@@ -35,7 +35,7 @@ from ..models import (
     single_line,
 )
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import conformers, donors, large, packing, pdb, shapes, stereocentres, xyz
+from . import conformers, donors, large, lookalikes, packing, pdb, shapes, stereocentres, xyz
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -776,7 +776,9 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
         lines = _limited(_lines(text), fmt)
         for line in lines:
             parts = line.split(maxsplit=1)
-            mol = _sanitized(Chem.MolFromSmiles(parts[0], sanitize=False), "SMILES")
+            smiles = lookalikes.smiles(parts[0])
+            known = smiles.isascii() and smiles.isprintable()  # RDKit takes any other character for the end
+            mol = _sanitized(Chem.MolFromSmiles(smiles, sanitize=False) if smiles and known else None, "SMILES")
             out.append(_finish(mol, parts[1] if len(parts) > 1 else name, embed3d, len(lines)))
     elif fmt == "inchi":
         lines = _limited(_lines(text), fmt)

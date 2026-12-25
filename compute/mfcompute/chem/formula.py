@@ -9,6 +9,7 @@ from collections import Counter
 from rdkit import Chem
 
 from ..data import elements
+from . import lookalikes
 
 #: Heavy hydrogen, as in D2O.
 _ISOTOPES = {"D": 2, "T": 3}
@@ -21,7 +22,7 @@ _TOKEN = re.compile(r"([A-Z][a-z]?)(\d{0,6})|([(\[{])|([)\]}])(\d{0,6})")
 
 def composition(text: str) -> dict[str, int] | None:
     """How many atoms of each element a formula has; None if it is not one, or can be read in two ways ("I3-" is three atoms, "Ca2+" one)."""
-    formula = unicodedata.normalize("NFKC", _SUPERSCRIPT_CHARGE.sub("", text.strip()))
+    formula = unicodedata.normalize("NFKC", _SUPERSCRIPT_CHARGE.sub("", lookalikes.latin(text.strip())))
     formula = re.sub(r"\s*\((?:aq|s|l|g)\)$", "", formula)
     if signed := re.fullmatch(r"(.*?)(\d*)[-+−]", formula):
         body, digits = signed.groups()

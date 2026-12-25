@@ -41,6 +41,24 @@ export interface Smiles {
 const TOKEN = /\[[^\]]*\]|Cl|Br|[BCNOPSFIbcnops*]|->|<-|[-=#$:~/\\]|%\(\d+\)|%\d\d|\d|[().]/y;
 const BRACKET = /^\[(\d*)(\*|#\d+|[A-Z][a-z]?|se|as|te|si|[bcnops])(@@|@(?:TH|AL|SP|TB|OH)\d+|@)?(?:H(\d*))?([+-]\d+|\++|-+)?(:\d+)?\]$/;
 
+/** Letters of the Cyrillic and Greek alphabets, and the Latin ones that they look like (as in lookalikes.py). */
+const LOOKALIKES = "АВСЕНІЈКМОРЅТУХасеһіјорѕухΑΒΕΖΗΙΚΜΝΟΡΤΥΧο";
+const LATIN = "ABCEHIJKMOPSTYXacehijopsyxABEZHIKMNOPTYXo";
+
+/**
+ * A SMILES, as typed or pasted, in the Latin letters and plain signs that it is made of; null if anything else is left. RDKit
+ * takes the first letter of another script for the end of the text, which makes ethane of ethanol typed with a Cyrillic O.
+ */
+export function plainSmiles(text: string): string | null {
+  const plain = text
+    .normalize("NFKC")
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, "")
+    .replace(/[^!-~]/g, (c) => LATIN[LOOKALIKES.indexOf(c)] ?? c)
+    .replace(/^["'“”„‘’«»]+|["'“”„‘’«»]+$/g, "");
+  return /^[!-~]+$/.test(plain) ? plain : null;
+}
+
 function chargeOf(text = ""): number {
   const sign = text.startsWith("-") ? -1 : 1;
   return /\d/.test(text) ? Number(text) : sign * text.length;

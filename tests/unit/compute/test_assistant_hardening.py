@@ -317,6 +317,23 @@ def test_a_declined_request_is_answered_in_the_readers_language(monkeypatch: pyt
     assert "Answer in English." in assistant.system_prompt("xx")
 
 
+def test_a_question_that_uses_up_its_turns_is_answered_in_the_readers_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    turns = []
+
+    def always_a_tool(*_: Any) -> dict[str, Any]:
+        turns.append(1)
+        return {"content": "", "finish_reason": "tool_calls", "tool_calls": [{"id": "", "name": "getElement", "arguments": '{"element": "C"}'}]}
+
+    monkeypatch.setattr(llm, "ensure_running", lambda *a, **k: None)
+    monkeypatch.setattr(llm, "overflow", lambda *a: 0)
+    monkeypatch.setattr(llm, "stream_chat", always_a_tool)
+    assert set(assistant.UNFINISHED) == set(assistant.LANGUAGE) and len(set(assistant.UNFINISHED.values())) == 12
+    for locale, text in assistant.UNFINISHED.items():
+        turns.clear()
+        result = assistant.answer(AiQueryParams(prompt="Hello", locale=locale), _context())
+        assert (result["answer"], result["refused"], len(turns)) == (text, False, assistant.MAX_ROUNDS)
+
+
 @pytest.mark.parametrize(
     ("text", "pool", "grounded"),
     [

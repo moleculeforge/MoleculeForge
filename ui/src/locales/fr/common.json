@@ -533,7 +533,7 @@
         "title": "Plus de formats de fichier dans l'application de bureau"
       },
       "md": {
-        "body": "L'application de bureau exécute la dynamique OpenMM sur votre GPU, avec les courbes de température et d'énergie et des propriétés moyennées.",
+        "body": "L'application de bureau exécute la dynamique avec OpenMM, qui peut utiliser votre GPU pour les plus grandes molécules, avec les courbes de température et d'énergie et des propriétés moyennées.",
         "title": "La dynamique moléculaire est dans l'application de bureau"
       },
       "pdf": {

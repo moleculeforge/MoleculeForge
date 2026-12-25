@@ -147,3 +147,16 @@ def test_a_sketch_of_what_cannot_be() -> None:
     layout = depict.layout_2d(convert.to_rdkit(molecule, sanitize=False))
     assert min(math.dist(p, q) for p, q in itertools.combinations(layout, 2)) > 0.5
     assert max(p[1] for p in layout) - min(p[1] for p in layout) > 0.5 < max(p[0] for p in layout) - min(p[0] for p in layout)
+
+
+@pytest.mark.parametrize("text", [
+    "[CH]12[CH]3[CH]4[CH]5[CH]1[Fe]23451678[CH]2[CH]1[CH]6[CH]7[CH]28", "C1C[NH2+][Co-3]23([NH2+]1)([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3",
+    "CC(=O)Oc1ccccc1C(=O)O", "C1CCCCC1", "OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O",
+])
+def test_a_molecule_is_drawn_the_same_way_every_time(text: str) -> None:
+    """CoordGen settles a ring that holds a metal (ferrocene, Ru(bpy)₃, a chelate) from a start of its own choosing, so that such
+    a molecule was drawn differently whenever it was opened (audit round 58)."""
+    mol = convert.parse("smiles", text, embed3d=False)[0]
+    drawings = [depict.draw(convert.to_rdkit(mol)).GetConformer().GetPositions() for _ in range(4)]
+    for other in drawings[1:]:
+        assert np.allclose(drawings[0], other, atol=1e-3)

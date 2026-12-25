@@ -33,7 +33,7 @@ def compute(molecule: Molecule) -> dict[str, dict[str, Any]]:
 
 
 def compute_rdkit(mol: Chem.Mol) -> dict[str, dict[str, Any]]:
-    heavy = Chem.RemoveHs(mol)
+    heavy = convert.without_hydrogens(mol)
     mw = molar_mass(mol)
     logp = Crippen.MolLogP(mol)
     hbd = Lipinski.NumHDonors(mol)

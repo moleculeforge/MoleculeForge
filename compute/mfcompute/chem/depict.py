@@ -52,13 +52,22 @@ def _as_labelled(drawn: Chem.Mol) -> bool:
     return bool(np.all(np.isfinite(at)))
 
 
+def settled_by_chance(mol: Chem.Mol) -> bool:
+    """Whether CoordGen would lay this molecule out from a start of its own choosing, so that it is drawn differently every time
+    it is opened: it does so where a ring holds a metal with more than one of its atoms, as ferrocene, chromocene, Ni(cod)₂ and
+    the chelates of Ru(bpy)₃ and Co(en)₃ do. RDKit's own depictor draws those, the same way each time."""
+    return any(atom.GetAtomicNum() in METALS and sum(bond.GetOtherAtom(atom).IsInRing() for bond in atom.GetBonds()) > 1
+               for atom in mol.GetAtoms())
+
+
 def draw(mol: Chem.Mol) -> Chem.Mol:
-    """The molecule in 2D coordinates, by CoordGen, or by RDKit's own depictor where CoordGen gives none (H₂) or draws another
-    isomer, as it does of a trans double bond in a ring of eight or nine atoms."""
+    """The molecule in 2D coordinates, by CoordGen, or by RDKit's own depictor where CoordGen gives none (H₂), draws another
+    isomer, as it does of a trans double bond in a ring of eight or nine atoms, or would draw it differently every time."""
     drawn = Chem.Mol(mol)
-    with rdDepictor.UsingCoordGen(True):  # a switch for the whole process: it is put back
-        rdDepictor.Compute2DCoords(drawn)
-    if not _as_labelled(drawn):
+    if not settled_by_chance(mol):
+        with rdDepictor.UsingCoordGen(True):  # a switch for the whole process: it is put back
+            rdDepictor.Compute2DCoords(drawn)
+    if settled_by_chance(mol) or not _as_labelled(drawn):
         rdDepictor.Compute2DCoords(drawn, forceRDKit=True, bondLength=1.0)  # CoordGen's bonds are 1 long
     return drawn
 

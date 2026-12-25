@@ -250,10 +250,12 @@ molecule into the editor, in place of the one there (the notice's **Undo** bring
 add it to the current drawing.
 
 * **Save to library** (inspector) files your molecule into a family automatically. If an identical
-  structure already exists, the app tells you and offers to save it anyway.
+  structure already exists, the app tells you and offers to save it anyway. Tautomers and charge states of a
+  molecule are structures of their own; another shape (conformer) is not, but can be saved all the same.
 * **Import / Export**: SDF or JSON, for moving collections between computers. JSON brings back everything the
   library holds for each molecule: its 2D drawing, tags, favourite mark and family. SDF, which other programs
-  read, brings back the structures, their names and families.
+  read, brings back the structures, their names and families. An import leaves out what the library already
+  has, and keeps shapes of one molecule apart that you saved as separate entries.
 * **A damaged library file** (after a crash or a failing disk) is set aside, never deleted, and a
   new library is started with the built-in molecules and the saved molecules and favourites that
   could still be read from it. For a week the library says so, and where the damaged file is kept.
@@ -331,7 +333,8 @@ also after you have worked in another view meanwhile. Results appear in tabs:
   bond orders.
 * **NMR**: isotropic shielding and anisotropy for each nucleus, and chemical shifts relative to a
   reference compound computed at the same level of theory (TMS for ¹H, ¹³C and ²⁹Si, CFCl₃ for ¹⁹F;
-  NH₃, PH₃ and H₂O for ¹⁵N, ³¹P and ¹⁷O), with equivalent nuclei averaged.
+  NH₃, PH₃ and H₂O for ¹⁵N, ³¹P and ¹⁷O, whose measured scales start elsewhere, so those shifts are offset by
+  a constant), with equivalent nuclei averaged.
 * **UV-Vis**: excitation energies, wavelengths and oscillator strengths, the main orbital transitions,
   and the broadened spectrum.
 * **Profile** (scans and IRC): the energy along the path; move the slider to see the structure at each

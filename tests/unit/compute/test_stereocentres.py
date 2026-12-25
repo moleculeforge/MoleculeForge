@@ -102,6 +102,27 @@ def test_a_molecule_has_one_name(texts: list[str]) -> None:
         assert set(names) == {Chem.CanonSmiles(texts[0])}
 
 
+@pytest.mark.parametrize(("smiles", "key"), [row[1:] for row in DRAWINGS["keys"]], ids=[row[0] for row in DRAWINGS["keys"]])
+def test_a_cage_has_the_inchikey_of_databases(smiles: str, key: str) -> None:
+    """InChI reads labels from the coordinates, also at the bridgeheads of adamantane, which can only be one way. No database, whose
+    molecules are drawn, knew the key that this gave."""
+    built, flat = convert.parse("smiles", smiles)[0], convert.parse("smiles", smiles, embed3d=False)[0]
+    again = [convert.parse("mol", convert.write("mol", [molecule]))[0] for molecule in (built, flat)]
+    for molecule in (built, flat, *again, convert.annotate(built)):
+        assert (molecule.meta.inchikey, Chem.InchiToInchiKey(molecule.meta.inchi)) == (key, key)
+    assert [Chem.InchiToInchiKey(line) for line in convert.write("inchi", [built, flat]).splitlines()] == [key, key]
+
+
+@pytest.mark.parametrize("smiles", ["CCC(C)O", "CC=CC", "CC1CN1C", "C1CCC2CCCCC2C1"])
+def test_a_molecule_is_described_as_it_was_built(smiles: str) -> None:
+    """Typed without its isomer, it had the open SMILES beside the InChIKey of the isomer that was built."""
+    built = convert.parse("smiles", smiles)[0]
+    assert built.meta.smiles != Chem.CanonSmiles(smiles)
+    assert built.meta.inchikey == Chem.InchiToInchiKey(Chem.MolToInchi(Chem.MolFromSmiles(built.meta.smiles)))
+    assert built.meta.model_dump(exclude={"stereo", "created"}) == convert.annotate(built).meta.model_dump(exclude={"stereo", "created"})
+    assert built.meta.stereo != "defined"
+
+
 def test_labels_that_no_cage_can_have_together_stay() -> None:
     """Such a camphor, with its bridge across the outside of the cage, is refused in 3D: it must not become one that can be."""
     impossible = "CC1(C)[C@@H]2CC[C@]1(C)C(=O)C2"

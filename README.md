@@ -4,7 +4,7 @@ An offline desktop workbench for building, validating and simulating molecules. 
 2D sketch kept in step; every bond is checked as you build, and geometry repair takes one click. It
 includes a sourced periodic table of all 118 elements, a library of more than 180 prebuilt molecules,
 real property calculations (force fields, GFN2-xTB, PM7 and B3LYP, molecular dynamics and docking) and
-a quantum-chemistry workspace that runs Gaussian-style calculations: Hartree–Fock, 40 functionals, MP2
+a quantum-chemistry workspace that runs Gaussian-style calculations: Hartree–Fock, 35 functionals, MP2
 and coupled cluster; optimisations, transition states, reaction paths and scans; IR, Raman, NMR and
 UV-Vis spectra. With the same method and basis set its energies agree with Gaussian 16's to within
 10⁻⁵ hartree on 28 reference cases. A built-in manual explains how to use it and the science behind

@@ -9,7 +9,7 @@ import { gasteigerCharges, graphOf, type Graph } from "./charges";
 import { formulaOf, toRDKitStrict } from "./convert";
 import { atomicMass } from "./elements";
 import { moleculesOf } from "./generate";
-import { perceive, pyRound, rdkit, REMOVE_HS, substructMatches, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
+import { bareOf, perceive, pyRound, rdkit, substructMatches, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
 import { unpaired } from "./spin";
 import { count } from "./stereocentres";
 import { ISOTOPE_MASSES, QED_PARAMS, SYMBOLS } from "./tables.generated";
@@ -190,11 +190,7 @@ function pkaAnchor(p: Perception, atoms: number[], kind: string): number {
 // ---------------------------------------------------------------------------------------------
 
 /** Heavy-atom copy of an RDKit molecule (RemoveHs), deleted by the caller. */
-export function withoutHydrogens(mol: RDMol): RDMol {
-  const copy = mol.copy()!;
-  copy.remove_hs_in_place(REMOVE_HS);
-  return copy;
-}
+export const withoutHydrogens = (mol: RDMol): RDMol => bareOf(mol.copy()!);
 
 /** In g/mol, from the atomic weights of the app's periodic table, and from its isotope's mass for a labelled atom. RDKit's are older. */
 export function molarMass(m: Molecule, p: Perception): number {

@@ -174,7 +174,10 @@ runs the chemistry and simulation work.
   identical to RDKit's to machine precision, `tests/unit/compute/test_openmm_mmff.py`), or MoleculeForge's own BAOAB integrator on UFF forces.
   Both hold the centre of mass still and read the temperature from the speeds in the middle of a step.
   OpenMM runs on the fastest platform that opens a context on the machine (CUDA, HIP, OpenCL,
-  Metal, then CPU), so a GPU platform whose driver is missing or broken falls back to the CPU.
+  Metal, then CPU), so a GPU platform whose driver is missing or broken falls back to the CPU. Molecules of up
+  to 100 atoms, and up to 300 where no GPU platform opens, run on the Reference platform: on one core in double
+  precision it is up to three times faster for them than the CPU platform on four, and it repeats a run to the
+  last digit, which the others do not (their threads add up the forces in changing order).
   Docking runs Vina on Meeko-typed inputs with a blind search box covering the receptor.
 * **Stereochemistry.** Each structure records where its stereo came from (`meta.stereo`): a 3D source,
   fully specified SMILES or InChI, partially specified, none, or unknown. Wedge and hash bonds are

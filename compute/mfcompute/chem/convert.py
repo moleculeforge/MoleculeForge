@@ -103,6 +103,43 @@ def _wedge_sketch(molecule: Molecule) -> bool:
     return all(abs(a.z) < 1e-6 for a in molecule.atoms) and any(b.stereo in ("wedge", "hash") for b in molecule.bonds)
 
 
+def _clear_lone_pair_rings(mol: Chem.Mol, labels: list[Chem.ChiralType]) -> None:
+    """RDKit counts the lone pairs of a ring, and takes one of three, five or seven atoms that has nothing else (white phosphorus,
+    P₄S₃, triaziridine, S₇) for aromatic. Without a double bond it is not. A ring with carbon has one, or, as urazole, a tautomer
+    that has. The atoms, which RDKit took for flat, get the labels back that they had."""
+    rings = [ring for ring in mol.GetRingInfo().BondRings() if all(mol.GetBondWithIdx(b).GetIsAromatic() for b in ring)]
+    bare = [ring for ring in rings if all(mol.GetBondWithIdx(b).GetBeginAtom().GetAtomicNum() != 6 != mol.GetBondWithIdx(b).GetEndAtom().GetAtomicNum() for b in ring)]
+    if not bare:
+        return
+    kekule = Chem.Mol(mol)
+    Chem.Kekulize(kekule)
+    single = [ring for ring in bare if all(kekule.GetBondWithIdx(b).GetBondType() == Chem.BondType.SINGLE for b in ring)]
+    for b in {b for ring in single for b in ring}.difference(*(ring for ring in rings if ring not in single)):
+        bond = mol.GetBondWithIdx(b)
+        bond.SetIsAromatic(False)
+        bond.SetBondType(Chem.BondType.SINGLE)
+    for atom in mol.GetAtoms():
+        if atom.GetIsAromatic() and not any(bond.GetIsAromatic() for bond in atom.GetBonds()):
+            atom.SetIsAromatic(False)
+            atom.SetChiralTag(labels[atom.GetIdx()])
+    Chem.SetConjugation(mol)
+    Chem.SetHybridization(mol)
+
+
+def sanitise(mol: Chem.Mol) -> None:
+    """RDKit's own check and perception, but for the rings that it takes for aromatic and that are not."""
+    labels = [atom.GetChiralTag() for atom in mol.GetAtoms()]
+    Chem.SanitizeMol(mol)
+    _clear_lone_pair_rings(mol, labels)
+
+
+def without_hydrogens(mol: Chem.Mol) -> Chem.Mol:
+    """The molecule without those that can be left out, perceived anew."""
+    bare = Chem.RemoveHs(mol, sanitize=False)
+    sanitise(bare)
+    return bare
+
+
 def to_rdkit(molecule: Molecule, *, sanitize: bool = True) -> Chem.Mol:
     """Build an RDKit molecule. Raises RpcError(CHEMISTRY_ERROR) when it cannot be sanitized."""
     rw = Chem.RWMol()
@@ -146,7 +183,7 @@ def to_rdkit(molecule: Molecule, *, sanitize: bool = True) -> Chem.Mol:
     large.refuse_networks(mol)
     if sanitize:
         try:
-            Chem.SanitizeMol(mol)
+            sanitise(mol)
         except Exception as exc:
             raise RpcError(CHEMISTRY_ERROR, f"Structure is not chemically valid: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
         assign_stereo(mol)
@@ -229,6 +266,31 @@ FLAT_VOLUME = 0.1
 
 #: Sites around a square-planar, trigonal-bipyramidal and octahedral centre.
 SITES = {Chem.ChiralType.CHI_SQUAREPLANAR: 4, Chem.ChiralType.CHI_TRIGONALBIPYRAMIDAL: 5, Chem.ChiralType.CHI_OCTAHEDRAL: 6}
+
+
+#: Which of the ways of arranging five or six ligands an atom has (RDKit's own numbering).
+ARRANGEMENT = "_chiralPermutation"
+
+
+def arrangements(mol: Chem.Mol) -> list[tuple[Chem.ChiralType, int | None]]:
+    """What each atom's label says, to be put back after a structure has been built from it."""
+    return [(atom.GetChiralTag(), atom.GetUnsignedProp(ARRANGEMENT) if atom.HasProp(ARRANGEMENT) else None) for atom in mol.GetAtoms()]
+
+
+def label_as_built(mol: Chem.Mol, stated: list[tuple[Chem.ChiralType, int | None]]) -> None:
+    """Label a structure built from a text as the isomer that was built, where the text leaves that open: butan-2-ol typed flat is
+    the (R) one it becomes, and is named as that. ``stated`` holds the labels of the text, before the structure was built. How the
+    ligands of an atom with five or six of them are arranged (a metal's, a hypervalent atom's) is left as the text has it: RDKit
+    spells such a label from the order of the atoms, so one read back from a file would be spelt otherwise."""
+    label_as_placed(mol)
+    for atom, (tag, order) in zip(mol.GetAtoms(), stated, strict=False):
+        if atom.GetChiralTag() in SITES or tag in SITES:
+            atom.SetChiralTag(tag)
+            if order is None:
+                atom.ClearProp(ARRANGEMENT)
+            else:
+                atom.SetUnsignedProp(ARRANGEMENT, order)
+    _clear_idle_tags(mol)  # a phosphate's phosphorus and the like are no centres, whatever the coordinates say
 
 
 def _clear_idle_tags(mol: Chem.Mol) -> None:
@@ -355,9 +417,22 @@ def canonical_smiles(mol: Chem.Mol) -> str:
     """The SMILES of a structure, without hydrogens, the same wherever it comes from."""
     # This also takes the labels off atoms that are flat, such as phosphorus with two double bonds, and looks for the rings again.
     # A crystal, in which that takes long, has neither.
-    bare = Chem.RemoveHs(mol) if mol.GetNumHeavyAtoms() < max(mol.GetNumAtoms(), large.MANY) else Chem.Mol(mol)
+    bare = without_hydrogens(mol) if mol.GetNumHeavyAtoms() < max(mol.GetNumAtoms(), large.MANY) else Chem.Mol(mol)
     stereocentres.settle_cages(bare)
     return large.smiles(bare)
+
+
+def standard_inchi(molecule: Molecule, mol: Chem.Mol, options: str = "") -> str:
+    """The standard InChI of a structure and its RDKit molecule. InChI reads the stereochemistry from the coordinates, also at the
+    bridgeheads of a cage that can only be one way (amantadine, eucalyptol). Databases, which hold drawings, have it without
+    these, so such a molecule is named by its labels."""
+    if mol.GetNumHeavyAtoms() > large.INCHI_LIMIT or not stereocentres.nothing_to_choose(mol):
+        return large.inchi(mol, options)
+    labelled = to_rdkit(molecule) if mol.GetNumConformers() and mol.GetConformer().Is3D() else mol
+    bare = without_hydrogens(labelled)
+    stereocentres.settle_cages(bare)
+    bare.RemoveAllConformers()
+    return large.inchi(bare, options)
 
 
 def annotate(molecule: Molecule, mol: Chem.Mol | None = None) -> Molecule:
@@ -376,7 +451,7 @@ def annotate(molecule: Molecule, mol: Chem.Mol | None = None) -> Molecule:
     except Exception:
         smiles = ""
     try:
-        inchi = large.inchi(rd, options="-w")
+        inchi = standard_inchi(molecule, rd, "-w")
         inchikey = Chem.InchiToInchiKey(inchi) if inchi else ""
     except Exception:
         inchi = inchikey = ""
@@ -586,7 +661,9 @@ def _finish(mol: Chem.Mol, name: str, embed3d: bool, records: int = 1) -> Molecu
     origin = stereo_origin(mol)
     if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D():
         if embed3d:
+            stated = arrangements(mol)
             mol = embed_3d(mol, most=conformers.MOST_FORMS if records <= MANY_RECORDS else 1)
+            label_as_built(mol, stated)
         elif mol.GetNumConformers() == 0:
             from . import depict
 
@@ -605,7 +682,7 @@ def _sanitized(mol: Chem.Mol | None, what: str) -> Chem.Mol:
     large.refuse_networks(mol)
     mol = donors.state(mol)
     try:
-        Chem.SanitizeMol(mol)
+        sanitise(mol)
     except Exception as exc:
         raise RpcError(CHEMISTRY_ERROR, f"{what} record is not chemically valid: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
     assign_stereo(mol)
@@ -710,6 +787,7 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
                 mol = None
             if mol is None:
                 raise RpcError(CHEMISTRY_ERROR, "Could not parse InChI", {"code": "PARSE_FAILED", "format": "inchi"})
+            sanitise(mol)
             out.append(_finish(mol, name, embed3d, len(lines)))
     elif fmt == "xyz":
         structures: list[xyz.Frame] = []
@@ -761,7 +839,7 @@ def write(fmt: str, molecules: list[Molecule]) -> str:
     if fmt == "smiles":
         return "".join(f"{canonical_smiles(to_rdkit(m))} {single_line(m.name)}".rstrip() + "\n" for m in molecules)
     if fmt == "inchi":
-        names = [large.inchi(to_rdkit(m)) for m in molecules]
+        names = [standard_inchi(m, to_rdkit(m)) for m in molecules]
         if not all(names):
             raise RpcError(CHEMISTRY_ERROR, f"InChI covers at most {large.INCHI_LIMIT:,} atoms", {"code": "INCHI_TOO_LARGE", "limit": large.INCHI_LIMIT})
         return "".join(name + "\n" for name in names)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import hashlib
+import itertools
 import json
 import logging
 import math
@@ -19,10 +20,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from pydantic import ValidationError
 
 from .. import paths
 from ..chem import convert
+from ..chem.xyz import METALS
 from ..jobs import JobContext
 from ..models import (
     LibraryExportParams,
@@ -54,6 +57,28 @@ def name_words(name: str) -> list[str]:
 
 
 Entries = list[dict[str, Any]]
+#: By InChIKey: each entry that has it (id, name and source), the elements of its atoms and where they are.
+Places = dict[str, list[tuple[dict[str, Any], list[str], np.ndarray]]]
+#: Å. Rounding, as in an SDF file, moves an atom by less.
+SAME_PLACE = 0.01
+
+
+def _placed(molecule: dict[str, Any]) -> tuple[list[str], np.ndarray]:
+    atoms = molecule["atoms"]
+    return [a["el"] for a in atoms], np.array([(a["x"], a["y"], a["z"]) for a in atoms], dtype=float).reshape(-1, 3)
+
+
+def _opposite(molecule: dict[str, Any]) -> list[tuple[str, ...]]:
+    """The pairs of ligand atoms that stand opposite each other at a metal: what cisplatin and transplatin differ in."""
+    (elements, at), pairs = _placed(molecule), []
+    for metal in (i for i, el in enumerate(elements) if convert.element_number(el) in METALS):
+        around = [bond["b"] if bond["a"] == metal else bond["a"] for bond in molecule["bonds"] if metal in (bond["a"], bond["b"])]
+        for j, k in itertools.combinations(around, 2):
+            u, v = at[j] - at[metal], at[k] - at[metal]
+            if u @ v < -0.7 * np.linalg.norm(u) * np.linalg.norm(v):  # over 134°
+                pairs.append(tuple(sorted((elements[j], elements[k]))))
+    return sorted(pairs)
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS molecules (
@@ -392,34 +417,57 @@ class LibraryStore:
     # -- mutations -----------------------------------------------------------------------------
     @_guarded
     def save(self, params: LibrarySaveParams) -> dict[str, Any]:
+        return self._save(params, None)
+
+    def _save(self, params: LibrarySaveParams, places: Places | None) -> dict[str, Any]:
+        """``places``: compare where the atoms are, and keep here what was read for that; None: a shape of a molecule counts for all."""
         molecule = params.molecule
         rd = convert.to_rdkit(molecule)
         annotated = convert.annotate(molecule, rd)
         category = annotated.meta.category if annotated.meta.category in CATEGORY_IDS and annotated.meta.category != "other" else categorize(rd)
-        mol_id = annotated.id if annotated.id.startswith("user-") else f"user-{annotated.meta.inchikey[:14] or annotated.id}-{int(time.time())}"
-        with self._lock:
-            existing = self._conn.execute("SELECT id, name, source FROM molecules WHERE id = ?", (annotated.id,)).fetchone()
-            duplicate = None
-            if annotated.meta.inchikey:
-                duplicate = self._conn.execute("SELECT id, name, source FROM molecules WHERE inchikey = ? AND id != ?",
-                                               (annotated.meta.inchikey, annotated.id)).fetchone()
-        if existing is not None and existing["source"] == "prebuilt":
-            existing = None  # editing a prebuilt molecule saves a user copy
-        if duplicate is not None and not params.overwrite:
-            return {"saved": False, "duplicateOf": {"id": duplicate["id"], "name": duplicate["name"], "source": duplicate["source"]},
-                    "inchikey": annotated.meta.inchikey}
-        if existing is not None:
-            mol_id = existing["id"]
-        meta = annotated.meta.model_copy(update={"category": category, "source": "user"})
-        final = annotated.model_copy(update={"id": mol_id, "meta": meta})
         from ..chem import descriptors as desc
 
         summary = {k: v["value"] for k, v in desc.compute_rdkit(rd).items()
                    if k in ("molecularWeight", "logP", "tpsa", "hBondDonors", "hBondAcceptors", "qed")}
         with self._lock, self._conn:
+            existing = self._conn.execute("SELECT id, name, source FROM molecules WHERE id = ?", (annotated.id,)).fetchone()
+            duplicate = self._duplicate(annotated, places) if annotated.meta.inchikey and not params.overwrite else None
+            if duplicate is not None:
+                return {"saved": False, "duplicateOf": duplicate, "inchikey": annotated.meta.inchikey}
+            if existing is not None and existing["source"] == "prebuilt":
+                existing = None  # editing a prebuilt molecule saves a user copy
+            mol_id = existing["id"] if existing is not None else annotated.id if annotated.id.startswith("user-") else self._new_id(annotated)
+            meta = annotated.meta.model_copy(update={"category": category, "source": "user"})
+            final = annotated.model_copy(update={"id": mol_id, "meta": meta})
             self._insert(final.model_dump(mode="json"), layout=params.layout2d, tags=params.tags, descriptors=summary,
                          favorite=params.favorite, wedges=params.wedges)
+        if places is not None and annotated.meta.inchikey in places:
+            places[annotated.meta.inchikey].append(({"id": mol_id, "name": final.name, "source": "user"}, *_placed(final.model_dump(mode="json"))))
         return {"saved": True, "id": mol_id, "category": category, "molecule": final}
+
+    def _new_id(self, molecule: Molecule) -> str:
+        """An id that no entry has. (It ended in the second of the clock, and one saved in the same second as another shape of the same
+        molecule, or its mirror image, took that one's place.)"""
+        stem, at = f"user-{molecule.meta.inchikey[:14] or molecule.id}", time.time_ns() // 1_000_000
+        while self._conn.execute("SELECT 1 FROM molecules WHERE id = ?", (f"{stem}-{at}",)).fetchone():
+            at += 1
+        return f"{stem}-{at}"
+
+    def _duplicate(self, molecule: Molecule, places: Places | None) -> dict[str, Any] | None:
+        """The entry that holds this structure already. Its InChIKey does not say: conformers have one in common, tautomers, an amino
+        acid and its zwitterion, cisplatin and transplatin. The SMILES tells tautomers and charges apart, ``_opposite`` most isomers of
+        metal complexes, and only the atoms' places tell the rest."""
+        key = molecule.meta.inchikey
+        if places is None:
+            rows, there = self._conn.execute("SELECT id, name, source, molecule FROM molecules WHERE inchikey = ? AND smiles = ? AND id != ?",
+                                             (key, molecule.meta.smiles, molecule.id)).fetchall(), _opposite(molecule.model_dump(mode="json"))
+            return next(({"id": r["id"], "name": r["name"], "source": r["source"]} for r in rows if _opposite(json.loads(r["molecule"])) == there), None)
+        if key not in places:
+            rows = self._conn.execute("SELECT id, name, source, molecule FROM molecules WHERE inchikey = ?", (key,)).fetchall()
+            places[key] = [({"id": r["id"], "name": r["name"], "source": r["source"]}, *_placed(json.loads(r["molecule"]))) for r in rows]
+        elements, at = _placed(molecule.model_dump(mode="json"))
+        return next((entry for entry, theirs, there in places[key]
+                     if entry["id"] != molecule.id and theirs == elements and (not elements or float(np.abs(at - there).max()) < SAME_PLACE)), None)
 
     @_guarded
     def delete(self, mol_id: str) -> dict[str, Any]:
@@ -449,6 +497,7 @@ class LibraryStore:
             entries = [ImportedEntry(m) for m in convert.parse("sdf", params.data, embed3d=True)]
         saved: list[Any] = []
         duplicates: list[Any] = []
+        places: Places = {}
         for idx, entry in enumerate(entries):
             molecule = entry.molecule
             ctx.check()
@@ -464,8 +513,10 @@ class LibraryStore:
                 stereo = depict.wedges(rd, layout)
             except RpcError:
                 pass
-            result = self.save(LibrarySaveParams(molecule=fresh, layout2d=layout, wedges=stereo, tags=entry.tags,
-                                                 favorite=entry.favorite))
+            # A shape that the file gave is kept, though the library has the molecule in another. One made here is not.
+            given = params.format == "json" or molecule.meta.stereo == "coordinates"
+            result = self._save(LibrarySaveParams(molecule=fresh, layout2d=layout, wedges=stereo, tags=entry.tags,
+                                                  favorite=entry.favorite), places if given else None)
             (saved if result["saved"] else duplicates).append(result.get("id") or result.get("duplicateOf"))
         return {"imported": len(saved), "duplicates": duplicates, "ids": saved}
 

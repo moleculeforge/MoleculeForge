@@ -1,7 +1,7 @@
 # Quantum chemistry engine
 
 The Quantum workspace (**Quantum**, Ctrl+5) runs ab initio and density-functional calculations on the
-molecule being built: Hartree–Fock, 40 functionals, MP2, CISD, CCSD and CCSD(T); single points,
+molecule being built: Hartree–Fock, 35 functionals, MP2, CISD, CCSD and CCSD(T); single points,
 optimisations, transition states, reaction paths and relaxed scans; vibrational, NMR, UV-Vis and
 electrostatic properties. PySCF computes the integrals, wavefunctions, response properties and
 gradients. MoleculeForge chooses every setting the way Gaussian 16 does by default, so that the same
@@ -114,7 +114,9 @@ Gaussian's names and its aliases (6-31G*, 6-31G**, ...) are accepted.
 * **NMR.** GIAO shielding tensors (Gaussian's `NMR=GIAO`) for closed-shell HF and LDA, GGA and hybrid
   references in the gas phase. Chemical shifts are δ = σ(reference) − σ(nucleus) with the reference
   compound computed at the same level of theory: TMS for ¹H, ¹³C and ²⁹Si, CFCl₃ for ¹⁹F, NH₃ for ¹⁵N,
-  PH₃ for ³¹P and H₂O for ¹⁷O. Spectra can average symmetry-equivalent nuclei.
+  PH₃ for ³¹P and H₂O for ¹⁷O. The last three are single molecules in the gas phase, whereas the
+  experimental scales start at nitromethane or liquid ammonia, 85 % phosphoric acid and liquid water: such
+  shifts are offset from measured ones by a constant. Spectra can average symmetry-equivalent nuclei.
 * **Excited states.** TD-DFT and TD-HF (Gaussian's `TD`), or their Tamm–Dancoff forms (TDA; CIS for
   Hartree–Fock); singlets and optionally triplets; oscillator strengths in the length gauge; the main
   orbital contributions normalised as Gaussian prints them.

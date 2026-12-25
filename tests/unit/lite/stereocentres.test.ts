@@ -3,7 +3,7 @@
  * tests/unit/compute/test_stereocentres.py). */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Molecule } from "@/ipc/schema";
-import { canonicalSmiles, parse, write } from "@/lite/engine/convert";
+import { annotate, canonicalSmiles, parse, write } from "@/lite/engine/convert";
 import { compute } from "@/lite/engine/descriptors";
 import { fromJson, rdkit, withMol, type JsonAtom, type RDMol } from "@/lite/engine/rdkit";
 import { count, defining, possible, stated, structureOf, type Structure } from "@/lite/engine/stereocentres";
@@ -12,9 +12,10 @@ import { canonical, loadEngine, open, readJson, sketch } from "./helpers";
 vi.setConfig({ testTimeout: 60_000 });
 beforeAll(loadEngine);
 
-const { stated: ROWS, "one name": NAMES } = readJson<{
+const { stated: ROWS, "one name": NAMES, keys: KEYS } = readJson<{
   stated: [name: string, smiles: string, state: string, count: number][];
   "one name": [name: string, first: string, ...others: string[]][];
+  keys: [name: string, smiles: string, key: string][];
 }>("tests/fixtures/drawings.json");
 const read = <T>(smiles: string, look: (mol: RDMol) => T) => withMol(rdkit().get_mol(smiles, JSON.stringify({ removeHs: false }))!, look);
 
@@ -118,6 +119,20 @@ describe("a molecule", () => {
       const names = [...[built, flat, ...reopened].map((m) => m.meta.smiles), ...write("smiles", [built, flat]).trim().split(/\s+/)];
       expect(new Set(names)).toEqual(new Set([canonical(texts[0]!)]));
     }
+  });
+
+  it.each(KEYS)("has the InChIKey of databases: %s", (_, smiles, key) => {
+    const [built, flat] = [open(smiles), sketch(smiles)];
+    const again = [built, flat].map((m) => parse("mol", write("mol", [m]))[0]!);
+    for (const { meta } of [built, flat, ...again, annotate(built)]) expect([meta.inchikey, rdkit().get_inchikey_for_inchi(meta.inchi)]).toEqual([key, key]);
+  });
+
+  it.each(["CCC(C)O", "CC=CC", "CC1CN1C", "C1CCC2CCCCC2C1"])("is described as it was built where its text leaves that open: %s", (smiles) => {
+    const { meta } = open(smiles);
+    expect(meta.smiles).not.toBe(canonical(smiles));
+    expect(meta.inchikey).toBe(read(meta.smiles, (mol) => rdkit().get_inchikey_for_inchi(mol.get_inchi())));
+    expect({ ...annotate(open(smiles)).meta, created: "" }).toEqual({ ...meta, created: "" });
+    expect(meta.stereo).not.toBe("defined");
   });
 
   it("keeps labels that no cage can have together, and is refused in 3D for them", () => {

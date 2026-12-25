@@ -136,7 +136,7 @@ def _run_openmm(mol: Chem.Mol, params: MdParams, ctx: JobContext, masses: np.nda
         integrator.setRandomNumberSeed(params.seed)
         return integrator
 
-    context, integrator = openmm_mmff.open_context(system, make_integrator)
+    context, integrator = openmm_mmff.open_context(system, make_integrator, openmm_mmff.platforms_for_dynamics(mol.GetNumAtoms()))
     context.setPositions(openmm_mmff.positions_nm(mol))
     openmm.LocalEnergyMinimizer.minimize(context, 1.0, 200)
     context.setVelocitiesToTemperature(params.temperatureK * unit.kelvin, params.seed)

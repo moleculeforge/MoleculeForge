@@ -533,7 +533,7 @@
         "title": "Lebih banyak format berkas di aplikasi desktop"
       },
       "md": {
-        "body": "Aplikasi desktop menjalankan dinamika OpenMM di GPU Anda, lengkap dengan grafik suhu dan energi serta sifat rata-rata.",
+        "body": "Aplikasi desktop menjalankan dinamika dengan OpenMM, yang dapat menggunakan GPU Anda untuk molekul yang lebih besar, lengkap dengan grafik suhu dan energi serta sifat rata-rata.",
         "title": "Dinamika molekul ada di aplikasi desktop"
       },
       "pdf": {

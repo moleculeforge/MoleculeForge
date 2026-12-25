@@ -1,7 +1,7 @@
 /**
  * The molecule library: bundled prebuilt molecules plus the user's own, kept on the device
  * (IndexedDB). A port of compute/mfcompute/data/library.py, with the same search, sorting,
- * duplicate detection by InChIKey and auto-categorisation.
+ * recognition of what is saved already and auto-categorisation.
  */
 import { z } from "@/lib/zod";
 import { BondSchema, type Molecule } from "@/ipc/schema";
@@ -11,7 +11,8 @@ import { computeRDKit } from "./descriptors";
 import { layout2d, wedges as wedgesOf } from "./depict";
 import { CONFLICT, INVALID_PARAMS, NOT_FOUND, RpcFailure } from "./errors";
 import type { JobContext } from "./jobs";
-import { withMol } from "./rdkit";
+import { atomicNumber, withMol } from "./rdkit";
+import { METALS } from "./shapes";
 import type { Store } from "./storage";
 import { say } from "./progress";
 
@@ -39,6 +40,33 @@ interface BundleEntry {
   tags?: string[];
   descriptors?: Record<string, unknown>;
   wedges?: Record<string, unknown>[];
+}
+
+/** Å. Rounding, as in an SDF file, moves an atom by less. */
+const SAME_PLACE = 0.01;
+
+function samePlaces(a: Molecule, b: Molecule): boolean {
+  return a.atoms.length === b.atoms.length && a.atoms.every((p, i) => {
+    const q = b.atoms[i]!;
+    return p.el === q.el && Math.abs(p.x - q.x) < SAME_PLACE && Math.abs(p.y - q.y) < SAME_PLACE && Math.abs(p.z - q.z) < SAME_PLACE;
+  });
+}
+
+/** The pairs of ligand atoms that stand opposite each other at a metal: what cisplatin and transplatin differ in. */
+function opposite({ atoms, bonds }: Molecule): string {
+  const pairs: string[] = [];
+  atoms.forEach((metal, i) => {
+    if (!METALS.has(atomicNumber(metal.el) ?? 0)) return;
+    const around = bonds.flatMap((b) => (b.a === i ? [atoms[b.b]!] : b.b === i ? [atoms[b.a]!] : []));
+    around.forEach((p, k) => {
+      for (const q of around.slice(k + 1)) {
+        const u = [p.x - metal.x, p.y - metal.y, p.z - metal.z] as const, v = [q.x - metal.x, q.y - metal.y, q.z - metal.z] as const;
+        const over134 = u[0] * v[0] + u[1] * v[1] + u[2] * v[2] < -0.7 * Math.hypot(...u) * Math.hypot(...v);
+        if (over134) pairs.push([p.el, q.el].sort().join("–"));
+      }
+    });
+  });
+  return pairs.sort().join(" ");
 }
 
 function validLayout(layout: unknown, nAtoms: number): layout is [number, number][] {
@@ -307,7 +335,15 @@ export class Library {
     return { categories: CATEGORIES.map((c) => ({ ...c, count: counts.get(c.id) ?? 0 })) };
   }
 
-  async save(params: { molecule: Molecule; layout2d?: [number, number][] | null; wedges?: Record<string, unknown>[]; tags?: string[]; favorite?: boolean; overwrite?: boolean }) {
+  /**
+   * The InChIKey does not say whether a structure is saved already: conformers have one in common, tautomers, an amino acid and its
+   * zwitterion, cisplatin and transplatin. The SMILES tells tautomers and charges apart, `opposite` most isomers of metal complexes;
+   * `byPlace` compares where the atoms are instead, which tells the rest.
+   */
+  async save(
+    params: { molecule: Molecule; layout2d?: [number, number][] | null; wedges?: Record<string, unknown>[]; tags?: string[]; favorite?: boolean; overwrite?: boolean },
+    byPlace = false,
+  ) {
     const molecule = params.molecule;
     // Everything RDKit computes happens before the first await: the WebAssembly molecule is freed here.
     const { annotated, category, props } = withMol(toRDKitStrict(molecule), (rd) => {
@@ -315,15 +351,19 @@ export class Library {
       const category = CATEGORY_IDS.has(annotated.meta.category) && annotated.meta.category !== "other" ? annotated.meta.category : categorize(annotated, rd);
       return { annotated, category, props: computeRDKit(annotated, rd) };
     });
-    let molId = annotated.id.startsWith("user-") ? annotated.id : `user-${annotated.meta.inchikey.slice(0, 14) || annotated.id}-${Math.floor(Date.now() / 1000)}`;
     const everything = await this.all();
     let existing = everything.find((r) => r.id === annotated.id) ?? null;
-    const duplicate = annotated.meta.inchikey ? everything.find((r) => r.inchikey === annotated.meta.inchikey && r.id !== annotated.id) ?? null : null;
+    const { inchikey, smiles } = annotated.meta, isomer = opposite(annotated);
+    const duplicate = inchikey && !params.overwrite
+      ? everything.find((r) => r.inchikey === inchikey && r.id !== annotated.id && (byPlace ? samePlaces(annotated, r.molecule) : r.smiles === smiles && opposite(r.molecule) === isomer)) ?? null
+      : null;
     if (existing?.source === "prebuilt") existing = null;
-    if (duplicate && !params.overwrite) {
-      return { saved: false, duplicateOf: { id: duplicate.id, name: duplicate.name, source: duplicate.source }, inchikey: annotated.meta.inchikey };
-    }
-    if (existing) molId = existing.id;
+    if (duplicate) return { saved: false, duplicateOf: { id: duplicate.id, name: duplicate.name, source: duplicate.source }, inchikey };
+    // An id that no entry has: one saved in the same moment as another shape of the molecule would take that one's place.
+    const stem = `user-${inchikey.slice(0, 14) || annotated.id}`;
+    let at = Date.now();
+    while (everything.some((r) => r.id === `${stem}-${at}`)) at += 1;
+    const molId = existing?.id ?? (annotated.id.startsWith("user-") ? annotated.id : `${stem}-${at}`);
     const final: Molecule = { ...annotated, id: molId, meta: { ...annotated.meta, category, source: "user" } };
     const summary = Object.fromEntries(["molecularWeight", "logP", "tpsa", "hBondDonors", "hBondAcceptors", "qed"].map((k) => [k, props[k]!.value]));
     await this.store.set(`mol:${molId}`, record(final, { layout: params.layout2d, tags: params.tags ?? [], descriptors: summary, favorite: params.favorite ?? false, wedges: params.wedges }));
@@ -369,7 +409,9 @@ export class Library {
       } catch (err) {
         if (!(err instanceof RpcFailure)) throw err;
       }
-      const result = await this.save({ molecule: fresh, layout2d: layout, wedges: stereo, tags: entry.tags, favorite: entry.favorite });
+      // A shape that the file gave is kept, though the library has the molecule in another. One made here is not.
+      const given = params.format === "json" || molecule.meta.stereo === "coordinates";
+      const result = await this.save({ molecule: fresh, layout2d: layout, wedges: stereo, tags: entry.tags, favorite: entry.favorite }, given);
       if (result.saved) saved.push(result.id!);
       else duplicates.push(result.duplicateOf);
     }

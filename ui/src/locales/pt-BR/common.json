@@ -533,7 +533,7 @@
         "title": "Mais formatos de arquivo no aplicativo para desktop"
       },
       "md": {
-        "body": "O aplicativo para desktop executa dinâmica com o OpenMM na sua GPU, com curvas de temperatura e energia e propriedades médias.",
+        "body": "O aplicativo para desktop executa dinâmica com o OpenMM, que pode usar sua GPU para moléculas maiores, com curvas de temperatura e energia e propriedades médias.",
         "title": "A dinâmica molecular está no aplicativo para desktop"
       },
       "pdf": {

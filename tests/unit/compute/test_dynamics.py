@@ -18,7 +18,7 @@ from test_shapes import job, places, read
 
 from mfcompute.models import MdParams, Molecule
 from mfcompute.rpc import CHEMISTRY_ERROR, RpcError
-from mfcompute.sim import forcefield, md
+from mfcompute.sim import forcefield, md, openmm_mmff
 
 UFF = {"boron trifluoride": "FB(F)F", "phenylboronic acid": "OB(O)c1ccccc1", "dimethyl selenide": "C[Se]C", "tetramethylgermane": "C[Ge](C)(C)C", "hydrogen fluoride": "F"}
 
@@ -110,3 +110,22 @@ def test_the_hottest_run_the_app_offers(smiles: str) -> None:
 def test_one_atom_alone(smiles: str) -> None:
     """All it has is the motion of its centre."""
     assert value(simulate(smiles, steps=20_000), "averageTemperature") == pytest.approx(300, rel=0.5)
+
+
+def test_the_same_seed_repeats_a_run_to_the_last_digit() -> None:
+    """The manual says so. With all cores adding up the forces, two runs of aspirin were 1.4 Å apart after 10 ps."""
+    first, again = (simulate("CC(=O)Oc1ccccc1C(=O)O", steps=5000, reportEvery=100) for _ in range(2))
+    assert first["engine"] == "OpenMM (Reference)"
+    assert first["data"] == again["data"] and first["properties"] == again["properties"]
+    assert [(a.x, a.y, a.z) for a in first["geometry"].atoms] == [(a.x, a.y, a.z) for a in again["geometry"].atoms]
+    other = simulate("CC(=O)Oc1ccccc1C(=O)O", steps=5000, reportEvery=100, seed=5)
+    assert other["data"]["timeSeries"]["potential"] != first["data"]["timeSeries"]["potential"]
+
+
+def test_a_large_molecule_runs_where_it_is_fastest(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(openmm_mmff, "usable_platforms", lambda: ("CUDA", "CPU", "Reference"))
+    assert openmm_mmff.platforms_for_dynamics(100) == ("Reference", "CUDA", "CPU")
+    assert openmm_mmff.platforms_for_dynamics(101) == ("CUDA", "CPU", "Reference")
+    monkeypatch.setattr(openmm_mmff, "usable_platforms", lambda: ("CPU", "Reference"))
+    assert openmm_mmff.platforms_for_dynamics(300) == ("Reference", "CPU")
+    assert openmm_mmff.platforms_for_dynamics(301) == ("CPU", "Reference")

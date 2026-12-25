@@ -9,6 +9,7 @@
  */
 import initRDKitModule, { type MainModule, type Mol } from "@rdkit/rdkit";
 import type { Molecule } from "@/ipc/schema";
+import { molfileAtoms, molfileBonds } from "./molfile";
 import { DEFAULT_VALENCE, SYMBOLS, VALENCE_LISTS } from "./tables.generated";
 import { breakSymmetry, folded, type Vec3 } from "./vectors";
 
@@ -406,6 +407,125 @@ export function bareOf(mol: RDMol): RDMol {
   return again ?? mol;
 }
 
+/** Each atom's neighbours, in the order of its bonds. */
+export function neighboursOf(count: number, ends: [number, number][]): number[][] {
+  const near = Array.from({ length: count }, (): number[] => []);
+  for (const [a, b] of ends) {
+    near[a]!.push(b);
+    near[b]!.push(a);
+  }
+  return near;
+}
+
+type Point = { x: number; y: number };
+/** By how much one turns, counterclockwise, from the way to one point to the way to another (0 to 2π). */
+const turnOf = (here: Point, from: Point, to: Point): number => {
+  const [ax, ay, bx, by] = [from.x - here.x, from.y - here.y, to.x - here.x, to.y - here.y];
+  return (Math.atan2(ax * by - ay * bx, ax * bx + ay * by) + 2 * Math.PI) % (2 * Math.PI);
+};
+
+/** Whether a drawing shows the labelled atoms of a double bond cis or trans ("": that cannot be told), and whether that is plain
+ * to see, as drawn_label does in compute/mfcompute/chem/convert.py, which gives the reasons. */
+export function drawnLabel(ends: [number, number], labelled: [number, number], near: number[][], at: Point[]): { label: CisTrans; plain: boolean } {
+  let plain = true;
+  const left: boolean[] = [];
+  for (const k of [0, 1] as const) {
+    const [atom, beyond, group] = [ends[k], ends[1 - k]!, labelled[k]];
+    const here = at[atom]!;
+    if (near[atom]!.some((i) => at[i]!.x === here.x && at[i]!.y === here.y)) return { label: "", plain: false };
+    const turn = (i: number) => turnOf(here, at[beyond]!, at[i]!);
+    const own = turn(group);
+    const others = near[atom]!.filter((i) => i !== beyond && i !== group).map(turn);
+    left.push(own < (others.length ? Math.min(...others) : Math.PI));
+    plain &&= others.every((other) => other < Math.PI !== own < Math.PI);
+  }
+  return { label: left[0] === left[1] ? "trans" : "cis", plain };
+}
+
+/** Whether both groups at an end of a double bond are drawn on the same side of it. */
+const crowded = (atom: number, beyond: number, near: number[][], at: Point[]): boolean => {
+  const turns = near[atom]!.filter((i) => i !== beyond).map((i) => turnOf(at[atom]!, at[beyond]!, at[i]!));
+  return turns.length === 2 && turns[0]! < Math.PI === turns[1]! < Math.PI;
+};
+
+/** Which bonds beside the labelled double bonds go up (1, "/") and which down, from their first atom to their second, for a SMILES
+ * to say these labels; null where none can. */
+function slopes(ends: [number, number][], labels: CisTrans[], labelled: ([number, number] | undefined)[]): Map<number, number> | null {
+  const between = new Map(ends.flatMap(([a, b], k) => [[`${a}-${b}`, k], [`${b}-${a}`, k]] as const));
+  /** The bond from an atom to one beside it, and whether it is that way round. */
+  const way = (from: number, to: number) => ({ bond: between.get(`${from}-${to}`)!, along: ends[between.get(`${from}-${to}`)!]![0] === from ? 1 : -1 });
+  const ties = new Map<number, { to: number; same: number }[]>();
+  const tie = (p: ReturnType<typeof way>, q: ReturnType<typeof way>, same: number) => {
+    for (const [one, other] of [[p, q], [q, p]] as const) ties.set(one.bond, [...(ties.get(one.bond) ?? []), { to: other.bond, same: same * p.along * q.along }]);
+  };
+  const sided = labels.flatMap((label, k) => (label && labelled[k] ? [{ label, first: way(ends[k]![0], labelled[k][0]), second: way(ends[k]![1], labelled[k][1]), ends: ends[k]! }] : []));
+  for (const { label, first, second } of sided) tie(first, second, label === "cis" ? 1 : -1);
+  const marked = [...ties.keys()];
+  for (const atom of new Set(sided.flatMap((bond) => bond.ends))) {
+    const [p, q] = marked.flatMap((k) => (ends[k]!.includes(atom) ? [way(atom, ends[k]![0] === atom ? ends[k]![1] : ends[k]![0])] : []));
+    if (p && q) tie(p, q, -1); // the two groups of an atom lie on different sides
+  }
+  const slope = new Map<number, number>();
+  for (const start of marked) {
+    if (slope.has(start)) continue;
+    slope.set(start, 1);
+    for (const next = [start]; next.length; ) {
+      const bond = next.pop()!;
+      for (const { to, same } of ties.get(bond)!) {
+        const wanted = slope.get(bond)! * same;
+        if (!slope.has(to)) next.push(to);
+        else if (slope.get(to) !== wanted) return null;
+        slope.set(to, wanted);
+      }
+    }
+  }
+  return slope;
+}
+
+/**
+ * A molecule read from a molfile, as it is drawn. Of a drawing with both groups of an atom on one side of its double bond RDKit
+ * takes one of them, by their order in the file, for the one on that side, and so perhaps the other isomer. Its web build can be
+ * told the right one only by a text: one in which every bond closes a ring of its own keeps the order of the atoms and bonds.
+ */
+function asDrawn(mol: RDMol, block: string, options: string): RDMol {
+  const { atoms: at } = molfileAtoms(block);
+  const double = molfileBonds(block).filter(({ type }) => type === 2);
+  if (!double.length || at.some(({ z }) => Math.abs(z - at[0]!.z) > 1e-3)) return mol;
+  const { atoms, ends, orders, cisTrans, labelled, ext } = readJson(mol);
+  const near = neighboursOf(atoms.length, ends);
+  if (atoms.length !== at.length || !double.some(({ a, b }) => crowded(a, b, near, at) || crowded(b, a, near, at))) return mol;
+  const shown = (of: Pick<Perception, "ends" | "cisTrans" | "labelled">) =>
+    of.cisTrans.map((label, k): CisTrans => (label && of.labelled[k] ? drawnLabel(of.ends[k]!, of.labelled[k], near, at).label || label : ""));
+  const labels = shown({ ends, cisTrans, labelled });
+  const slope = labels.join() === cisTrans.join() ? null : slopes(ends, labels, labelled);
+  if (!slope || !orders.every((order) => order in SIGNS)) return mol;
+
+  const closures = Array.from(at, (): string[] => []);
+  ends.forEach(([a, b], k) => {
+    const [there, back] = slope.has(k) ? (slope.get(k) === 1 ? ["/", "\\"] : ["\\", "/"]) : SIGNS[orders[k]!]!;
+    closures[a]!.push(`${a < b ? there : ""}%(${k + 1})`);
+    closures[b]!.push(`${b < a ? back : ""}%(${k + 1})`);
+  });
+  const spots = at.map(({ x, y }) => `${x.toFixed(6)},${y.toFixed(6)},`).join(";");
+  const read = (hands: AtomPerception["chirality"][]): RDMol | null => {
+    const text = atoms.map(({ z, isotope, hs, charge }, i) =>
+      `[${isotope || ""}${SYMBOLS[z]}${{ ccw: "@", cw: "@@", "": "" }[hands[i]!]}${hs ? `H${hs}` : ""}${charge ? (charge > 0 ? "+" : "") + String(charge) : ""}]${closures[i]!.join("")}`);
+    return rdkit().get_mol(`${text.join(".")} |(${spots})|`, options);
+  };
+  let again = read(atoms.map(({ chirality }) => chirality));
+  const seen = again && readJson(again).atoms;
+  if (again && seen!.some(({ chirality }, i) => chirality !== atoms[i]!.chirality)) { // a hydrogen that is no atom comes first there
+    again.delete();
+    again = read(atoms.map(({ chirality }, i) => (chirality && seen![i]!.chirality !== chirality ? (chirality === "cw" ? "ccw" : "cw") : chirality)));
+  }
+  if (!again) return mol;
+  const got = readJson(again);
+  const same = JSON.stringify(got.atoms) === JSON.stringify(atoms) && got.ends.every((pair, k) => ends[k]!.every((i) => pair.includes(i))) &&
+    String(got.ext["aromaticBonds"]) === String(ext["aromaticBonds"]) && got.cisTrans.join() === shown(got).join() && got.cisTrans.every((label, k) => !label === !labels[k]);
+  (same ? mol : again).delete();
+  return same ? again : mol;
+}
+
 /** Parse a molfile/SMILES/InChI with sanitisation; on failure return RDKit's error log. */
 export function parseWithLog(input: string, options: string = MOL_OPTIONS): ParseSuccess | ParseFailure {
   const R = rdkit();
@@ -415,12 +535,13 @@ export function parseWithLog(input: string, options: string = MOL_OPTIONS): Pars
     mol = R.get_mol(input, options);
     const cleared = mol?.is_valid() ? withoutLonePairRings(mol) : null;
     // One that has other aromatic rings and labelled double bonds stays as it is.
-    const again = !cleared || (cleared.aromatic && cleared.labelled) ? null
-      : cleared.aromatic ? asWritten(cleared.json) : R.get_mol(input, JSON.stringify({ ...JSON.parse(options) as object, setAromaticity: false }));
+    const plain = cleared ? JSON.stringify({ ...JSON.parse(options) as object, setAromaticity: false }) : options;
+    const again = !cleared || (cleared.aromatic && cleared.labelled) ? null : cleared.aromatic ? asWritten(cleared.json) : R.get_mol(input, plain);
     if (again) {
       mol?.delete();
       mol = again;
     }
+    if (mol?.is_valid() && input.includes("M  END")) mol = asDrawn(mol, input, plain);
   } catch (error) {
     unlessCrashed(error);
     mol = null;
@@ -519,6 +640,8 @@ export function substructMatches(mol: RDMol, smarts: string): number[][] {
 
 /** A coordinate bond in RDKit's JSON. */
 const DATIVE = 17;
+/** The kinds of bonds there as a SMILES has them, from a bond's first atom to its second and the other way. */
+const SIGNS: Record<number, [string, string]> = { 1: ["", ""], 2: ["=", "="], 3: ["#", "#"], [DATIVE]: ["->", "<-"] };
 
 export type JsonAtom = Pick<AtomPerception, "z" | "charge" | "isotope" | "hs" | "radicals" | "chirality">;
 

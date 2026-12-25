@@ -3,8 +3,9 @@
  * compute/mfcompute/chem/depict.py on RDKit's WebAssembly build (CoordGen, WedgeMolBonds).
  */
 import type { Molecule } from "@/ipc/schema";
-import { draw, labelledAsPlaced, molfileAtoms, molfileBonds, toRDKitStrict } from "./convert";
+import { draw, labelledAsPlaced, toRDKitStrict } from "./convert";
 import { moleculesOf } from "./generate";
+import { molfileAtoms, molfileBonds } from "./molfile";
 import { fromJson, isThreeD, isWedgeSketch, parseWithLog, pyRound, roundHalfEven, toMolfile, withMol, type RDMol } from "./rdkit";
 import { METALS } from "./shapes";
 import { defining, partsOf, structureOf, type Structure } from "./stereocentres";

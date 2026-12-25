@@ -13,7 +13,9 @@ Round-trip guarantees (verified by tests/integration/compute/test_formats.py):
 
 from __future__ import annotations
 
+import cmath
 import io
+import math
 import re
 import uuid
 from collections.abc import Callable, Iterable, Sequence
@@ -212,7 +214,7 @@ def _aside(mol: Chem.Mol) -> Chem.Mol:
 def label_as_placed(mol: Chem.Mol) -> None:
     """Label the double bonds and stereocentres as the 3D coordinates have them: RDKit's AssignStereochemistryFrom3D, and
     the centres it leaves out."""
-    Chem.DetectBondStereochemistry(mol)
+    read_double_bonds(mol)
     try:
         Chem.AssignAtomChiralTagsFromStructure(mol)
     except RuntimeError:  # a phosphorus or a metal in one place with a neighbour: how its ligands are arranged cannot be told
@@ -228,6 +230,55 @@ def label_as_placed(mol: Chem.Mol) -> None:
         if abs(volume) > FLAT_VOLUME:
             atom.SetChiralTag(Chem.ChiralType.CHI_TETRAHEDRAL_CCW if volume > 0 else Chem.ChiralType.CHI_TETRAHEDRAL_CW)
     Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
+
+
+def drawn_label(bond: Chem.Bond, at: np.ndarray) -> tuple[str, bool]:
+    """Whether the stereo atoms of a labelled double bond are drawn cis or trans (empty: that cannot be told), and whether that is
+    plain to see: the two groups at either end lie on different sides of it. Where both lie on one side, as at the double bond of
+    a cage, the one farther back belongs to the other side, as the bonds go round the atom. InChI reads a drawing so."""
+    left, plain = [], True
+    for atom, beyond, group in zip((bond.GetBeginAtom(), bond.GetEndAtom()), (bond.GetEndAtomIdx(), bond.GetBeginAtomIdx()), bond.GetStereoAtoms(), strict=True):
+        here = complex(*at[atom.GetIdx(), :2])
+        ways = {n.GetIdx(): complex(*at[n.GetIdx(), :2]) - here for n in atom.GetNeighbors()}
+        if not all(map(abs, ways.values())):
+            return "", False
+        turn = {i: cmath.phase(way / ways[beyond]) % math.tau for i, way in ways.items() if i != beyond}
+        others = [way for i, way in turn.items() if i != group]
+        left.append(turn[group] < min(others, default=math.pi))
+        plain = plain and all((way < math.pi) != (turn[group] < math.pi) for way in others)
+    return "trans" if left[0] == left[1] else "cis", plain
+
+
+def _crowded(bond: Chem.Bond, at: np.ndarray) -> bool:
+    """Whether both groups at an end of a double bond are drawn on the same side of it."""
+    for atom, beyond in ((bond.GetBeginAtom(), bond.GetEndAtomIdx()), (bond.GetEndAtom(), bond.GetBeginAtomIdx())):
+        axis = at[beyond] - at[atom.GetIdx()]
+        sides = [axis[0] * way[1] - axis[1] * way[0] for n in atom.GetNeighbors() if n.GetIdx() != beyond for way in [at[n.GetIdx()] - at[atom.GetIdx()]]]
+        if len(sides) == 2 and sides[0] * sides[1] > 0:
+            return True
+    return False
+
+
+def read_double_bonds(mol: Chem.Mol) -> None:
+    """Have the double bonds, which AssignStereochemistry then labels, as the coordinates show them: RDKit's
+    DetectBondStereochemistry. In a drawing with both groups of an atom on one side of its double bond that takes one of them, by
+    their order in the file, for the one on that side, and so perhaps the other isomer."""
+    Chem.DetectBondStereochemistry(mol)
+    at = mol.GetConformer().GetPositions()
+    if len(at) == 0 or np.ptp(at[:, 2]) > 1e-3 or not any(bond.GetBondType() == Chem.BondType.DOUBLE and _crowded(bond, at) for bond in large.bonds(mol)):
+        return
+    read = Chem.Mol(mol)
+    Chem.AssignStereochemistry(read, cleanIt=True, force=True)
+    labels = {bond.GetIdx(): bond for bond in large.bonds(read) if cis_or_trans(bond) and len(bond.GetStereoAtoms()) == 2}
+    if all(drawn_label(bond, at)[0] in ("", cis_or_trans(bond)) for bond in labels.values()):
+        return
+    for bond in large.bonds(mol):
+        if bond.GetBondDir() in (Chem.BondDir.ENDUPRIGHT, Chem.BondDir.ENDDOWNRIGHT):
+            bond.SetBondDir(Chem.BondDir.NONE)
+        if (seen := labels.get(bond.GetIdx())) is not None:
+            bond.SetStereoAtoms(*seen.GetStereoAtoms())
+            bond.SetStereo(Chem.BondStereo.STEREOCIS if (drawn_label(seen, at)[0] or cis_or_trans(seen)) == "cis" else Chem.BondStereo.STEREOTRANS)
+    Chem.SetDoubleBondNeighborDirections(mol)
 
 
 def _read_oxides(mol: Chem.Mol) -> None:
@@ -256,7 +307,7 @@ def assign_stereo(mol: Chem.Mol) -> None:
         if mol.GetNumConformers():
             shapes.keep_wedges(mol)
             _read_oxides(mol)
-            Chem.DetectBondStereochemistry(mol)
+            read_double_bonds(mol)
         Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
     _clear_idle_tags(mol)
 

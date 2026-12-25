@@ -3,6 +3,9 @@
 It drew every cis double bond as trans (maleic acid as fumaric acid), left out the wedges of ring centres such as those of
 cis,trans-1,3,5-cyclohexanetriol, and left RDKit switched to another drawing engine for everything that came after it. It put
 hydrogens on top of other atoms, in methane and ammonia as in ethane and cyclohexane, and separate molecules into each other.
+
+Audit loop 59: a drawing with both groups of an atom on one side of its double bond was read as one isomer or the other by the
+order of the bonds in the file, and the app drew one such itself, of sarpagine.
 """
 
 from __future__ import annotations
@@ -57,6 +60,21 @@ def drawn(molecule: Molecule, *, explicit_h: bool) -> Molecule:
     return molecule.model_copy(update={"atoms": atoms, "bonds": bonds})
 
 
+def one_sided(sketch: Molecule) -> list[tuple[int, int]]:
+    """The double bonds that both groups of one of their atoms lie on the same side of."""
+    beside: dict[int, list[int]] = {a.i: [] for a in sketch.atoms}
+    for bond in sketch.bonds:
+        beside[bond.a].append(bond.b)
+        beside[bond.b].append(bond.a)
+
+    def left(a: int, b: int, i: int) -> bool:
+        p, q, r = (sketch.atoms[k] for k in (a, b, i))
+        return (q.x - p.x) * (r.y - p.y) > (q.y - p.y) * (r.x - p.x)
+
+    ends = [pair for bond in sketch.bonds if bond.order == "double" for pair in ((bond.a, bond.b), (bond.b, bond.a))]
+    return [(a, b) for a, b in ends if len(beside[a]) == 3 and len({left(a, b, i) for i in beside[a] if i != b}) == 1]
+
+
 def as_read(sketch: Molecule) -> str:
     return convert.parse("mol", convert.write("mol", [sketch]), embed3d=False)[0].meta.smiles
 
@@ -65,9 +83,32 @@ def as_read(sketch: Molecule) -> str:
 def test_a_sketch_shows_the_isomer(smiles: str) -> None:
     molecule = opened(smiles)
     assert molecule.meta.smiles == Chem.CanonSmiles(smiles)
-    assert as_read(drawn(molecule, explicit_h=True)) == molecule.meta.smiles
+    sketch = drawn(molecule, explicit_h=True)
+    assert as_read(sketch) == molecule.meta.smiles
+    assert one_sided(sketch) == []
     if not smiles.startswith("[H]"):
         assert as_read(drawn(molecule, explicit_h=False)) == molecule.meta.smiles
+
+
+def test_the_double_bond_of_a_cage_is_plain_to_see() -> None:
+    """CoordGen draws sarpagine's with both groups of its ring atom on one side."""
+    molecule = opened(r"C/C=C\1/CN2[C@H]3C[C@@H]1[C@H]([C@@H]2CC4=C3NC5=C4C=C(C=C5)O)CO")
+    sketch = drawn(molecule, explicit_h=True)
+    assert one_sided(sketch) == []
+    assert as_read(sketch) == molecule.meta.smiles
+    assert molecule.meta.inchikey == "VTVQHYQGTTVKDE-CCUKBNNFSA-N"  # as PubChem has it
+
+
+@pytest.mark.parametrize(("atoms", "bonds", "smiles"), [row[1:] for row in DRAWINGS["crowded"]], ids=[row[0] for row in DRAWINGS["crowded"]])
+def test_a_crowded_double_bond_is_read_as_drawn(atoms: list[list[Any]], bonds: list[list[Any]], smiles: str) -> None:
+    sketch = opened("C").model_copy(update={
+        "atoms": [Atom(i=i, el=el, x=x, y=y, z=0.0, charge=sum(more[:1]), isotope=sum(more[1:]) or None) for i, (el, x, y, *more) in enumerate(atoms)],
+        "bonds": [Bond(a=a, b=b, order=order, stereo=next(iter(more), "none")) for a, b, order, *more in bonds],
+    })
+    assert one_sided(sketch)
+    for molecule in (convert.annotate(sketch), convert.parse("mol", convert.write("mol", [sketch]), embed3d=False)[0]):
+        assert molecule.meta.smiles == smiles
+        assert molecule.meta.inchi == Chem.MolToInchi(Chem.MolFromSmiles(smiles))
 
 
 @pytest.mark.parametrize(**named(DRAWINGS["no wedges"]))

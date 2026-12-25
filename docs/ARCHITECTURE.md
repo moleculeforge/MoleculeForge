@@ -164,8 +164,9 @@ runs the chemistry and simulation work.
   PM7 heats of formation, B3LYP dipoles, orbitals and polarisabilities, SASA and shape, and an
   optional 10 ps MD run. Each level has size limits. Every value has the form
   `{value, unit, method, uncertainty?}`. Warnings come as English text (for exports and the
-  assistant) and as codes with parameters that the UI translates. Results are cached by InChIKey
-  and method. A result in which
+  assistant) and as codes with parameters that the UI translates. Results are cached by
+  structure (atoms, charges, bonds and coordinates: an InChIKey is the same for every conformer and
+  tautomer) and method. A result in which
   an engine *failed* is never cached, so the next run tries the engine again. The cache only saves
   time: one SQLite cannot read is replaced, and one that cannot be read or written (a full disk,
   another copy of the app holding it) is passed by, never failing the calculation.
@@ -194,9 +195,12 @@ runs the chemistry and simulation work.
 
 ## Data
 
-* `data/elements.json`: 118 elements built by `scripts/build_elements.py`. Every value carries a
-  unit, a status (measured, predicted or unknown) and a source. Values that are not known are null,
-  never invented. An independent cross-check report is in `data/elements.crosscheck.json`.
+* `data/elements.json`: 118 elements built by `scripts/build_elements.py` from the `mendeleev` package and
+  from `scripts/element_values.py`, tables of reviewed values that replace it where independent sources
+  showed it to be wrong or out of date. Every value carries a unit, a status (measured, predicted or
+  unknown) and a source. Values that are not known are null, never invented. An independent cross-check
+  report is in `data/elements.crosscheck.json`. Molar masses use the same atomic weights
+  (`elements.atomic_weight`, `atomicMass` in the web edition).
 * `data/molecules/`: the prebuilt library built by `scripts/build_library.py` from `catalog.json`.
   The build checks CIP labels and InChIKeys, rejects any stereo the 3D embedding would have
   invented, requires zero-correction validation and idempotent repair, and generates skeletal 2D
@@ -215,22 +219,24 @@ runs the chemistry and simulation work.
 ## Local assistant (§7.10)
 
 `mfcompute/ai/` starts `llama-server` on 127.0.0.1 with a random port and a random API key. The
-server runs in offline mode with no web UI. The assistant runs a tool loop over eight
+server runs in offline mode with no web UI. The assistant runs a tool loop over nine
 strictly-schematised tools (sanitize, validateBonds, repairGeometry, descriptors, simulate, dock,
-getElement, lookupMolecule) that call the real engines. A question that asks for a quantity of the
-open molecule, or of a library molecule it names, is computed by the app before the model writes: the
-wording is matched in the 12 interface languages (`_QUANTITIES` in `assistant.py`), because small
-models choose tools badly in languages other than English. A question that names neither is first
-given to the model to translate the substance's name (`llm.name_substance`), as the library's names
-are English; values found that way give medium confidence at most, and an answer about a substance
-that no tool computed gives low. Before an answer is shown, every number in
+molarMass, getElement, lookupMolecule) that call the real engines. A question that asks for a quantity
+of the open molecule, of a library molecule it names, of a SMILES or of a formula in it is computed by the
+app before the model writes (`_first_calls`): the wording is matched in the 12 interface languages
+(`_QUANTITIES` in `assistant.py`), because small models choose tools badly in languages other than
+English. A question that gives none of these goes to the model first, only to translate the
+substance's name (`llm.name_substance`), as the library's names are English; values found that way give
+medium confidence at most. A substance that the library does not have is answered by the app itself
+(`NOT_IN_LIBRARY`): of 92 common substances the bundled models wrote the right SMILES of three and of
+one, so the tools take a SMILES or a formula only from the user, the editor or the library (`vouch`),
+and refuse any other. Before an answer is shown, every number in
 it must match a tool result, the user's message or a retrieved reference (one about another substance
 does not count while the open molecule has not been computed), and the structures computed must be the
 ones the question is about. Otherwise the draft is discarded and the model must call a tool before
 answering again: its reply is held to a JSON schema of the tools (`llm.name_tool`), as the server's
 own `tool_choice: required` does not make the model call one. Numbers still unsupported after that are
-flagged and confidence drops to low; numbers from a structure whose SMILES the model wrote from memory
-give medium at most. Text that repeats itself or never ends is cut off as it streams. A prompt longer
+flagged and confidence drops to low. Text that repeats itself or never ends is cut off as it streams. A prompt longer
 than the model's context, by the server's own count, loses the oldest turns of the conversation, then
 the ends of the longest tool results. Requests outside chemistry or that are unsafe are refused. Tool
 calls stream to the UI as they happen. Any GGUF model can be chosen in the assistant

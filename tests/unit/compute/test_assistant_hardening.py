@@ -337,6 +337,25 @@ def test_numbers_are_read_as_the_language_writes_them(text: str, pool: list[floa
     assert all(assistant._grounded(n, pool) for n in assistant._numbers(text)) is grounded
 
 
+@pytest.mark.parametrize(
+    ("value", "rounded", "wrong"),
+    [
+        (180.159, ["180.159", "180.16", "180.2", "180.15", "180.1", "180"], ["181.59", "180.519", "180.9", "179.2", "181", "182", "190", "200", "180.0"]),
+        (140.0, ["140", "140.0", "140.00"], ["140.23", "141.3", "139.5", "142"]),  # a limit of a note is not another quantity's value
+        (2987.3, ["2987", "2,990", "3,000", "2 987"], ["2,955", "3,020", "2900", "3100"]),
+        (-7.23, ["7.2", "-7.23", "−7"], ["7.3", "7.33", "-7.4"]),
+        (1.23e-5, ["1.23e-5", "1.2e-5", "0.0000123"], ["1.5e-5", "1.23e-4", "0.5e-5", "0.00002"]),
+        (6.02214e23, ["6.022e23", "6.02e23"], ["6.12e23", "6.022e22"]),
+        (0.0, ["0.0"], ["0.4", "1.5e-1"]),
+    ],
+)
+def test_a_number_is_its_sources_value_as_rounded(value: float, rounded: list[str], wrong: list[str]) -> None:
+    """Audit round 58: a number within one per cent of any other passed as its own source, "140.23 g/mol" for the 140 Å² of a note, or a
+    mass with two digits exchanged; and one with an exponent beside every small number."""
+    assert [text for text in rounded if not assistant._grounded(text, [value])] == []
+    assert [text for text in wrong if assistant._grounded(text, [value])] == []
+
+
 def test_numbers_in_tool_text_join_the_pool() -> None:
     pool: list[float] = []
     assistant._collect({"note": "Fundamental at 3,657 cm-1", "energy": -76.4}, pool)

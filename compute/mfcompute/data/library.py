@@ -9,9 +9,11 @@ import json
 import logging
 import math
 import os
+import re
 import sqlite3
 import threading
 import time
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +35,25 @@ from ..models import (
 from ..progress import say
 from ..rpc import CONFLICT, INTERNAL_ERROR, INVALID_PARAMS, NOT_FOUND, RpcError
 from .categorize import CATEGORIES, CATEGORY_IDS, categorize
+
+#: The marks of a mirror image, a sugar's form, a straight chain or a nitrogen atom, which people leave out or write: "ibuprofen" is
+#: (S)-Ibuprofen in the library, "glucose" beta-D-Glucose, "n-hexane" Hexane, "dimethylformamide" N,N-Dimethylformamide.
+NAME_FORM = re.compile(r"(?<![\w,-])(?:\([rs]\)|[ld]|beta-d|n(?:,n)?)-")
+#: Words beside a substance's name that the library's names go without.
+_KIND = {"anion", "cation", "compound", "gas", "ion", "liquid", "molecule", "solution"}
+
+
+def comparable(text: str) -> str:
+    """How names are compared: NFKC, case-folded, with single spaces."""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text)).casefold()
+
+
+def name_words(name: str) -> list[str]:
+    """The words of a substance's name that tell it from others: "chloride ion" is Chloride."""
+    return [word for word in re.findall(r"\w+", NAME_FORM.sub("", comparable(name))) if word not in _KIND]
+
+
+Entries = list[dict[str, Any]]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS molecules (
@@ -343,6 +364,23 @@ class LibraryStore:
         return {**self._summary(row), "molecule": json.loads(row["molecule"]),
                 "layout2d": json.loads(row["layout2d"]) if row["layout2d"] else None,
                 "wedges": json.loads(row["wedges"]) if row["wedges"] else []}
+
+    @_guarded
+    def named(self, name: str) -> Entries:
+        """The entries with this name, or else those whose names have every word of it: "Diethyl ether" for "ether"."""
+        words = name_words(name)
+        found = self.list(LibraryListParams(query=" ".join(words), limit=50))["items"] if words else []
+        return ([item for item in found if name_words(item["name"]) == words]
+                or [item for item in found if set(words) <= set(name_words(item["name"]))])
+
+    @_guarded
+    def bundled_name(self, inchikey: str) -> str:
+        """The name of the bundled molecule with this structure: the same stereoisomer, or else one with the same connections. "" if there
+        is none."""
+        with self._lock:
+            rows = self._conn.execute("SELECT name, inchikey FROM molecules WHERE source='prebuilt' AND inchikey LIKE ? ORDER BY inchikey = ? DESC",
+                                      (f"{inchikey[:14]}-%", inchikey)).fetchall() if len(inchikey) >= 14 else []
+        return str(rows[0]["name"]) if rows else ""
 
     @_guarded
     def categories(self) -> dict[str, Any]:

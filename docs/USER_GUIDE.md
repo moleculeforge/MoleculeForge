@@ -234,9 +234,11 @@ electronegativity, atomic radius, ionisation energy, density or melting point. C
 see its data: atomic mass, electron configuration and shells, oxidation states, radii,
 electronegativities, ionisation energies, physical properties, isotopes, discovery and uses.
 
-Every value shows its unit and source. Values that have never been measured, such as the density
-of the heaviest elements, are marked **Predicted** or **Unknown**; they are never filled in with
-invented numbers.
+Every value shows its unit, and **Sources** at the end of the card names where each comes from. A value
+that has only been calculated, such as the density of the heaviest elements, is marked **Predicted**, and
+one that nobody knows **Unknown**; none is filled in with an invented number. Where a number needs a
+word of explanation, a note under it says so: that arsenic sublimes, for example, or which form of
+carbon a value is for.
 
 ## Library
 
@@ -354,14 +356,16 @@ typical laptop CPU an answer takes from several seconds to a few minutes; a GPU 
 
 Write *this molecule* or its name when you ask for a value: the app then computes it from the open
 structure (mass, logP, pKa, dipole moment, orbital energies, IR bands, heat of formation, bond lengths
-and angles) before the assistant writes. Values of a molecule in the library are computed the same way
-when you give its name. The library's names are English: a name in another language is translated by the
-language model first, and the answer shows *medium* confidence at most, so check in the list of tools
-that the right substance was looked up. For a substance that the library does not have, the assistant
-writes the structure from memory, also with *medium* confidence at most: open the structure to be sure.
-When it computes none, the answer shows *low* confidence. Its explanations come from the language model,
-and the smaller one that Windows installs explains less reliably, above all in languages other than
-English.
+and angles) before the assistant writes. It does the same for a molecule of the library when you give its
+name, and for any structure whose SMILES you type. For a molar mass or for percentages by mass a formula
+is enough: *"What is the molar mass of CuSO4·5H2O?"*
+
+The library's names are English: a name in another language is translated by the language model first,
+and the answer shows *medium* confidence at most, so check in the list of tools that the right substance
+was looked up. Nothing is computed from a structure that the model remembers, as most of those are wrong.
+For a substance that the library does not have, draw it in Build, open a file of it or type its SMILES,
+then ask again. The assistant's explanations come from the language model, and the smaller one that
+Windows installs explains less reliably, above all in languages other than English.
 
 To use a different model, open **Language model** (the chip button in the assistant's header),
 choose **Choose a model file…** and pick any GGUF language model on your computer. Larger models answer

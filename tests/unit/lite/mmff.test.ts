@@ -2,14 +2,18 @@
 /**
  * Audit loop 57, the web edition: OpenChemLib's MMFF94 where its table or its idea of aromatic rings has gaps (ui/src/lite/
  * engine/ocl.ts). The desktop's counterpart, with the same molecules, is test_mmff.py.
+ *
+ * Audit loop 59: nothing held the ends of an allene, a carbodiimide or a butatriene (engine/torsions.ts).
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Molecule } from "@/ipc/schema";
 import { quickRelax, repair } from "@/lite/engine/geometry";
-import { completeBonds } from "@/lite/engine/ocl";
+import { build, completeBonds, ForceField } from "@/lite/engine/ocl";
+import { atomicNumber } from "@/lite/engine/rdkit";
 import { MMFF_BONDS } from "@/lite/engine/tables.generated";
+import { chainsOf, turnedTo, twistEnergy, type Chain } from "@/lite/engine/torsions";
 import { geometryIssues } from "@/lite/engine/validate";
-import { distance } from "@/lite/engine/vectors";
+import { distance, type Vec3 } from "@/lite/engine/vectors";
 import { atomsOf, job, lengths, loadEngine, mean, minimised, near, open, places, readJson, relaxed, sketch, turn } from "./helpers";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -20,6 +24,9 @@ const TABLES = readJson<{
   rings: { rows: [name: string, smiles: string, bonds: [i: number, j: number, length: number][]][] };
   kept: { rows: [name: string, smiles: string][] };
   threes: { rows: [name: string, smiles: string][] };
+  chains: { rows: [name: string, smiles: string, turn: number][] };
+  chainsBesideOthers: { rows: [name: string, smiles: string, turn: number][] };
+  chainsInRings: { rows: [name: string, smiles: string, turns: number[]][] };
 }>("tests/fixtures/mmff.json");
 /** OpenChemLib's own rows: two lines of heading, then the bond's type, its atoms' types, force constant and length. */
 const own = readJson<Record<string, string>>("ui/node_modules/openchemlib/dist/resources.json")["/resources/forcefield/mmff94/bond.csv"]!;
@@ -110,6 +117,98 @@ describe("rings of three with a double bond", () => {
   it("those that MMFF94 folds are not given to it", async () => {
     for (const smiles of ["FC1=CC1", "COC1=CC1", "CN1C=C1"]) await expect(minimised(open(smiles)), smiles).rejects.toMatchObject({ data: { code: "DESKTOP_ONLY" } });
     for (const smiles of ["CC1=CC1", "OC(=O)C1=CC1", "C1=CCC1", "FC1CC1"]) expect((await minimised(open(smiles))).converged, smiles).toBe(true);
+  });
+});
+
+describe("double bonds one after the other", () => {
+  const VALUE: Record<string, number> = { single: 1, double: 2, triple: 3 };
+  /** The molecule as the force field has it (none of these has an aromatic bond but in a benzene ring, where no chain is). */
+  const built = (m: Molecule, at = places(m)) => build(m.atoms.map((a, i) => ({ z: atomicNumber(a.el)!, charge: a.charge, isotope: 0, pos: at[i]! })),
+    m.bonds.map(({ a, b, order }) => ({ a, b, order: VALUE[order] ?? 1 })));
+  const chains = (m: Molecule) => chainsOf(built(m).graph);
+  const turnsOf = (chain: Chain, at: Vec3[]) => chain.pairs.map(([p, q]) => turn(at[p]!, at[chain.first]!, at[chain.last]!, at[q]!));
+  /** The turns between the groups at the ends, folded to 0 (in one plane) … 90° (at right angles). */
+  const betweenEnds = (m: Molecule) => chains(m).flatMap((chain) => turnsOf(chain, places(m))).map((t) => Math.min(Math.abs(t), 180 - Math.abs(t)));
+
+  it.each(TABLES.chains.rows)("the groups at the ends of %s are where its π electrons hold them", async (_, smiles, expected) => {
+    // Opened, minimised, and relaxed from a drawing, in which they lie flat.
+    const opened = open(smiles);
+    const flat = await relaxed(sketch(smiles));
+    for (const m of [opened, (await minimised(opened)).geometry, flat, (await minimised(flat)).geometry, await repaired(opened)]) {
+      const found = betweenEnds(m);
+      expect(found.length).toBeGreaterThan(0);
+      for (const t of found) expect(Math.abs(t - expected), `${t}°`).toBeLessThan(4);
+      expect(geometryIssues(m)).toEqual([]);
+    }
+  });
+  it.each(TABLES.chainsBesideOthers.rows)("and of %s, which MMFF94 has no types for", async (_, smiles, expected) => {
+    for (const m of [open(smiles), await relaxed(sketch(smiles))]) {
+      const found = betweenEnds(m);
+      expect(found.length).toBeGreaterThan(0);
+      for (const t of found) expect(Math.abs(t - expected), `${t}°`).toBeLessThan(4);
+      expect(geometryIssues(m)).toEqual([]);
+    }
+  });
+  it.each(TABLES.chainsInRings.rows)("%s holds them as far as its ring lets it", async (_, smiles, expected) => {
+    for (const m of [open(smiles), (await minimised(open(smiles))).geometry]) {
+      const found = betweenEnds(m).sort((p, q) => p - q);
+      expect(found).toHaveLength(expected.length);
+      found.forEach((t, k) => expect(Math.abs(t - expected[k]!), `${t}° for ${expected[k]}°`).toBeLessThan(12));
+      expect(geometryIssues(m)).toEqual([]);
+    }
+  });
+  it.each(["CC=C=CC", "ClC=C=CCl", "CC=C=C=C=CC", "C1=C=CCCCCCC1"])("%s keeps its hand", async (smiles) => {
+    const opened = open(smiles);
+    const mirrored: Molecule = { ...opened, atoms: opened.atoms.map((a) => ({ ...a, x: -a.x })) };
+    const first = (m: Molecule) => turnsOf(chains(m)[0]!, places(m))[0]!;
+    expect(first(mirrored)).toBeCloseTo(-first(opened), 6);
+    for (const m of [opened, mirrored]) {
+      expect(Math.abs(first((await minimised(m)).geometry) - first(m))).toBeLessThan(6);
+      expect(Math.abs(first(await relaxed(m)) - first(m))).toBeLessThan(6);
+    }
+  });
+  it("either isomer of a butatriene stays itself", async () => {
+    const [chain] = chains(open("CC=C=C=CC"));
+    const one = open("CC=C=C=CC");
+    const other: Molecule = { ...one, atoms: turnedTo(chain!, places(one), Math.abs(turnsOf(chain!, places(one))[0]!) < 90 ? 180 : 0).map(([x, y, z], i) => ({ ...one.atoms[i]!, x, y, z })) };
+    const first = (m: Molecule) => Math.abs(turnsOf(chain!, places(m))[0]!);
+    expect(Math.abs(first(one) - first(other))).toBeCloseTo(180, 0);
+    for (const m of [one, other]) expect(Math.abs(first((await minimised(m)).geometry) - first(m))).toBeLessThan(4);
+  });
+  it.each<[string, [number, boolean][]]>([
+    ["C=C=C", [[7, false]]], ["CC=C=C=CC", [[5.6, true]]], ["CN=C=NC", [[7, false]]], ["CC=C=C=C=CC", [[4.48, false]]], ["C=C=CC=C=C", [[7, false], [7, false]]],
+    ["O=C=O", []], ["CN=[N+]=[N-]", []], ["C=[N+]=[N-]", []], ["O=S=O", []], ["CN=S=NC", []], ["C=CC=C", []], ["CC#CC", []], ["C=C", []],
+    ["C[Ru](C)=C=C(C)C", []], ["CC(C)=C=[Ru](C)C", []],
+  ])("%s has these chains", (smiles, expected) => {
+    // The web edition does not build the complexes in 3D: their drawing has the same bonds.
+    expect(chains((smiles.includes("Ru") ? sketch : open)(smiles)).map(({ strength, flat }) => [Math.round(strength * 100) / 100, flat])).toEqual(expected);
+  });
+  it.each(["CC=C=CCCC", "CCCC=C=CC", "CC=C=C=CCCC", "CCCC=C=C=CC"])("the smaller end of %s turns to any angle", (smiles) => {
+    const m = open(smiles);
+    const [chain] = chains(m) as [Chain];
+    for (const degrees of [-150, -90, -30, 0, 60, 120, 180]) {
+      const at = turnedTo(chain, places(m), degrees);
+      expect(Math.cos(((turnsOf(chain, at)[0]! - degrees) * Math.PI) / 180), `${degrees}°`).toBeCloseTo(1, 9);
+      // What moves is the methyl group's end: its four atoms and the hydrogen beside it.
+      expect(at.filter((p, i) => distance(p, places(m)[i]!) > 1e-9).length).toBeLessThanOrEqual(5);
+    }
+  });
+  it("the energy has what turning an end costs", async () => {
+    const m = (await minimised(open("CC=C=CC"))).geometry;
+    const [chain] = chains(m) as [Chain];
+    const at = places(m);
+    const now = turnsOf(chain, at)[0]!;
+    expect(chain.pairs).toHaveLength(4);
+    expect(twistEnergy([chain], at)).toBeCloseTo(0, 1);
+    // V₂/2 · (1 + cos 2φ) for each of the four pairs: all of it when they lie flat, a quarter 30° from rest.
+    expect(twistEnergy([chain], turnedTo(chain, at, 0))).toBeCloseTo(4 * 7, 1);
+    expect(twistEnergy([chain], turnedTo(chain, at, now - 30))).toBeCloseTo(7, 1);
+    // Turning is a turn: no distance within either end changes.
+    const flat = turnedTo(chain, at, 0);
+    for (const b of m.bonds) expect(distance(flat[b.a]!, flat[b.b]!)).toBeCloseTo(distance(at[b.a]!, at[b.b]!), 9);
+    // The force field's own energy has it: flat, 2,3-pentadiene is well above its minimum.
+    const energyAt = (p: Vec3[]) => new ForceField(built(m, p), "MMFF94").energy();
+    expect(energyAt(flat) - energyAt(at)).toBeGreaterThan(25);
   });
 });
 

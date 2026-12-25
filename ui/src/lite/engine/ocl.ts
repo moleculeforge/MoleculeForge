@@ -5,8 +5,10 @@
  * maps below translate between the two orders.
  */
 import * as OCL from "openchemlib";
-import { crowded, folds, hasOwnAngle, lonePairShape, openCarbon, toGraph, trigonal } from "./shapes";
+import { ringsFollow } from "./embed";
+import { crowded, folds, hasOwnAngle, lonePairShape, openCarbon, toGraph, trigonal, type Graph } from "./shapes";
 import { MMFF_BONDS } from "./tables.generated";
+import { chainsOf, restOf, turnedTo, twistEnergy, type Chain } from "./torsions";
 import { add, cross, norm, perpendicular, scale, sub, unit, type Vec3 } from "./vectors";
 
 type OclMolecule = InstanceType<typeof OCL.Molecule>;
@@ -73,6 +75,9 @@ export interface OclBuild {
   /** Whether MMFF94 knows the shape of every atom it has a type for: it takes the sulfur of SF₄ for a sulfate's, that of SO₃
    * for a sulfoxide's and the carbon of a methyl anion for an alkene's. */
   shaped: boolean;
+  graph: Graph;
+  /** Double bonds one after the other, whose ends MMFF94 does not hold (torsions.ts). */
+  chains: Chain[];
 }
 
 const BOND_TYPE = () => [OCL.Molecule.cBondTypeSingle, OCL.Molecule.cBondTypeSingle, OCL.Molecule.cBondTypeDouble, OCL.Molecule.cBondTypeTriple];
@@ -101,7 +106,7 @@ export function build(atoms: OclAtom[], bonds: OclBond[]): OclBuild {
   const odd = [crowded, lonePairShape, trigonal, folds, hasOwnAngle];
   const shaped = atoms.every((_, i) => !odd.some((isOdd) => isOdd(graph, i)) && (mol.isAromaticAtom(toOcl[i]!) || !openCarbon(graph, i)));
   hideLargeRings(mol);
-  return { mol, toOcl, shaped };
+  return { mol, toOcl, shaped, graph, chains: chainsOf(graph) };
 }
 
 /** OpenChemLib takes the seven-membered ring of an azulene for aromatic, where MMFF94 has aromatic rings of five and six atoms
@@ -178,13 +183,17 @@ export class ForceField {
     readonly built: OclBuild,
     readonly variant: Variant,
   ) {
+    this.ff = this.start();
+  }
+
+  private start(): InstanceType<typeof OCL.ForceFieldMMFF94> {
     // Throws when MMFF has no atom type for some atom (e.g. most metals).
-    this.ff = new OCL.ForceFieldMMFF94(built.mol, variant === "MMFF94s" ? OCL.ForceFieldMMFF94.MMFF94S : OCL.ForceFieldMMFF94.MMFF94);
+    return new OCL.ForceFieldMMFF94(this.built.mol, this.variant === "MMFF94s" ? OCL.ForceFieldMMFF94.MMFF94S : OCL.ForceFieldMMFF94.MMFF94);
   }
 
   /** The energy at the minimiser's positions: the molecule's when new and after a converged run. */
   energy(): number {
-    return this.ff.getTotalEnergy();
+    return this.ff.getTotalEnergy() + (this.built.chains.length ? twistEnergy(this.built.chains, positions(this.built)) : 0);
   }
 
   /**
@@ -193,10 +202,20 @@ export class ForceField {
    * iterations and 2 when its line search failed. Unlike RDKit's, every run starts from the
    * molecule's coordinates and writes its result back only when it converged: after 1 or 2 the
    * molecule is where it was, so a run cannot be continued in chunks, and energy() then describes
-   * the abandoned positions rather than the molecule.
+   * the abandoned positions rather than the molecule. The ends of an allene and its like, which the run leaves anywhere, are
+   * turned back to where they rest.
    */
   minimise(maxIts: number, gradTol: number): number {
-    return this.ff.minimise({ maxIts, gradTol });
+    const { chains, graph } = this.built;
+    const rests = chains.length ? chains.map((chain) => restOf(chain, positions(this.built))) : [];
+    const code = this.ff.minimise({ maxIts, gradTol });
+    if (code !== 0 || !chains.length) return code;
+    const inRings = chains.filter((chain) => !chain.end);
+    let at = chains.reduce((now, chain, k) => (chain.end ? turnedTo(chain, now, rests[k]!) : now), positions(this.built));
+    if (inRings.length) at = ringsFollow(graph, at, inRings, rests.filter((_, k) => !chains[k]!.end));
+    setPositions(this.built, at);
+    this.ff = this.start();
+    return code;
   }
 
   /**

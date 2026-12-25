@@ -447,8 +447,11 @@ def build(row: dict[str, str], former: Exported | None) -> tuple[str, Exported |
             raise ValueError(f"unknown effect {row['effect']}")
         data = structure_of(smiles).export()
         drawn = identity(to_rdkit(data))
-        unchanged = former is not None and all(data[part] == former[part] for part in ("z", "q", "b", "f"))
-        data = former if unchanged and former is not None else shaped(data)
+        # A mirror image has the same flat drawing: which one it is, only the shape says.
+        if former is not None and all(data[part] == former[part] for part in ("z", "q", "b", "f")) and identity(to_rdkit(former)) == drawn:
+            data = former
+        else:
+            data = shaped(data)
         mol = to_rdkit(data)
         got = identity(mol)
         if got != drawn:

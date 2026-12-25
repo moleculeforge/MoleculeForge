@@ -7,6 +7,7 @@
   rings, R/S, E/Z) against RDKit;
 * its 3D shape (bond lengths, angles, flat double bonds, room for every atom) with the workbench's checks;
 * its functional groups, all sixteen kinds, against SMARTS patterns;
+* its handedness and double bonds against the R, S, E and Z in its IUPAC name;
 * identities against the workbench's own InChIKey-checked library where both know a molecule;
 * one canonical hash per InChIKey.
 
@@ -19,6 +20,7 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 from rdkit import Chem, RDLogger
@@ -57,6 +59,15 @@ GROUPS = {
     "ALKENE": ["[#6]=,#[#6]"],
     "METAL_CHELATE": ["[Mg,Fe,Co,Pt;!D0;!D1]"],
 }
+
+
+#: "(2R,3S,4R)", "(E)" or "(3aS,4S,6aR)" in a name, but not "(17β)" or "(SP-4-2)".
+DESCRIPTORS = re.compile(r"\(((?:\d+[a-z]?'*)?[RSEZ](?:,(?:\d+[a-z]?'*)?[RSEZ])*)\)")
+
+
+def descriptors(name: str) -> Counter[str]:
+    """How many centres and double bonds the name says are R, S, E and Z."""
+    return Counter(part[-1] for found in DESCRIPTORS.findall(name) for part in found.split(","))
 
 
 def groups_of(mol: Chem.Mol) -> dict[str, int]:
@@ -148,6 +159,10 @@ def main() -> int:
             if ours != theirs:
                 problems.append(f"{key}: {what} {ours}, RDKit {theirs}")
         problems += [f"{key}: {fault}" for fault in faults(mol)]
+        # A name may leave some to its parent (cholestane, L-glutamic acid), so it states at most what the structure has.
+        stated, drawn = descriptors(catalog[key]["iupac"]), Counter([c[-1] for c in centres] + doubles)
+        if stated - drawn:
+            problems.append(f"{key}: the name says {dict(stated)}, the structure is {dict(drawn)}")
         if abs(m["mw"] - Descriptors.MolWt(mol)) > 0.02 + 1e-4 * m["mw"]:
             problems.append(f"{key}: molar mass {m['mw']:.3f}, RDKit {Descriptors.MolWt(mol):.3f}")
         if catalog[key]["hash"] != m["hash"]["full"]:

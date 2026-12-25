@@ -286,6 +286,19 @@ describe("13 R/S from the signed volume", () => {
       for (const [i, label] of before) expect(after.get(i), `${key} atom ${i}`).toBe(label === "R" ? "S" : "R");
     }
   });
+  it("every catalogue molecule is the hand its name says: orange peel's limonene is (R), not (S)", () => {
+    const count = (letters: readonly string[]) => Object.fromEntries([..."RSEZ"].map((l) => [l, letters.filter((x) => x === l).length])) as Record<string, number>;
+    let read = 0;
+    for (const e of catalog.entries) {
+      // "(2R,3S,4R)" and "(E)", but not "(17β)" or "(SP-4-2)". Some leave a centre to their parent: "L-glutamic acid".
+      const stated = [...e.iupac.matchAll(/\(((?:\d+[a-z]?'*)?[RSEZ](?:,(?:\d+[a-z]?'*)?[RSEZ])*)\)/g)].flatMap((m) => m[1]!.split(",").map((d) => d.at(-1)!));
+      const { centers, doubles } = analyze(known(e.key)).stereo;
+      const [says, is] = [count(stated), count([...centers.values(), ...doubles.values()])];
+      for (const l of "RSEZ") expect(is[l], `${e.key}: ${l} in ${e.iupac}`).toBeGreaterThanOrEqual(says[l]!);
+      read += stated.length;
+    }
+    expect(read).toBeGreaterThan(80);
+  });
   it("ignores a flat centre", () => {
     const flat: Snapshot = { ...known("lactic-acid"), atoms: known("lactic-acid").atoms.map((a) => ({ ...a, pos: [a.pos[0], a.pos[1], 0] as Vec3 })) };
     const { stereo } = analyze(flat);

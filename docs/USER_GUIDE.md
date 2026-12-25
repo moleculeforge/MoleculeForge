@@ -474,6 +474,46 @@ start opens the molecule of the window you left last.
 The manual follows the language of the app. A part that has not been translated yet is shown in
 English, with a note saying so.
 
+## The game: Molecular Alchemy Lab (Play)
+
+Press **Ctrl 7** or choose *Play*. The game is in Thai and English, and it runs on the same
+simulator as the rest of the app: what you build is a real molecule, checked the same way.
+
+**Your first molecule takes about half a minute.** Orbit, the little mascot, asks for water: pick
+oxygen from the vials, tap the stage, pick hydrogen, tap the oxygen twice, and press *Synthesize and
+score*. One question follows — which atom pulls the shared electrons, and whether the pulls cancel —
+and then the card: precision, calculation and autonomy, out of 1000, and the molecule takes its
+place in your Codex.
+
+**Five ways to play.**
+
+* **Zen Sandbox** — no target, no clock. Anything you finish goes into the Codex.
+* **Story Clinic** — twelve visitors, each with a wish that one molecule answers.
+* **Daily Mystery** — one hidden molecule a day, six clues as the minutes pass, three minutes to
+  find it. The answer is never in the page: the server checks what you built.
+* **Ranked Arena** — harder molecules, and a monthly table. The month ends at midnight in Bangkok
+  (UTC+7), and the ceremony hands out the medals.
+* **Codex** — all 167 molecules, eight sticker albums, and flashcards for what you have built.
+
+**Your lab.** What you build furnishes a small 3D room: a terrarium for every molecule, furniture
+and an outfit you can unlock. Other players can visit it, and leave a tip on a molecule you know
+well.
+
+**Hints cost 5%.** Orbit gives three, each saying more than the last. Skipping the calculation
+costs its share of the score, not the molecule.
+
+**Playing alone, or with other people.** On the desktop app, in MoleculeForge Lite and on Android
+the game is entirely offline: no account, no network, and the monthly table shows only your own
+scores. Where someone hosts the game server and serves the page from it, you can make an account
+(a name, an address and a password, or sign in with another account), and then there are global and
+school rankings, medals, certificates with a QR code that anyone can check, and visits to other
+labs. A guest's work is merged into the account the first time you sign in.
+
+**Settings.** The game has three looks of its own (Quantum Midnight, Cozy Botanical, Daylight
+Studio), music and effects you can turn off, a colour-blind mode that labels the elements, and the
+calculation in two modes: multiple choice, or the formula typed in full. Reduced motion is
+respected everywhere.
+
 ## Keyboard shortcuts
 
 On macOS, use ⌘ wherever Ctrl is written.
@@ -490,7 +530,7 @@ or opens a search result.
 | Anywhere | |
 |---|---|
 | Ctrl K | Command palette: every action, view and library molecule by name |
-| Ctrl 1 … Ctrl 6 | Build, Elements, Library, Simulate, Quantum, Manual |
+| Ctrl 1 … Ctrl 7 | Build, Elements, Library, Simulate, Quantum, Manual, Play |
 | F1 | Help for the screen you are on |
 | Ctrl J | Open or close the assistant |
 | Ctrl O | Open a molecule file |

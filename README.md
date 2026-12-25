@@ -17,6 +17,8 @@ with no network access at runtime, in 12 languages.
 * **For users:** see [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 * **For developers:** see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [BUILD_LOG.md](BUILD_LOG.md).
 * **Scientific validation:** see [docs/VALIDATION_REPORT.md](docs/VALIDATION_REPORT.md).
+* **The game:** Molecular Alchemy Lab, a chemistry game on the same simulator, in Thai and English;
+  see [below](#the-game-molecular-alchemy-lab).
 * **What changed in each version:** see [CHANGELOG.md](CHANGELOG.md).
 * **Licences:** MoleculeForge is MIT-licensed. Bundled third-party components keep their own licences; see [LICENSES/THIRD_PARTY_NOTICES.md](LICENSES/THIRD_PARTY_NOTICES.md).
   One of them, geomeTRIC (the Quantum workspace's geometry optimiser), adds to its BSD licence a
@@ -53,6 +55,40 @@ one would be and links to the download. It works on phones (touch drawing, pinch
   [Short address](#short-address)).
 * **Android 8.0 or newer:** the `.apk` on the Releases page (and the `.aab` for Google Play). The app
   has no internet permission at all.
+
+## The game: Molecular Alchemy Lab
+
+A chemistry game built on the workbench, for learners from about twelve upwards, in Thai and English.
+You build a molecule on the real simulator — the same validation, the same relaxation, the same 3D —
+answer one calculation about it (molar mass, formal charge, polarity, unsaturation or bond enthalpy),
+and the referee scores precision, calculation and autonomy out of 1000. There are five ways to play:
+a sandbox with no clock, a story clinic of twelve visitors, a daily mystery with six clues, a monthly
+ranked arena, and the Codex of 167 molecules with its eight sticker albums. What you build furnishes
+a small 3D lab you can decorate and let other players visit.
+
+* **Alone, with no server:** press *Play* (Ctrl+7). Everything above works offline, on this device,
+  and the desktop app, MoleculeForge Lite and the Android app still make no network requests
+  whatsoever. There are no accounts, and the monthly table shows only your own scores.
+* **With other people:** someone hosts `server/`, which serves the built web app and announces its
+  API in the page itself. Then there are accounts, global and school rankings, medals, certificates
+  and visits. The page never looks for a server that has not announced itself.
+
+Running it needs nothing but Node:
+
+```
+pnpm install && pnpm --dir ui build:lite && pnpm --dir server start
+```
+
+It listens on `http://127.0.0.1:8787` with an embedded SQLite database, the ranking in memory and
+mail in a development outbox at `/api/dev/outbox` (which does not exist when `NODE_ENV=production`).
+Set `DATABASE_URL`, `REDIS_URL`, `SMTP_URL` or `RESEND_API_KEY` and OAuth credentials to use
+PostgreSQL, Redis, real mail and sign-in with another account instead; see
+[server/.env.example](server/.env.example). For development with the UI's own server, run
+`pnpm --dir server start` and `pnpm --dir ui dev:game` side by side.
+
+The game's rules, chemistry constants and scoring live in `shared/`, and the server computes every
+score, elapsed time, hint count and first try itself from a signed challenge nonce, so the client
+cannot award itself anything.
 
 ## Build from source
 
@@ -202,14 +238,19 @@ README, choose *Settings > Pages > Build and deployment > Source: Deploy from a 
 | Lite engine: parity with the desktop engine (Vitest, part of the UI suite) | `pnpm --dir ui exec vitest run ../tests/unit/lite` |
 | Lite end to end: desktop and phone sizes, offline, accessibility | `pnpm --dir ui build:lite && pnpm --dir ui e2e:lite` |
 | Android: lint, build, instrumented test on a device or emulator | `cd android && ./gradlew lintRelease assembleRelease connectedDebugAndroidTest` |
+| Game server: accounts, scoring, seasons, adapters, red team (Vitest) | `pnpm --dir server test` |
+| Game in a browser: a first visit, phones, and the vectors only a browser can answer | `pnpm --dir ui e2e:game` |
+| All 35 red-team vectors and the 15 precision rules, in one run | `node scripts/redteam.mjs` |
 | Dependency audit | `osv-scanner scan source --config osv-scanner.toml --lockfile compute/uv.lock --lockfile pnpm-lock.yaml --lockfile app-shell/src-tauri/Cargo.lock --lockfile android/app/gradle.lockfile` |
 | Validation report | `compute/.venv/bin/python scripts/validation_report.py` |
 | Installed app: cold start and offline socket audit | `xvfb-run -a compute/.venv/bin/python scripts/launch_check.py --binary /usr/bin/moleculeforge` |
 
 ## Security
 
-MoleculeForge has no accounts and makes no network requests at run time. Every edition treats
-opened files and the language model's output as untrusted. A summary of the protections:
+The desktop app, the web trial and the Android app have no accounts and make no network requests at
+run time; the game played on them is offline too. Accounts and global rankings exist only where
+somebody hosts `server/` and serves the page from it. Every edition treats opened files and the
+language model's output as untrusted. A summary of the protections:
 
 - **Desktop:** the web view can call four commands (and set its own zoom) and only reaches files
   through native dialogs.
@@ -220,6 +261,12 @@ opened files and the language model's output as untrusted. A summary of the prot
 - **Web trial and Android:** a strict Content Security Policy, no network access in the Android
   app, a message bridge limited to the app's own origin, and no running inside another site's
   frame.
+- **Game server:** passwords are hashed with Argon2id, sessions are short-lived tokens with
+  rotating refresh cookies bound to the browser that signed in, and every answer the client sends
+  is recomputed from a signed, single-use challenge nonce. Certificate signatures are compared with
+  `crypto.timingSafeEqual`. Sign-up, sign-in, one-time codes and mail are rate-limited per account
+  and per /64 of the address; the secrets are refused at start-up in production unless they are set.
+  Thirty-five red-team vectors (`tests/redteam/`) run in CI against both database adapters.
 - **CI/CD:** read-only tokens for everything that runs third-party code, every Action pinned to
   a commit, the Android key used only in a signing job that runs no third-party code, and
   checksums for every downloaded tool, engine and model.
@@ -334,8 +381,13 @@ compute/     Python sidecar (mfcompute): chem/, sim/, data/, ai/, JSON-RPC serve
 data/        elements.json (118), molecules/ (prebuilt library), knowledge/ (assistant references)
 scripts/     engine fetching, data builds, licence collection, staging, AppImage assembly,
              validation report, installed-app launch check
-tests/       unit/ (lite/: parity with the desktop engine), integration/, chem-validation/, e2e/, e2e-lite/
-docs/        architecture, user guide, validation report, adding a locale
+shared/      the game's chemistry constants, precision rules, scoring and API types, and its molecule
+             catalogue (shared/data/catalog.json), imported by the client and the server alike
+server/      the game server (Node, no framework): accounts, scoring, seasons, rankings, medals,
+             certificates; SQLite or PostgreSQL, an in-process ranking or Redis
+tests/       unit/ (lite/: parity with the desktop engine), integration/, chem-validation/, e2e/, e2e-lite/,
+             game/ and chem-precision/ (the game's rules), game-ui/, redteam/, e2e-game/
+docs/        architecture, user guide, validation report, adding a locale, the game's specification
 org-site/    the short address https://moleculeforge.github.io: one page that forwards to the web trial
 LICENSES/    third-party licence texts (generated by scripts/collect_licenses.py)
 ```

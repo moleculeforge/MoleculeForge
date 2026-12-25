@@ -10,7 +10,8 @@ Sources (build time only; the application never fetches anything at runtime):
   rule explains stops the collection;
 * libraries that those packages' wheels bundle without a licence text (VENDORED; texts fetched from each
   project at a pinned tag). A bundled library that no rule names stops the collection;
-* npm production dependencies of the UI (from node_modules);
+* npm production dependencies of the UI, and of the game server, which is run by whoever hosts the
+  game rather than shipped in an app (both from node_modules);
 * Rust crates linked into the desktop shell (from ``cargo metadata`` and the registry sources);
 * bundled engines, fonts and the language model (texts fetched from their pinned release tags);
 * the Android app's runtime libraries (android/app/gradle.lockfile; licences from their Maven POMs).
@@ -93,6 +94,9 @@ PYTHON_LICENCE = {"geometric": "LicenseRef-BSD-3-Clause-Non-AI (BSD-3-Clause plu
 # built from the RDKit release of the same version, whose licence carries the copyright notice.
 NPM_EXTRA = {
     "@rdkit/rdkit": ["https://raw.githubusercontent.com/rdkit/rdkit/Release_{major}_{minor:02d}_{patch}/license.txt"],
+    # The platform build of argon2 ships none; its text is the one of the repository it is built from.
+    # (pg-types and pgpass publish no licence file at all, so they take the canonical MIT text below.)
+    "@node-rs/argon2-linux-x64-gnu": ["https://raw.githubusercontent.com/napi-rs/node-rs/@node-rs/argon2@{major}.{minor}.{patch}/LICENSE"],
 }
 # Canonical texts for SPDX ids used by components that do not ship their own licence file.
 SPDX_TEXT = "https://raw.githubusercontent.com/spdx/license-list-data/v3.26.0/text/{id}.txt"
@@ -669,10 +673,10 @@ def interpreter_entries(interp: Interpreter) -> tuple[Entry, list[Entry]]:
     return cpython, entries
 
 
-def npm_entries() -> list[Entry]:
+def npm_entries(package: str = "ui", group: str = "npm") -> list[Entry]:
     # shutil.which finds pnpm.cmd on Windows, which CreateProcess will not resolve from a bare name.
     pnpm = shutil.which("pnpm") or "pnpm"
-    out = subprocess.run([pnpm, "--dir", str(ROOT / "ui"), "list", "--prod", "--json", "--depth", "Infinity"],
+    out = subprocess.run([pnpm, "--dir", str(ROOT / package), "list", "--prod", "--json", "--depth", "Infinity"],
                          capture_output=True, text=True, encoding="utf-8", check=True).stdout
     tree = json.loads(out)
     found: dict[tuple[str, str], Path] = {}
@@ -688,14 +692,18 @@ def npm_entries() -> list[Entry]:
         walk(project.get("dependencies", {}))
     entries = []
     for (name, version), path in sorted(found.items()):
+        # An optional dependency for another platform is listed but not installed (e.g. @node-rs/argon2's
+        # android build on Linux). Nothing of it is shipped from here, so there is nothing to collect.
+        if not path.is_dir():
+            continue
         pkg = json.loads((path / "package.json").read_text(encoding="utf-8")) if (path / "package.json").exists() else {}
         lic = pkg.get("license") if isinstance(pkg.get("license"), str) else (pkg.get("license") or {}).get("type", "see text")
-        entry = Entry("npm", name, version, lic or "see text", source=f"npm {name}@{version}")
+        entry = Entry(group, name, version, lic or "see text", source=f"npm {name}@{version}")
         copy_texts(entry, [p for p in path.iterdir() if LICENSE_NAME.match(p.name)])
         if not entry.files and name in NPM_EXTRA:
             major, minor, patch = (int(x) for x in version.split(".")[:3])
             for url in NPM_EXTRA[name]:
-                dest = OUT / "npm" / f"{safe(name)}-{safe(version)}" / url.rsplit("/", 1)[1]
+                dest = OUT / group / f"{safe(name)}-{safe(version)}" / url.rsplit("/", 1)[1]
                 fetch(url.format(major=major, minor=minor, patch=patch), dest)
                 entry.files.append(dest.relative_to(OUT).as_posix())
         entries.append(entry)
@@ -934,11 +942,13 @@ def main(argv: list[str] | None = None) -> int:
     OUT.mkdir()
     cpython, builtins = interpreter_entries(interp)
     npm = npm_entries()
+    server = npm_entries("server", "server")
     android = android_entries()
     groups = [("Compute sidecar (Python)", python_entries(dists, cpython)),
               ("Libraries inside the sidecar's Python interpreter", builtins),
               ("Libraries inside the sidecar's Python packages", vendored_entries(dists)),
               ("User interface (npm)", npm),
+              ("Game server (npm; run by whoever hosts the game, not shipped in any app)", server),
               ("Desktop shell (Rust)", cargo_entries()), ("Engines, model and fonts", fetched_entries()),
               ("Data and code adapted into MoleculeForge's sources", adapted_entries()),
               ("Android app (Maven)", android)]

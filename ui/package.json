@@ -16,7 +16,9 @@
     "i18n:check": "node scripts/check-i18n.mjs",
     "bridge": "node scripts/dev-bridge.mjs",
     "e2e": "playwright test --trace off",
-    "e2e:lite": "playwright test -c playwright.lite.config.ts --trace off"
+    "e2e:lite": "playwright test -c playwright.lite.config.ts --trace off",
+    "dev:game": "vite --mode lite --config vite.game.config.ts --host 127.0.0.1 --port 5175 --strictPort",
+    "e2e:game": "playwright test -c playwright.game.config.ts --trace off"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.1.0",

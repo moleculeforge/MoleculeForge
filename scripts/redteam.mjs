@@ -28,9 +28,9 @@ const WHERE = {
 };
 const ALL = Array.from({ length: 35 }, (_v, i) => `V${String(i + 1).padStart(2, "0")}`);
 
-function run(command, commandArgs, cwd) {
+function run(command, commandArgs, cwd, extraEnv = {}) {
   return new Promise((resolve) => {
-    const child = spawn(command, commandArgs, { cwd, env: { ...process.env, CI: "true" }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, commandArgs, { cwd, env: { ...process.env, CI: "true", ...extraEnv }, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
@@ -69,21 +69,10 @@ try {
   if (browser) {
     const browserReport = join(work, "browser.json");
     say("Running the browser's vectors (a real Chromium against a seeded world) …");
-    const run3 = await run("node_modules/.bin/playwright", ["test", "-c", "playwright.game.config.ts", "--trace", "off", "--reporter=json"], join(ROOT, "ui"));
-    // Playwright writes its JSON report to stdout unless told otherwise.
-    const json = run3.out.slice(run3.out.indexOf("{"));
-    let tests = [];
-    try {
-      tests = fromPlaywright(json ? JSON.parse(json) && JSON.parse(json) : {});
-    } catch {
-      // Fall back to the file reporter when stdout held progress lines as well.
-      try {
-        tests = fromPlaywright(browserReport);
-      } catch {
-        tests = [];
-      }
-    }
-    suites.push({ name: "browser", code: run3.code, out: run3.out, tests });
+    const started = Date.now();
+    const run3 = await run("node_modules/.bin/playwright", ["test", "-c", "playwright.game.config.ts", "--trace", "off", "--reporter=json"], join(ROOT, "ui"), { PLAYWRIGHT_JSON_OUTPUT_NAME: browserReport });
+    say(`  … ${Math.round((Date.now() - started) / 1000)} s`);
+    suites.push({ name: "browser", code: run3.code, out: run3.out, tests: fromPlaywright(browserReport) });
   }
 } finally {
   rmSync(work, { recursive: true, force: true });

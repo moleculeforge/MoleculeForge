@@ -10,6 +10,9 @@
     "build:ui": "pnpm --dir ui build",
     "test:ui": "pnpm --dir ui test",
     "test:e2e": "pnpm --dir ui e2e",
+    "game": "pnpm --dir server start",
+    "test:game": "pnpm --dir server test",
+    "redteam": "node scripts/redteam.mjs",
     "tauri": "tauri"
   },
   "devDependencies": {

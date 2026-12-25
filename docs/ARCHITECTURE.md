@@ -411,16 +411,64 @@ that import to a stub, so none of it is in the installers.
   bar, one canvas pane at a time, the inspector as a bottom sheet, full-screen overlays. The sketcher
   takes two-finger pan and pinch zoom, and touch edits run on finger-up so a pinch never edits.
 
+## The game (Molecular Alchemy Lab)
+
+A game on top of the workbench, in Thai and English, written against
+[docs/GAME_UPGRADE_SPEC_LOCKED.md](GAME_UPGRADE_SPEC_LOCKED.md); how it maps to this repository is
+in [docs/CODEBASE_AUDIT.md](CODEBASE_AUDIT.md). It adds no chemistry of its own: a player builds on
+the real simulator, and the game reads the result.
+
+* **The bridge** (`ui/src/game/bridge/`). `GameSimulationBridge` is the only way in. On entry it
+  snapshots the workbench (document, selection, camera, tools) and borrows the canvas; on exit it
+  gives both back unchanged. Every edit the studio makes — grow an atom by one tap, join a
+  selection, change an element or a charge, fill hydrogens, relax — goes through it, and it refuses
+  to touch the editor when the canvas is not on loan. `<SimulatorHostViewport>` keeps the host box
+  and the 3D view in step with a `ResizeObserver`, so a tap lands on the atom under the finger
+  (0 px drift) whatever opens or closes beside it.
+* **One source of chemistry** (`shared/src/`). 28 elements and 25 bond enthalpies
+  (`chemistryConstants.ts`), the 15 precision rules (duet and octet, hypervalence, radicals, metal
+  coordination, ionic formula units, resonance, tautomers, VSEPR, finite physics, isomers, E/Z,
+  R/S, dipoles, immutable constants), the Weisfeiler–Leman hash that identifies a molecule, the
+  16 functional groups, the five calculation topics and the scoring. Client and server import the
+  same files, so a score is the same wherever it is computed. The catalogue
+  (`shared/data/catalog.json`, 167 molecules in ten bands) is built by
+  `scripts/build_game_catalog.py` and checked against RDKit by `scripts/chem_accuracy_verifier.py`.
+* **The screens** (`ui/src/game/`). Portal, hub, studio, Codex, arena, lab, profile and ceremony,
+  in three themes (`themes/themes.css`). Sound is synthesised in the browser (a pentatonic engine
+  with one limiter, `audio/`), the living effects are drawn on a 2D canvas over the 3D view with an
+  Auto-LOD governor that sheds particles to keep a frame under 2 ms (`vfx/`), and Orbit, the mascot,
+  speaks only in catalogue facts and coaching texts.
+* **Offline, or with other people** (`ui/src/game/service/`). Without a server everything is
+  computed on the device and kept in `localStorage`; the page never probes for a server. Where
+  `server/` serves the page it says so in a `<meta name="mf-game-api">` tag, and the same interface
+  is answered by the server instead.
+* **The server** (`server/`). Node with no framework: 18 REST endpoints, Argon2id passwords, short
+  session tokens with rotating refresh cookies, one-time codes by mail, OAuth where configured, and
+  a schema that runs on embedded SQLite (WAL) or PostgreSQL, with the ranking in process or in
+  Redis. The client sends a drawing and an answer; the server recomputes the score, the elapsed
+  time, the hint count and the first try from a signed single-use nonce
+  (`workspace_challenge_nonces`), rolls the season over at midnight UTC+7, and signs certificates
+  whose signatures are compared with `crypto.timingSafeEqual`.
+* **Tests.** `tests/game/` (rules, catalogue, scoring), `tests/chem-precision/` (the 15 rules),
+  `tests/game-ui/` (bridge, services, studio, cards, progress, screens), `tests/redteam/` (the
+  server's half of the 35 vectors, on both adapters) and `tests/e2e-game/` (a first visit, phones,
+  and the vectors only a browser can answer). `node scripts/redteam.mjs` runs all of them and
+  reports V01–V35.
+
 ## Repository layout
 
 ```
 app-shell/src-tauri/   Rust shell, Tauri config, capabilities, icons
-ui/                    React UI (src/design-system, features, locales, ipc, lib, state; src/lite: the Lite engine)
+ui/                    React UI (src/design-system, features, locales, ipc, lib, state; src/lite: the Lite engine;
+                       src/game: the game's screens, bridge, audio, effects and services)
+shared/                the game's chemistry constants, rules, scoring, API types and molecule catalogue
+server/                the game server: accounts, scoring, seasons, rankings, medals, certificates
 android/               Android app (Kotlin WebView wrapper of the Lite build)
 compute/               Python sidecar package (mfcompute: chem/, sim/, data/, ai/, server.py), PyInstaller spec
 data/                  elements.json, molecules/, knowledge/, models/ (fetched), fonts/ (fetched)
 scripts/               fetch, build, licence, staging and report generators
-tests/                 unit/ (lite/: parity), integration/, chem-validation/, e2e/, e2e-lite/
+tests/                 unit/ (lite/: parity), integration/, chem-validation/, e2e/, e2e-lite/,
+                       game/, chem-precision/, game-ui/, redteam/, e2e-game/ (the game)
 docs/                  architecture, user guide, validation report, adding a locale
 LICENSES/              third-party licence texts (generated)
 ```

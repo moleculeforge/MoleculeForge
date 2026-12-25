@@ -86,3 +86,39 @@ the wrapped canvases by redefining the same variables while the game is open.
 
 UI unit tests 746 of 746, TypeScript, ESLint and the i18n gate all green. The suites run without
 standard input or watch mode.
+
+## What the specification asked for, and where it now lives
+
+| Specification | Built |
+|---|---|
+| T01–T03 audit, invariants, chemistry verifier, baseline | this document, `CLAUDE.md`, `scripts/chem_accuracy_verifier.py`, `.claude/` |
+| T04 `GameSimulationBridge` | `ui/src/game/bridge/adapter.ts`, `snapshot.ts` |
+| T05 SSSR, aromaticity, ionic units, Weisfeiler–Leman identity | `shared/src/graph.ts`, `identity.ts` |
+| T06 CIP R/S, E/Z, the 15 precision rules | `shared/src/stereo.ts`, `precision.ts`, `tests/chem-precision/` |
+| T07 `<SimulatorHostViewport>` | `ui/src/game/bridge/viewportHost.tsx` |
+| T08–T09 constants and catalogue | `shared/src/chemistryConstants.ts`, `shared/data/catalog.json`, `scripts/build_game_catalog.py` |
+| T10 16 functional groups and the scorer | `shared/src/functionalGroups.ts`, `scoring.ts` |
+| T11 the five calculation topics, in two modes | `shared/src/calculations.ts`, `ui/src/game/studio/puzzles.tsx` |
+| T12–T13 pentatonic engine, limiter, three soundscapes | `ui/src/game/audio/synth.ts`, `ambient.ts`, `noise.ts` |
+| T14 eight living effects with Auto-LOD | `ui/src/game/vfx/effects.ts`, `governor.ts`, `LivingVfxOverlayCanvas.tsx` |
+| T15 Orbit | `ui/src/game/mascot/`, `ui/src/game/studio/Coach.tsx`, `ui/src/game/studio/flow.ts` |
+| T16–T17 three themes, eight screens, shortcuts, colour-blind labels, the 30-second tour | `ui/src/game/themes/themes.css`, `ui/src/game/screens/`, `ui/src/game/studio/guide.ts` |
+| T18 five modes | `shared/src/submission.ts`, `ui/src/game/screens/HubScreen.tsx`, `StudioScreen.tsx` |
+| T19 Codex and eight albums | `shared/src/albums.ts`, `ui/src/game/screens/CodexScreen.tsx` |
+| T20 the 3D lab and visits | `ui/src/game/lab/`, `ui/src/game/screens/DecorateScreen.tsx` |
+| T21 schema and dual adapters | `server/src/adapters/`, `server/db/schema.sql` |
+| T22 accounts | `server/src/auth/accounts.ts` |
+| T23 guest merge and the ID card | `server/src/auth/accounts.ts` (merge), `ui/src/game/cards/idCard.ts` |
+| T24 18 REST endpoints, nonce timing, UTC+7 rollover | `server/src/app.ts`, `shared/src/seasons.ts` |
+| T25 medals, ceremony, 15 rewards, certificates | `shared/src/rewards.ts`, `ui/src/game/medals/`, `server/src/rewards/` |
+| T26–T28 integration, the 15 rules, the 35 vectors, convergence | `tests/`, `scripts/redteam.mjs`, `docs/DEFECT_LEDGER.md` |
+
+## How to run it
+
+```
+pnpm install
+pnpm --dir ui dev              # the workbench with the game inside it, offline (Ctrl+7)
+pnpm --dir server start        # the game server: SQLite, in-process ranking, outbox mail
+pnpm --dir ui dev:game         # the UI against that server (announces the API in the page)
+node scripts/redteam.mjs       # the 35 vectors and the 15 rules, server, client and browser
+```

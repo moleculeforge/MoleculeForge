@@ -385,6 +385,21 @@ describe("settings", () => {
     expect(existsSync(file)).toBe(false);
     expect(loadConfig({ NODE_ENV: "production", PUBLIC_URL: "https://game.example/", ...keys, COOKIE_SECURE: "0" }, file)).toMatchObject({ secureCookies: true, publicUrl: "https://game.example" });
   });
+  it("hands the development outbox back newest first, so a second code is the one that is read", async () => {
+    const email = "twice@example.org";
+    await world.visitor().post("/api/auth/signup", { handle: "TwiceOver", email, password: PASSWORD });
+    await world.app.idle();
+    const first = codeFor(email);
+    await world.visitor().post("/api/auth/signup", { handle: "TwiceOver", email, password: PASSWORD });
+    await world.app.idle();
+    const second = codeFor(email);
+    expect(second, "the newer letter is the one a reader finds first").not.toBe(first);
+    const { body } = await world.visitor().get<{ messages: { to: string; at: string }[] }>("/api/dev/outbox");
+    const times = body.messages.map((message) => message.at);
+    expect([...times].sort().reverse(), "newest first").toEqual(times);
+    const mine = body.messages.filter((message) => message.to === email).map((message) => Date.parse(message.at));
+    expect(mine[0], "the first letter of an address is its newest").toBe(Math.max(...mine));
+  });
   it("has no outbox in production, and says so when mail is missing", async () => {
     const live = await World.open({ config: testConfig({ production: true, publicUrl: "https://game.example" }) });
     expect((await live.visitor().get("/api/dev/outbox")).status).toBe(404);

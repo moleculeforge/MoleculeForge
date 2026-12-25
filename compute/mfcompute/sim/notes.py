@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 TEXT: dict[str, str] = {
-    "cached": "Result served from the local cache (same InChIKey and method).",
+    "cached": "Result served from the local cache (same structure and method).",
     "dockingEstimate": "Educational/research estimate: rigid receptor, empirical scoring (typical error ≈ 2–3 kcal/mol), no explicit solvent.",
     "openShell": "No force field has parameters for the unpaired electron on {atom}: {method} can put the bonds at it up to "
                  "0.2 Å out. Repair refines such a structure with GFN2-xTB.",

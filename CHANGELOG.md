@@ -70,12 +70,17 @@ entry for its version (`scripts/release_assets.py`).
   tool on a SMILES of its own (once ethane's, for ethanol). It now checks which structure each tool
   computed, and has the model correct such an answer. The other way round, it gave the open
   molecule's values as those of another substance (aspirin's mass as caffeine's), above all when the
-  name was not in English, or computed a structure it had made up. It now looks substances up in the
-  library, whose English names the model finds for names in other languages, and shows "medium" at
-  most for a structure or a name that only the model vouches for, and "low" when no tool computed the
-  substance that the question is about.
+  name was not in English, or computed a structure it had made up: of 92 common substances the two
+  bundled language models write the right structure of three and of one. It now computes only the open
+  molecule, a structure or formula that you type, and the substances of the library, whose English names
+  the model finds for names in other languages ("medium" confidence at most). For any other substance it
+  says that the library does not have it, and how to give it the structure.
 * The check that every number in an answer has a source did not read a number written straight after a
-  letter, which happens in Thai and is the rule in Chinese and Japanese.
+  letter, which happens in Thai and is the rule in Chinese and Japanese. It also took any number within 1 %
+  of any value from the tools or the notes, so that "140.23 g/mol" passed for a surface of 140 Å². A number
+  now has to be its source's value, rounded, and with its source's unit (once kilograms per mole for grams).
+* The assistant understands questions for a mass in everyday words ("How heavy is nicotine?") in all 12
+  languages, and says whose values it gives when a question names no substance.
 * The assistant answers questions about a quantity of the open molecule (its mass, logP, pKa, dipole
   moment, orbital energies, IR bands, heat of formation, bond lengths …) in all 12 languages. Asked in
   another language than English, it often replied that no structure was given, computed something
@@ -91,6 +96,23 @@ entry for its version (`scripts/release_assets.py`).
   answers are now left out. A tool call that the model garbled no longer ends in an error either.
 * Values and formulas that the assistant writes in LaTeX are drawn as equations instead of being
   shown as code.
+* The assistant works out a molar mass and percentages by mass from a formula ("What is the molar mass of
+  CuSO4·5H2O?") with a tool; before, the language model did the sum itself.
+* **The periodic table's data** were compared with independent sources, value by value, and corrected: 53
+  electron affinities (neodymium 184.9 kJ/mol instead of 9.4, and one for helium, which binds no electron),
+  heats of fusion and vaporisation (potassium's three values were exchanged, cadmium had mercury's),
+  thermal conductivities (carbon 1.59 instead of 140 W/(m·K)), 23 densities, melting and boiling points
+  that were missing, crystal structures (carbon was given as diamond), oxidation states that were missing
+  (copper +1, chromium +2), about 90 misspelt or wrong discoverers and years, 15 atomic weights that IUPAC
+  has revised since, and isotopes (83 nuclides whose decay nobody has observed were called measured
+  stable ones). Values that are calculated are marked as predictions.
+* The element card wrote units, half-lives and decay modes in English in every language, and numbers without
+  the language's decimal mark. It now names the source of every value.
+* Molar masses used atomic weights that IUPAC has since revised (selenium 78.96 instead of 78.971): sulfuric
+  acid is 98.072 g/mol, not 98.079.
+* Simulate keeps its results so that a repeated calculation is served at once, but it found them again by a name
+  that all shapes of a molecule share: gauche butane, simulated after anti butane, got the anti form's
+  energies and geometry, and an amino acid those of its zwitterion. It now compares the structures themselves.
 * PDF repair reports printed the angle sign (∠) of each bond-angle row as an empty box.
 * A molecule's name, which can come from any file, reached the assistant as if it were the app's
   own instructions, and the check that declines requests to make hazardous substances did not read

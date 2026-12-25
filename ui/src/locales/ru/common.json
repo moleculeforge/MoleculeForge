@@ -197,6 +197,7 @@
     "atomicMass": "Атомная масса",
     "boilingPoint": "Температура кипения",
     "configuration": "Электронная конфигурация",
+    "coordinationNumber": "Координационное число",
     "crystalRadius": "Кристаллический радиус",
     "crystalStructure": "Кристаллическая структура",
     "decay": "Распад",
@@ -226,6 +227,8 @@
     "molarHeatCapacity": "Молярная теплоёмкость",
     "noteFor": {
       "boilingPointK": "Температура кипения",
+      "electronAffinity": "Сродство к электрону",
+      "heatOfVaporization": "Теплота испарения",
       "meltingPointK": "Температура плавления"
     },
     "oxidationStates": "Степени окисления",
@@ -241,6 +244,7 @@
     "shellDiagram": "Электронные оболочки: {shells}",
     "shells": "Электроны по оболочкам",
     "showAllIsotopes": "Показать все изотопы ({count})",
+    "sources": "Источники",
     "stable": "Стабильный",
     "temperatureUnit": "Единица температуры",
     "thermalConductivity": "Теплопроводность",
@@ -1345,7 +1349,7 @@
     "light": "Включить светлую тему"
   },
   "simWarning": {
-    "cached": "Результат взят из локального кэша (тот же InChIKey и тот же метод).",
+    "cached": "Результат взят из локального кэша (та же структура и тот же метод).",
     "dftFailed": "Этап DFT пропущен: {reason}",
     "dftNotConverged": "SCF в расчёте DFT не сошёлся полностью; значения DFT приблизительные.",
     "dftSizeLimit": "DFT пропущен: в молекуле {heavy, plural, one {# тяжёлый атом} few {# тяжёлых атома} many {# тяжёлых атомов} other {# тяжёлого атома}}, а предел для уровня {level, select, fast {«Быстрый»} standard {«Стандартный»} thorough {«Тщательный»} other {{level}}} — {limit, number}; приведены значения метода сильной связи (tight-binding).",

@@ -197,6 +197,7 @@
     "atomicMass": "원자량",
     "boilingPoint": "끓는점",
     "configuration": "전자 배치",
+    "coordinationNumber": "배위수",
     "crystalRadius": "결정 반지름",
     "crystalStructure": "결정 구조",
     "decay": "붕괴",
@@ -226,6 +227,8 @@
     "molarHeatCapacity": "몰 열용량",
     "noteFor": {
       "boilingPointK": "끓는점",
+      "electronAffinity": "전자 친화도",
+      "heatOfVaporization": "기화열",
       "meltingPointK": "녹는점"
     },
     "oxidationStates": "산화수",
@@ -241,6 +244,7 @@
     "shellDiagram": "전자 껍질: {shells}",
     "shells": "껍질별 전자 수",
     "showAllIsotopes": "동위 원소 {count}개 모두 보기",
+    "sources": "출처",
     "stable": "안정",
     "temperatureUnit": "온도 단위",
     "thermalConductivity": "열전도율",
@@ -1345,7 +1349,7 @@
     "light": "밝은 테마로 전환"
   },
   "simWarning": {
-    "cached": "로컬 캐시의 결과입니다(InChIKey와 방법이 같음).",
+    "cached": "로컬 캐시의 결과입니다(구조와 방법이 같음).",
     "dftFailed": "DFT 단계를 건너뜀: {reason}",
     "dftNotConverged": "DFT SCF가 완전히 수렴하지 않았습니다. DFT 값은 근삿값입니다.",
     "dftSizeLimit": "DFT를 건너뜀: 무거운 원자 수({heavy, plural, other {#}})가 {level, select, fast {‘빠름’} standard {‘표준’} thorough {‘정밀’} other {{level}}} 수준의 한도({limit, number})를 넘습니다. 강결합(tight-binding) 방법의 값을 표시합니다.",

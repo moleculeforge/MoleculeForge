@@ -151,6 +151,7 @@
   },
   "note": {
     "As": {
+      "heatOfVaporization": "Sublimationsenthalpie von grauem Arsen.",
       "meltingPointK": "Graues Arsen schmilzt an seinem Tripelpunkt (etwa 3,6 MPa); bei 101,325 kPa sublimiert es bei etwa 887 K."
     },
     "C": {
@@ -171,6 +172,9 @@
     },
     "Sn": {
       "meltingPointK": "Weißes Zinn (β-Zinn)."
+    },
+    "any": {
+      "electronAffinity": "Das Atom bindet kein zusätzliches Elektron: Sein negatives Ion ist nicht stabil."
     }
   },
   "use": {
@@ -182,6 +186,7 @@
     "biological-role": "Biologische Funktion",
     "catalysts": "Katalysatoren",
     "coatings-plating": "Beschichtungen und Galvanik",
+    "construction": "Bauwesen",
     "cryogenics": "Kryotechnik",
     "dating": "Radiometrische Datierung",
     "electronics": "Elektronik",

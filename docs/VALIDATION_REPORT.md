@@ -9,42 +9,42 @@ makes: SMILES → `chem.convertFormat` → `chem.repairGeometry` (one-click repa
 
 | Molecule | Quantity | Reference | MoleculeForge | Tolerance | Method | |
 |---|---|---|---|---|---|---|
-| **Water** | Molecular weight | 18.015 g/mol | 18.015 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Water** | Molecular weight | 18.015 g/mol | 18.015 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond H–O (single) | 0.958 Å | 0.9690 Å | ±0.03 Å | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
 | | Angle H–O–H | 104.50° | 103.98° | ±2.0° | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
 | | Dipole moment | 1.85 D | 1.849 D | ±0.3 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Methane** | Molecular weight | 16.043 g/mol | 16.043 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Methane** | Molecular weight | 16.043 g/mol | 16.043 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond C–H (single) | 1.087 Å | 1.0922 Å | ±0.03 Å | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
 | | Angle H–C–H | 109.47° | 109.47° | ±2.0° | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Ammonia** | Molecular weight | 17.031 g/mol | 17.031 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Ammonia** | Molecular weight | 17.031 g/mol | 17.031 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond H–N (single) | 1.012 Å | 1.0141 Å | ±0.03 Å | B3LYP/def2-TZVPD geometry | ✅ |
 | | Angle H–N–H | 106.70° | 107.15° | ±2.0° | B3LYP/def2-TZVPD geometry | ✅ |
 | | Dipole moment | 1.47 D | 1.506 D | ±0.3 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Benzene** | Molecular weight | 78.110 g/mol | 78.114 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Benzene** | Molecular weight | 78.110 g/mol | 78.114 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond C–C (aromatic) | 1.390 Å | 1.3846 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Bond C–H (single) | 1.090 Å | 1.0805 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Angle C–C–C | 120.00° | 120.00° | ±2.0° | GFN2-xTB geometry | ✅ |
 | | Angle C–C–H | 120.00° | 120.00° | ±2.0° | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Carbon dioxide** | Molecular weight | 44.009 g/mol | 44.009 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Carbon dioxide** | Molecular weight | 44.009 g/mol | 44.009 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond C–O (double) | 1.160 Å | 1.1436 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Angle O–C–O | 180.00° | 180.00° | ±2.0° | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Ethene** | Molecular weight | 28.054 g/mol | 28.054 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Ethene** | Molecular weight | 28.054 g/mol | 28.054 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond C–C (double) | 1.330 Å | 1.3164 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Ethyne** | Molecular weight | 26.038 g/mol | 26.038 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Ethyne** | Molecular weight | 26.038 g/mol | 26.038 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond C–C (triple) | 1.200 Å | 1.1937 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Angle C–C–H | 180.00° | 180.00° | ±2.0° | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Ethane** | Molecular weight | 30.070 g/mol | 30.070 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Ethane** | Molecular weight | 30.070 g/mol | 30.070 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond C–C (single) | 1.540 Å | 1.5214 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Methanol** | Molecular weight | 32.042 g/mol | 32.042 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Methanol** | Molecular weight | 32.042 g/mol | 32.042 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | H-bond donors / acceptors | 1 / 1 | 1 / 1 | exact | RDKit Lipinski.NumHDonors | ✅ |
 | | Dipole moment (polar) | > 1 D (exp. 1.70 D) | 1.677 D | polar | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Ethanol** | Molecular weight | 46.069 g/mol | 46.069 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Ethanol** | Molecular weight | 46.069 g/mol | 46.069 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | H-bond donors / acceptors | 1 / 1 | 1 / 1 | exact | RDKit Lipinski.NumHDonors | ✅ |
 | | Dipole moment (polar) | > 1 D (exp. 1.69 D) | 1.588 D | polar | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
 | | logP | ≈ −0.14 | -0.001 | ±0.3 | Wildman–Crippen atomic contributions (RDKit) | ✅ |
@@ -149,8 +149,8 @@ and rotational symmetry number: C2h, σ = 2 (Gaussian: C2h, σ = 2) ✅.
   carries it. Should a build lack it, the three hydrides keep their force-field geometry and dipole moments
   come from GFN2-xTB, so the ±0.3 D dipole check does not apply; the tests then check the geometries, and
   that each dipole names GFN2-xTB and warns that DFT was skipped.
-* **Molecular weight, H-bond donors/acceptors, logP, Lipinski.** RDKit (IUPAC standard atomic weights,
-  Lipinski definitions, Wildman–Crippen logP).
+* **Molecular weight.** The sum of IUPAC's standard atomic weights (CIAAW 2024), as the periodic table has them.
+* **H-bond donors/acceptors, logP, Lipinski.** RDKit (Lipinski definitions, Wildman–Crippen logP).
 
 ## Environment
 

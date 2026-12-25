@@ -151,6 +151,7 @@
   },
   "note": {
     "As": {
+      "heatOfVaporization": "Nhiệt thăng hoa của arsenic xám.",
       "meltingPointK": "Arsenic xám nóng chảy tại điểm ba (khoảng 3,6 MPa); ở 101,325 kPa, nó thăng hoa ở gần 887 K."
     },
     "C": {
@@ -171,6 +172,9 @@
     },
     "Sn": {
       "meltingPointK": "Thiếc trắng (thiếc beta)."
+    },
+    "any": {
+      "electronAffinity": "Nguyên tử này không giữ thêm được electron: ion âm của nó không bền."
     }
   },
   "use": {
@@ -182,6 +186,7 @@
     "biological-role": "Vai trò sinh học",
     "catalysts": "Chất xúc tác",
     "coatings-plating": "Lớp phủ và mạ điện",
+    "construction": "Xây dựng",
     "cryogenics": "Kỹ thuật cực lạnh",
     "dating": "Định tuổi bằng phóng xạ",
     "electronics": "Điện tử",

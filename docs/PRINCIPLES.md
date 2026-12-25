@@ -76,7 +76,7 @@ semi-empirical methods treat them.
 
 **Identifiers.** From the graph come the formula, the molecular weight (from IUPAC standard atomic
 weights), the canonical SMILES (one text string per molecule), and the InChI and InChIKey (the IUPAC
-identifiers, used to find a molecule in databases and to cache results).
+identifiers, used to find a molecule in databases and to recognise one that the library already has).
 
 **Stereochemistry.** Stereocentres (R/S) and double-bond geometry (E/Z) are read from the 3D structure
 by the Cahn–Ingold–Prelog rules. MoleculeForge records where a structure's stereo came from: a 3D

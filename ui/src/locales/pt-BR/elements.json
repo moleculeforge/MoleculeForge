@@ -151,6 +151,7 @@
   },
   "note": {
     "As": {
+      "heatOfVaporization": "Entalpia de sublimação do arsênio cinzento.",
       "meltingPointK": "O arsênio cinzento funde no seu ponto triplo (cerca de 3,6 MPa); a 101,325 kPa, sublima perto de 887 K."
     },
     "C": {
@@ -171,6 +172,9 @@
     },
     "Sn": {
       "meltingPointK": "Estanho branco (beta)."
+    },
+    "any": {
+      "electronAffinity": "O átomo não retém um elétron adicional: seu íon negativo não é estável."
     }
   },
   "use": {
@@ -182,6 +186,7 @@
     "biological-role": "Papel biológico",
     "catalysts": "Catalisadores",
     "coatings-plating": "Revestimentos e galvanoplastia",
+    "construction": "Construção civil",
     "cryogenics": "Criogenia",
     "dating": "Datação radiométrica",
     "electronics": "Eletrônica",

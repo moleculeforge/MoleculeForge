@@ -35,12 +35,13 @@ export const ElementSchema = z
       uncertainty: z.number().nullable(),
       unit: z.string(),
       isMassNumberOfLongestLived: z.boolean(),
+      source: z.string(),
     }),
     category: z.string(),
     group: z.number().nullable(),
     period: z.number(),
     block: z.string(),
-    electronConfiguration: z.object({ full: z.string(), nobleGasShorthand: z.string() }),
+    electronConfiguration: z.object({ full: z.string(), nobleGasShorthand: z.string(), status: z.string() }),
     shellElectrons: z.array(z.number()),
     electronegativityPauling: ElementQuantity,
     electronegativityAllen: ElementQuantity.extend({ eV: z.number().nullable() }),
@@ -49,7 +50,7 @@ export const ElementSchema = z
     radiusAtomic: ElementQuantity,
     ionicRadii: z.object({
       unit: z.string(),
-      source: z.string(),
+      source: z.string().nullable(),
       entries: z.array(
         z.object({
           charge: z.number(),
@@ -60,12 +61,14 @@ export const ElementSchema = z
         }),
       ),
     }),
-    ionizationEnergies: z.object({ unit: z.string(), values: z.array(z.number()), source: z.string().nullable() }),
+    ionizationEnergies: z.object({ unit: z.string(), values: z.array(z.number()), status: z.string(), source: z.string().nullable() }),
     electronAffinity: ElementQuantity,
     oxidationStates: z.object({ common: z.array(z.number()), all: z.array(z.number()) }),
     isotopes: z.array(
       z.object({
         massNumber: z.number(),
+        /** "m" for a long-lived excited nucleus that occurs in nature (tantalum-180m). */
+        isomer: z.string().optional(),
         mass: z.object({ value: z.number().nullable(), uncertainty: z.number().nullable(), unit: z.string() }),
         abundance: z.object({ value: z.number().nullable(), unit: z.string() }),
         halfLife: z.object({
@@ -74,7 +77,8 @@ export const ElementSchema = z
           seconds: z.number().nullable(),
           stable: z.boolean(),
         }),
-        decayMode: z.array(z.object({ mode: z.string(), intensityPercent: z.number().nullable(), relation: z.string().nullable() })),
+        /** The modes seen, in NUBASE's letters ("B-", "24Ne"). */
+        decayModes: z.array(z.string()),
         nuclearSpin: z.string().nullable(),
         gFactor: z.number().nullable(),
         quadrupoleMomentBarn: z.number().nullable(),

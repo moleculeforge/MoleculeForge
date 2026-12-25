@@ -112,7 +112,7 @@ def test_a_damaged_library_and_results_cache_are_set_aside_at_start(tmp_path: Pa
         engine.close()
 
 
-def test_property_results_are_cached_by_inchikey_and_method(sidecar: Any) -> None:
+def test_property_results_are_cached_by_structure_and_method(sidecar: Any) -> None:
     """§7.8: an identical second run is served from the cache, and says so."""
     molecule = sidecar.molecule("CC(C)O", "isopropanol")
     first = sidecar.call("sim.properties", {"molecule": molecule, "level": "fast"}, timeout=600)

@@ -108,6 +108,38 @@ export function formatNumber(value: number, lng: string, maximumFractionDigits =
   return new Intl.NumberFormat(lng, { maximumFractionDigits, minimumFractionDigits: fixed ? maximumFractionDigits : 0 }).format(shown);
 }
 
+/** A share (0.9893) as a percentage with the language's own sign and spacing: 98.93%, in French 98,93 %. */
+export function formatPercent(share: number, lng: string, maximumFractionDigits = 0): string {
+  return new Intl.NumberFormat(lng, { style: "percent", maximumFractionDigits }).format(share);
+}
+
+/** Lengths of time a half-life is given in, longest first (a year of 365.2425 days, as in scripts/build_elements.py). */
+const TIME_UNITS: [number, string][] = [[31556952, "year"], [86400, "day"], [3600, "hour"], [60, "minute"], [1, "second"], [1e-3, "millisecond"]];
+
+/**
+ * A length of time in the unit that suits it, with the language's name for the unit: 5,700 years, 6.01 hours,
+ * 1.248 × 10⁹ years; below a millisecond in seconds.
+ */
+export function formatDuration(seconds: number, lng: string): string {
+  const [size, unit] = TIME_UNITS.find(([s]) => seconds >= s) ?? [1, "second"];
+  const value = seconds / size;
+  const format = new Intl.NumberFormat(lng, { style: "unit", unit, unitDisplay: "long", maximumSignificantDigits: 4 });
+  if (value >= 1e-3 && value < 1e6) return format.format(value);
+  const [mantissa, exponent] = value.toExponential(3).split("e").map(Number) as [number, number];
+  const power = String(exponent).replace(/[-\d]/g, (c) => (c === "-" ? "⁻" : "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(c)]!));
+  let written = `${new Intl.NumberFormat(lng, { maximumFractionDigits: 3 }).format(mantissa)}\u00a0×\u00a010${power}`;
+  // Around it the unit's name, in the form that goes with a number of this size.
+  return format
+    .formatToParts(value)
+    .map((part) => {
+      if (!["integer", "group", "decimal", "fraction"].includes(part.type)) return part.value;
+      const once = written;
+      written = "";
+      return once;
+    })
+    .join("");
+}
+
 /**
  * A number to be edited: `digits` decimals with the language's decimal mark, never grouped or in scientific
  * notation, so that readDecimal takes it back as it is.

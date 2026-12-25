@@ -1,17 +1,18 @@
 /**
  * Cheminformatics descriptors (chem.descriptors): a port of compute/mfcompute/chem/descriptors.py.
- * Molecular weight, logP, TPSA, H-bond counts, ring counts and stereocentres come from RDKit's
+ * logP, TPSA, H-bond counts, ring counts and stereocentres come from RDKit's
  * WebAssembly build itself; QED, Gasteiger–Marsili charges and the pKa lookup are ports of RDKit's
  * implementations (rdkit/Chem/QED.py, GraphMol/PartialCharges, ConjugHybrid.cpp) on top of it.
  */
 import type { Molecule } from "@/ipc/schema";
 import { gasteigerCharges, graphOf, type Graph } from "./charges";
 import { formulaOf, toRDKitStrict } from "./convert";
+import { atomicMass } from "./elements";
 import { moleculesOf } from "./generate";
 import { perceive, pyRound, rdkit, REMOVE_HS, substructMatches, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
 import { unpaired } from "./spin";
 import { count } from "./stereocentres";
-import { QED_PARAMS, SYMBOLS } from "./tables.generated";
+import { ISOTOPE_MASSES, QED_PARAMS, SYMBOLS } from "./tables.generated";
 
 type PV = { value: unknown; unit: string; method: string; uncertainty?: number };
 
@@ -195,10 +196,17 @@ export function withoutHydrogens(mol: RDMol): RDMol {
   return copy;
 }
 
+/** In g/mol, from the atomic weights of the app's periodic table, and from its isotope's mass for a labelled atom. RDKit's are older. */
+export function molarMass(m: Molecule, p: Perception): number {
+  const weight = (el: string, isotope?: number | null) => (isotope ? ISOTOPE_MASSES[`${SYMBOLS.indexOf(el)}-${isotope}`] : undefined) ?? atomicMass(el);
+  return m.atoms.reduce((sum, a, i) => sum + weight(a.el, a.isotope) + (p.atoms[i]?.hs ?? 0) * atomicMass("H"), 0);
+}
+
 export function computeRDKit(m: Molecule, mol: RDMol): Record<string, PV> {
   const p = perceive(mol);
   const d = descriptorsOf(m, mol);
-  const { amw: mw, CrippenClogP: logp, NumHBD: hbd, NumHBA: hba, lipinskiHBD: nhoh, lipinskiHBA: noCount, tpsa, NumRotatableBonds: rot } = d;
+  const mw = molarMass(m, p);
+  const { CrippenClogP: logp, NumHBD: hbd, NumHBA: hba, lipinskiHBD: nhoh, lipinskiHBA: noCount, tpsa, NumRotatableBonds: rot } = d;
   const lipinskiChecks = { "molecularWeight≤500": mw <= 500, "logP≤5": logp <= 5, "hBondDonors(NH+OH)≤5": nhoh <= 5, "hBondAcceptors(N+O)≤10": noCount <= 10 };
   const violations = Object.values(lipinskiChecks).filter((ok) => !ok).length;
   const veberChecks = { "rotatableBonds≤10": rot <= 10, "tpsa≤140": tpsa <= 140 };
@@ -207,7 +215,7 @@ export function computeRDKit(m: Molecule, mol: RDMol): Record<string, PV> {
   const qedValue = withMol(heavy, (h) => qed(h, m, p, d));
   return {
     formula: pv(formulaOf(m, p), "", "RDKit CalcMolFormula"),
-    molecularWeight: pv(round(mw, 4), "g/mol", "IUPAC standard atomic weights (RDKit MolWt)"),
+    molecularWeight: pv(round(mw, 4), "g/mol", "IUPAC standard atomic weights (CIAAW 2024)"),
     exactMass: pv(round(d.exactmw, 6), "Da", "Monoisotopic mass (RDKit ExactMolWt)"),
     atomCount: pv(m.atoms.length, "", "Atoms in the structure, hydrogens included (RDKit)"),
     heavyAtomCount: pv(heavyCount, "", "Non-hydrogen atoms (RDKit)"),

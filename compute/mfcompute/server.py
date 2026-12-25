@@ -108,7 +108,7 @@ class Server:
             return
         try:
             message = json.loads(raw)
-        except json.JSONDecodeError as exc:
+        except (ValueError, RecursionError) as exc:  # a number of over 4,300 digits or 50,000 nested lists is no JSONDecodeError
             self.send({"jsonrpc": "2.0", "id": None, "error": {"code": PARSE_ERROR, "message": f"Parse error: {exc}"}})
             return
         if isinstance(message, list):

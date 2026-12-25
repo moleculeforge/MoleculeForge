@@ -533,7 +533,7 @@
         "title": "Mehr Dateiformate in der Desktop-App"
       },
       "md": {
-        "body": "Die Desktop-App führt OpenMM-Dynamik auf Ihrer GPU aus, mit Temperatur- und Energieverläufen und gemittelten Eigenschaften.",
+        "body": "Die Desktop-App berechnet die Dynamik mit OpenMM, das für größere Moleküle Ihre GPU nutzen kann, und zeigt Temperatur- und Energieverläufe und gemittelte Eigenschaften.",
         "title": "Molekulardynamik gibt es in der Desktop-App"
       },
       "pdf": {

@@ -533,7 +533,7 @@
         "title": "Más formatos de archivo en la aplicación de escritorio"
       },
       "md": {
-        "body": "La aplicación de escritorio ejecuta dinámica con OpenMM en tu GPU, con trazas de temperatura y energía y propiedades promediadas.",
+        "body": "La aplicación de escritorio ejecuta dinámica con OpenMM, que puede usar tu GPU para las moléculas más grandes, con trazas de temperatura y energía y propiedades promediadas.",
         "title": "La dinámica molecular está en la aplicación de escritorio"
       },
       "pdf": {

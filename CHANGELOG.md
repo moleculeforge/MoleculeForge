@@ -8,7 +8,7 @@ entry for its version (`scripts/release_assets.py`).
 ### New
 
 * **Quantum workspace** (**Quantum**, Ctrl+5): Gaussian-style calculations on the molecule you are
-  building. Hartree–Fock, 40 density functionals, MP2, CISD, CCSD and CCSD(T); energies,
+  building. Hartree–Fock, 35 density functionals, MP2, CISD, CCSD and CCSD(T); energies,
   optimisations, transition states, reaction paths (IRC) and relaxed scans; frequencies with IR and
   Raman intensities, thermochemistry, NMR shielding and shifts, UV-Vis spectra (TD-DFT),
   polarisabilities, atomic charges, orbitals and electrostatic-potential surfaces. Every setting
@@ -92,6 +92,13 @@ entry for its version (`scripts/release_assets.py`).
 * Simulate keeps its results so that a repeated calculation is served at once, but it found them again by a name
   that all shapes of a molecule share: gauche butane, simulated after anti butane, got the anti form's
   energies and geometry, and an amino acid those of its zwitterion. It now compares the structures themselves.
+* The library took the shapes, tautomers and charge states of a molecule for one entry for the same reason: an
+  exported collection came back with one of them, and saving a zwitterion beside its amino acid was refused as
+  already saved. And of entries of one molecule saved within the same second, each replaced the one before. All of
+  them are now kept, also the isomers of a metal complex. (This dates from 1.0.0.)
+* A molecular dynamics run with the same seed took another course every time, as the processor's cores add up
+  the forces in changing order. Runs of up to 100 atoms (300 without a usable graphics card) now repeat to the
+  last digit, and take up to three times less time. (This dates from 1.0.0.)
 * PDF repair reports printed the angle sign (∠) of each bond-angle row as an empty box.
 * A molecule's name, which can come from any file, reached the assistant as if it were the app's
   own instructions, and the check that declines requests to make hazardous substances did not read
@@ -393,18 +400,19 @@ entry for its version (`scripts/release_assets.py`).
   saddle point "already optimal", and its check of bond lengths and angles marked correct ones (nitro groups,
   carboxylates, five-membered rings, H₂S, PF₅) and was in English in every language.
 * GFN2-xTB is wrong for some molecules, and Repair, Minimise and Properties took its word. Bonds to mercury,
-  thallium, lead and divalent tin and germanium come out up to 0.45 Å too long (PbCl₂ folded to 59°, measured 98°),
+  thallium and lead come out up to 0.27 Å too long (dimethylmercury 2.35 Å, measured 2.08),
   oxalic acid and similar molecules twisted, SeF₄ and SOF₄ in the wrong shape. Repair no longer uses such a
   geometry, Minimise and Properties say that it cannot be trusted, and flat oxalic acid is held flat. Water,
   ammonia and other small hydrides now get B3LYP/def2-TZVPD geometries, 0.007 Å off on average.
 * Every GFN2-xTB calculation is 3 to 100 times faster and quantum-chemistry jobs up to 4 times (measured with four
   cores): the engines' threads and those of their maths library no longer wait for one another.
-* Carbenes, silylenes, germylenes and stannylenes were computed as triplets, molecular oxygen as a singlet (its
-  entropy 9 J/(mol·K) too low), free atoms with too many unpaired electrons, and metal complexes with none at
-  all, which made calculations on an iron(III) or copper(II) complex fail outright. How many electrons a
-  structure leaves unpaired is now worked out from the structure itself — Hund's rule for a free atom, O₂, S₂, SO
-  and NH as triplets, a carbene as the singlet it usually is, a metal's d electrons high or low spin by its
-  ligands — and every method uses that one count. (This dates from 1.0.0.)
+* Carbenes, silylenes, germylenes, stannylenes and lead(II) halides were computed as triplets (PbCl₂ folded to 59°,
+  measured 98°), molecular oxygen as a singlet (its entropy 9 J/(mol·K) too low), free atoms with too many
+  unpaired electrons, and metal complexes with none at all, which made calculations on an iron(III) or copper(II)
+  complex fail outright. How many electrons a structure leaves unpaired is now worked out from the structure
+  itself — Hund's rule for a free atom, O₂, S₂, SO and NH as triplets, a carbene as the singlet it usually is, a
+  metal's d electrons high or low spin by its ligands — and every method uses that one count. (This dates from
+  1.0.0.)
 * A PDB file from the Protein Data Bank opened as loose atoms wherever it listed any bonds of its own: 1ERE came
   in with 11,376 atoms and 138 bonds, its ligand saturated (benzene rings as cyclohexane), its ions with
   hydrogens on them. Such a file now opens with its residues, ligands, cofactors and metals properly bonded —

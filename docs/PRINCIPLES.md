@@ -76,7 +76,8 @@ semi-empirical methods treat them.
 
 **Identifiers.** From the graph come the formula, the molecular weight (from IUPAC standard atomic
 weights), the canonical SMILES (one text string per molecule), and the InChI and InChIKey (the IUPAC
-identifiers, used to find a molecule in databases and to recognise one that the library already has).
+identifiers, used to find a molecule in databases). Tautomers and an amino acid's zwitterion share one
+InChIKey, so the library takes a structure for one it already has only when the SMILES agrees as well.
 
 **Stereochemistry.** Stereocentres (R/S) and double-bond geometry (E/Z) are read from the 3D structure
 by the Cahn–Ingold–Prelog rules. MoleculeForge records where a structure's stereo came from: a 3D
@@ -96,7 +97,7 @@ An XYZ file, a quantum-chemistry output file and most of a PDB file give positio
 no bonds and no charges. MoleculeForge works them out in two steps.
 
 **Which atoms are bonded** follows from the distances: two atoms are bonded when they are no further apart
-than about 1.3 times the sum of their covalent radii, and a hydrogen keeps only its nearest neighbour.
+than the sum of their covalent radii and 0.45 Å, and a hydrogen keeps only its nearest neighbour.
 
 **Which bonds are multiple** is a Lewis-structure problem: every atom wants a full octet (a full shell for
 hydrogen, more for the heavier elements that expand it), and the structure as a whole wants as few formal
@@ -142,8 +143,8 @@ finds coordinates in steps:
 2. **Shapes it has no angles for:** those around atoms with five or more neighbours, heavy atoms with
    lone pairs, and metals. They follow the builder's rules (VSEPR, below), so SF₄ is a see-saw and XeF₄
    flat, and for metals the number of ligands and of d electrons: four ligands lie flat around
-   platinum(II) and the other d⁸ metals (cisplatin) and in a tetrahedron around others (Ni(CO)₄), and
-   ferrocene's iron lies between its rings.
+   platinum(II) and the other d⁸ metals (cisplatin; nickel(II) with four halides is a tetrahedron) and in a
+   tetrahedron around others (Ni(CO)₄), and ferrocene's iron lies between its rings.
 3. **The lowest of many forms.** A flexible molecule has many conformers, and each attempt finds one of
    them by chance. Up to 20 are built and relaxed with a force field, saturated six-membered rings are
    tried as chairs, and then each bond of the best form is turned to its other minima, for up to 20 more.
@@ -350,7 +351,7 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
   more than four neighbours (SF₆), for the flat sulfur of SO₃ and phosphorus of PO₃⁻, which it folds into
   pyramids, or for carbanions such as CH₃⁻, carbenes, and vinyl and acyl radicals.
 * **Bonds missing from MMFF94's table** get the sum of two radii from RDKit: 1.41 Å for the double bonds of
-  CO₂ (measured 1.16 Å) and 1.54 Å for the middle bond of a diyne (1.38 Å). Here some 180 kinds of bond have
+  CO₂ (measured 1.16 Å) and 1.54 Å for the middle bond of a diyne (1.38 Å). Here some 200 kinds of bond have
   the lengths measured or computed for them: double and triple ones (N₂, SO₂, CS₂, cyanide, phosphazenes),
   and single ones, such as those of N-nitroso compounds, sulfonylhydrazones, haloalkynes and cyclopropyl
   heteroaromatics.
@@ -443,13 +444,14 @@ they describe electrons.
 GFN2-xTB is fitted to many molecules, and some come out wrong. What MoleculeForge does about those it knows:
 
 * **Two C=O groups side by side** (oxalic acid, methyl pyruvate, biacetyl) lie flat in truth, and GFN2-xTB
-  twists them, oxalic acid by 91°. Groups that start flat are held by a term
+  twists them, oxalic acid by some 90°. Groups that start flat are held by a term
   $k\,(1 - \cos\varphi)$ with $k$ = 0.0128 hartree, $\varphi$ being the angle from flat; those that end up
   more than 15° from it all the same, as crowded ones do (benzil), are let go. The energy given is
   GFN2-xTB's own, without the term; vibrations are computed with it. The results say which bond was held.
-* **Bonds to mercury, thallium and lead, and those of divalent tin and germanium,** come out 0.1 to 0.45 Å too
-  long, with their angles folded (PbCl₂ 59°, measured 98°). Repair does not use a result with such a bond
-  more than 0.12 Å longer than usual; Minimise and Properties say that the geometry cannot be trusted.
+* **Bonds to mercury, thallium and lead** come out up to 0.27 Å too long, above all those to carbon
+  (dimethylmercury 2.35 Å, measured 2.08), as do the fluorides of divalent tin and germanium. Repair does not
+  use a result with such a bond more than 0.12 Å longer than usual; Minimise and Properties say that the
+  geometry cannot be trusted.
 * **SeF₄, TeF₄ and SOF₄** come out as square pyramids instead of see-saws and a trigonal bipyramid. Repair
   does not use a result whose shape contradicts VSEPR.
 * **Hydrogen peroxide** comes out flat; repair optimises it with B3LYP, which turns its O–H bonds by 112.4°
@@ -486,7 +488,8 @@ centred on the atoms (linear combination of atomic orbitals). The functions are 
 integrals between Gaussians can be computed quickly and exactly. The basis set decides how flexible
 the orbitals can be:
 
-* **Minimal** (STO-3G): one function per occupied atomic orbital. Qualitative only.
+* **Minimal** (STO-3G): one function for each orbital of the occupied shells (five for carbon: 1s, 2s and
+  three 2p). Qualitative only.
 * **Split valence** (3-21G, 6-31G): two or more functions per valence orbital, so orbitals can grow and
   shrink as bonds form. **Triple zeta** (6-311G, cc-pVTZ, def2-TZVP) uses three.
 * **Polarisation functions** (the `*`, `(d)` and `(d,p)` of Pople sets, built into cc-pVXZ and def2):
@@ -745,7 +748,7 @@ moment m:
 ```math
 \sigma_{\alpha\beta} = \frac{\partial^2 E}{\partial B_\alpha\, \partial m_\beta}, \qquad \delta = \sigma_\text{ref} - \sigma
 ```
- With a hybrid functional and a triple-zeta basis, ¹³C shifts are typically within
+With a hybrid functional and a triple-zeta basis, ¹³C shifts are typically within
 a few ppm of experiment, and ¹H shifts within a few tenths of a ppm.
 
 ### Excited states and UV-Vis spectra
@@ -789,8 +792,9 @@ motion with a force field, in steps of about a femtosecond (10⁻¹⁵ s; the de
 enough for the fastest motions, X–H vibrations). MoleculeForge runs **Langevin dynamics**: each atom
 also feels a small friction and random kicks, which together keep the temperature at the value you
 set (a thermostat), as a surrounding medium would. The desktop engine uses OpenMM, with MMFF94 written
-as OpenMM forces whose energies match RDKit's exactly, on the fastest processor available (graphics
-card or CPU). Molecules MMFF94 does not cover (boron, selenium, silicon with five neighbours) run with UFF,
+as OpenMM forces whose energies match RDKit's exactly. Up to 100 atoms (300 where no graphics card can be used) it runs on
+one processor core in double precision, which is as fast there and repeats a run exactly; larger molecules run
+on the graphics card or on all cores. Molecules MMFF94 does not cover (boron, selenium, silicon with five neighbours) run with UFF,
 as corrected above, on the program's own integrator, up to 400 atoms.
 
 Each atom $i$, of mass $m_i$, follows the Langevin equation, with $\gamma$ the friction coefficient and
@@ -838,7 +842,7 @@ $w = 0.0585$):
 \Delta G_\text{bind} \approx \frac{\sum_{i<j} f_{t_i t_j}(d_{ij})}{1 + w\, N_\text{rot}}
 ```
 
-The score is an estimate of the binding free energy in kcal/mol, with a typical error of about 2
+The score is an estimate of the binding free energy in kcal/mol, with a typical error of 2 to 3
 kcal/mol: rank related ligands and compare poses with it, and do not read it as a measured affinity.
 The receptor is held rigid and water is not modelled: the water molecules of a receptor read from a
 crystal structure are left out, and the result says how many, since a rigid water would only block the
@@ -854,8 +858,8 @@ and behaviour in water:
 | Molecular weight | From IUPAC standard atomic weights |
 | logP | Octanol–water partition coefficient (lipophilicity), from atomic contributions (Wildman–Crippen) |
 | TPSA | Topological polar surface area: the surface of N, O and attached H atoms (Ertl), related to absorption |
-| H-bond donors and acceptors | Counted by Lipinski's definitions |
-| Rule of five | Lipinski: weight ≤ 500, logP ≤ 5, ≤ 5 donors, ≤ 10 acceptors; more than one violation predicts poor oral absorption |
+| H-bond donors and acceptors | N, O and S atoms that can give a hydrogen to a hydrogen bond, or accept one (RDKit's patterns: an amide's nitrogen and the O–H oxygen of an acid are no acceptors) |
+| Rule of five | Lipinski: weight ≤ 500, logP ≤ 5, ≤ 5 donors, ≤ 10 acceptors, counted his way (every N–H and O–H; every N and O); more than one violation predicts poor oral absorption |
 | Veber rules | ≤ 10 rotatable bonds and TPSA ≤ 140 Å² |
 | QED | Quantitative estimate of drug-likeness (Bickerton), from 0 to 1 |
 | pKa estimates | The aqueous pKa of the parent compound of each ionisable group, from the CRC Handbook (±1.5 units) |
@@ -888,9 +892,12 @@ conversions agree with Gaussian's:
 | Wavenumber | 1 cm⁻¹ ≈ 0.0028591 kcal/mol |
 | Dipole moment | 1 e·bohr ≈ 2.5417 debye |
 
-Calculations are deterministic: the same input gives the same output, to the last digit, on the same
-computer. Where a method is random (conformer generation, docking, dynamics), a fixed seed makes it
-repeatable.
+Calculations are repeatable: the same input gives the same result on the same computer, apart from the last
+printed digit of some values (in quantum chemistry the thirteenth), as several cores add up in changing
+order. Where a method is random (conformer generation, docking, dynamics), a fixed seed makes it repeatable.
+Molecular dynamics is the exception for large molecules: a rounding error there grows from step to step, so
+two runs above the sizes given under *Molecular dynamics* part after some picoseconds, though their averages
+agree.
 
 ## Accuracy, and choosing a method
 

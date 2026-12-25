@@ -198,6 +198,13 @@ def positions_nm(mol: Chem.Mol) -> list[openmm.Vec3]:
 # (OpenCL on an Apple-silicon virtual machine: "No compatible OpenCL platform is available"), so
 # a platform counts only once it has opened a Context.
 PLATFORM_PREFERENCE = ("CUDA", "HIP", "OpenCL", "Metal", "CPU", "Reference")
+#: Dynamics of up to so many atoms runs on the Reference platform, in double precision on one core, which repeats a run with
+#: the same seed exactly. Threads and graphics cards add up the forces in another order each time, and what that changes in the
+#: last digit grows until the paths part: two equal runs of aspirin ended 1.4 Å apart after 10 ps.
+REPEATABLE_ATOMS = 100
+#: Without a graphics card that platform is also the faster one, up to about 350 atoms: a third of the time for 50 atoms and two
+#: thirds for 300, against four cores.
+REPEATABLE_ATOMS_ON_CPU = 300
 
 
 def _opens_context(name: str) -> bool:
@@ -219,21 +226,29 @@ def usable_platforms() -> tuple[str, ...]:
     return usable or ("Reference",)
 
 
-def open_context(system: openmm.System, make_integrator: Callable[[], openmm.Integrator]) -> tuple[openmm.Context, openmm.Integrator]:
-    """A Context for ``system`` on the fastest usable platform that accepts it.
+def platforms_for_dynamics(atoms: int) -> tuple[str, ...]:
+    """The platforms a simulation of so many atoms may run on, the first choice first."""
+    usable = usable_platforms()
+    limit = REPEATABLE_ATOMS_ON_CPU if usable[0] in ("CPU", "Reference") else REPEATABLE_ATOMS
+    return ("Reference", *(name for name in usable if name != "Reference")) if atoms <= limit else usable
+
+
+def open_context(system: openmm.System, make_integrator: Callable[[], openmm.Integrator],
+                 platforms: tuple[str, ...] | None = None) -> tuple[openmm.Context, openmm.Integrator]:
+    """A Context for ``system`` on the first of ``platforms`` that accepts it, by default the fastest usable one.
 
     A platform that opens a Context for one free particle can still fail on this system's kernels;
     the next platform is then tried, down to Reference. Each attempt gets a new integrator, because
     an integrator stays bound to the first Context it is given.
     """
     error: Exception | None = None
-    for name in usable_platforms():
+    for name in platforms or usable_platforms():
         integrator = make_integrator()
         try:
             return openmm.Context(system, integrator, openmm.Platform.getPlatformByName(name)), integrator
         except openmm.OpenMMException as exc:
             error = exc
-    assert error is not None  # usable_platforms() is never empty
+    assert error is not None  # neither is ever empty
     raise error
 
 

@@ -533,7 +533,7 @@
         "title": "Nhiều định dạng tệp hơn trong ứng dụng máy tính"
       },
       "md": {
-        "body": "Ứng dụng máy tính chạy động lực học OpenMM trên GPU của bạn, kèm đồ thị nhiệt độ, năng lượng và các tính chất trung bình.",
+        "body": "Ứng dụng máy tính chạy động lực học bằng OpenMM, có thể dùng GPU của bạn cho các phân tử lớn hơn, kèm đồ thị nhiệt độ, năng lượng và các tính chất trung bình.",
         "title": "Động lực học phân tử có trong ứng dụng máy tính"
       },
       "pdf": {

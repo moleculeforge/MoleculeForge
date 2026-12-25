@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from rdkit import Chem
+from rdkit.Chem import AllChem, rdMolTransforms
 
 from mfcompute import paths
 from mfcompute.chem import convert, geometry
@@ -140,3 +142,76 @@ def test_a_repairs_changes_name_every_atom_by_its_own_element() -> None:
     rows = [c for kind in ("bonds", "angles", "dihedrals") for c in report["changes"][kind]]
     assert rows and all([symbols[a] for a in c["atoms"]] == c["elements"] for c in rows)
     assert any(c["elements"][0] == "O" and len(c["atoms"]) == 4 for c in report["changes"]["dihedrals"])
+
+
+# ---------------------------------------------------------------------------
+# What a library has already (audit loop 58)
+# ---------------------------------------------------------------------------
+
+
+def _turned(molecule: Molecule, name: str) -> Molecule:
+    """Another shape of the same molecule: 3-methylheptane with its chain bent at C4-C5."""
+    rd = convert.to_rdkit(molecule)
+    rdMolTransforms.SetDihedralDeg(rd.GetConformer(), 3, 4, 5, 6, 65.0)
+    return convert.from_rdkit(rd, name=name)
+
+
+def _alike() -> list[Molecule]:
+    """Structures with one InChIKey between each two or three of them, none in the library's own collection."""
+    chain = convert.parse("smiles", "CCC(C)CCCC", name="stretched")[0]
+    rows = [("OC1=CC=CC=N1", "hydroxypyridine"), ("O=C1C=CC=CN1", "pyridone"), ("NCCCCCC(=O)O", "acid"), ("[NH3+]CCCCCC(=O)[O-]", "zwitterion"),
+            ("[NH3+][Pt@SP1-2](Br)(Br)[NH3+]", "one isomer"), ("[NH3+][Pt@SP2-2](Br)(Br)[NH3+]", "the other")]
+    return [chain, _turned(chain, "bent"), *(convert.parse("smiles", s, name=n)[0] for s, n in rows)]
+
+
+def test_what_was_saved_on_purpose_survives_a_move_to_another_computer(stores: Any) -> None:
+    """The import took everything with the InChIKey of another entry for a duplicate: of a molecule saved in two shapes, of an amino acid
+    and its zwitterion, of cisplatin and transplatin, only the first came back. Of two saved within one second only the second was kept."""
+    source, target = stores
+    molecules = _alike()
+    assert len({convert.annotate(m).meta.inchikey for m in molecules}) == 4
+    ids = [source.save(LibrarySaveParams(molecule=m, overwrite=True))["id"] for m in molecules]
+    assert len(set(ids)) == len(molecules)
+    exported = source.export_data(LibraryExportParams(format="json"))
+    assert exported["count"] == len(molecules)
+    first = target.import_data(LibraryImportParams(format="json", data=exported["data"]), _Ctx())
+    assert (first["imported"], first["duplicates"]) == (len(molecules), [])
+    assert sorted(_records(target, first["ids"])) == sorted(m.name for m in molecules)
+    again = target.import_data(LibraryImportParams(format="json", data=exported["data"]), _Ctx())
+    assert again["imported"] == 0 and sorted(d["name"] for d in again["duplicates"]) == sorted(m.name for m in molecules)
+    # An SDF file holds the same shapes, rounded.
+    sdf = source.export_data(LibraryExportParams(format="sdf"))["data"]
+    assert target.import_data(LibraryImportParams(format="sdf", data=sdf), _Ctx())["imported"] == 0
+
+
+def test_a_file_with_one_entry_twice_brings_it_once(stores: Any) -> None:
+    source, _ = stores
+    data = json.dumps([ESTER.model_dump(mode="json")] * 3)
+    result = source.import_data(LibraryImportParams(format="json", data=data), _Ctx())
+    assert (result["imported"], [d["name"] for d in result["duplicates"]]) == (1, ["neopentyl acetate"] * 2)
+
+
+def test_saving_warns_of_the_same_structure_only(stores: Any) -> None:
+    source, _ = stores
+    stretched, bent, hydroxypyridine, pyridone, acid, zwitterion, one, other = _alike()
+    moved = [a.model_copy(update={"x": a.x + 0.02 * a.i}) for a in other.atoms]
+    # A metal's isomers differ in the ligands that stand opposite each other, wherever exactly the atoms are.
+    for molecule, warned in ((stretched, None), (bent, "stretched"), (hydroxypyridine, None), (pyridone, None), (acid, None), (zwitterion, None),
+                             (one, None), (other, None), (one.model_copy(update={"id": "again"}), "one isomer"),
+                             (other.model_copy(update={"id": "again", "atoms": moved}), "the other"),
+                             (convert.parse("smiles", "Cl[Ti](Cl)(Cl)Cl", name="typed again")[0], "Titanium tetrachloride")):
+        result = source.save(LibrarySaveParams(molecule=molecule))
+        assert (result.get("duplicateOf") or {}).get("name") == warned, molecule.name
+
+
+def test_a_drawing_of_a_molecule_the_library_has_is_a_duplicate(stores: Any) -> None:
+    """Its shape is made here, so it is nothing the file would lose."""
+    source, _ = stores
+    aspirin = Chem.MolFromSmiles("CC(=O)Oc1ccccc1C(=O)O")
+    AllChem.Compute2DCoords(aspirin)
+    drawn = Chem.MolToMolBlock(aspirin) + "$$$$\n"
+    result = source.import_data(LibraryImportParams(format="sdf", data=drawn), _Ctx())
+    assert (result["imported"], [d["name"] for d in result["duplicates"]]) == (0, ["Aspirin"])
+    AllChem.EmbedMolecule(aspirin := Chem.AddHs(aspirin), randomSeed=3)
+    shaped = Chem.MolToMolBlock(aspirin) + "$$$$\n"
+    assert source.import_data(LibraryImportParams(format="sdf", data=shaped), _Ctx())["imported"] == 1

@@ -274,6 +274,49 @@ describe("lite server: library", () => {
     expect((await call("library.delete", { id: "prebuilt-water" })).error?.code).toBeDefined();
   });
 
+  it("keeps shapes, tautomers, charges and isomers apart that have one InChIKey", async () => {
+    // The import took all but the first for duplicates, and of two saved within one second the second took the place of the first.
+    const read = async (smiles: string, name: string): Promise<Molecule> => {
+      const { molecules } = (await call("chem.convertFormat", { source: "smiles", target: "molecule", data: smiles, name })).result as { molecules: Molecule[] };
+      return { ...molecules[0]!, name };
+    };
+    const chain = await read("CCC(C)CCCC", "one shape");
+    const other: Molecule = { ...chain, name: "another shape", atoms: chain.atoms.map((a, i) => (i === 0 ? { ...a, x: a.x + 0.5 } : a)) };
+    const rows = [["OC1=CC=CC=N1", "hydroxypyridine"], ["O=C1C=CC=CN1", "pyridone"], ["NCCCCCC(=O)O", "acid"], ["[NH3+]CCCCCC(=O)[O-]", "zwitterion"],
+      ["[NH3+][Pt@SP1-2](Br)(Br)[NH3+]", "one isomer"], ["[NH3+][Pt@SP2-2](Br)(Br)[NH3+]", "the other"]] as const;
+    const all = [chain, other];
+    for (const [smiles, name] of rows) all.push(await read(smiles, name));
+    const names = all.map((m) => m.name).sort();
+    type Saved = { saved: boolean; id: string; duplicateOf?: { name: string } };
+    const ids: string[] = [];
+    for (const molecule of all) {
+      const result = (await call("library.save", { molecule, layout2d: null })).result as Saved;
+      // The same molecule in another shape is worth a warning; "Save anyway" keeps it.
+      expect([molecule.name, result.duplicateOf?.name]).toEqual([molecule.name, molecule === other ? "one shape" : undefined]);
+      ids.push(result.saved ? result.id : ((await call("library.save", { molecule, layout2d: null, overwrite: true })).result as Saved).id);
+    }
+    expect(new Set(ids).size).toBe(all.length);
+    // A metal's isomers differ in the ligands that stand opposite each other, wherever exactly the atoms are.
+    const typed = await read("Cl[Ti](Cl)(Cl)Cl", "typed again"), last = all.at(-1)!;
+    for (const [molecule, name] of [[typed, "Titanium tetrachloride"], [{ ...last, id: "again", atoms: last.atoms.map((a, i) => ({ ...a, x: a.x + 0.02 * i })) }, "the other"]] as const) {
+      expect(((await call("library.save", { molecule, layout2d: null })).result as Saved).duplicateOf?.name).toBe(name);
+    }
+    const exportAs = async (format: string) => ((await call("library.export", { format, ids })).result as { data: string }).data;
+    const [json, sdf] = [await exportAs("json"), await exportAs("sdf")];
+    type Imported = { imported: number; ids: string[]; duplicates: { name: string }[] };
+    const again = (await call("library.import", { format: "json", data: json })).result as Imported;
+    expect([again.imported, again.duplicates.map((d) => d.name).sort()]).toEqual([0, names]);
+    for (const id of ids) await call("library.delete", { id });
+    for (const [format, data] of [["json", json], ["sdf", sdf]] as const) {
+      const back = (await call("library.import", { format, data })).result as Imported;
+      expect([format, back.imported, back.duplicates]).toEqual([format, all.length, []]);
+      for (const id of back.ids) await call("library.delete", { id });
+    }
+    // A drawing's shape is made here, so it is nothing the file would lose.
+    const flat = "\n  drawn\n\n  3  2  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0\n    1.3000    0.7500    0.0000 C   0  0\n    2.6000    0.0000    0.0000 O   0  0\n  1  2  1  0\n  2  3  1  0\nM  END\n$$$$\n";
+    expect(((await call("library.import", { format: "sdf", data: flat })).result as Imported).duplicates.map((d) => d.name)).toEqual(["Ethanol"]);
+  }, 60_000);
+
   it("names a molecule gone from the library, a built-in one it cannot delete and an unknown element by code", async () => {
     // Codes the interface shows in the reader's language (ui/src/lib/errors.ts), as the desktop engine sends them.
     for (const [method, params] of [["library.load", { id: "user-gone" }], ["library.delete", { id: "user-gone" }], ["library.favorite", { id: "user-gone", favorite: true }]] as const) {

@@ -533,7 +533,7 @@
         "title": "More file formats in the desktop app"
       },
       "md": {
-        "body": "The desktop app runs OpenMM dynamics on your GPU, with temperature and energy traces and averaged properties.",
+        "body": "The desktop app runs dynamics with OpenMM, which can use your GPU for larger molecules, and shows temperature and energy traces and averaged properties.",
         "title": "Molecular dynamics is in the desktop app"
       },
       "pdf": {

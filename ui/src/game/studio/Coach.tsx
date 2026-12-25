@@ -72,7 +72,7 @@ function RemarkText({ remark }: { remark: Remark }) {
   return <>{t("game:hint.blueprint", { name })}</>;
 }
 
-export function Coach({ flow, guide, onSkipGuide, size = 76 }: { flow: Flow; guide: GuideStep | null; onSkipGuide: () => void; size?: number }) {
+export function Coach({ flow, guide, onSkipGuide, size = 76, strip = false }: { flow: Flow; guide: GuideStep | null; onSkipGuide: () => void; size?: number; strip?: boolean }) {
   const { t } = useTranslation();
   const outfit = useGame((s) => s.lab.outfit);
   const report = useStudio((s) => s.report);
@@ -90,6 +90,7 @@ export function Coach({ flow, guide, onSkipGuide, size = 76 }: { flow: Flow; gui
     <OrbitSays
       outfit={outfit}
       size={size}
+      strip={strip}
       mood={mood}
       live={Boolean(remark || guide)}
       text={guide ? t(`game:intro.${guide}`) : remark ? <RemarkText remark={remark} /> : <AdviceText advice={running} />}

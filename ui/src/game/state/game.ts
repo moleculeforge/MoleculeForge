@@ -8,6 +8,7 @@ import { ATOM_SKINS, type AtomSkin, type CosmeticId } from "@shared/rewards.ts";
 import type { GameMode } from "@shared/submission.ts";
 import { AMBIENTS, type AmbientId } from "../audio/ambient";
 import { bridge } from "../bridge/adapter";
+import { later, report } from "../lib/say";
 import { createService, type GameService, RemoteGameService, ServiceError } from "../service";
 import { loadLocalLab, saveLocalLab } from "../service/progress";
 import { EMPTY_LAB } from "../service/types";
@@ -200,6 +201,20 @@ export async function refreshCodex(): Promise<void> {
 }
 
 const SIGNED_IN = "game.signedIn";
+/** What the server could not be told: "signOut", or "merge" for a guest's work that belongs to the account. The next start catches up on it. */
+const OWED = "game.owed";
+/** Do what is owed. False when the server cannot be reached or refuses for now; then it stays owed. */
+async function settle(what: "signOut" | "merge", work: () => Promise<void>): Promise<boolean> {
+  writePreference(OWED, what);
+  try {
+    await work();
+  } catch (error) {
+    if (!(error instanceof ServiceError)) throw error;
+    return false;
+  }
+  writePreference(OWED, "");
+  return true;
+}
 /** Take over what the account says: its theme, calculation mode and atoms follow the player to every device. */
 async function welcome(session: Session): Promise<void> {
   const { profile } = session;
@@ -215,7 +230,8 @@ async function welcome(session: Session): Promise<void> {
   if (!visit) return;
   const own = get().lab;
   const empty = visit.layout.items.length === 0 && visit.layout.outfit === null;
-  // A lab furnished as a guest moves in with its owner; one on the account wins over the device's.
+  // A lab furnished as a guest moves in with its owner; one on the account wins over the device's. What cannot be moved
+  // now (the server does not answer, or a guest's pieces have not arrived yet) stays on this device for the next start.
   if (empty && (own.items.length > 0 || own.outfit)) await saveLab(own).catch(() => set({ lab: EMPTY_LAB }));
   else {
     saveLocalLab(visit.layout);
@@ -231,17 +247,21 @@ export const dismissMerge = (): void => set({ merged: null });
 /** Any sign-in: collect what was built as a guest, then bring the profile, Codex and lab up to date. */
 export async function signedIn(session: Session): Promise<void> {
   let { merged } = session;
-  if (!merged) merged = await remote()?.mergeGuest().catch(() => undefined);
+  writePreference(OWED, ""); // this sign-in replaces one whose end the server has not heard of
+  const moved = merged !== undefined || (await settle("merge", async () => void (merged = await remote()?.mergeGuest())));
+  if (!moved) later(i18next.t("game:auth.mergeLater"), i18next.t("game:auth.mergeLaterNote"));
   await welcome({ ...session, ...(merged ? { merged } : {}) });
   await refreshCodex();
 }
+/** Leave the account on this device at once, whether or not the server can be told now that its session is over. */
 export async function signOut(): Promise<void> {
-  await remote()?.signOut().catch(() => undefined);
   writePreference(SIGNED_IN, "");
   saveLocalLab(EMPTY_LAB);
-  set({ profile: null, codex: null, lab: EMPTY_LAB, skin: "DEFAULT_CPK" });
   writePreference("game.skin", "DEFAULT_CPK");
-  await refreshCodex().catch(() => undefined);
+  set({ profile: null, codex: null, lab: EMPTY_LAB, skin: "DEFAULT_CPK" });
+  go("portal");
+  if (await settle("signOut", async () => remote()?.signOut())) await refreshCodex();
+  else later(i18next.t("game:auth.signOutLater"), i18next.t("game:auth.signOutLaterNote"));
 }
 
 /** Read "#play/…": where a link from the server or an e-mail wants the player to go. */
@@ -257,11 +277,16 @@ export function readLink(hash: string): { kind: "play" | "reset" | "welcome" | "
   return kind === "reset" || kind === "welcome" || kind === "oauth-failed" || kind === "lab" ? { kind, value: text } : { kind: "play", value: "" };
 }
 
-/** Bring the game to life: pick up an earlier sign-in, load the Codex, follow a link. */
+/** Bring the game to life: follow a link, catch up on what is owed, pick up an earlier sign-in, load the Codex. */
 export async function boot(hash: string = window.location.hash): Promise<void> {
   const link = readLink(hash);
   const server = remote();
   if (link && link.kind !== "play") history.replaceState(null, "", "#play"); // a reset token does not stay in the address bar
+  // Back from another provider's sign-in page: there is a session now, and a guest's work to move into the account.
+  if (link?.kind === "welcome") {
+    writePreference(SIGNED_IN, "yes");
+    writePreference(OWED, "merge");
+  }
   if (link?.kind === "reset") set({ resetToken: link.value, auth: "reset" });
   if (link?.kind === "lab" && link.value) set({ screen: "decorate", visiting: link.value });
   if (server) {
@@ -273,18 +298,32 @@ export async function boot(hash: string = window.location.hash): Promise<void> {
     };
     try {
       set({ health: await server.health() });
+      if (readPreference(OWED) === "signOut") await settle("signOut", () => server.signOut());
       // Asking for a session that cannot exist would only fill the log with refusals.
-      if (link?.kind === "welcome" || readPreference(SIGNED_IN) === "yes") {
+      if (readPreference(SIGNED_IN) === "yes") {
         const session = await server.refresh();
-        if (session && link?.kind === "welcome") await signedIn(session);
-        else if (session) await welcome(session);
+        if (!session) writePreference(SIGNED_IN, "");
+        else if (readPreference(OWED) === "merge") await signedIn(session);
+        else await welcome(session);
       }
-    } catch (error) {
-      if (!(error instanceof ServiceError)) throw error;
+    } finally {
+      set({ settled: true });
     }
   }
   set({ settled: true });
-  await refreshCodex().catch((error: unknown) => {
-    if (!(error instanceof ServiceError)) throw error;
+  await refreshCodex();
+}
+
+let stranded = false;
+/** Start the game. If the server cannot be reached the player hears of it, and can try again. */
+export function start(): void {
+  stranded = false;
+  boot().catch((error: unknown) => {
+    stranded = true;
+    report(error, start);
   });
+}
+/** The network is back: a start that failed without it is tried again by itself. */
+export function reconnect(): void {
+  if (stranded) start();
 }

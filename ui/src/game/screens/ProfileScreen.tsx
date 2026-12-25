@@ -50,9 +50,9 @@ function Trophies({ history }: { history: readonly EarnedReward[] }) {
   return (
     <div className="space-y-9">
       {shown ? (
-        <div className="flex gap-8 max-md:flex-col">
-          <MedalStage code={shown.code} stars={stars} className="h-80 min-w-0 flex-1" />
-          <div className="w-72 max-md:w-full">
+        <div className="flex gap-8 max-md:flex-col low:flex-row">
+          <MedalStage code={shown.code} stars={stars} className="h-80 min-w-0 flex-1 low:h-56" />
+          <div className="w-72 max-md:w-full low:w-72">
             <h3 className="game-display text-xl text-ink">{t(`game:medal.${shown.code}.name`)}</h3>
             <p className="mt-1 text-sm text-ink-2">{t("game:profile.medalFor", { rank: shown.rank, month: monthName(shown.season, i18n.language) })}</p>
             {stars > 0 && <p className="mt-1 text-sm text-gold">{t("game:profile.stars", { months: profile?.laureateMonths ?? 0 })}</p>}
@@ -273,7 +273,7 @@ function Account() {
       )}
       {!online && <p className="text-md leading-6 text-ink-2">{t("game:profile.offlineNote")}</p>}
       <Section title={t("game:settings.title")}><SettingsPanel /></Section>
-      {profile && <Button icon={<LogOut className="size-4" />} onClick={() => attempt(async () => (await signOut(), go("portal")))} className="justify-self-start" data-testid="sign-out">{t("game:auth.signOut")}</Button>}
+      {profile && <Button icon={<LogOut className="size-4" />} onClick={() => attempt(signOut)} className="justify-self-start" data-testid="sign-out">{t("game:auth.signOut")}</Button>}
     </div>
   );
 }

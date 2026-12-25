@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { LOW_QUERY } from "@/game/lib/low";
 
 const ui = join(__dirname, "../../../ui");
 let css = "";
@@ -24,5 +25,15 @@ describe("the built style sheet", () => {
   it("has the short-window variant as well", () => {
     expect(css).toContain("@media (max-height: 700px)");
     expect(css).toContain(".short\\:h-10");
+  });
+
+  it("lets the lying-down layout win over the ones for width, whichever comes first in the sheet", () => {
+    // A phone on its side is narrower or wider than 768 px, so `low:` has to beat both `max-md:` and `md:`.
+    const at = css.indexOf(`@media ${LOW_QUERY}`);
+    expect(at).toBeGreaterThan(-1);
+    expect(css).toContain(":root .low\\:flex-row");
+    // One class each on the other side: the extra `:root` decides, not the order.
+    expect(css).toMatch(/^\s*\.max-md\\:flex-col\s*\{/m);
+    expect(css).not.toMatch(/^\s*\.low\\:/m);
   });
 });

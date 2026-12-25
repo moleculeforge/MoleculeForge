@@ -2,7 +2,6 @@
 import "./themes/themes.css";
 import i18next from "i18next";
 import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
-import { useTranslation } from "react-i18next";
 import { cx } from "@/design-system/primitives";
 import { ErrorBoundary } from "@/app/ErrorBoundary";
 import { useApp } from "@/state/app";
@@ -10,12 +9,12 @@ import { AuthDialog } from "./auth/AuthDialog";
 import { MergeDialog } from "./auth/MergeDialog";
 import { bridge } from "./bridge/adapter";
 import { attempt } from "./lib/say";
-import { Orbit } from "./mascot/Orbit";
 import PortalScreen from "./screens/PortalScreen";
 import { audio } from "./state/audio";
-import { boot, readLink, type Screen, useGame } from "./state/game";
+import { readLink, reconnect, type Screen, start, useGame } from "./state/game";
 import { loadCeremony, useSeason } from "./state/season";
 import { applyGameTheme, leaveGameTheme } from "./themes/theme";
+import { Waiting } from "./ui/parts";
 
 const StudioScreen = lazy(() => import("./screens/StudioScreen"));
 const HubScreen = lazy(() => import("./screens/HubScreen"));
@@ -24,12 +23,6 @@ const ArenaScreen = lazy(() => import("./screens/ArenaScreen"));
 const ProfileScreen = lazy(() => import("./screens/ProfileScreen"));
 const DecorateScreen = lazy(() => import("./screens/DecorateScreen"));
 const Ceremony = lazy(() => import("./screens/Ceremony").then((m) => ({ default: m.Ceremony })));
-
-/** While a screen's code arrives. */
-function Waiting() {
-  const { t } = useTranslation();
-  return <div className="grid h-full place-items-center" role="status"><Orbit mood="think" size={96} /><span className="sr-only">{t("game:loading")}</span></div>;
-}
 
 function Current({ screen }: { screen: Screen }) {
   const challenge = useGame((s) => s.challenge);
@@ -60,12 +53,16 @@ export default function GameApp() {
 
   useEffect(() => {
     if (readLink(window.location.hash)?.kind === "oauth-failed") useApp.getState().pushToast({ tone: "warning", title: i18next.t("game:error.OAUTH_FAILED") });
-    attempt(boot);
+    start();
     const follow = () => {
-      if (window.location.hash.startsWith("#play/")) attempt(boot);
+      if (window.location.hash.startsWith("#play/")) start();
     };
     window.addEventListener("hashchange", follow);
-    return () => window.removeEventListener("hashchange", follow);
+    window.addEventListener("online", reconnect);
+    return () => {
+      window.removeEventListener("hashchange", follow);
+      window.removeEventListener("online", reconnect);
+    };
   }, []);
 
   // The last closed month is celebrated once per player.

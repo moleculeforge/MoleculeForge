@@ -50,10 +50,10 @@ export function CalcPanel({ facts, band, pro, onPro, draft, onDraft, mistakes, p
       data-testid="calc-panel"
       data-topic={facts.topic}
     >
-      <div className="min-h-0 flex-1 overflow-auto p-5">
-        <h2 className="game-display text-xl text-ink">{t(`game:calc.title.${facts.topic}`)}</h2>
-        <p className="mb-4 mt-1 text-sm text-ink-2">{t(pro ? "game:calc.proIntro" : `game:calc.intro.${facts.topic}`)}</p>
-        <div className="mb-4">
+      <div className="min-h-0 flex-1 overflow-auto p-5 low:px-3 low:py-2">
+        <h2 className="game-display text-xl text-ink low:text-lg">{t(`game:calc.title.${facts.topic}`)}</h2>
+        <p className="mb-4 mt-1 text-sm text-ink-2 low:mb-2">{t(pro ? "game:calc.proIntro" : `game:calc.intro.${facts.topic}`)}</p>
+        <div className="mb-4 low:mb-2">
           <Segmented value={pro ? "PRO" : "VISUAL"} onChange={(v) => onPro(v === "PRO")} label={t("game:calc.mode")} options={[{ value: "VISUAL", label: t("game:calc.puzzle", { factor: factor(1) }) }, { value: "PRO", label: t("game:calc.formula", { factor: factor(firstTryGone ? 0.94 : band >= 7 ? 1.12 : 1.08) }) }]} />
         </div>
         {pro ? (
@@ -95,7 +95,7 @@ export function CalcPanel({ facts, band, pro, onPro, draft, onDraft, mistakes, p
           <p className="mt-4 rounded-lg bg-warning-soft px-3 py-2 text-sm text-ink" role="status" data-testid="calc-hint">{t(pro ? "game:calc.proMissed" : `game:calc.missed.${facts.topic}`)}</p>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-line p-4">
+      <div className="flex flex-wrap items-center gap-2 border-t border-line p-4 low:gap-1 low:px-2 low:py-1">
         <Button type="button" variant="ghost" onClick={onBack} data-testid="calc-back">{t("game:calc.back")}</Button>
         <Button type="button" variant="ghost" onClick={onSkip} disabled={busy} data-testid="calc-skip">{t("game:calc.skip", { factor: factor(0.94) })}</Button>
         <Button type="submit" variant="primary" className="ms-auto" loading={busy} disabled={!answered(facts, draft, pro, i18n.language)} data-testid="calc-check">{t("game:calc.check")}</Button>

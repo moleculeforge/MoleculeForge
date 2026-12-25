@@ -9,9 +9,12 @@ export function errorMessage(error: unknown): string {
   return i18next.t(`game:error.${error.code}`, params);
 }
 /** Orbit's tone: a hiccup is information, not an alarm. */
-export const report = (error: unknown): void => void useApp.getState().pushToast({ tone: "warning", title: errorMessage(error) });
+export const report = (error: unknown, again?: () => void): void =>
+  void useApp.getState().pushToast({ tone: "warning", title: errorMessage(error), ...(again ? { action: { label: i18next.t("game:arena.retry"), run: again } } : {}) });
+/** Something that did not work just now and is caught up on without the player. */
+export const later = (title: string, body: string): void => void useApp.getState().pushToast({ tone: "info", title, body });
 export const cheer = (title: string, body?: string): void => void useApp.getState().pushToast({ tone: "success", title, ...(body ? { body } : {}) });
 /** Run an action started by a click and say so when it fails. */
 export function attempt(work: () => Promise<unknown>): void {
-  work().catch(report);
+  work().catch((error: unknown) => report(error));
 }

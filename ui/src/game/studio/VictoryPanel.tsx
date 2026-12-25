@@ -92,9 +92,9 @@ export function VictoryPanel({ built, result, challenge, onReplay, primary, onKe
   const terms = [["base", String(score.base)], ["precision", factor(score.precision)], ["calculation", factor(score.calculation)], ["autonomy", factor(score.autonomy)]] as const;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="victory-panel" data-score={score.final}>
-      <div className="min-h-0 flex-1 overflow-auto p-5">
-        <div className="mb-5 flex gap-4 max-md:flex-col max-md:items-center">
-          <div className="flip h-60 w-44 shrink-0" data-face={shown ? "front" : "back"} data-testid="victory-card">
+      <div className="min-h-0 flex-1 overflow-auto p-5 low:px-3 low:py-2">
+        <div className="mb-5 flex gap-4 max-md:flex-col max-md:items-center low:mb-3 low:flex-row low:items-start">
+          <div className="flip h-60 w-44 shrink-0 low:h-48 low:w-36" data-face={shown ? "front" : "back"} data-testid="victory-card">
             <div className="flip-inner">
               <div className="flip-face" aria-hidden={!shown}><CardFront name={name} formula={result.formula} band={score.band} snapshot={built.snapshot} /></div>
               <div className="flip-face" data-side="back" aria-hidden={shown}><CardCover band={score.band} /></div>
@@ -140,10 +140,10 @@ export function VictoryPanel({ built, result, challenge, onReplay, primary, onKe
           {tier !== undefined && <Line>{t("game:victory.tier", { tier: PASS_TIERS.indexOf(tier) + 1 })}</Line>}
         </ul>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-line p-4">
-        <Button variant="ghost" icon={<Repeat className="size-4" />} onClick={onReplay} data-testid="replay">{t("game:victory.replay")}</Button>
-        {result.key && <Button variant="ghost" icon={<Sprout className="size-4" />} onClick={() => void showInLab()} loading={saving === "lab"} disabled={inLab} data-testid="to-lab">{t(inLab ? "game:victory.alreadyInLab" : "game:victory.toLab")}</Button>}
-        <Button variant="ghost" icon={<Share2 className="size-4" />} onClick={() => void share()} loading={saving === "share"} data-testid="share">{t("game:victory.share")}</Button>
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-line p-4 low:flex-nowrap low:gap-0 low:px-1.5 low:py-1">
+        <Button variant="ghost" icon={<Repeat className="size-4" />} onClick={onReplay} data-testid="replay"><span className="low:sr-only">{t("game:victory.replay")}</span></Button>
+        {result.key && <Button variant="ghost" icon={<Sprout className="size-4" />} onClick={() => void showInLab()} loading={saving === "lab"} disabled={inLab} data-testid="to-lab"><span className="low:sr-only">{t(inLab ? "game:victory.alreadyInLab" : "game:victory.toLab")}</span></Button>}
+        <Button variant="ghost" icon={<Share2 className="size-4" />} onClick={() => void share()} loading={saving === "share"} data-testid="share"><span className="low:sr-only">{t("game:victory.share")}</span></Button>
         <span className="ms-auto flex gap-1.5">
           <Button variant="ghost" onClick={onKeep} data-testid="keep-drawing">{t("game:victory.keep")}</Button>
           <Button variant="primary" onClick={primary.run} data-testid="victory-next">{primary.label}</Button>

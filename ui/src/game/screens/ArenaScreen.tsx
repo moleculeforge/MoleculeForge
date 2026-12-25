@@ -137,7 +137,7 @@ function Footer({ board }: { board: Leaderboard }) {
   const n = (v: number) => formatNumber(v, i18n.language, 0);
   const text = !profile ? t("game:goal.guest") : t(`game:goal.${goal.kind}`, { ...("points" in goal ? { points: n(goal.points) } : {}), ...("handle" in goal ? { handle: goal.handle, rank: goal.rank } : {}) });
   return (
-    <aside className="glass z-20 shrink-0 px-4 py-3 max-md:border-x-0 md:absolute md:bottom-20 md:start-1/2 md:w-[min(34rem,calc(100%-3rem))] md:-translate-x-1/2 md:rounded-xl md:shadow-3 xl:bottom-4 xl:end-[max(1.5rem,calc((100%-80rem)/2))] xl:start-auto xl:w-80 xl:translate-x-0 rtl:md:translate-x-1/2 rtl:xl:translate-x-0" aria-label={t("game:season.label")} data-testid="rank-footer" data-goal={goal.kind}>
+    <aside className="glass z-20 shrink-0 px-4 py-3 max-md:border-x-0 md:absolute md:bottom-20 md:start-1/2 md:w-[min(34rem,calc(100%-3rem))] md:-translate-x-1/2 md:rounded-xl md:shadow-3 xl:bottom-4 xl:end-[max(1.5rem,calc((100%-80rem)/2))] xl:start-auto xl:w-80 xl:translate-x-0 rtl:md:translate-x-1/2 rtl:xl:translate-x-0 low:static low:w-full low:!translate-x-0 low:rounded-none low:border-x-0 low:py-1 low:shadow-none" aria-label={t("game:season.label")} data-testid="rank-footer" data-goal={goal.kind}>
       {board.me && <p className="flex items-baseline gap-3 text-sm text-ink-2"><span className="game-display text-xl tabular-nums text-ink">#{n(board.me.rank)}</span><span className="tabular-nums">{t("game:portal.points", { score: n(board.me.score) })}</span></p>}
       <p className="text-sm leading-5 text-ink">{text}</p>
       {"share" in goal && (
@@ -155,7 +155,7 @@ function Online({ board }: { board: Leaderboard }) {
   const tab = "shrink-0 border-b-2 border-transparent px-1 pb-2 text-md text-ink-3 hover:text-ink data-[state=active]:border-accent data-[state=active]:text-ink";
   const rest = board.top.filter((r) => r.rank > 3);
   return (
-    <div className="mx-auto max-w-7xl gap-10 md:pb-28 xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:pb-0" data-testid="arena">
+    <div className="mx-auto max-w-7xl gap-10 md:pb-28 low:pb-0 xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:pb-0" data-testid="arena">
       <div className="min-w-0">
         <p className="text-center text-md text-ink-2"><span className="game-display text-ink">{themeOf(board.season, i18n.language)}</span> <span className="tabular-nums">{t("game:season.endsIn", { left })}</span></p>
         <Champions board={board} />

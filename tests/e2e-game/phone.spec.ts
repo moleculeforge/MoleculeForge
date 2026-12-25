@@ -1,7 +1,7 @@
 /**
- * The game on a phone: every screen fits, the 3D stage keeps a real height next to the dock, and no
- * control is drawn where a thumb cannot reach it. The sizes are a Pixel 7, a small phone, and a
- * 640 × 360 window — a laptop at 400% zoom, where the studio's column has the least room of all.
+ * The game on a phone: every screen fits, the 3D stage can be seen and tapped, and no control is
+ * drawn where a thumb cannot reach it. The sizes are a Pixel 7, a small phone, the same phone lying
+ * down, and a 640 × 360 window: a laptop at 300% zoom.
  */
 import { expect, type Page, test } from "@playwright/test";
 import { lab, signIn } from "./support";
@@ -88,8 +88,10 @@ const MEMBER: readonly Place[] = [
   { name: "the drawer", taps: ["toggle-drawer"], opens: "studio-drawer" },
 ];
 
-for (const locale of ["en", "th"]) {
-  test(`every place in the game fits a phone, in ${locale === "en" ? "English" : "Thai"}`, async ({ page }) => {
+const LYING = { width: 740, height: 340 };
+for (const [how, locale, size] of [["in English", "en", null], ["in Thai", "th", null], ["lying down, in English", "en", LYING], ["lying down, in Thai", "th", LYING]] as const) {
+  test(`every place in the game fits a phone, ${how}`, async ({ page }) => {
+    if (size) await page.setViewportSize(size);
     const problems: string[] = [];
     // A place that does not open fails the test: whatever is on the screen instead says nothing about it.
     const visit = async (places: readonly Place[]) => {
@@ -114,15 +116,67 @@ for (const locale of ["en", "th"]) {
   });
 }
 
-test("the 3D stage is the point of the studio, so it is never squeezed to nothing", async ({ page }) => {
-  await lab(page);
-  await page.getByTestId("game-nav-studio").click();
-  await page.getByTestId("studio").waitFor({ timeout: 60_000 });
-  await expect.poll(async () => (await page.getByTestId("host-viewport").boundingBox())?.height ?? 0, { message: "the 3D stage has a real height on a phone" }).toBeGreaterThan(120);
-  expect((await page.getByTestId("host-viewport").boundingBox())!.width).toBeGreaterThan(200);
-  await expect(page.getByTestId("synthesize")).toBeVisible();
-  await expect(page.getByTestId("vial-H")).toBeVisible();
-});
+for (const [how, size] of [["upright", null], ["lying down", LYING]] as const) {
+  test(`the ceremony starts each step at its title and lays nothing on top of anything, ${how}`, async ({ page }) => {
+    if (size) await page.setViewportSize(size);
+    await lab(page, { "game.ceremony": "" });
+    await signIn(page, "MayFlask"); // the champion of last month, who has the most to be told
+    const ceremony = page.getByTestId("ceremony");
+    await ceremony.waitFor({ timeout: 30_000 });
+    for (const step of ["0", "1", "2", "3"]) {
+      await expect(ceremony).toHaveAttribute("data-step", step);
+      await expect(ceremony.getByRole("heading").first()).toBeInViewport();
+      // Title, note, contents and button, from the top down.
+      const overlaps = await ceremony.evaluate((el) => {
+        const boxes = [...el.children].slice(1).map((child) => ({ what: child.tagName, box: child.getBoundingClientRect(), inner: [...child.children].map((c) => c.getBoundingClientRect()) }));
+        return boxes.flatMap(({ what, box, inner }, i) => {
+          const above = boxes[i - 1]?.box.bottom ?? -Infinity;
+          const spills = inner.some((c) => c.top < box.top - 1 || c.bottom > box.bottom + 1);
+          return [...(box.top < above - 1 ? [`${what} ${i} starts ${Math.round(above - box.top)} px inside the one above it`] : []), ...(spills ? [`${what} ${i} is taller than its place`] : [])];
+        });
+      });
+      expect(overlaps, `step ${step}`).toEqual([]);
+      const next = page.getByTestId("ceremony-next");
+      await next.scrollIntoViewIfNeeded();
+      await next.click();
+    }
+    await expect(ceremony).toBeHidden();
+  });
+}
+
+const SIZES = { "a Pixel 7": null, "a small phone": { width: 320, height: 568 }, "a phone lying down": LYING, "a laptop at 300% zoom": { width: 640, height: 360 } } as const;
+for (const [device, size] of Object.entries(SIZES)) {
+  test(`the 3D stage is the point of the studio, so it is never squeezed to nothing on ${device}`, async ({ page }) => {
+    if (size) await page.setViewportSize(size);
+    await lab(page);
+    await page.getByTestId("game-nav-studio").click();
+    await page.getByTestId("studio").waitFor({ timeout: 60_000 });
+    const height = async () => (await page.getByTestId("host-viewport").boundingBox())?.height ?? 0;
+    await expect.poll(height, { message: "the 3D stage has a real height" }).toBeGreaterThanOrEqual(160);
+    expect((await page.getByTestId("host-viewport").boundingBox())!.width).toBeGreaterThan(200);
+    await expect(page.getByTestId("vial-H")).toBeInViewport();
+    await expect(page.getByTestId("synthesize")).toBeInViewport();
+    expect([...(await outOfReach(page)), ...(await tooWide(page))]).toEqual([]);
+    // One atom, its hydrogens, and the question that follows: the way through the studio is open on this window too.
+    await page.getByTestId("vial-O").click();
+    await page.getByTestId("host-viewport").scrollIntoViewIfNeeded();
+    const stage = (await page.getByTestId("host-viewport").boundingBox())!;
+    await page.touchscreen.tap(stage.x + stage.width / 2, stage.y + stage.height / 2);
+    await page.getByTestId("studio-fill").click();
+    await page.waitForFunction(() => window.__mfViewers?.["studio-3d"]?.elements().length === 3, undefined, { timeout: 30_000 });
+    await page.getByTestId("synthesize").click();
+    await page.getByTestId("calc-panel").waitFor({ timeout: 30_000 });
+    await page.getByTestId("calc-check").scrollIntoViewIfNeeded();
+    await expect(page.getByTestId("calc-check")).toBeInViewport();
+    expect([...(await outOfReach(page)), ...(await tooWide(page))]).toEqual([]);
+    // What is being scored can be looked at, not changed.
+    await page.getByTestId("host-viewport").scrollIntoViewIfNeeded();
+    const [oxygen] = await places(page);
+    await page.touchscreen.tap(oxygen!.x, oxygen!.y);
+    await page.waitForTimeout(400);
+    expect(await places(page)).toHaveLength(3);
+  });
+}
 
 test("a phone taps its way to a scored molecule", async ({ page }) => {
   await lab(page);

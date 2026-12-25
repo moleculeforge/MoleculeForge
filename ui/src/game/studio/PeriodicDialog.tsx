@@ -16,7 +16,7 @@ export function PeriodicDialog({ open, onOpenChange, onPick, current }: { open: 
   const { t, i18n } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={t("game:periodic.title")} description={t("game:periodic.note")} width="xl">
-      <div className="grid grid-cols-5 gap-1.5 md:grid-cols-[repeat(18,minmax(0,1fr))] md:grid-rows-6 md:gap-1" data-testid="periodic-28">
+      <div className="grid grid-cols-5 gap-1.5 low:max-md:grid-cols-10 md:grid-cols-[repeat(18,minmax(0,1fr))] md:grid-rows-6 md:gap-1" data-testid="periodic-28">
         {ELEMENTS.map((e) => {
           const [group, period] = PLACES[e.z]!;
           const { color, ink } = swatch(e.symbol);

@@ -47,8 +47,8 @@ function Mine({ month }: { month: Month }) {
   const medal = rank ? medalFor(rank) : null;
   const list = lines(month.rewards);
   return (
-    <div className="flex w-full max-w-4xl items-center gap-10 max-md:flex-col">
-      {medal ? <MedalStage code={medal} stars={laureateStars(profile?.laureateMonths ?? 0)} className="h-96 w-full max-w-sm shrink-0 max-md:h-64" /> : <Orbit mood="cheer" size={180} className="mx-auto shrink-0" />}
+    <div className="flex w-full max-w-4xl items-center gap-10 max-md:flex-col low:flex-row low:items-start low:gap-6">
+      {medal ? <MedalStage code={medal} stars={laureateStars(profile?.laureateMonths ?? 0)} className="h-96 w-full max-w-sm shrink-0 max-md:h-64 low:h-56 low:w-56" /> : <Orbit mood="cheer" size={180} className="mx-auto shrink-0" />}
       <div className="min-w-0 text-start">
         <p className="game-display text-2xl leading-8 text-ink">{rank ? t("game:ceremony.placed", { rank, medal: t(`game:medal.${medal!}.name`) }) : t(list.length > 0 ? "game:ceremony.earned" : "game:ceremony.taken")}</p>
         <ul className="mt-4 space-y-2.5">
@@ -70,7 +70,7 @@ function Pick({ onDone }: { onDone: () => void }) {
   return (
     <div className="flex min-h-0 w-full max-w-3xl flex-1 flex-col">
       <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("game:codex.search")} aria-label={t("game:codex.search")} className={cx(inputClass, "h-10")} data-testid="pick-search" />
-      <ul className="mt-3 grid min-h-0 flex-1 auto-rows-min grid-cols-6 gap-1.5 overflow-y-auto max-md:grid-cols-3">
+      <ul className="mt-3 grid min-h-0 flex-1 auto-rows-min grid-cols-6 gap-1.5 overflow-y-auto max-md:grid-cols-3 low:grid-cols-6">
         {found.map((e) => (
           <li key={e.key}>
             <button type="button" aria-pressed={chosen === e.key} onClick={() => setChosen(e.key)} className="w-full rounded-lg p-2 text-center hover:bg-surface-2 aria-pressed:bg-accent-soft" data-testid={`pick-${e.key}`}>
@@ -120,15 +120,21 @@ export function Ceremony() {
     setMayPick(useSeason.getState().ceremony?.championCanPick ?? false);
     audio.play({ kind: "ceremony" });
   }, [celebrating]);
+  // Every step starts at its title, however far down the button of the last one was. In braces, because recent browsers
+  // return a promise from `scrollTo`, and React would take it for the effect's clean-up.
+  useEffect(() => {
+    onward.current?.parentElement?.scrollTo({ top: 0 });
+  }, [step]);
   const month = ceremony?.season;
   if (!ceremony || !month) return null;
   const name = monthName(month.code, i18n.language);
   const now = board?.season ?? calendarSeason();
   const next = () => setStep(step + 1);
-  const steps: { title: string; note: string; body: ReactNode; action?: string }[] = [
+  /** `scrolls`: a list that takes the room there is. Everything else is as tall as it is, and the page scrolls. */
+  const steps: { title: string; note: string; body: ReactNode; action?: string; scrolls?: true }[] = [
     { title: t("game:ceremony.title", { month: name }), note: t("game:ceremony.note", { theme: themeOf(month, i18n.language) }), body: <Opening month={ceremony} /> },
     { title: t("game:ceremony.yours"), note: "", body: <Mine month={ceremony} /> },
-    ...(mayPick ? [{ title: t("game:ceremony.pick"), note: t("game:ceremony.pickNote"), body: <Pick onDone={next} />, action: t("game:ceremony.later") }] : []),
+    ...(mayPick ? [{ title: t("game:ceremony.pick"), note: t("game:ceremony.pickNote"), body: <Pick onDone={next} />, action: t("game:ceremony.later"), scrolls: true as const }] : []),
     {
       title: t("game:ceremony.next", { theme: themeOf(now, i18n.language) }), note: t("game:ceremony.nextNote"), action: t("game:ceremony.start"),
       body: now.featuredKey ? <div className="text-center"><LazyMolecule molecule={now.featuredKey} className="mx-auto h-60 w-60" /><p className="mt-3 text-md text-ink">{t(now.featuredBy ? "game:ceremony.featuredBy" : "game:ceremony.featured", { name: nameOf(now.featuredKey, i18n.language), handle: now.featuredBy ?? "" })}</p></div> : null,
@@ -139,13 +145,13 @@ export function Ceremony() {
   return (
     <RadixDialog.Root open={celebrating} onOpenChange={(open) => !open && closeCeremony()}>
       <RadixDialog.Portal>
-        <RadixDialog.Content onEscapeKeyDown={keepOpenWhileComposing} onOpenAutoFocus={(e) => (e.preventDefault(), onward.current?.focus())} className="game-sheet fixed inset-0 z-40 flex flex-col items-center overflow-y-auto px-6 py-8 outline-none max-md:px-4" style={{ background: "radial-gradient(circle at 50% 18%, color-mix(in srgb, var(--accent-prestige-gold) 26%, transparent), transparent 52%), var(--bg-stage-radial), var(--bg-stage-primary)" }} data-testid="ceremony" data-step={step}>
+        <RadixDialog.Content onEscapeKeyDown={keepOpenWhileComposing} onOpenAutoFocus={(e) => (e.preventDefault(), onward.current?.focus({ preventScroll: true }))} className="game-sheet fixed inset-0 z-40 flex flex-col items-center overflow-y-auto px-6 py-8 outline-none max-md:px-4 low:py-2" style={{ background: "radial-gradient(circle at 50% 18%, color-mix(in srgb, var(--accent-prestige-gold) 26%, transparent), transparent 52%), var(--bg-stage-radial), var(--bg-stage-primary)" }} data-testid="ceremony" data-step={step}>
           <RadixDialog.Close asChild><Button variant="ghost" className="absolute end-4 top-4" icon={<X className="size-4" />}>{t("action.close")}</Button></RadixDialog.Close>
-          <RadixDialog.Title className="game-display mt-6 max-w-3xl text-center text-3xl text-ink max-md:mt-10 max-md:text-2xl">{at.title}</RadixDialog.Title>
+          <RadixDialog.Title className="game-display mt-6 max-w-3xl text-center text-3xl text-ink max-md:mt-10 max-md:text-2xl low:mt-2 low:px-24 low:text-xl">{at.title}</RadixDialog.Title>
           <RadixDialog.Description className="mt-2 max-w-prose text-center text-md text-ink-2">{at.note}</RadixDialog.Description>
-          <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center py-6">{at.body}</div>
+          <div className={cx("flex w-full flex-1 flex-col items-center justify-center py-6 low:py-3", at.scrolls && "min-h-72")}>{at.body}</div>
           <Button ref={onward} variant={at.action && !last ? "ghost" : "primary"} size="lg" onClick={last ? closeCeremony : next} data-testid="ceremony-next">{at.action ?? t("game:ceremony.continue")}</Button>
-          <ol className="mt-5 flex gap-2" aria-hidden="true">{steps.map((s, i) => <li key={s.title} className={cx("size-2 rounded-full", i === step ? "bg-gold" : "bg-line-strong")} />)}</ol>
+          <ol className="mt-5 flex gap-2 low:my-2" aria-hidden="true">{steps.map((s, i) => <li key={s.title} className={cx("size-2 rounded-full", i === step ? "bg-gold" : "bg-line-strong")} />)}</ol>
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>

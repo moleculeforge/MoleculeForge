@@ -10,9 +10,9 @@ export function SolutionPanel({ facts, name, onNext }: { facts: CalcFacts; name:
   const mark = decimalMark(i18n.language);
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="solution-panel">
-      <div className="min-h-0 flex-1 overflow-auto p-5">
-        <h2 className="game-display text-xl text-ink">{t("game:solution.title")}</h2>
-        <p className="mb-5 mt-1 text-sm text-ink-2">{t("game:solution.note", { name })}</p>
+      <div className="min-h-0 flex-1 overflow-auto p-5 low:px-3 low:py-2">
+        <h2 className="game-display text-xl text-ink low:text-lg">{t("game:solution.title")}</h2>
+        <p className="mb-5 mt-1 text-sm text-ink-2 low:mb-3">{t("game:solution.note", { name })}</p>
         <ol className="space-y-4">
           {workedSolution(facts).map((step, i) => (
             <li key={step.key} className="flex gap-3">
@@ -25,7 +25,7 @@ export function SolutionPanel({ facts, name, onNext }: { facts: CalcFacts; name:
           ))}
         </ol>
       </div>
-      <div className="flex justify-end border-t border-line p-4">
+      <div className="flex justify-end border-t border-line p-4 low:px-2 low:py-1">
         <Button variant="primary" onClick={onNext} autoFocus data-testid="solution-next">{t("game:solution.next")}</Button>
       </div>
     </div>

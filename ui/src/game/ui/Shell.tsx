@@ -16,14 +16,14 @@ function PageDock() {
   const { t } = useTranslation();
   const screen = useGame((s) => s.screen);
   return (
-    <nav className="glass z-30 flex shrink-0 gap-1 max-md:justify-around max-md:border-x-0 max-md:border-b-0 max-md:px-2 max-md:pb-[env(safe-area-inset-bottom)] md:absolute md:bottom-4 md:start-1/2 md:-translate-x-1/2 md:rounded-full md:p-1.5 md:shadow-3 rtl:md:translate-x-1/2" aria-label={t("game:nav.label")}>
+    <nav className="glass z-30 flex shrink-0 gap-1 max-md:justify-around max-md:border-x-0 max-md:border-b-0 max-md:px-2 max-md:pb-[env(safe-area-inset-bottom)] md:absolute md:bottom-4 md:start-1/2 md:-translate-x-1/2 md:rounded-full md:p-1.5 md:shadow-3 rtl:md:translate-x-1/2 low:static low:!translate-x-0 low:justify-around low:rounded-none low:border-x-0 low:border-b-0 low:p-0 low:pb-[env(safe-area-inset-bottom)] low:shadow-none" aria-label={t("game:nav.label")}>
       {PAGES.map(({ id, icon: Icon }) => (
         <button
           key={id}
           type="button"
           onClick={() => (id === "studio" ? attempt(() => play({ mode: "ZEN_SANDBOX" })) : go(id))}
           aria-current={screen === id ? "page" : undefined}
-          className={cx("flex items-center gap-2 text-sm transition-colors duration-1 max-md:flex-1 max-md:flex-col max-md:gap-0.5 max-md:py-1.5 max-md:text-2xs md:h-10 md:rounded-full md:px-4", screen === id ? "text-accent md:bg-accent-soft" : "text-ink-2 hover:text-ink md:hover:bg-surface-3")}
+          className={cx("flex items-center gap-2 text-sm transition-colors duration-1 max-md:flex-1 max-md:flex-col max-md:gap-0.5 max-md:py-1.5 max-md:text-2xs md:h-10 md:rounded-full md:px-4 low:h-10 low:flex-1 low:flex-row low:justify-center low:gap-2 low:rounded-none low:py-0 low:text-sm", screen === id ? "text-accent md:bg-accent-soft low:bg-transparent" : "text-ink-2 hover:text-ink md:hover:bg-surface-3")}
           data-testid={`game-nav-${id}`}
         >
           <Icon className="size-5 md:size-4" aria-hidden="true" />
@@ -61,17 +61,17 @@ export function Shell({ title, children, backdrop, scroll = true, tools, footer 
   return (
     <div className="relative flex h-full flex-col">
       {backdrop}
-      <header className="relative z-20 flex shrink-0 items-center gap-2 px-6 pt-4 max-md:px-4 max-md:pt-[calc(0.5rem+env(safe-area-inset-top))]">
+      <header className="relative z-20 flex shrink-0 items-center gap-2 px-6 pt-4 max-md:px-4 max-md:pt-[calc(0.5rem+env(safe-area-inset-top))] low:pt-1 low:[padding-inline:max(1rem,env(safe-area-inset-left),env(safe-area-inset-right))]">
         <h1 className="game-display min-w-0 truncate text-xl text-ink">{title}</h1>
         <div className="ms-auto flex shrink-0 items-center gap-1.5">
           {tools}
           {/* On a phone a page's own tools need the room of what every other page has too. */}
-          <WorkbenchButton className={cx(tools && "max-md:hidden")} />
+          <WorkbenchButton className={cx(Boolean(tools) && "max-md:hidden")} />
           <SettingsMenu />
           <AccountButton narrow={Boolean(tools)} />
         </div>
       </header>
-      <main className={cx("relative z-10 min-h-0 flex-1", scroll ? "overflow-y-auto px-6 pb-24 pt-5 max-md:px-4 max-md:pb-6" : "overflow-hidden")}>{children}</main>
+      <main className={cx("relative z-10 min-h-0 flex-1", scroll ? "overflow-y-auto px-6 pb-24 pt-5 max-md:px-4 max-md:pb-6 low:pb-4 low:pt-2 low:[padding-inline:max(1rem,env(safe-area-inset-left),env(safe-area-inset-right))]" : "overflow-hidden")}>{children}</main>
       {footer}
       <PageDock />
     </div>

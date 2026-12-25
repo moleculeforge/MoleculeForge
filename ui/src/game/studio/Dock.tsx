@@ -40,8 +40,10 @@ function TemplatePicture({ template }: { template: Template }) {
   );
 }
 
-export function Dock({ tools, ready, busy, onSynthesize, beckon }: {
+export function Dock({ tools, ready, busy, onSynthesize, beckon, side = false }: {
   tools: Tools; ready: boolean; busy: boolean; onSynthesize: () => void;
+  /** Beside the stage instead of below it. */
+  side?: boolean;
   /** What the guide points at, if anything. */
   beckon: string | null;
 }) {
@@ -59,8 +61,14 @@ export function Dock({ tools, ready, busy, onSynthesize, beckon }: {
   const holding = tool === "atom" ? element : null;
 
   return (
-    <div className="glass relative z-30 flex shrink-0 items-center gap-x-5 gap-y-2 border-x-0 border-b-0 px-4 py-3 max-lg:flex-wrap max-md:px-3 max-md:py-2 max-md:pb-[calc(0.5rem+env(safe-area-inset-bottom))] short:py-1.5" onClick={releaseFocus} data-testid="studio-dock">
-      <div className="flex items-end gap-1 overflow-x-auto px-1 pb-0.5 pt-2.5 max-md:w-full" role="group" aria-label={t("game:studio.elements")}>
+    <div
+      className={cx("glass relative z-30 flex", side
+        ? "col-start-2 row-span-2 row-start-2 min-h-0 w-[clamp(19rem,42vw,22rem)] flex-col gap-1.5 overflow-y-auto border-y-0 border-e-0 px-2"
+        : "shrink-0 items-center gap-x-5 gap-y-2 border-x-0 border-b-0 px-4 py-3 max-lg:flex-wrap max-md:px-3 max-md:py-2 max-md:pb-[calc(0.5rem+env(safe-area-inset-bottom))] short:py-1.5")}
+      onClick={releaseFocus}
+      data-testid="studio-dock"
+    >
+      <div className={cx("flex items-end gap-1 px-1 pt-2.5", side ? "flex-wrap" : "overflow-x-auto pb-0.5 max-md:w-full")} role="group" aria-label={t("game:studio.elements")}>
         {VIAL_ELEMENTS.map((el, i) => (
           <Vial key={el} element={el} hotkey={String(i + 1)} name={t(`elements:element.${el}`)} active={holding === el} onClick={() => pick(el)} className={cx(beckon === `vial-${el}` && "beckon")} data-testid={`vial-${el}`} />
         ))}
@@ -72,7 +80,7 @@ export function Dock({ tools, ready, busy, onSynthesize, beckon }: {
         </button>
       </div>
 
-      <div className="flex items-center gap-1 max-md:w-full max-md:overflow-x-auto max-md:pb-0.5">
+      <div className={cx("flex items-center", side ? "flex-wrap gap-0.5" : "gap-1 max-md:w-full max-md:overflow-x-auto max-md:pb-0.5")}>
         <div className="me-2 inline-flex shrink-0 rounded bg-surface-2 p-0.5 hairline" role="radiogroup" aria-label={t("game:studio.bondMode")}>
           {BOND_MODES.map((m) => (
             <button
@@ -99,7 +107,7 @@ export function Dock({ tools, ready, busy, onSynthesize, beckon }: {
             <IconButton label={t("game:studio.templates")} data-testid="studio-templates"><Hexagon className="size-4" /></IconButton>
           </Popover.Trigger>
           <Popover.Portal>
-            <Popover.Content side="top" sideOffset={10} collisionPadding={12} className="game-sheet z-40 w-[min(24rem,calc(100vw-24px))] rounded-lg bg-surface-1 p-3 shadow-3 hairline">
+            <Popover.Content side={side ? "left" : "top"} sideOffset={10} collisionPadding={12} className="game-sheet z-40 max-h-[var(--radix-popover-content-available-height)] w-[min(24rem,calc(100vw-24px))] overflow-y-auto rounded-lg bg-surface-1 p-3 shadow-3 hairline">
               <p className="mb-2 text-xs text-ink-3">{t("game:studio.templatesNote")}</p>
               <div className="grid grid-cols-4 gap-1.5">
                 {templates().map((template) => (
@@ -129,19 +137,21 @@ export function Dock({ tools, ready, busy, onSynthesize, beckon }: {
         <IconButton label={t("game:studio.clear")} disabled={empty} onClick={() => bridge.clear()} className="disabled:opacity-40" data-testid="studio-clear"><Trash2 className="size-4" /></IconButton>
       </div>
 
-      <button
-        type="button"
-        onClick={onSynthesize}
-        disabled={busy}
-        aria-busy={busy || undefined}
-        data-ready={ready}
-        className={cx("synthesize game-display ms-auto flex h-12 items-center justify-center gap-2.5 whitespace-nowrap rounded-xl px-6 text-md max-md:w-full short:h-10", beckon === "synthesize" && "beckon")}
-        data-testid="synthesize"
-      >
-        <Sparkles className="size-5" aria-hidden="true" />
-        {t("game:studio.synthesize")}
-        <span className="max-md:hidden"><Kbd>{t("game:studio.spaceKey")}</Kbd></span>
-      </button>
+      <div className={cx(side ? "sticky bottom-0 z-10 -mx-2 mt-auto bg-surface-1 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1" : "contents")}>
+        <button
+          type="button"
+          onClick={onSynthesize}
+          disabled={busy}
+          aria-busy={busy || undefined}
+          data-ready={ready}
+          className={cx("synthesize game-display flex h-12 items-center justify-center gap-2.5 whitespace-nowrap rounded-xl px-6 text-md short:h-10", side ? "w-full" : "ms-auto max-md:w-full", beckon === "synthesize" && "beckon")}
+          data-testid="synthesize"
+        >
+          <Sparkles className="size-5" aria-hidden="true" />
+          {t("game:studio.synthesize")}
+          <span className="max-md:hidden low:hidden"><Kbd>{t("game:studio.spaceKey")}</Kbd></span>
+        </button>
+      </div>
       <PeriodicDialog
         open={table}
         onOpenChange={setTable}

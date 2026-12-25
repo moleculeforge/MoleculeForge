@@ -16,7 +16,7 @@ import { search } from "../lib/search";
 import { audio } from "../state/audio";
 import { go, remote, saveLab, useGame } from "../state/game";
 import { LazyMolecule } from "../ui/LazyMolecule";
-import { Avatar } from "../ui/parts";
+import { Avatar, Waiting } from "../ui/parts";
 import { Shell } from "../ui/Shell";
 
 /** Address of a lab for others to open. */
@@ -48,7 +48,7 @@ function Visit({ handle }: { handle: string }) {
         <div className="grid h-full place-items-center" data-testid="visit-problem"><div className="text-center"><p className="text-md text-ink-2">{problem}</p><Button className="mt-3" onClick={() => go("hub")}>{t("game:victory.home")}</Button></div></div>
       )}
       {lab && (
-        <div className="glass absolute bottom-20 start-6 flex items-center gap-4 rounded-xl p-4 max-md:bottom-3 max-md:start-3 max-md:end-3" data-testid="visit" data-handle={lab.handle}>
+        <div className="glass absolute bottom-20 start-6 flex items-center gap-4 rounded-xl p-4 max-md:bottom-3 max-md:start-3 max-md:end-3 low:bottom-2 low:end-auto low:start-3 low:gap-3 low:p-2.5" data-testid="visit" data-handle={lab.handle}>
           <Avatar handle={lab.handle} frame={lab.frame} size={56} />
           <div className="min-w-0 text-sm">
             <p className="game-display truncate text-lg text-ink">{lab.handle}</p>
@@ -119,7 +119,7 @@ function Editor() {
         </>
       }
     >
-      <div className="flex h-full max-md:flex-col md:pt-3" data-testid="decorate" data-items={draft.items.length}>
+      <div className="flex h-full max-md:flex-col md:pt-3 low:flex-row low:pt-0" data-testid="decorate" data-items={draft.items.length}>
         <div className="relative min-h-0 min-w-0 flex-1">
           <LabStage
             layout={draft}
@@ -159,7 +159,7 @@ function Editor() {
             ) : <p className="glass rounded-full px-4 py-1.5 text-center text-sm text-ink-2">{t("game:decorate.hint")}</p>}
           </div>
         </div>
-        <aside className="glass flex min-h-0 w-80 shrink-0 flex-col overflow-hidden rounded-s-xl max-md:h-[44%] max-md:w-full max-md:rounded-none max-md:border-x-0 md:mb-20" aria-label={t("game:decorate.box")}>
+        <aside className="glass flex min-h-0 w-80 shrink-0 flex-col overflow-hidden rounded-s-xl max-md:h-[44%] max-md:w-full max-md:rounded-none max-md:border-x-0 md:mb-20 low:mb-0 low:h-full low:w-[clamp(16rem,38vw,20rem)] low:rounded-none low:border-y-0 low:border-e-0 low:border-s" aria-label={t("game:decorate.box")}>
           <p className="flex items-baseline justify-between px-4 pt-4"><span className="game-display text-md text-ink">{t("game:decorate.box")}</span><span className={cx("text-xs tabular-nums", full ? "text-warning" : "text-ink-3")}>{t("game:decorate.count", { count: draft.items.length, limit: LAB_LIMIT })}</span></p>
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 pt-2">
             <ul>
@@ -204,10 +204,11 @@ function Editor() {
 }
 
 export default function DecorateScreen() {
+  const { t } = useTranslation();
   const visiting = useGame((s) => s.visiting);
   const own = useGame((s) => s.profile?.handle);
   const known = useGame((s) => s.codex !== null);
   if (visiting && visiting !== own) return <Visit handle={visiting} />;
   // Terrariums need the list of discovered molecules, which has to have arrived first.
-  return known ? <Editor /> : null;
+  return known ? <Editor /> : <Shell title={t("game:decorate.title")}><Waiting /></Shell>;
 }

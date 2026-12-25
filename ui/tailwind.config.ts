@@ -1,5 +1,6 @@
 import type { Config } from "tailwindcss";
 import plugin from "tailwindcss/plugin";
+import { LOW_QUERY } from "./src/game/lib/low";
 
 const token = (name: string) => `hsl(var(--${name}) / <alpha-value>)`;
 const family = (name: string) => ({
@@ -94,7 +95,6 @@ export default {
       emphasized: "var(--ease-emphasized)",
     },
     extend: {
-      /** A short window: a phone lying down, or a laptop window at 200% zoom. */
       keyframes: {
         "halo-pulse": {
           "0%, 100%": { opacity: "0.55", transform: "scale(1)" },
@@ -108,6 +108,13 @@ export default {
       },
     },
   },
-  // A screen of its own would be simpler, but one defined by a raw query silences every max-* variant.
-  plugins: [plugin(({ addVariant }) => addVariant("short", "@media (max-height: 700px)"))],
+  // short: a small phone, or a laptop window at 200% zoom. low: a phone lying down, where parts stand side by side;
+  // ":root &" lets it win over md: and max-md:, whichever of the two the width would choose. Screens of their own
+  // would be simpler, but one defined by a raw query silences every max-* variant.
+  plugins: [
+    plugin(({ addVariant }) => {
+      addVariant("short", "@media (max-height: 700px)");
+      addVariant("low", `@media ${LOW_QUERY} { :root & }`);
+    }),
+  ],
 } satisfies Config;

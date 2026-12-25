@@ -36,25 +36,25 @@ export default function PortalScreen() {
 
   return (
     <div className="relative h-full overflow-hidden" data-testid="portal">
-      <MoleculeStage snapshot={snapshot} id={featured} skin={skin} label={t("game:portal.stage", { name: nameOf(featured, lang) })} className="!absolute inset-y-0 end-0 w-full max-md:bottom-[38%] md:start-[26%] md:w-auto" />
+      <MoleculeStage snapshot={snapshot} id={featured} skin={skin} label={t("game:portal.stage", { name: nameOf(featured, lang) })} className="!absolute inset-y-0 end-0 w-full max-md:bottom-[38%] md:start-[26%] md:w-auto low:bottom-0 low:start-[48%] low:w-auto" />
 
-      <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-3 px-8 pt-6 max-md:px-4 max-md:pt-[calc(0.75rem+env(safe-area-inset-top))]">
+      <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-3 px-8 pt-6 max-md:px-4 max-md:pt-[calc(0.75rem+env(safe-area-inset-top))] low:pt-1 low:[padding-inline:max(1rem,env(safe-area-inset-left),env(safe-area-inset-right))]">
         <WorkbenchButton className="-ms-2.5" />
         <div className="ms-auto flex items-center gap-3">
-          <ThemeSwitch className="max-md:hidden" />
+          <ThemeSwitch className="max-md:hidden low:hidden" />
           <LanguageSwitch />
           <SettingsMenu />
         </div>
       </header>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-8 px-8 pb-8 max-md:gap-5 max-md:px-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))]">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-8 px-8 pb-8 max-md:gap-5 max-md:px-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] low:gap-3 low:pb-[max(0.75rem,env(safe-area-inset-bottom))] low:[padding-inline:max(1rem,env(safe-area-inset-left),env(safe-area-inset-right))]">
         <div className="max-w-xl">
-          <h1 className="game-display text-[clamp(2.75rem,7vw,5.25rem)] leading-[1.02] text-ink">MoleculeForge</h1>
-          <p className="mt-3 max-w-md text-md text-ink-2">{t("game:portal.lead")}</p>
-          <div className="pointer-events-auto mt-6 flex flex-wrap items-center gap-3">
+          <h1 className="game-display text-[clamp(2.75rem,7vw,5.25rem)] leading-[1.02] text-ink low:text-[2.5rem]">MoleculeForge</h1>
+          <p className="mt-3 max-w-md text-md text-ink-2 low:mt-1.5 low:max-w-sm low:text-sm">{t("game:portal.lead")}</p>
+          <div className="pointer-events-auto mt-6 flex flex-wrap items-center gap-3 low:mt-3 low:gap-2">
             <Button
               variant="primary"
-              className="synthesize game-display h-14 !rounded-xl !px-7 text-lg"
+              className="synthesize game-display h-14 !rounded-xl !px-7 text-lg low:h-11 low:!px-5 low:text-md"
               data-ready="true"
               loading={busy}
               icon={<ArrowRight className="size-5" />}
@@ -68,12 +68,12 @@ export default function PortalScreen() {
             </Button>
             {online && !profile && (
               <>
-                <Button className="h-14 !rounded-xl px-5" onClick={() => openAuth("signUp")} data-testid="portal-sign-up">{t("game:auth.signUp")}</Button>
-                <Button variant="ghost" className="h-14 !rounded-xl px-5" onClick={() => openAuth("signIn")} data-testid="portal-sign-in">{t("game:auth.signIn")}</Button>
+                <Button className="h-14 !rounded-xl px-5 low:h-11 low:px-4" onClick={() => openAuth("signUp")} data-testid="portal-sign-up">{t("game:auth.signUp")}</Button>
+                <Button variant="ghost" className="h-14 !rounded-xl px-5 low:h-11 low:px-4" onClick={() => openAuth("signIn")} data-testid="portal-sign-in">{t("game:auth.signIn")}</Button>
               </>
             )}
           </div>
-          {!profile && <p className="mt-3 text-xs text-ink-3">{t(online ? "game:portal.guestNoteOnline" : "game:portal.guestNoteOffline")}</p>}
+          {!profile && <p className="mt-3 text-xs text-ink-3 low:mt-1.5">{t(online ? "game:portal.guestNoteOnline" : "game:portal.guestNoteOffline")}</p>}
         </div>
 
         <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
@@ -93,7 +93,7 @@ export default function PortalScreen() {
               )}
             </section>
           )}
-          <p className="text-sm text-ink-2 max-md:hidden">{t("game:portal.featured", { name: nameOf(featured, lang), theme: themeOf(season, lang) })}</p>
+          <p className="text-sm text-ink-2 max-md:hidden low:hidden">{t("game:portal.featured", { name: nameOf(featured, lang), theme: themeOf(season, lang) })}</p>
         </div>
       </div>
     </div>

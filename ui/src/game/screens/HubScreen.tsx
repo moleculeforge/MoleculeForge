@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { Dialog } from "@/design-system/overlays";
 import { Button, cx } from "@/design-system/primitives";
 import { formatNumber } from "@/lib/i18n";
-import { useIsPhone } from "@/lib/useMedia";
 import type { MysteryState } from "@shared/api.ts";
 import { ALBUMS } from "@shared/albums.ts";
 import { QUESTS } from "@shared/quests.ts";
@@ -14,6 +13,7 @@ import { LabStage } from "../lab/LabStage";
 import { shownLayout } from "../lab/room";
 import { nameOf } from "../lib/chem";
 import { attempt } from "../lib/say";
+import { useShape } from "../lib/shape";
 import { Medal } from "../medals/Medal";
 import { go, play, useGame } from "../state/game";
 import { loadBoard, useSeason } from "../state/season";
@@ -61,7 +61,8 @@ function Museum({ open, onOpenChange }: { open: boolean; onOpenChange: (open: bo
 
 export default function HubScreen() {
   const { t, i18n } = useTranslation();
-  const phone = useIsPhone();
+  const shape = useShape();
+  const phone = shape !== "wide";
   const profile = useGame((s) => s.profile);
   const online = useGame((s) => s.service.online);
   const service = useGame((s) => s.service);
@@ -105,21 +106,21 @@ export default function HubScreen() {
     <Shell
       title={profile ? t("game:hub.titleOf", { handle: profile.handle }) : t("game:hub.title")}
       scroll={phone}
-      backdrop={<LabStage layout={shownLayout(lab, built)} theme={theme} skin={skin} exhibits={exhibits} label={t("game:hub.scene")} className={cx("!absolute inset-0", phone && "bottom-[45%] [mask-image:linear-gradient(#000_72%,transparent)]")} />}
+      backdrop={<LabStage layout={shownLayout(lab, built)} theme={theme} skin={skin} exhibits={exhibits} label={t("game:hub.scene")} className={cx("!absolute", shape === "low" ? "inset-y-0 start-0 w-[46%] [mask-image:linear-gradient(90deg,#000_84%,transparent)] rtl:[mask-image:linear-gradient(270deg,#000_84%,transparent)]" : "inset-0", shape === "tall" && "bottom-[45%] [mask-image:linear-gradient(#000_72%,transparent)]")} />}
     >
-      <div className={cx("pointer-events-none flex flex-col gap-4 md:h-full md:justify-between md:px-6 md:pb-20 md:pt-4", phone && "pt-[34vh]")} data-testid="hub">
-        <div className="flex items-start justify-between gap-4 max-md:contents">
-          <SeasonBanner className="pointer-events-auto w-72 max-md:order-2 max-md:w-full" />
+      <div className={cx("pointer-events-none flex flex-col gap-4", shape === "wide" ? "h-full justify-between px-6 pb-20 pt-4" : shape === "tall" ? "pt-[34vh]" : "gap-3 ps-[44%]")} data-testid="hub">
+        <div className="flex items-start justify-between gap-4 max-md:contents low:contents">
+          <SeasonBanner className="pointer-events-auto w-72 max-md:order-2 max-md:w-full low:order-2 low:w-full" />
           {online && (
-            <button type="button" onClick={() => setPanel("museum")} className="glass pointer-events-auto rounded-xl px-5 py-4 text-start hover:bg-surface-2 max-md:order-4" data-testid="open-museum">
+            <button type="button" onClick={() => setPanel("museum")} className="glass pointer-events-auto rounded-xl px-5 py-4 text-start hover:bg-surface-2 max-md:order-4 low:order-4" data-testid="open-museum">
               <span className="game-display block text-md text-ink">{t("game:museum.title")}</span>
               <span className="mt-1.5 flex items-center gap-1">{board?.museum.length ? board.museum.slice(0, 5).map((p) => <Medal key={p.rank} code={p.medal} width={24} />) : <span className="max-w-52 text-sm text-ink-3">{t("game:museum.soon")}</span>}</span>
             </button>
           )}
         </div>
-        <div className="max-md:order-3">
+        <div className="max-md:order-3 low:order-3">
           <OrbitSays text={greeting} outfit={lab.outfit} size={phone ? 56 : 84} live={false} className="pointer-events-auto mb-3 w-fit" />
-          <ul className="glass pointer-events-auto grid grid-cols-5 divide-x divide-line overflow-hidden rounded-xl max-md:grid-cols-1 max-md:divide-x-0 max-md:divide-y rtl:divide-x-reverse">
+          <ul className="glass pointer-events-auto grid grid-cols-5 divide-x divide-line overflow-hidden rounded-xl max-md:grid-cols-1 max-md:divide-x-0 max-md:divide-y rtl:divide-x-reverse low:grid-cols-1 low:divide-x-0 low:divide-y">
             {SHELF.map((mode) => (
               <li key={mode}>
                 <button type="button" onClick={start[mode]} className="group flex h-full w-full items-start gap-3 p-4 text-start transition-colors duration-1 hover:bg-surface-2" data-testid={`mode-${mode}`}>

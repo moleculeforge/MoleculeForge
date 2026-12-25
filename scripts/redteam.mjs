@@ -20,7 +20,7 @@ const asJson = args.has("--json");
 const browser = !args.has("--no-browser");
 const say = (line) => !asJson && process.stdout.write(`${line}\n`);
 
-/** Where each vector is answered. The suites name them in their test titles; this is the map to check against. */
+/** Where each vector has to be answered. The suites name them in their test titles; one that is missing in a place counts as not green. */
 const WHERE = {
   server: ["V01", "V02", "V03", "V04", "V05", "V06", "V07", "V08", "V09", "V10", "V11", "V12", "V13", "V14", "V15", "V16", "V21", "V22", "V24", "V25", "V28", "V29", "V30", "V31", "V32", "V33", "V34", "V35"],
   client: ["V17", "V19", "V23", "V26", "V27", "V32"],
@@ -38,16 +38,16 @@ function run(command, commandArgs, cwd, extraEnv = {}) {
   });
 }
 
-/** Test titles and their state, from a vitest JSON report. */
+/** Test titles and their state, from a vitest JSON report. Only a test that ran and passed is green: one that was skipped answers nothing. */
 function fromVitest(file) {
   const report = JSON.parse(readFileSync(file, "utf8"));
-  return report.testResults.flatMap((suite) => suite.assertionResults.map((t) => ({ name: [...(t.ancestorTitles ?? []), t.title].join(" "), ok: t.status === "passed", skipped: t.status === "pending" })));
+  return report.testResults.flatMap((suite) => suite.assertionResults.map((t) => ({ name: [...(t.ancestorTitles ?? []), t.title].join(" "), ok: t.status === "passed" })));
 }
 function fromPlaywright(file) {
   const report = JSON.parse(readFileSync(file, "utf8"));
   const tests = [];
   const walk = (suite) => {
-    for (const spec of suite.specs ?? []) tests.push({ name: spec.title, ok: spec.tests.every((t) => t.results.every((r) => r.status === "passed" || r.status === "skipped")), skipped: false });
+    for (const spec of suite.specs ?? []) tests.push({ name: spec.title, ok: spec.tests.length > 0 && spec.tests.every((t) => t.results.length > 0 && t.results.every((r) => r.status === "passed")) });
     for (const child of suite.suites ?? []) walk(child);
   };
   for (const suite of report.suites ?? []) walk(suite);
@@ -92,7 +92,8 @@ for (const suite of suites) {
   }
 }
 const rules = everyTest.filter((t) => /^\d+ /.test(t.name) || /rule \d+/i.test(t.name));
-const missing = ALL.filter((v) => state.get(v).tests === 0);
+const unanswered = suites.flatMap((s) => WHERE[s.name].filter((v) => !s.tests.some((t) => t.name.includes(v))).map((v) => `${v} in ${s.name}`));
+const missing = [...ALL.filter((v) => state.get(v).tests === 0), ...unanswered];
 const failed = ALL.filter((v) => state.get(v).failed > 0);
 const suitesFailed = suites.filter((s) => s.code !== 0).map((s) => s.name);
 
@@ -102,7 +103,7 @@ if (asJson) {
   for (const vector of ALL) {
     const row = state.get(vector);
     const mark = row.tests === 0 ? "no test" : row.failed > 0 ? `FAILED (${row.failed})` : "pass";
-    say(`${vector}  ${mark.padEnd(12)} ${row.tests} test${row.tests === 1 ? "" : "s"} in ${row.where.join(", ") || "-"}${WHERE.server.includes(vector) || WHERE.client.includes(vector) || WHERE.browser.includes(vector) ? "" : " (unplaced)"}`);
+    say(`${vector}  ${mark.padEnd(12)} ${row.tests} test${row.tests === 1 ? "" : "s"} in ${row.where.join(", ") || "-"}`);
   }
   say(`\n${everyTest.length} tests in ${suites.map((s) => s.name).join(", ")}; ${rules.length} of them are the precision rules.`);
   for (const suite of suites.filter((s) => s.code !== 0)) say(`\n--- ${suite.name} ---\n${suite.out.split("\n").slice(-40).join("\n")}`);

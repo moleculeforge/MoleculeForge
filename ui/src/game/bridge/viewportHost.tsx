@@ -6,7 +6,8 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@/design-system/primitives";
 import { type HoverTarget, Viewer3D, type ViewerHandle } from "@/features/canvas/Viewer3D";
-import type { Doc, Molecule, Vec3 } from "@/lib/molecule";
+import type { Molecule } from "@/ipc/schema";
+import type { Doc, Vec3 } from "@/lib/molecule";
 import { useEditor } from "@/state/editor";
 import { issueAtoms, useValidation } from "@/state/validation";
 import type { AtomSkin } from "@shared/rewards.ts";

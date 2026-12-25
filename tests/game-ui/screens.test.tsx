@@ -138,6 +138,15 @@ describe("the drawer during a calculation", () => {
     expect(text.match(/You're working this out/g)).toHaveLength(2);
   });
 
+  it("offers to mirror a centre or turn a double bond only while the drawing can still change", () => {
+    const chiral = { ...live, centres: [{ atom: 2, label: "S" }], doubles: [{ bond: 4, label: "E" }] };
+    render(<Drawer live={chiral} />);
+    expect(["flip-centre-2", "flip-double-4"].map((id) => testId(id)?.textContent)).toEqual(["Mirror", "Turn over"]);
+    act(() => root!.render(<TooltipProvider><Drawer live={chiral} drawing={false} /></TooltipProvider>));
+    expect(["flip-centre-2", "flip-double-4"].map(testId)).toEqual([null, null]);
+    expect(container!.textContent).toMatch(/Atom 3.*S/);
+  });
+
   it("says a molecule is made of ions instead of printing a dipole", () => {
     render(<Drawer live={{ ...live, ionic: true, polar: true }} />);
     expect(container!.textContent).toContain("made of ions");

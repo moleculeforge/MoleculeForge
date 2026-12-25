@@ -70,6 +70,14 @@ describe("mastery", () => {
     expect(values.find((m) => m.axis === "RINGS")!.found).toBe(30);
   });
 
+  it("counts as ions what is made of ions or holds a metal, not every molecule that shimmers like a crystal", () => {
+    const ions = (...keys: string[]) => mastery(keys.map((key) => catalog.byKey.get(key)!)).find((m) => m.axis === "IONS")!.found;
+    const shimmering = catalog.entries.filter((e) => e.effect === "IONIC_CRYSTAL_LATTICE" && !e.smiles.includes(".") && e.groups.METAL_CHELATE === undefined).map((e) => e.key);
+    expect(shimmering).toEqual(expect.arrayContaining(["urea", "oxalic-acid", "acetamide"]));
+    expect(ions(...shimmering)).toBe(0);
+    expect(ions("sodium-chloride", "calcium-carbonate", "heme-b", "chlorophyll-a", "water")).toBe(4);
+  });
+
   it("says 'full' instead of counting past the goal", () => {
     const t = ((key: string, vars: Record<string, number>) => `${key}:${vars.found}/${vars.goal}`) as never;
     expect(masteryText({ axis: "RINGS", found: 12, goal: 20 }, t)).toBe("game:mastery.value:12/20");

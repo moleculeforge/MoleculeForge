@@ -43,6 +43,11 @@ describe.each(GAME_THEMES)("%s", (theme) => {
     ["success", "surface-1"], ["success", "success-soft"], ["warning", "surface-1"], ["warning", "warning-soft"], ["danger", "surface-1"], ["danger", "danger-soft"], ["info", "info-soft"], ["gold", "surface-1"],
     ["text-primary", "bg-stage-primary"], ["text-muted", "bg-stage-primary"],
   ])("text %s on %s has a contrast of at least 4.5", (a, b) => expect(ratio(a, b)).toBeGreaterThanOrEqual(4.5));
+  it("a dialog darkens the page behind it, and never lightens it", () => {
+    // What `scrim` in the Tailwind configuration falls back to when a theme has no colour of its own.
+    const [scrim, page] = [rgb(v.scrim ?? v.ink!), rgb(v.bg!)];
+    expect(luminance(scrim)).toBeLessThan(luminance(page));
+  });
   it("element letters can be read on the drawing board", () => {
     for (const el of ["c", "o", "n", "s", "p", "hal", "br", "i", "metal"]) expect(ratio(`el-${el}`, "viewport-bg"), el).toBeGreaterThanOrEqual(4.5);
   });

@@ -102,6 +102,22 @@ describe("T14 the eight living effects", () => {
     for (const atoms of [[], [atom(450, 300)]]) expect(draw(effect, 1, { atoms, bonds: [] }).wrong).toEqual([]);
   });
 
+  it.each(effects)("%s holds still for somebody who asked for less motion, and still fades in and out", (effect) => {
+    const { seconds } = EFFECTS[effect];
+    const still = (at: number) => {
+      const canvas = recorder();
+      drawEffect(canvas.g, effect, scene(), at, seconds / 2);
+      return canvas;
+    };
+    for (const at of [0, seconds]) expect(new Set(still(at).values.globalAlpha), `${effect} at ${at} s`).toEqual(new Set([0]));
+    const [early, late] = [still(seconds * 0.4), still(seconds * 0.6)];
+    expect(late.calls).toEqual(early.calls);
+    expect(late.rectangles).toEqual(early.rectangles);
+    // A gradient is an object of the canvas; that there is one says enough here.
+    const plain = (values: Record<string, unknown[]>) => Object.fromEntries(Object.entries(values).map(([name, list]) => [name, list.map((value) => (typeof value === "object" ? "a gradient" : value))]));
+    expect(plain(late.values)).toEqual(plain(early.values));
+  });
+
   it("draws fewer particles when the governor has taken some away", () => {
     const governor = new LodGovernor();
     const sparks = () => draw("ENERGETIC_SPARK", 2, { count: (n) => governor.count(n) }).calls.fill;

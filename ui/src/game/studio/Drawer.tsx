@@ -21,7 +21,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 const NOTHING: ReadonlySet<Asked> = new Set();
 
-export function Drawer({ live, asked = NOTHING, className }: { live: Live | null; asked?: ReadonlySet<Asked>; className?: string }) {
+/** `drawing`: the molecule can still be changed, so its stereocentres can be mirrored from here. */
+export function Drawer({ live, asked = NOTHING, drawing = true, className }: { live: Live | null; asked?: ReadonlySet<Asked>; drawing?: boolean; className?: string }) {
   const { t, i18n } = useTranslation();
   const [tab, setTab] = useState<"now" | "elements" | "bonds">("now");
   const n = (v: number, digits: number) => formatNumber(v, i18n.language, digits, true);
@@ -60,13 +61,13 @@ export function Drawer({ live, asked = NOTHING, className }: { live: Live | null
                   {live.centres.map(({ atom, label }) => (
                     <li key={`c${atom}`} className="flex items-center justify-between gap-2">
                       {t("game:drawer.centre", { atom: atom + 1, label })}
-                      <button type="button" className="game-compact rounded-sm px-2 py-0.5 text-xs text-accent hover:bg-surface-3" onClick={() => bridge.invert(atom)} data-testid={`flip-centre-${atom}`}>{t("game:drawer.mirror")}</button>
+                      {drawing && <button type="button" className="game-compact rounded-sm px-2 py-0.5 text-xs text-accent hover:bg-surface-3" onClick={() => bridge.invert(atom)} data-testid={`flip-centre-${atom}`}>{t("game:drawer.mirror")}</button>}
                     </li>
                   ))}
                   {live.doubles.map(({ bond, label }) => (
                     <li key={`d${bond}`} className="flex items-center justify-between gap-2">
                       {t("game:drawer.double", { bond: bond + 1, label })}
-                      <button type="button" className="game-compact rounded-sm px-2 py-0.5 text-xs text-accent hover:bg-surface-3" onClick={() => bridge.turnDouble(bond)} data-testid={`flip-double-${bond}`}>{t("game:drawer.turn")}</button>
+                      {drawing && <button type="button" className="game-compact rounded-sm px-2 py-0.5 text-xs text-accent hover:bg-surface-3" onClick={() => bridge.turnDouble(bond)} data-testid={`flip-double-${bond}`}>{t("game:drawer.turn")}</button>}
                     </li>
                   ))}
                 </ul>

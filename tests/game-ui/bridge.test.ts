@@ -1,9 +1,11 @@
 /** T04: the bridge between the simulator's documents and the game's chemistry. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { scheduleWedges, validate } from "@/features/canvas/actions";
 import { bridge, useStudio } from "@/game/bridge/adapter";
 import { docFromSnapshot, docFromStructure, mapNativeStateToCanonicalSnapshot, wedgesFor } from "@/game/bridge/snapshot";
 import { placeTemplate, templates } from "@/game/bridge/templates";
 import { catalog, structureOf, structures } from "@/game/lib/chem";
+import { api } from "@/ipc/api";
 import { emptyDoc } from "@/lib/molecule";
 import { useEditor } from "@/state/editor";
 import { keepLastDocument, readLastDocument } from "@/state/lastDocument";
@@ -352,7 +354,81 @@ describe("the one-tap bench", () => {
   });
 });
 
+describe("a molecule that is being scored", () => {
+  it("can be looked at, but nothing changes it, not even mirroring a centre or undoing the last step", () => {
+    bridge.start(docFromStructure(structures.cinnamaldehyde!));
+    const double = [...useStudio.getState().analysis!.stereo.doubles.keys()][0]!;
+    bridge.turnDouble(double);
+    bridge.turnDouble(double);
+    bridge.undoEdit();
+    const submitted = useEditor.getState().doc;
+    bridge.locked = true;
+    useEditor.getState().setSelection({ atoms: [0, 1], bonds: [] });
+    const edits: Record<string, () => unknown> = {
+      turnDouble: () => bridge.turnDouble(double), invert: () => bridge.invert(0), undo: () => bridge.undoEdit(), redo: () => bridge.redoEdit(),
+      hydrogens: () => bridge.addHydrogens(), template: () => bridge.insert(templates()[0]!), charge: () => bridge.changeCharge([0], 1),
+      element: () => bridge.changeElement([0], "N"), join: () => bridge.joinSelection(), atom: () => bridge.clickAtom(0), bond: () => bridge.clickBond(0),
+      remove: () => bridge.removeSelection(), clear: () => bridge.clear(), first: () => bridge.placeFirst(),
+    };
+    for (const [name, edit] of Object.entries(edits)) {
+      edit();
+      expect(useEditor.getState().doc, name).toBe(submitted);
+    }
+    bridge.locked = false;
+    bridge.turnDouble(double);
+    expect(useEditor.getState().doc).not.toBe(submitted);
+  });
+});
+
 describe("the workbench next door", () => {
+  it.each(["is still waiting for its turn", "has already asked the engine"])("a drawing of wedges that %s when the studio opens does not reach the studio's canvas", async (when) => {
+    bridge.close();
+    const alanine = docFromStructure(structures.alanine!);
+    useEditor.getState().load({ ...alanine, molecule: { ...alanine.molecule, meta: { ...alanine.molecule.meta, stereo: "coordinates" } } });
+    let answer = (_: Awaited<ReturnType<typeof api.wedges>>): void => undefined;
+    const asked = vi.spyOn(api, "wedges").mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    try {
+      scheduleWedges();
+      if (when.startsWith("has")) await vi.advanceTimersByTimeAsync(200);
+      expect(asked).toHaveBeenCalledTimes(when.startsWith("has") ? 1 : 0);
+      bridge.open(docFromStructure(structures.menthol!));
+      const own = useValidation.getState().wedges;
+      expect(own).not.toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      answer({ wedges: [{ bond: 0, from: 0, kind: "wedge" }] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked).toHaveBeenCalledTimes(when.startsWith("has") ? 1 : 0);
+      expect(useValidation.getState().wedges).toBe(own);
+    } finally {
+      asked.mockRestore();
+    }
+  });
+
+  it("a check that was running when the studio opened is asked for again when it closes, instead of running for ever", async () => {
+    bridge.close();
+    useEditor.getState().load(docFromStructure(structures.benzene!));
+    let answer = (_: Awaited<ReturnType<typeof api.validateBonds>>): void => undefined;
+    const asked = vi.spyOn(api, "validateBonds").mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const sanitized = vi.spyOn(api, "sanitize").mockRejectedValue(new Error("no engine in this test"));
+    const { molecule } = useEditor.getState().doc;
+    const fine = { status: "valid", issues: [], message: "", molecule, atomMap: molecule.atoms.map((_atom, i) => i) } as unknown as Awaited<ReturnType<typeof api.validateBonds>>;
+    try {
+      void validate({ atoms: [], bonds: [] }, false, { relax: false });
+      expect(useValidation.getState().status).toBe("checking");
+      bridge.open();
+      answer(fine); // too late: the canvas is on loan
+      await vi.advanceTimersByTimeAsync(0);
+      bridge.close();
+      expect(asked).toHaveBeenCalledTimes(2);
+      answer(fine);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useValidation.getState().status).toBe("valid");
+    } finally {
+      asked.mockRestore();
+      sanitized.mockRestore();
+    }
+  });
+
   it("changes nothing on the workbench while the studio is closed", () => {
     draw("C", "O");
     bridge.close();

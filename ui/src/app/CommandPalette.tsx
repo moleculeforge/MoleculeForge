@@ -7,8 +7,10 @@ import { Formula } from "@/design-system/formula";
 import { Kbd } from "@/design-system/primitives";
 import { api, type LibraryItem } from "@/ipc/api";
 import { changeLanguage, LOCALES } from "@/lib/i18n";
+import { keepOpenWhileComposing } from "@/lib/keys";
 import { useApp } from "@/state/app";
-import { useEditor } from "@/state/editor";
+import { openHelp } from "../features/manual/help";
+import { redoEdit, undoEdit } from "../features/canvas/actions";
 import { addHydrogens, exportMolecule, newDocument, openFromLibrary, openMoleculeFile, relayout, saveToLibrary } from "../features/canvas/io";
 
 export function CommandPalette() {
@@ -29,7 +31,11 @@ export function CommandPalette() {
     <RadixDialog.Root open={open} onOpenChange={setOpen}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="fixed inset-0 z-40 bg-ink/25" />
-        <RadixDialog.Content className="fixed left-1/2 top-[14vh] z-50 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl bg-surface-1 shadow-3 hairline" aria-describedby={undefined}>
+        <RadixDialog.Content
+          className="fixed left-1/2 top-[14vh] z-50 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl bg-surface-1 shadow-3 hairline"
+          aria-describedby={undefined}
+          onEscapeKeyDown={keepOpenWhileComposing}
+        >
           <RadixDialog.Title className="sr-only">{t("palette.title")}</RadixDialog.Title>
           <Command label={t("palette.title")} loop>
             <Command.Input placeholder={t("palette.placeholder")} className="h-12 w-full border-b border-line bg-transparent px-4 text-md text-ink placeholder:text-ink-3 focus:outline-none" data-testid="palette-input" />
@@ -46,18 +52,19 @@ export function CommandPalette() {
                 ))}
               </Command.Group>
               <Command.Group heading={t("palette.edit")} className={group}>
-                <Command.Item className={item} onSelect={() => run(() => useEditor.getState().undo())}>{t("action.undo")}<Kbd>Ctrl Z</Kbd></Command.Item>
-                <Command.Item className={item} onSelect={() => run(() => useEditor.getState().redo())}>{t("action.redo")}<Kbd>Ctrl Y</Kbd></Command.Item>
+                <Command.Item className={item} onSelect={() => run(undoEdit)}>{t("action.undo")}<Kbd>Ctrl Z</Kbd></Command.Item>
+                <Command.Item className={item} onSelect={() => run(redoEdit)}>{t("action.redo")}<Kbd>Ctrl Y</Kbd></Command.Item>
                 <Command.Item className={item} onSelect={() => run(() => void relayout())}>{t("canvas.cleanLayout")}</Command.Item>
                 <Command.Item className={item} onSelect={() => run(() => void addHydrogens())}>{t("canvas.addHydrogens")}<Kbd>⇧H</Kbd></Command.Item>
               </Command.Group>
               <Command.Group heading={t("palette.navigate")} className={group}>
-                {(["build", "elements", "library", "simulate"] as const).map((v, i) => (
+                {(["build", "elements", "library", "simulate", "quantum", "manual"] as const).map((v, i) => (
                   <Command.Item key={v} className={item} onSelect={() => run(() => useApp.getState().setView(v))}>
                     {t(`nav.${v}`)}
                     <Kbd>{`Ctrl ${i + 1}`}</Kbd>
                   </Command.Item>
                 ))}
+                <Command.Item className={item} onSelect={() => run(openHelp)}>{t("palette.help")}<Kbd>F1</Kbd></Command.Item>
                 <Command.Item className={item} onSelect={() => run(() => useApp.getState().toggleAssistant(true))}>{t("nav.assistant")}<Kbd>Ctrl J</Kbd></Command.Item>
               </Command.Group>
               <Command.Group heading={t("palette.preferences")} className={group}>

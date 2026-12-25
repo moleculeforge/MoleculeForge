@@ -2,6 +2,7 @@ import { motion, type MotionStyle } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { cx } from "@/design-system/primitives";
 import type { Element } from "@/ipc/api";
+import { emWidth } from "@/lib/breaks";
 import { formatNumber } from "@/lib/i18n";
 import { familyClass } from "@/lib/chemistry";
 import { type HeatProperty, heatValue, position } from "./layout";
@@ -43,10 +44,14 @@ export function PeriodicGrid({ elements, compact = false, selected = null, highl
         const dim = highlight && !highlight.has(el.Z);
         const heatData = heat ? heatValue(el, heat.prop) : null;
         const style: MotionStyle = { gridRow: row, gridColumn: col, ...(heat && heatData ? (heatStyle(heatData.value, heat) as MotionStyle) : {}) };
+        const name = t(`elements:element.${el.symbol}`);
+        const caption = heat && heatData ? (heatData.value === null ? "—" : formatNumber(heatData.value, i18n.language, 2)) : name;
+        const label = `${name}, ${t("periodic.atomicNumber")} ${el.Z}`;
         return (
           <motion.button
             key={el.Z}
-            aria-label={`${t(`elements:element.${el.symbol}`)}, ${t("periodic.atomicNumber")} ${el.Z}`}
+            aria-label={label}
+            title={label}
             aria-pressed={selected === el.Z}
             onClick={() => onSelect(el)}
             whileHover={{ y: -1, scale: compact ? 1.08 : 1.04 }}
@@ -60,7 +65,7 @@ export function PeriodicGrid({ elements, compact = false, selected = null, highl
               heat && heatData?.value === null && "bg-surface-2 bg-[repeating-linear-gradient(135deg,transparent_0_4px,hsl(var(--line))_4px_5px)]",
               selected === el.Z && "ring-2 ring-accent",
               dim && "opacity-25",
-              compact ? "items-center justify-center" : "p-1.5",
+              compact ? "items-center justify-center" : "px-1 py-1.5 [container-type:inline-size]",
             )}
           >
             {compact ? (
@@ -69,8 +74,12 @@ export function PeriodicGrid({ elements, compact = false, selected = null, highl
               <>
                 <span className={cx("font-mono text-2xs leading-none", !heat && fam.ink)}>{el.Z}</span>
                 <span className={cx("mt-auto font-mono text-lg font-semibold leading-none", !heat && fam.ink)}>{el.symbol}</span>
-                <span className={cx("mt-0.5 truncate text-[10px] leading-tight opacity-85", !heat && fam.ink)}>
-                  {heat && heatData ? (heatData.value === null ? "—" : formatNumber(heatData.value, i18n.language, 2)) : t(`elements:element.${el.symbol}`)}
+                <span
+                  className={cx("mt-0.5 truncate text-[10px] leading-3 opacity-85", !heat && fam.ink)}
+                  // A long name is written smaller, down to 7 px, before it is cut short.
+                  style={{ fontSize: `clamp(7px, calc(100cqi / ${emWidth(caption).toFixed(2)}), 10px)` }}
+                >
+                  {caption}
                 </span>
               </>
             )}

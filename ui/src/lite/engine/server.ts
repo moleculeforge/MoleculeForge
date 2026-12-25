@@ -5,27 +5,27 @@
  * code DESKTOP_ONLY, which the UI turns into a "desktop app" notice.
  */
 import { MoleculeSchema, type Molecule } from "@/ipc/schema";
-import { annotate, parse, write } from "./convert";
+import { annotate, MAX_ATOMS, parse, write } from "./convert";
 import { compute as computeDescriptors } from "./descriptors";
 import { layout2d, wedges } from "./depict";
 import * as elements from "./elements";
 import { CHEMISTRY_ERROR, ENGINE_UNAVAILABLE, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, JOB_CANCELLED, METHOD_NOT_FOUND, PARSE_ERROR, RpcFailure } from "./errors";
 import { quickRelax, repair } from "./geometry";
 import { JobContext } from "./jobs";
+import { refuseNetworks } from "./large";
 import { Library } from "./library";
 import { LITE_VERSION, minimizeJob, properties } from "./properties";
-import { recoverFromTrap, rdkit } from "./rdkit";
+import { recoverFromTrap, rdkit, thrownByRDKit } from "./rdkit";
 import { exportReport } from "./report";
 import { sanitize, validate } from "./validate";
 
 type Kind = "control" | "interactive" | "job";
 type Handler = (params: Record<string, unknown>, ctx: JobContext) => unknown;
 
-const MAX_ATOMS = 20_000;
 const MAX_LINE_BYTES = 64 * 1024 * 1024;
 
 function desktopOnly(what: string, engine: string, feature: string): never {
-  throw new RpcFailure(ENGINE_UNAVAILABLE, `${what} runs in the MoleculeForge desktop app`, { engine, feature, code: "DESKTOP_ONLY" });
+  throw new RpcFailure(ENGINE_UNAVAILABLE, `${what} runs in the MoleculeForge desktop app`, { code: "DESKTOP_ONLY", engine, feature });
 }
 
 function molecule(value: unknown, key = "molecule"): Molecule {
@@ -41,6 +41,7 @@ function molecule(value: unknown, key = "molecule"): Molecule {
   for (const b of m.bonds) {
     if (b.a >= m.atoms.length || b.b >= m.atoms.length) throw new RpcFailure(INVALID_PARAMS, "Invalid params", { loc: key, msg: `bond ${b.a}-${b.b} references a missing atom` });
   }
+  refuseNetworks(m.atoms.length, m.bonds);
   return { ...m, atoms: m.atoms.map((a) => ({ ...a, el: a.el.trim().charAt(0).toUpperCase() + a.el.trim().slice(1).toLowerCase() })) };
 }
 
@@ -56,6 +57,8 @@ export class LiteServer {
   readonly methods = new Map<string, { kind: Kind; handler: Handler }>();
   private active = new Map<string, JobContext>();
   private counter = 0;
+  /** While RDKit is started anew after a crash, requests wait for it. */
+  private restarted: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly send: (line: string) => void,
@@ -109,6 +112,8 @@ export class LiteServer {
       if (layout.length !== m.atoms.length) throw new RpcFailure(INVALID_PARAMS, "Invalid params", { loc: "layout2d", msg: "layout2d must have one (x, y) pair per atom" });
       return { wedges: wedges(m, layout, p["explicitH"] === true) };
     });
+
+    this.on("chem.symmetrize", "interactive", () => desktopOnly("Point groups and symmetrising", "compute", "symmetry"));
 
     this.on("sim.minimize", "job", (p, ctx) => minimizeJob({ molecule: molecule(p["molecule"]), method: str(p["method"], "auto"), maxSteps: Number(p["maxSteps"] ?? 2000), streamFrames: p["streamFrames"] !== false }, ctx));
     this.on("sim.properties", "job", (p, ctx) => properties({ molecule: molecule(p["molecule"]), level: str(p["level"], "standard"), md: p["md"] === true }, ctx));
@@ -207,14 +212,17 @@ export class LiteServer {
     const ctx = new JobContext(ownId, (method, p) => this.notify(method, p));
     if (spec.kind !== "control") this.active.set(ownId, ctx);
     try {
+      await this.restarted;
       const result = await spec.handler(params, ctx);
       this.respond(id, result);
     } catch (err) {
       if (err instanceof RpcFailure) this.error(id, err);
       else if (recoverFromTrap(err)) {
-        this.error(id, new RpcFailure(INTERNAL_ERROR, "The chemistry engine hit an internal error and restarted; please try again", { method: name }));
-        await reload();
-      } else this.error(id, new RpcFailure(INTERNAL_ERROR, `${(err as Error)?.name ?? "Error"}: ${(err as Error)?.message ?? String(err)}`, { method: name }));
+        this.restarted = reload();
+        this.error(id, new RpcFailure(INTERNAL_ERROR, "The chemistry engine hit an internal error and restarted; please try again", { code: "ENGINE_RESTARTED", method: name }));
+        await this.restarted;
+      } else if (thrownByRDKit(err)) this.error(id, new RpcFailure(CHEMISTRY_ERROR, "RDKit could not process this structure", { code: "ENGINE_FAILED", engine: "rdkit", program: "RDKit", method: name }));
+      else this.error(id, new RpcFailure(INTERNAL_ERROR, `${(err as Error)?.name ?? "Error"}: ${(err as Error)?.message ?? String(err)}`, { method: name }));
     } finally {
       if (this.active.get(ownId) === ctx) this.active.delete(ownId);
     }
@@ -224,6 +232,12 @@ export class LiteServer {
 let reload: () => Promise<void> = async () => undefined;
 export function setReload(fn: () => Promise<void>): void {
   reload = fn;
+}
+
+/** Whether the library is kept beyond this page (false when the browser refuses storage: storage.ts). */
+let storagePersistent = true;
+export function setStoragePersistent(persistent: boolean): void {
+  storagePersistent = persistent;
 }
 
 export function capabilities() {
@@ -241,6 +255,7 @@ export function capabilities() {
       xtb: unavailable, mopac: unavailable, vina: unavailable, llama: unavailable, model: { available: false, reason: "desktop-only" },
     },
     selected: { openmmPlatform: null, threads: 1, llmOffload: "none" },
+    storage: { persistent: storagePersistent },
     edition: "lite",
   };
 }

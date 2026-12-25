@@ -15,7 +15,7 @@
    "Z": 6,
    "symbol": "C",
    "field": "density",
-   "ours": 2.2,
+   "ours": 2.267,
    "theirs": 1.821,
    "tolerance": 0.05
   },
@@ -183,8 +183,16 @@
    "Z": 85,
    "symbol": "At",
    "field": "density",
-   "ours": 7.0,
+   "ours": 8.91,
    "theirs": 6.35,
+   "tolerance": 0.05
+  },
+  {
+   "Z": 87,
+   "symbol": "Fr",
+   "field": "density",
+   "ours": 2.46,
+   "theirs": 1.87,
    "tolerance": 0.05
   },
   {
@@ -202,14 +210,6 @@
    "ours": 392.96,
    "theirs": 380,
    "tolerance": 0.01
-  },
-  {
-   "Z": 88,
-   "symbol": "Ra",
-   "field": "density",
-   "ours": 5.0,
-   "theirs": 5.5,
-   "tolerance": 0.05
   },
   {
    "Z": 88,
@@ -244,6 +244,30 @@
    "tolerance": 0.01
   },
   {
+   "Z": 95,
+   "symbol": "Am",
+   "field": "density",
+   "ours": 13.67,
+   "theirs": 12,
+   "tolerance": 0.05
+  },
+  {
+   "Z": 95,
+   "symbol": "Am",
+   "field": "boilingPointK",
+   "ours": 2284.15,
+   "theirs": 2880,
+   "tolerance": 0.02
+  },
+  {
+   "Z": 103,
+   "symbol": "Lr",
+   "field": "atomicMass",
+   "ours": 262.0,
+   "theirs": 266,
+   "tolerance": 0.01
+  },
+  {
    "Z": 103,
    "symbol": "Lr",
    "field": "firstIonizationEnergy",
@@ -252,10 +276,74 @@
    "tolerance": 0.01
   },
   {
+   "Z": 104,
+   "symbol": "Rf",
+   "field": "density",
+   "ours": 17.0,
+   "theirs": 23.2,
+   "tolerance": 0.05
+  },
+  {
+   "Z": 105,
+   "symbol": "Db",
+   "field": "density",
+   "ours": 21.6,
+   "theirs": 29.3,
+   "tolerance": 0.05
+  },
+  {
+   "Z": 106,
+   "symbol": "Sg",
+   "field": "density",
+   "ours": 23.5,
+   "theirs": 35,
+   "tolerance": 0.05
+  },
+  {
+   "Z": 107,
+   "symbol": "Bh",
+   "field": "density",
+   "ours": 26.5,
+   "theirs": 37.1,
+   "tolerance": 0.05
+  },
+  {
+   "Z": 108,
+   "symbol": "Hs",
+   "field": "density",
+   "ours": 28.0,
+   "theirs": 40.7,
+   "tolerance": 0.05
+  },
+  {
+   "Z": 109,
+   "symbol": "Mt",
+   "field": "density",
+   "ours": 27.5,
+   "theirs": 37.4,
+   "tolerance": 0.05
+  },
+  {
+   "Z": 110,
+   "symbol": "Ds",
+   "field": "density",
+   "ours": 26.5,
+   "theirs": 34.8,
+   "tolerance": 0.05
+  },
+  {
+   "Z": 111,
+   "symbol": "Rg",
+   "field": "density",
+   "ours": 23.0,
+   "theirs": 28.7,
+   "tolerance": 0.05
+  },
+  {
    "Z": 114,
    "symbol": "Fl",
    "field": "density",
-   "ours": 9.928,
+   "ours": 11.4,
    "theirs": 14,
    "tolerance": 0.05
   },

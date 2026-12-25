@@ -5,8 +5,8 @@ Protocol
 * The shell writes one JSON-RPC request per line to stdin.
 * The sidecar writes responses and notifications, one per line, to stdout.
 * Long-running methods emit ``progress`` notifications
-  ``{"method": "progress", "params": {jobId, percent, stage, message, data?}}``
-  and can be cancelled with ``job.cancel`` (or ``ai.cancel``) using the jobId
+  ``{"method": "progress", "params": {jobId, percent, stage, message, detail?, data?}}``
+  (``detail`` names what the job is doing, see ``progress.py``) and can be cancelled with ``job.cancel`` (or ``ai.cancel``) using the jobId
   supplied in the request params.
 * Library code that prints to stdout cannot corrupt the stream: file descriptor 1
   is re-pointed at stderr at start-up and the protocol writes to a private
@@ -33,7 +33,7 @@ from typing import Any, TextIO
 from pydantic import ValidationError
 
 from . import __version__, runtime
-from .jobs import JobContext
+from .jobs import JobContext, terminate_process
 from .registry import METHODS, MethodSpec
 from .rpc import (
     INTERNAL_ERROR,
@@ -58,7 +58,9 @@ class Server:
         self._interactive = ThreadPoolExecutor(max_workers=max(2, min(4, cores)), thread_name_prefix="rpc")
         self._jobs = ThreadPoolExecutor(max_workers=max(1, min(3, cores // 2)), thread_name_prefix="job")
         self._ai = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ai")
-        self._active: dict[str, JobContext] = {}
+        # Each job id's running requests: a client may reuse an id, and every request must still be
+        # reachable by job.cancel and by the shutdown.
+        self._active: dict[str, list[JobContext]] = {}
         self._futures: set[Future[None]] = set()
         self._active_lock = threading.Lock()
         self.shutting_down = threading.Event()
@@ -84,15 +86,15 @@ class Server:
     # -- jobs -----------------------------------------------------------
     def cancel(self, job_id: str) -> bool:
         with self._active_lock:
-            ctx = self._active.get(job_id)
-        if ctx is None:
-            return False
-        ctx.cancel()
-        return True
+            contexts = list(self._active.get(job_id, ()))
+        for ctx in contexts:
+            ctx.cancel()
+        return bool(contexts)
 
     def cancel_all(self) -> None:
+        """Cancel every running request; the engines their jobs run (``JobContext.adopt``) stop at once."""
         with self._active_lock:
-            contexts = list(self._active.values())
+            contexts = [ctx for group in self._active.values() for ctx in group]
         for ctx in contexts:
             ctx.cancel()
 
@@ -106,7 +108,7 @@ class Server:
             return
         try:
             message = json.loads(raw)
-        except json.JSONDecodeError as exc:
+        except (ValueError, RecursionError) as exc:  # a number of over 4,300 digits or 50,000 nested lists is no JSONDecodeError
             self.send({"jsonrpc": "2.0", "id": None, "error": {"code": PARSE_ERROR, "message": f"Parse error: {exc}"}})
             return
         if isinstance(message, list):
@@ -167,7 +169,9 @@ class Server:
         cancellable = spec.kind != "control"
         if cancellable:
             with self._active_lock:
-                self._active[ctx.job_id] = ctx
+                self._active.setdefault(ctx.job_id, []).append(ctx)
+            if self.shutting_down.is_set():  # began as the sidecar shut down: cancel_all may have looked already
+                ctx.cancel()
         try:
             result = spec.handler(params, ctx)
             self._respond(req_id, jsonable(result))
@@ -179,10 +183,14 @@ class Server:
         finally:
             if cancellable:
                 with self._active_lock:
-                    if self._active.get(ctx.job_id) is ctx:
+                    group = self._active.get(ctx.job_id, [])
+                    if ctx in group:
+                        group.remove(ctx)
+                    if not group:
                         self._active.pop(ctx.job_id, None)
 
     def shutdown(self) -> None:
+        """Cancel every job and stop the model server; ``main`` then ends the workers left (``stop_workers``)."""
         self.shutting_down.set()
         self.cancel_all()
         from .ai import llm  # local import: only shut down if loaded
@@ -192,6 +200,29 @@ class Server:
             pool.shutdown(wait=False, cancel_futures=True)
 
 
+
+
+def stop_workers() -> None:
+    """End the spawned Python workers still running (PySCF's), as this process exits.
+
+    A cancelled job ends its worker itself, but only at its next look at its cancel flag, and the process
+    exits without waiting for that: ``os._exit`` also skips multiprocessing's own clean-up of its children.
+    A quantum calculation would otherwise run on after the app had quit. Each worker also ends itself when
+    this process has gone (``jobs.exit_with_parent``), which covers a sidecar that is killed instead."""
+    for child in multiprocessing.active_children():
+        terminate_process(child)
+
+
+def _stop_orphaned_model_servers() -> None:
+    """Stop a model server that an earlier sidecar, killed or crashed, left running (``llm.stop_orphaned_servers``)."""
+    try:
+        from .ai import llm
+
+        stopped = llm.stop_orphaned_servers()
+        if stopped:
+            log.info("stopped %d model server(s) left running by an earlier sidecar", stopped)
+    except Exception:
+        log.exception("could not look for model servers left running by an earlier sidecar")
 
 
 def _configure_logging() -> None:
@@ -230,11 +261,19 @@ def _protocol_streams() -> tuple[TextIO, TextIO]:
             os.fdopen(responses, "w", encoding="utf-8", buffering=1, newline="\n"))
 
 
+def share_processors() -> None:
+    """Set how many threads the libraries start, here and in the worker processes, before any of them is loaded."""
+    os.environ.setdefault("OMP_NUM_THREADS", str(max(1, (os.cpu_count() or 2) - 1)))
+    # NumPy's and SciPy's linear algebra: PySCF's own threads do the work, and more of these only keep them waiting (quantum
+    # jobs took 1.3 to 4 times as long).
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
+
 def main() -> None:
     multiprocessing.freeze_support()  # PySCF runs in a spawned child process (frozen builds)
     requests, out = _protocol_streams()
     _configure_logging()
-    os.environ.setdefault("OMP_NUM_THREADS", str(max(1, (os.cpu_count() or 2) - 1)))
+    share_processors()
 
     from . import handlers  # noqa: F401 - registers all RPC methods
 
@@ -242,6 +281,7 @@ def main() -> None:
     runtime.SERVER = server
     server.notify("ready", {"version": __version__, "pid": os.getpid(), "methods": sorted(METHODS)})
     log.info("MoleculeForge compute %s ready (%d methods)", __version__, len(METHODS))
+    threading.Thread(target=_stop_orphaned_model_servers, name="orphans", daemon=True).start()
     try:
         for line in requests:
             server.handle_line(line)
@@ -253,6 +293,7 @@ def main() -> None:
         pass
     finally:
         server.shutdown()
+        stop_workers()
         out.flush()
         os._exit(0)
 

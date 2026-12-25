@@ -1,32 +1,45 @@
 /** Application shell: navigation rail, header, views, assistant drawer, command palette, toasts. */
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { motion } from "framer-motion";
-import { Bot, Command, FlaskConical, Grid3x3, Languages, Library, Moon, PenTool, Sun } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { BookOpen, Bot, Command, FlaskConical, Grid3x3, Languages, Library, Moon, PenTool, Sigma, Sun } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Toaster } from "@/design-system/overlays";
 import { Badge, IconButton, Kbd, TooltipProvider, cx } from "@/design-system/primitives";
 import { IS_LITE } from "@/lib/edition";
+import { errorText } from "@/lib/errors";
 import { changeLanguage, LOCALES } from "@/lib/i18n";
+import { composing, shortcutKey } from "@/lib/keys";
 import { useApp, type View } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { AssistantPanel } from "../features/assistant/AssistantPanel";
 import { CanvasView } from "../features/canvas/CanvasView";
 import { LibraryView } from "../features/library/LibraryView";
 import { PeriodicTableView } from "../features/periodic/PeriodicTableView";
+import { QuantumView } from "../features/quantum/QuantumView";
 import { SimulateView } from "../features/simulate/SimulateView";
 import { CommandPalette } from "./CommandPalette";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { openMoleculeFile } from "../features/canvas/io";
-import { AboutLite, TrialBanner } from "./LiteNotice";
+import { newMoleculeWayOut, openMoleculeFile } from "../features/canvas/io";
+import { openHelp } from "../features/manual/help";
+import { AboutLite, StorageBanner, TrialBanner } from "./LiteNotice";
 import { Logo } from "./Logo";
 import { Onboarding } from "./Onboarding";
 
-const NAV: { id: View; icon: ReactNode; key: string }[] = [
+// The manual is its own chunk: its renderer and documents load the first time it is opened.
+const ManualView = lazy(() => import("../features/manual/ManualView").then((m) => ({ default: m.ManualView })));
+
+/** The views that show the open molecule. */
+const MOLECULE_VIEWS = new Set<View>(["build", "simulate", "quantum"]);
+
+/** ``phone: false``: not in the phone tab bar (the manual has a header button there instead). */
+const NAV: { id: View; icon: ReactNode; key: string; phone?: false }[] = [
   { id: "build", icon: <PenTool className="size-5" />, key: "1" },
   { id: "elements", icon: <Grid3x3 className="size-5" />, key: "2" },
   { id: "library", icon: <Library className="size-5" />, key: "3" },
   { id: "simulate", icon: <FlaskConical className="size-5" />, key: "4" },
+  { id: "quantum", icon: <Sigma className="size-5" />, key: "5" },
+  { id: "manual", icon: <BookOpen className="size-5" />, key: "6", phone: false },
 ];
 
 function SidecarStatus() {
@@ -41,7 +54,9 @@ function SidecarStatus() {
     label = IS_LITE
       ? t("status.liteReady")
       : caps
-        ? t("status.ready", { device: caps.gpu.accelerated ? t("status.gpu") : t("status.cpu"), cores: caps.cpu.physicalCores ?? "?" })
+        ? caps.cpu.physicalCores
+          ? t("status.ready", { device: caps.gpu.accelerated ? t("status.gpu") : t("status.cpu"), cores: caps.cpu.physicalCores })
+          : t("status.readyDevice", { device: caps.gpu.accelerated ? t("status.gpu") : t("status.cpu") })
         : t("status.starting");
   } else if (sidecar === "starting" && IS_LITE) {
     label = t("status.liteStarting", { percent: Math.round(progress ?? 0) });
@@ -49,7 +64,7 @@ function SidecarStatus() {
     label = t(`status.${sidecar}`);
   }
   return (
-    <Badge tone={tone} data-testid="engine-status" title={sidecar === "error" && error ? error : label}>
+    <Badge tone={tone} data-testid="engine-status" title={sidecar === "error" && error != null ? errorText(error) : label}>
       <span className={cx("size-1.5 rounded-full", sidecar === "ready" ? "bg-success" : sidecar === "error" ? "bg-danger" : "animate-pulse bg-ink-3")} />
       {/* Phones show the dot; the label stays for screen readers. */}
       <span className="max-md:sr-only">{label}</span>
@@ -71,19 +86,25 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "k") {
+      // Keys an input method is composing with are its own; AltGr (Ctrl and Alt on Windows) types characters.
+      if (composing(e)) return;
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      const key = shortcutKey(e);
+      if (mod && key === "k") {
         e.preventDefault();
         useApp.getState().setPaletteOpen(true);
-      } else if (mod && e.key.toLowerCase() === "j") {
+      } else if (mod && key === "j") {
         e.preventDefault();
         useApp.getState().toggleAssistant();
-      } else if (mod && e.key.toLowerCase() === "o") {
+      } else if (mod && key === "o") {
         e.preventDefault();
         void openMoleculeFile();
-      } else if (mod && ["1", "2", "3", "4"].includes(e.key)) {
+      } else if (mod && ["1", "2", "3", "4", "5", "6"].includes(key)) {
         e.preventDefault();
-        setView(NAV[Number(e.key) - 1]!.id);
+        setView(NAV[Number(key) - 1]!.id);
+      } else if (e.key === "F1" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        openHelp();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -95,7 +116,7 @@ export function App() {
       {/* Desktop: a navigation rail on the left. Phones: a tab bar along the bottom. */}
       <div className="flex h-full max-md:flex-col">
         <nav
-          className="flex w-[68px] shrink-0 flex-col items-center gap-1 border-e border-line bg-surface-1 py-3 max-md:order-last max-md:h-[calc(3.5rem+env(safe-area-inset-bottom))] max-md:w-full max-md:flex-row max-md:items-stretch max-md:gap-0 max-md:border-e-0 max-md:border-t max-md:px-1 max-md:py-0 max-md:pb-[env(safe-area-inset-bottom)]"
+          className="flex w-min min-w-[68px] max-w-24 shrink-0 flex-col items-center gap-1 border-e border-line bg-surface-1 px-1 py-3 max-md:order-last max-md:h-[calc(3.5rem+env(safe-area-inset-bottom))] max-md:w-full max-md:min-w-0 max-md:max-w-none max-md:flex-row max-md:items-stretch max-md:gap-0 max-md:border-e-0 max-md:border-t max-md:px-1 max-md:py-0 max-md:pb-[env(safe-area-inset-bottom)]"
           aria-label={t("nav.label")}
         >
           <div className="mb-3 max-md:hidden">
@@ -108,10 +129,11 @@ export function App() {
               aria-current={view === item.id ? "page" : undefined}
               data-testid={`nav-${item.id}`}
               className={cx(
-                "group relative flex w-14 flex-col items-center gap-1 rounded-lg py-2 text-2xs font-medium transition-colors duration-1 max-md:w-auto max-md:flex-1 max-md:justify-center max-md:rounded-none max-md:py-1",
+                "group relative flex min-w-14 flex-col items-center gap-1 self-stretch rounded-lg py-2 text-2xs font-medium transition-colors duration-1 max-md:min-w-0 max-md:flex-1 max-md:justify-center max-md:rounded-none max-md:px-0.5 max-md:py-1",
                 view === item.id ? "bg-accent-soft text-accent" : "text-ink-3 hover:bg-surface-3 hover:text-ink",
+                item.phone === false && "max-md:hidden",
               )}
-              title={`${t(`nav.${item.id}`)} (Ctrl+${item.key})`}
+              title={`${t(`nav.${item.id}`)} (Ctrl+${item.key}${item.id === "manual" ? ", F1" : ""})`}
             >
               {view === item.id && (
                 <motion.span
@@ -120,7 +142,7 @@ export function App() {
                 />
               )}
               {item.icon}
-              <span>{t(`nav.${item.id}`)}</span>
+              <span className="max-w-full text-center max-md:leading-3">{t(`nav.${item.id}`)}</span>
             </button>
           ))}
           <div className="mt-auto flex flex-col items-center gap-1 max-md:mt-0 max-md:flex-1 max-md:justify-center">
@@ -130,7 +152,7 @@ export function App() {
           </div>
         </nav>
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface-1 px-4 max-md:h-[calc(3rem+env(safe-area-inset-top))] max-md:gap-2 max-md:px-3 max-md:pt-[env(safe-area-inset-top)]">
             <h1 className="min-w-0 truncate text-sm font-semibold text-ink">
               <span className="max-md:hidden">{t("app.name")}</span>
@@ -171,6 +193,9 @@ export function App() {
                   </Dropdown.Content>
                 </Dropdown.Portal>
               </Dropdown.Root>
+              <IconButton label={t("nav.manual")} className="md:hidden" onClick={() => openHelp()} data-testid="open-manual">
+                <BookOpen className="size-4" />
+              </IconButton>
               <AboutLite />
               <IconButton label={theme === "dark" ? t("settings.light") : t("settings.dark")} onClick={() => useApp.getState().setTheme(theme === "dark" ? "light" : "dark")} data-testid="theme-toggle">
                 {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
@@ -178,6 +203,7 @@ export function App() {
             </div>
           </header>
           <TrialBanner />
+          <StorageBanner />
           <main className="min-h-0 flex-1">
             {/* Enter-only transition: an exit animation with mode="wait" can stall when the view
                 changes again mid-exit (e.g. opening a molecule from the library), leaving no view. */}
@@ -188,11 +214,18 @@ export function App() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
             >
-              <ErrorBoundary key={view} area={view}>
+              {/* The views that show the open molecule offer a new one as a way out of an error. */}
+              <ErrorBoundary key={view} area={view} recover={MOLECULE_VIEWS.has(view) ? newMoleculeWayOut : undefined}>
                 {view === "build" && <CanvasView />}
                 {view === "elements" && <PeriodicTableView />}
                 {view === "library" && <LibraryView />}
                 {view === "simulate" && <SimulateView />}
+                {view === "quantum" && <QuantumView />}
+                {view === "manual" && (
+                  <Suspense fallback={<p className="p-8 text-sm text-ink-3">{t("manual.loading")}</p>}>
+                    <ManualView />
+                  </Suspense>
+                )}
               </ErrorBoundary>
             </motion.div>
           </main>

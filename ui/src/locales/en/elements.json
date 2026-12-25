@@ -151,6 +151,7 @@
   },
   "note": {
     "As": {
+      "heatOfVaporization": "Heat of sublimation of grey arsenic.",
       "meltingPointK": "Grey arsenic melts at its triple point (about 3.6 MPa); at 101.325 kPa it sublimes near 887 K."
     },
     "C": {
@@ -171,6 +172,9 @@
     },
     "Sn": {
       "meltingPointK": "White (beta) tin."
+    },
+    "any": {
+      "electronAffinity": "The atom does not bind an extra electron: its negative ion is not stable."
     }
   },
   "use": {
@@ -182,6 +186,7 @@
     "biological-role": "Biological role",
     "catalysts": "Catalysts",
     "coatings-plating": "Coatings and plating",
+    "construction": "Construction",
     "cryogenics": "Cryogenics",
     "dating": "Radiometric dating",
     "electronics": "Electronics",

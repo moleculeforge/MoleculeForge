@@ -2,57 +2,8 @@
  * The red-team vectors that only a real browser can answer: V18 (nothing left on the graphics card),
  * V19 (the frame budget), V20 (no pointer drift), V26 (the sound limiter) and V27 (autoplay).
  */
-import { expect, type Page, test } from "@playwright/test";
-
-interface Viewers {
-  project: (atom: number) => { x: number; y: number } | null;
-  hit: (x: number, y: number) => { kind: "atom" | "bond"; index: number } | null;
-  elements: () => string[];
-  resources: () => { geometries: number; textures: number; programs: number };
-}
-declare global {
-  interface Window {
-    __mfViewers?: Record<string, Viewers>;
-    __mod: (path: string) => Promise<Record<string, unknown>>;
-  }
-}
-
-/** The game, loaded and left alone: nobody has clicked anything yet. */
-async function cold(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    for (const [key, value] of Object.entries({ "moleculeforge.onboarding": "done-3d", "moleculeforge.game.intro": "done", "moleculeforge.theme": "quantum-midnight", "moleculeforge.game.theme": "quantum-midnight", "moleculeforge.game.music": "0", "moleculeforge.game.effects": "0" })) localStorage.setItem(key, value);
-    // Vite serves an edited module under a new address; this reaches the instance the page itself loaded.
-    performance.setResourceTimingBufferSize(5000);
-    window.__mod = (path) => {
-      const own = performance.getEntriesByType("resource").map((e) => e.name).filter((name) => new URL(name).pathname === path);
-      return import(/* @vite-ignore */ own.at(-1) ?? path) as Promise<Record<string, unknown>>;
-    };
-  });
-  await page.goto("/#play");
-  await page.getByTestId("game").waitFor({ timeout: 60_000 });
-}
-
-/** Open the game as a player who has seen the tour, in the sandbox, with one molecule on the bench. */
-async function studio(page: Page, molecule = "caffeine", atoms = 11): Promise<void> {
-  await cold(page);
-  await page.getByTestId("enter-lab").click();
-  await page.getByTestId("hub").waitFor({ timeout: 60_000 });
-  await page.getByTestId("game-nav-studio").click();
-  await page.getByTestId("studio").waitFor({ timeout: 60_000 });
-  await page.waitForFunction(() => window.__mfViewers?.["studio-3d"] !== undefined, undefined, { timeout: 30_000 });
-  await bench(page, molecule, atoms);
-}
-
-/** Put a molecule of the catalogue on the bench, through the bridge the game itself uses. */
-async function bench(page: Page, molecule: string, atoms = 11): Promise<void> {
-  await page.evaluate(async (key) => {
-    const { bridge } = (await window.__mod("/src/game/bridge/adapter.ts")) as { bridge: { start: (doc: unknown) => void } };
-    const { docFromStructure } = (await window.__mod("/src/game/bridge/snapshot.ts")) as { docFromStructure: (s: unknown) => unknown };
-    const { structures } = (await window.__mod("/src/game/lib/chem.ts")) as { structures: Record<string, unknown> };
-    bridge.start(docFromStructure(structures[key]));
-  }, molecule);
-  await page.waitForFunction((least) => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) >= least, atoms, { timeout: 60_000 });
-}
+import { expect, test } from "@playwright/test";
+import { cold, studio } from "./support";
 
 test("V18 two hundred build-and-clear cycles leave nothing on the graphics card", async ({ page }) => {
   await studio(page, "atp");

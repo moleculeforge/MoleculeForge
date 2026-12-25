@@ -3,35 +3,12 @@
  * the Codex remembers it, and the table says where they stand. The daily mystery gives nothing away.
  */
 import { expect, type Page, test } from "@playwright/test";
-
-declare global {
-  interface Window {
-    __mfViewers?: Record<string, { project: (atom: number) => { x: number; y: number } | null; elements: () => string[] }>;
-  }
-}
-
-const PASSWORD = "correct horse battery"; // the world's chemists all use it
-const addressOf = (handle: string) => `${Buffer.from(handle).toString("hex")}@example.org`;
-
-/** The game with its preferences set: no music, no effects, and the tour either behind or ahead. */
-async function open(page: Page, { tour = false } = {}): Promise<void> {
-  await page.addInitScript((tourDone) => {
-    // The ceremony of last month opens by itself for anyone who has not seen it; these tests are about other things.
-    const bangkok = new Date(Date.now() + 7 * 3600_000);
-    const lastMonth = new Date(Date.UTC(bangkok.getUTCFullYear(), bangkok.getUTCMonth() - 1, 1));
-    const lastCode = `${lastMonth.getUTCFullYear()}-${String(lastMonth.getUTCMonth() + 1).padStart(2, "0")}`;
-    const preferences: Record<string, string> = { "moleculeforge.onboarding": "done-3d", "moleculeforge.theme": "quantum-midnight", "moleculeforge.game.theme": "quantum-midnight", "moleculeforge.game.music": "0", "moleculeforge.game.effects": "0", "moleculeforge.game.ceremony": lastCode };
-    if (tourDone) preferences["moleculeforge.game.intro"] = "done";
-    for (const [key, value] of Object.entries(preferences)) localStorage.setItem(key, value);
-  }, !tour);
-  await page.goto("/#play");
-  await page.getByTestId("game").waitFor({ timeout: 60_000 });
-}
+import { cold, lab, signIn } from "./support";
 
 const atomCount = (page: Page, n: number) => page.waitForFunction((count) => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) === count, n, { timeout: 30_000 });
 
 test("the first visit: water, drawn, scored and remembered", async ({ page }) => {
-  await open(page, { tour: true });
+  await cold(page, { "game.intro": "" });
   await page.getByTestId("enter-lab").click();
   await page.getByTestId("studio").waitFor({ timeout: 60_000 });
 
@@ -66,14 +43,8 @@ test("the first visit: water, drawn, scored and remembered", async ({ page }) =>
 });
 
 test("a chemist who signs in sees their own month on the table", async ({ page }) => {
-  await open(page);
-  await page.getByTestId("enter-lab").click();
-  await page.getByTestId("hub").waitFor({ timeout: 60_000 });
-  await page.getByTestId("sign-in").click();
-  await page.getByTestId("auth-form-signIn").waitFor();
-  await page.getByTestId("auth-identifier").fill(addressOf("MayFlask"));
-  await page.getByTestId("auth-password").fill(PASSWORD);
-  await page.getByTestId("auth-submit").click();
+  await lab(page);
+  await signIn(page, "MayFlask");
   await expect(page.getByTestId("game")).toContainText("MayFlask's lab", { timeout: 30_000 });
 
   await expect(page.getByTestId("standing")).toContainText(/\d/); // the hub's banner knows the rank
@@ -91,9 +62,7 @@ test("the daily mystery keeps its answer to itself", async ({ page }) => {
   page.on("response", async (response) => {
     if (response.url().includes("/api/game/")) answers.push({ url: response.url(), body: await response.text().catch(() => "") });
   });
-  await open(page);
-  await page.getByTestId("enter-lab").click();
-  await page.getByTestId("hub").waitFor({ timeout: 60_000 });
+  await lab(page);
   await page.getByTestId("mode-DAILY_MYSTERY").click();
   await page.getByTestId("studio").waitFor({ timeout: 60_000 });
   await page.getByTestId("mystery-timer").waitFor();

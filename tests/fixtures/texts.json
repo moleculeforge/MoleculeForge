@@ -406,6 +406,9 @@
     ["quinine, its nitrogen without a label", "smiles", "COc1ccc2nccc([C@@H](O)[C@@H]3C[C@@H]4CCN3C[C@@H]4C=C)c2c1"],
     ["camphor with labels no cage can have", "smiles", "CC1(C)[C@H]2CC[C@@]1(C)C(=O)C2"],
     ["cis-dimethylindane, chromium on one side", "smiles", "C[C@H]1C[C@@H](C)[C@]23[C@@H]4[C@@H]5[C@@H]6[C@@H]7[C@]12[Cr]65743(=[C]=O)(=[C]=O)=[C]=O"],
-    ["cis-dimethylindane, chromium on the other", "smiles", "C[C@H]1C[C@@H](C)[C@@]23[C@H]4[C@H]5[C@H]6[C@H]7[C@@]12[Cr]65743(=[C]=O)(=[C]=O)=[C]=O"]
+    ["cis-dimethylindane, chromium on the other", "smiles", "C[C@H]1C[C@@H](C)[C@@]23[C@H]4[C@H]5[C@H]6[C@H]7[C@@]12[Cr]65743(=[C]=O)(=[C]=O)=[C]=O"],
+    ["V3000 with numbers of its own", "mol", "name\n  prog    2D\n\n  0  0  0  0  0  0  0  0  0  0999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 5 4 0 0 0\nM  V30 BEGIN ATOM\nM  V30 10 C 0 0 0 0\nM  V30 20 C 1.3 0 0 0\nM  V30 30 F -0.75 1.2 0 0\nM  V30 40 Cl 2.05 1.2 0 0\nM  V30 50 Br 1.9 0.4 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 2 10 20\nM  V30 2 1 10 30\nM  V30 3 1 20 40\nM  V30 4 1 20 50\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n"],
+    ["V3000 numbered backwards, with lines that go on", "mol", "name\n  prog    2D\n\n  0  0  0  0  0  0  0  0  0  0999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 5 4 0 0 0\nM  V30 BEGIN ATOM\nM  V30 5 C 0 0 0 0\nM  V30 3 C 1.3 0 0 0\nM  V30 1 F -0.75 1.2 0 0\nM  V30 4 Cl 2.05 1.2 0 0 -\nM  V30 MASS=37\nM  V30 2 Br 1.9 0.4 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 2 5 -\nM  V30 3\nM  V30 2 1 5 1\nM  V30 3 1 3 4\nM  V30 4 1 3 2\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n"],
+    ["V3000 from Windows", "mol", "name\r\n  prog    2D\r\n\r\n  0  0  0  0  0  0  0  0  0  0999 V3000\r\nM  V30 BEGIN CTAB\r\nM  V30 COUNTS 5 4 0 0 0\r\nM  V30 BEGIN ATOM\r\nM  V30 1 C 0 0 0 0\r\nM  V30 2 C 1.3 0 0 0\r\nM  V30 3 F -0.75 1.2 0 0\r\nM  V30 4 Cl 2.05 1.2 0 0\r\nM  V30 5 Br 1.9 0.4 0 0\r\nM  V30 END ATOM\r\nM  V30 BEGIN BOND\r\nM  V30 1 2 1 2\r\nM  V30 2 1 1 3\r\nM  V30 3 1 2 4\r\nM  V30 4 1 2 5\r\nM  V30 END BOND\r\nM  V30 END CTAB\r\nM  END\r\n"]
   ]
 }

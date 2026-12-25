@@ -7,6 +7,14 @@ import { cold, lab, signIn } from "./support";
 
 const atomCount = (page: Page, n: number) => page.waitForFunction((count) => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) === count, n, { timeout: 30_000 });
 
+/** Where the first `n` atoms of the studio appear on the screen, and which of them can be seen at their own middle. */
+const seenAtoms = (page: Page, n: number) => page.evaluate((count) => Array.from({ length: count }, (_v, i) => {
+  const viewer = window.__mfViewers?.["studio-3d"];
+  const at = viewer?.project(i) ?? null;
+  const hit = at && viewer ? viewer.hit(at.x, at.y) : null;
+  return { x: at?.x ?? Number.NaN, y: at?.y ?? Number.NaN, uncovered: hit?.kind === "atom" && hit.index === i };
+}), n);
+
 test("the first visit: water, drawn, scored and remembered", async ({ page }) => {
   await cold(page, { "game.intro": "" });
   await page.getByTestId("enter-lab").click();
@@ -22,8 +30,18 @@ test("the first visit: water, drawn, scored and remembered", async ({ page }) =>
   expect(oxygen, "the oxygen is on screen").not.toBeNull();
   await page.mouse.click(oxygen!.x, oxygen!.y);
   await atomCount(page, 2);
+  await expect.poll(async () => (await seenAtoms(page, 2)).map((a) => a.uncovered), { message: "the new hydrogen stands beside the oxygen, not in front of it" }).toEqual([true, true]);
   await page.getByTestId("studio-fill").click();
   await atomCount(page, 3);
+
+  // "See how it bends", says Orbit: so it has to look bent, the way everybody draws water.
+  await expect.poll(async () => (await seenAtoms(page, 3)).map((a) => a.uncovered)).toEqual([true, true, true]);
+  const [o, ...hydrogens] = await seenAtoms(page, 3);
+  const arms = hydrogens.map((h) => ({ x: h.x - o!.x, y: h.y - o!.y, turned: Math.atan2(h.y - o!.y, h.x - o!.x) }));
+  const bend = (Math.abs(arms[0]!.turned - arms[1]!.turned) * 180) / Math.PI;
+  expect(bend, "the angle on the screen, in degrees").toBeGreaterThan(95);
+  expect(bend, "the angle on the screen, in degrees").toBeLessThan(125);
+  for (const arm of arms) expect(arm.y, "a hydrogen hangs below the oxygen").toBeGreaterThan(10);
 
   await page.getByTestId("synthesize").click();
   await page.getByTestId("calc-panel").waitFor({ timeout: 30_000 });

@@ -9,8 +9,8 @@ import { ELEMENTS, elementByZ } from "../../shared/src/chemistryConstants.ts";
 import { TOPICS, type CalcAnswer, calcFacts, proFields, proMistakes, visualPassed, workedSolution } from "../../shared/src/calculations.ts";
 import { certificatePayload, parseCertificatePayload } from "../../shared/src/certificate.ts";
 import { elementGap, mapAtoms, stereoDifferences } from "../../shared/src/compare.ts";
-import { dist } from "../../shared/src/graph.ts";
-import { flipDoubleBond, invertCentre, relaxSnapshot } from "../../shared/src/physics.ts";
+import { dist, dot, sub, unit, type Vec3 } from "../../shared/src/graph.ts";
+import { fillHydrogens, flipDoubleBond, invertCentre, relaxSnapshot, screenAxes } from "../../shared/src/physics.ts";
 import { detectGroups } from "../../shared/src/functionalGroups.ts";
 import { checkHandle, cleanEmail, cleanText } from "../../shared/src/identity.ts";
 import { clueCount, cluesFor, mysteryPool, mysteryTarget } from "../../shared/src/mystery.ts";
@@ -125,6 +125,48 @@ describe("functional groups", () => {
     expect(bonus("sulfuric-acid")).toBe(12);
   });
   it("finds a disulfide", () => expect(detectGroups(analyze(build({ atoms: "C S S C", bonds: "0-1 1-2 2-3" }))).counts).toEqual({ THIOL: 1 }));
+});
+
+describe("hydrogens filled in", () => {
+  /** From the front, from the side, from behind and below, and from nearly straight above. */
+  const EYES: readonly Vec3[] = [[0, 0, 1], unit([1, 0.4, 0.8]), unit([-0.3, -0.5, -1]), unit([0.05, 1, 0.1])];
+  const degrees = (u: Vec3, v: Vec3) => (Math.acos(dot(unit(u), unit(v))) * 180) / Math.PI;
+  const onScreen = (v: Vec3, eye: Vec3): Vec3 => {
+    const { right, up } = screenAxes(eye);
+    return [dot(v, right), dot(v, up), 0];
+  };
+
+  it.each([["O", 2, 104.5], ["S", 2, 104.5], ["N", 3, 107], ["P", 3, 107], ["C", 4, 109.5], ["Si", 4, 109.5], ["F", 1, 0]])("round a lone %s: %d of them, at the right angle from the start, and each can be seen", (symbol, count, ideal) => {
+    for (const eye of EYES) {
+      const { atoms } = fillHydrogens(draw({ atoms: symbol, at: [[0.3, -0.2, 0.1]] }), eye);
+      expect(atoms).toHaveLength(1 + count);
+      const out = atoms.slice(1).map((h) => sub(h.pos, atoms[0]!.pos));
+      const flat = [[0, 0, 0] as Vec3, ...out.map((v) => onScreen(v, eye))];
+      out.forEach((u, i) => out.slice(i + 1).forEach((v) => expect(Math.abs(degrees(u, v) - ideal), `${symbol}: ${degrees(u, v).toFixed(1)}°`).toBeLessThan(6)));
+      flat.forEach((p, i) => flat.slice(i + 1).forEach((q) => expect(dist(p, q), `${symbol} from ${eye.map((x) => x.toFixed(1))}`).toBeGreaterThan(0.45)));
+    }
+  });
+
+  it("make water the way everybody draws it, whether one or both hydrogens were missing", () => {
+    for (const eye of EYES) {
+      const { right, up } = screenAxes(eye);
+      const lowerRight = unit([0, 1, 2].map((k) => 1.3 * right[k]! - up[k]!) as unknown as Vec3);
+      for (const start of [draw({ atoms: "O", at: [[0, 0, 0]] }), draw({ atoms: "O H", bonds: "0-1", at: [[0, 0, 0], lowerRight] })]) {
+        const seen = fillHydrogens(start, eye).atoms.slice(1).map((h) => onScreen(h.pos, eye)).sort((a, b) => a[0] - b[0]);
+        expect(seen[0]![0], "one to the left").toBeLessThan(-0.6);
+        expect(seen[1]![0], "one to the right").toBeGreaterThan(0.6);
+        for (const h of seen) expect(h[1], "both below the oxygen").toBeLessThan(-0.35);
+      }
+    }
+  });
+
+  it("keep clear of the rest of the molecule", () => {
+    // Butane's four carbons in a U, whose ends are 2.7 Å apart: a hydrogen on the inside would run into the other end.
+    const { atoms, bonds } = fillHydrogens(draw({ atoms: "C C C C", bonds: "0-1 1-2 2-3", at: [[-1.34, 1.42, 0], [-0.77, 0, 0], [0.77, 0, 0], [1.34, 1.42, 0]] }));
+    expect(atoms).toHaveLength(14);
+    const partner = (i: number) => bonds.find((b) => b.b === i)!.a;
+    for (let i = 4; i < 14; i++) for (let j = 0; j < i; j++) if (partner(i) !== j && (j < 4 || partner(i) !== partner(j))) expect(dist(atoms[i]!.pos, atoms[j]!.pos), `${i} and ${j}`).toBeGreaterThan(1.8);
+  });
 });
 
 describe("scoring", () => {

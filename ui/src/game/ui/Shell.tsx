@@ -34,14 +34,14 @@ function PageDock() {
   );
 }
 
-export function AccountButton() {
+export function AccountButton({ narrow = false }: { narrow?: boolean }) {
   const { t } = useTranslation();
   const profile = useGame((s) => s.profile);
   const online = useGame((s) => s.service.online);
   const stardust = useGame((s) => s.codex?.stardust ?? 0);
   return (
     <>
-      <Stardust amount={stardust} className="px-1 text-sm" />
+      <Stardust amount={stardust} className={cx("px-1 text-sm", narrow && "max-md:hidden")} />
       {online && !profile && <Button size="sm" icon={<LogIn className="size-3.5" />} onClick={() => openAuth("signIn")} data-testid="sign-in"><span className="max-md:sr-only">{t("game:auth.signIn")}</span></Button>}
       <button type="button" onClick={() => go("profile")} className="game-compact flex items-center gap-2 rounded-full py-0.5 pe-3 ps-0.5 text-sm text-ink hover:bg-surface-3" data-testid="open-profile">
         <Avatar handle={profile?.handle ?? t("game:guest.name")} frame={profile?.frame ?? "DEFAULT"} size={36} />
@@ -52,7 +52,7 @@ export function AccountButton() {
 }
 
 /** Back to the simulator's own workspace. */
-export function WorkbenchButton({ className }: { className?: string }) {
+export function WorkbenchButton({ className = "" }: { className?: string }) {
   const { t } = useTranslation();
   return <Button size="sm" variant="ghost" className={className} icon={<PenTool className="size-3.5" />} onClick={() => useApp.getState().setView("build")} data-testid="to-workbench"><span className="max-md:sr-only">{t("game:nav.workbench")}</span></Button>;
 }
@@ -65,9 +65,10 @@ export function Shell({ title, children, backdrop, scroll = true, tools, footer 
         <h1 className="game-display min-w-0 truncate text-xl text-ink">{title}</h1>
         <div className="ms-auto flex shrink-0 items-center gap-1.5">
           {tools}
-          <WorkbenchButton />
+          {/* On a phone a page's own tools need the room of what every other page has too. */}
+          <WorkbenchButton className={cx(tools && "max-md:hidden")} />
           <SettingsMenu />
-          <AccountButton />
+          <AccountButton narrow={Boolean(tools)} />
         </div>
       </header>
       <main className={cx("relative z-10 min-h-0 flex-1", scroll ? "overflow-y-auto px-6 pb-24 pt-5 max-md:px-4 max-md:pb-6" : "overflow-hidden")}>{children}</main>

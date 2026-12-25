@@ -9,7 +9,8 @@ import { useEditor } from "@/state/editor";
 import { keepLastDocument, readLastDocument } from "@/state/lastDocument";
 import { useValidation } from "@/state/validation";
 import { analyze, canonicalHash } from "@shared/canonical.ts";
-import { fillHydrogens } from "@shared/physics.ts";
+import { dist, dot, sub, unit, type Vec3 } from "@shared/graph.ts";
+import { fillHydrogens, screenAxes } from "@shared/physics.ts";
 import { validateMolecule } from "@shared/precision.ts";
 
 const atoms = () => useEditor.getState().doc.molecule.atoms;
@@ -288,6 +289,55 @@ describe("the one-tap bench", () => {
     bridge.clickAtom(0, { towards: [1, 0, 0] });
     const grown = atoms()[1]!;
     expect([grown.x, grown.y, grown.z].map((v) => Math.round(v * 100) / 100)).toEqual(ghost!.to.map((v) => Math.round(v * 100) / 100));
+  });
+
+  /** Tap the middle of an atom's ball, the spot nearest to the player, and let the drawing settle. */
+  const tapMiddle = (el: string, atom: number) => {
+    useEditor.getState().setElement(el);
+    bridge.clickAtom(atom, { towards: [...bridge.eye()] });
+    vi.advanceTimersByTime(5000);
+  };
+  const at = (i: number): Vec3 => [atoms()[i]!.x, atoms()[i]!.y, atoms()[i]!.z];
+
+  it.each([["the front", [0, 0, 1]], ["the side", [1, 0, 0]], ["behind and above", unit([-0.4, 0.5, -1])]] as [string, Vec3][])("a tap in the middle of an atom builds beside it, never in front of it, seen from %s", (_name, eye) => {
+    const straight = bridge.eye;
+    bridge.eye = () => eye;
+    try {
+      const { right, up } = screenAxes(eye);
+      const onScreen = (i: number) => [dot(sub(at(i), at(0)), right), dot(sub(at(i), at(0)), up)] as const;
+      draw("O");
+      tapMiddle("H", 0);
+      expect(Math.hypot(...onScreen(1)), "the first hydrogen stands beside the oxygen").toBeGreaterThan(0.85);
+      tapMiddle("H", 0);
+      const seen = [onScreen(1), onScreen(2)];
+      for (const [, y] of seen) expect(y, "both below it").toBeLessThan(-0.3);
+      expect(seen[0]![0] * seen[1]![0], "one on each side").toBeLessThan(-0.36);
+      expect(catalog.byAnyHash(hash())?.key).toBe("water");
+    } finally {
+      bridge.eye = straight;
+    }
+  });
+
+  it("runs on in a zigzag when the last atom of a chain is tapped again and again", () => {
+    draw("C");
+    for (let i = 0; i < 6; i++) tapMiddle("C", i);
+    expect(atoms()).toHaveLength(7);
+    // Heptane stretched out is 7.6 Å long; a curled one would be half of that.
+    expect(dist(at(0), at(6))).toBeGreaterThan(7);
+    bridge.addHydrogens();
+    expect(useStudio.getState().report.ok).toBe(true);
+  });
+
+  it("a tap on one side of an atom builds on that side", () => {
+    for (const side of [[-0.8, 0, 0.6], [0.5, 0.7, 0.51], [0, -0.9, 0.44]] as Vec3[]) {
+      bridge.start();
+      draw("N");
+      useEditor.getState().setElement("H");
+      bridge.clickAtom(0, { towards: [...side] });
+      const [x, y, z] = sub(at(1), at(0));
+      expect((x * side[0] + y * side[1]) / (Math.hypot(x, y) * Math.hypot(side[0], side[1])), "the same way on the screen").toBeGreaterThan(0.99);
+      expect(Math.abs(z), "across the line of sight").toBeLessThan(0.05);
+    }
   });
 
   it("reports what was taken away", () => {

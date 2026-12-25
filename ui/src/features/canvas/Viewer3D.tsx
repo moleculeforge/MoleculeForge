@@ -67,6 +67,8 @@ export interface Viewer3DProps {
   onHover?: (target: HoverTarget) => void;
   /** Highlight the atom or bond under the pointer (the editing tools). */
   hoverHighlight?: boolean;
+  /** How far beside an atom or bond a fingertip may land, in pixels, and still mean it (0: it has to hit, as a mouse does). */
+  fingerReach?: number;
   /** A translucent preview of the atom (element `el`) and bond the next click would add. */
   ghost?: { from: V3; to: V3; el: string } | null;
   /** Start dragging atoms rather than turning the view: the atoms a drag on atom `index` moves,
@@ -94,6 +96,8 @@ export interface ViewerHandle {
   readonly software: boolean;
   /** Where a point (Å) appears on the canvas, in CSS pixels, and how many pixels one Å covers there; null behind the camera. */
   project: (point: readonly [number, number, number]) => { x: number; y: number; scale: number } | null;
+  /** The direction from the structure towards whoever looks at it (a unit vector). */
+  toEye: () => [number, number, number];
   /** Replace the atoms' and bonds' material (null: the default one). The viewer disposes of it. */
   setMaterials: (materials: { atoms: THREE.Material; bonds: THREE.Material } | null) => void;
   requestRender: () => void;
@@ -178,6 +182,7 @@ function View({
   onBackgroundClick,
   onHover,
   hoverHighlight = false,
+  fingerReach = 0,
   ghost = null,
   onDragStart,
   onDrag,
@@ -222,8 +227,8 @@ function View({
     drawn: { radii: number[]; lines: BondLine[]; halos: Mark[]; selection: Mark[] };
     dispose: () => void;
   } | null>(null);
-  const latest = useRef({ molecule, onAtomClick, onBondClick, onBackgroundClick, onHover, hoverHighlight, onDragStart, onDrag, onDragEnd, cursor, vibration, testId, onReady, onContextGone });
-  latest.current = { molecule, onAtomClick, onBondClick, onBackgroundClick, onHover, hoverHighlight, onDragStart, onDrag, onDragEnd, cursor, vibration, testId, onReady, onContextGone };
+  const latest = useRef({ molecule, onAtomClick, onBondClick, onBackgroundClick, onHover, hoverHighlight, fingerReach, onDragStart, onDrag, onDragEnd, cursor, vibration, testId, onReady, onContextGone });
+  latest.current = { molecule, onAtomClick, onBondClick, onBackgroundClick, onHover, hoverHighlight, fingerReach, onDragStart, onDrag, onDragEnd, cursor, vibration, testId, onReady, onContextGone };
 
   const cpk = useMemo(() => {
     const map = new Map<string, string>();
@@ -372,6 +377,31 @@ function View({
       const line = state.drawn.lines[Math.floor(hit.instanceId! / 2)];
       return line ? { kind: "bond", index: line.bond } : null;
     };
+    /** What a fingertip that hit nothing was meant for: the closest atom within `reach` pixels of it, or else the closest bond. */
+    const beside = (e: { clientX: number; clientY: number }, reach: number): Hit => {
+      const { atoms, bonds } = latest.current.molecule;
+      const rect = renderer.domElement.getBoundingClientRect();
+      const finger = new THREE.Vector3(e.clientX - rect.left, e.clientY - rect.top, 0);
+      const at = atoms.map((a) => {
+        const v = new THREE.Vector3(a.x, a.y, a.z).project(camera);
+        return new THREE.Vector3(((v.x + 1) / 2) * rect.width, ((1 - v.y) / 2) * rect.height, 0);
+      });
+      const closest = (distances: number[]) => {
+        const least = Math.min(...distances);
+        return least <= reach ? distances.indexOf(least) : -1;
+      };
+      const atom = closest(at.map((p) => p.distanceTo(finger)));
+      const a = atoms[atom];
+      if (a) {
+        aim(e);
+        const centre = new THREE.Vector3(a.x, a.y, a.z);
+        const point = raycaster.ray.closestPointToPoint(centre, new THREE.Vector3());
+        const normal = point.clone().sub(centre).normalize();
+        return { kind: "atom", index: atom, pick: { point: [point.x, point.y, point.z], normal: [normal.x, normal.y, normal.z] } };
+      }
+      const bond = closest(bonds.map((b) => new THREE.Line3(at[b.a], at[b.b]).closestPointToPoint(finger, true, new THREE.Vector3()).distanceTo(finger)));
+      return bond < 0 ? null : { kind: "bond", index: bond };
+    };
     const viewPlaneThrough = (p: THREE.Vector3) =>
       new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), p);
 
@@ -502,8 +532,9 @@ function View({
     let downAt = { x: 0, y: 0 };
     const onUp = (e: PointerEvent) => {
       if (drag && e.pointerId === drag.id && endDrag(false)) return;
-      if (Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4 || e.button !== 0) return;
-      const hit = pick(e);
+      const reach = e.pointerType === "touch" ? latest.current.fingerReach : 0;
+      if (Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > Math.max(4, reach / 2) || e.button !== 0) return;
+      const hit = pick(e) ?? (reach > 0 ? beside(e, reach) : null);
       if (hit?.kind === "atom") latest.current.onAtomClick?.(hit.index, e, hit.pick);
       else if (hit?.kind === "bond" && latest.current.onBondClick) latest.current.onBondClick(hit.index, e);
       else if (!hit && latest.current.onBackgroundClick) {
@@ -584,7 +615,8 @@ function View({
         if (devHooks) delete devHooks[hookId];
       },
     };
-    latest.current.onReady?.({ canvas: renderer.domElement, renderer, scene, software, project, setMaterials, requestRender });
+    const toEye = (): [number, number, number] => camera.position.clone().sub(controls.target).normalize().toArray();
+    latest.current.onReady?.({ canvas: renderer.domElement, renderer, scene, software, project, toEye, setMaterials, requestRender });
     return () => {
       three.current?.dispose();
       three.current = null;

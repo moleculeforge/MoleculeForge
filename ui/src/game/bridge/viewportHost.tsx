@@ -6,7 +6,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@/design-system/primitives";
 import { type HoverTarget, Viewer3D, type ViewerHandle } from "@/features/canvas/Viewer3D";
-import type { Doc, Vec3 } from "@/lib/molecule";
+import type { Doc, Molecule, Vec3 } from "@/lib/molecule";
 import { useEditor } from "@/state/editor";
 import { issueAtoms, useValidation } from "@/state/validation";
 import type { AtomSkin } from "@shared/rewards.ts";
@@ -15,6 +15,11 @@ import { applyVisualSkin } from "./skins";
 
 type Ghost = { from: Vec3; to: Vec3; el: string };
 const sameGhost = (a: Ghost | null, b: Ghost | null) => a === b || (a !== null && b !== null && a.el === b.el && a.to.every((v, k) => Math.abs(v - b.to[k]!) < 1e-3));
+
+/** Half of the 44 pixels a finger needs: on a phone a hydrogen is drawn smaller than that. */
+const FINGER_REACH = 22;
+/** An atom closer to the edge of the stage than this, in pixels, is not in view. */
+const EDGE = 14;
 
 export interface HostBox {
   readonly width: number;
@@ -72,10 +77,25 @@ export function SimulatorHostViewport({ skin = "DEFAULT_CPK", className, overlay
   const tell = useRef(onViewer);
   tell.current = onViewer;
   const ready = useCallback((handle: ViewerHandle | null) => {
+    if (handle) bridge.eye = handle.toEye;
     setViewer(handle);
     tell.current?.(handle);
   }, []);
   useEffect(() => (viewer ? applyVisualSkin(viewer, skin) : undefined), [viewer, skin]);
+
+  // Whoever has the whole molecule in view keeps it in view: when an edit puts an atom beyond the edge, the view steps back. A close-up stays one.
+  const [steps, setSteps] = useState(0);
+  const drawn = useRef(molecule);
+  useEffect(() => {
+    const before = drawn.current;
+    drawn.current = molecule;
+    if (!viewer || before.id !== molecule.id) return;
+    const inView = ({ atoms }: Molecule) => atoms.every((a) => {
+      const p = viewer.project([a.x, a.y, a.z]);
+      return p !== null && p.x > EDGE && p.y > EDGE && p.x < box.width - EDGE && p.y < box.height - EDGE;
+    });
+    if (inView(before) && !inView(molecule)) setSteps((n) => n + 1);
+  }, [molecule, viewer, box]);
 
   // The atom the next tap would add, for the drawing and the element it was worked out for.
   const [preview, setPreview] = useState<{ ghost: Ghost | null; doc: Doc; element: string } | null>(null);
@@ -93,7 +113,8 @@ export function SimulatorHostViewport({ skin = "DEFAULT_CPK", className, overlay
         molecule={molecule}
         selectedAtoms={selected}
         errorAtoms={wrong}
-        fitKey={molecule.id}
+        fitKey={`${molecule.id}:${molecule.atoms.length > 0}:${steps}`}
+        fingerReach={FINGER_REACH}
         testId="studio-3d"
         onReady={ready}
         hoverHighlight={!locked}

@@ -225,13 +225,20 @@
 }
 /* On touch screens every control is at least 44 pixels tall. */
 @media (pointer: coarse) {
-  .game-root button,
-  .game-sheet button,
+  .game-root button:not([role="switch"]),
+  .game-sheet button:not([role="switch"]),
   .game-root [role="tab"] {
     min-height: 44px;
   }
   .game-root button.game-compact {
     min-height: 32px;
+  }
+  /* A switch keeps its shape; the space around it takes the tap as well. */
+  .game-root [role="switch"]::after,
+  .game-sheet [role="switch"]::after {
+    content: "";
+    position: absolute;
+    inset: -12px -6px;
   }
 }
 
@@ -282,7 +289,7 @@
   z-index: 1;
   font: 500 10px/12px var(--font-mono);
   text-align: center;
-  color: var(--vial-ink, #0b1120);
+  color: var(--vial-ink);
 }
 .vial:hover {
   transform: translateY(-3px);

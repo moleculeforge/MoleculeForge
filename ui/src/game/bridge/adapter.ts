@@ -19,8 +19,8 @@ import { keepInstead } from "@/state/lastDocument";
 import { useValidation } from "@/state/validation";
 import { type Analysis, analyze } from "@shared/canonical.ts";
 import { elementBySymbol, isMetal } from "@shared/chemistryConstants.ts";
-import type { Snapshot, Vec3 } from "@shared/graph.ts";
-import { fillHydrogens, flipDoubleBond, invertCentre, Relaxer } from "@shared/physics.ts";
+import { add, cross, dist, dot, norm, scale, type Snapshot, sub, unit, type Vec3 } from "@shared/graph.ts";
+import { fillHydrogens, flipDoubleBond, invertCentre, Relaxer, screenAxes } from "@shared/physics.ts";
 import { type ChemIssue, type IssueCode, type Validation, validateMolecule } from "@shared/precision.ts";
 import { MAX_ATOMS } from "@shared/submission.ts";
 import { mapNativeStateToCanonicalSnapshot, sameGraph, wedgesFor, withSnapshot } from "./snapshot";
@@ -156,6 +156,8 @@ class GameSimulationBridge {
   bondMode: BondMode = "single";
   /** What a tap with the charge tool does. */
   chargeStep: 1 | -1 = 1;
+  /** Where the player looks from: a unit vector from the stage towards them. */
+  eye: () => Vec3 = () => [0, 0, 1];
 
   get isOpen(): boolean {
     return this.borrowed !== null;
@@ -250,8 +252,9 @@ class GameSimulationBridge {
    * hydrogen gives way altogether. An atom with neither room nor a hydrogen to give takes the bond all the same:
    * then Orbit explains what is wrong with it.
    */
-  private tapped(doc: Doc, atom: number, element: string, towards?: Point): Grown {
+  private tapped(doc: Doc, atom: number, element: string, normal?: Point): Grown {
     const { atoms, bonds } = doc.molecule;
+    const towards = normal && this.aside(doc, atom, normal);
     const hydrogen = atoms[atom]!.el === "H";
     const alone = bonds.every((b) => b.a !== atom && b.b !== atom);
     if (hydrogen && alone && element !== "H") return { doc: updateAtom(doc, atom, { el: element, hCount: null }), bond: null, gaveWay: 0 };
@@ -266,6 +269,34 @@ class GameSimulationBridge {
       }
     }
     return { ...addBondedAtom(doc, atom, element, "single"), gaveWay: 0 };
+  }
+
+  /**
+   * The side of an atom that a tap means, as the player sees it: across the line of sight and never along it, where the
+   * new atom would hide the old one. A tap in the middle means wherever there is most room.
+   */
+  private aside(doc: Doc, atom: number, normal: Point): Point {
+    const eye = this.eye();
+    const { right, up } = screenAxes(eye);
+    const across = (v: Vec3) => sub(v, scale(eye, dot(v, eye)));
+    const side = across(normal);
+    // The length of `side` is 0 in the middle of the ball and 1 at its rim.
+    if (norm(side) > 0.35) return [...unit(side)];
+    const { atoms, bonds } = doc.molecule;
+    const here = pos3(atoms[atom]!);
+    const partners = bonds.flatMap((b) => (b.a === atom ? [b.b] : b.b === atom ? [b.a] : []));
+    const taken = partners.reduce<Vec3>((sum, j) => add(sum, unit(across(sub(pos3(atoms[j]!), here)))), [0, 0, 0]);
+    // Lower right on a lone atom: a second one, lower left, then makes the picture of water everybody knows.
+    if (partners.length === 0) return [...unit(sub(scale(right, 1.3), up))];
+    // Neighbours all round leave only the front and the back.
+    if (norm(taken) < 0.3) return partners.length === 1 ? [...right] : [...eye];
+    if (partners.length > 1) return [...unit(scale(taken, -1))];
+    // One neighbour: at an angle to it, on the emptier side, so that a chain runs on in a zigzag.
+    const beside = unit(cross(eye, taken));
+    const others = atoms.filter((_a, j) => j !== atom && j !== partners[0]).map(pos3);
+    const choices = [beside, scale(beside, -1)].map((v) => unit(sub(v, scale(taken, 0.35))));
+    const room = (v: Vec3) => others.reduce((least, o) => Math.min(least, dist(add(here, scale(v, 1.4)), o)), 5) - 0.1 * dot(v, up);
+    return [...(room(choices[0]!) >= room(choices[1]!) ? choices[0]! : choices[1]!)];
   }
 
   /** Complete an edit that has been recorded: ions, bond orders, room for new bonds, then tell the studio. `bond` was formed or changed. */
@@ -396,7 +427,7 @@ class GameSimulationBridge {
     const { doc } = useEditor.getState();
     const snapshot = mapNativeStateToCanonicalSnapshot(doc.molecule);
     if (this.locked || snapshot.atoms.length === 0 || snapshot.atoms.some((a) => a.z === 0)) return 0;
-    const filled = fillHydrogens(snapshot);
+    const filled = fillHydrogens(snapshot, this.eye());
     const added = filled.atoms.length - snapshot.atoms.length;
     if (added > 0) this.edit("hydrogens", withSnapshot(doc, filled), { bond: doc.molecule.bonds.length });
     return added;

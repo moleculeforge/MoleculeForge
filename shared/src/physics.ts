@@ -5,7 +5,7 @@
  */
 import { elementByZ } from "./chemistryConstants.ts";
 import { type Analysis, analyze } from "./canonical.ts";
-import { type Mol, type SnapAtom, type SnapBond, type Snapshot, type Vec3, cross, dist, dot, ligands, neighbors, norm, other, scale, sub, unit } from "./graph.ts";
+import { type Mol, type SnapAtom, type SnapBond, type Snapshot, type Vec3, add, cross, dist, dot, ligands, neighbors, norm, other, scale, sub, unit } from "./graph.ts";
 import { lonePairDelocalized } from "./aromatic.ts";
 import { lonePairs, missingBonds, vseprAngle } from "./precision.ts";
 
@@ -323,46 +323,82 @@ export function relaxSnapshot(snapshot: Snapshot, options: RelaxOptions & { step
   return { atoms: snapshot.atoms.map((a, i) => ({ ...a, pos: [...relaxer.positions[i]!] as Vec3 })), bonds: snapshot.bonds };
 }
 
-/** Free directions around an atom for `count` new neighbours, as far from the existing ones as possible. */
-function freeDirections(existing: Vec3[], count: number): Vec3[] {
-  const directions = existing.map(unit).filter((v) => norm(v) > 0);
+/** What is right and what is up for somebody who looks from `eye` (a unit vector towards them). The stage keeps its y axis upright. */
+export function screenAxes(eye: Vec3): { right: Vec3; up: Vec3 } {
+  const across = cross([0, 1, 0], eye);
+  const right: Vec3 = norm(across) > 1e-3 ? unit(across) : [1, 0, 0];
+  return { right, up: cross(eye, right) };
+}
+
+/** Directions all round, about five degrees apart. */
+const SAMPLES: readonly Vec3[] = Array.from({ length: 2000 }, (_v, s) => {
+  const z = 1 - (2 * (s + 0.5)) / 2000;
+  const t = s * Math.PI * (3 - Math.sqrt(5));
+  const r = Math.sqrt(1 - z * z);
+  return [r * Math.cos(t), r * Math.sin(t), z];
+});
+
+/**
+ * Directions for `count` new neighbours of an atom, as nearly as possible at the angle its electron domains ask for. Of
+ * equally good ones the one with the most `room` is taken, then the one that shows best from `eye`: across the line of
+ * sight, a little turned so that nothing hides behind the atom, and downwards, the way water is drawn.
+ */
+function freeDirections(existing: readonly Vec3[], count: number, degrees: number, eye: Vec3, room: (v: Vec3) => number): Vec3[] {
+  const { right: across, up } = screenAxes(eye);
+  const turned = unit(add(eye, scale(across, 0.36)));
+  const right = unit(sub(across, scale(eye, 0.36)));
+  const ideal = (degrees * Math.PI) / 180;
+  const taken = existing.map(unit).filter((v) => norm(v) > 0);
   const out: Vec3[] = [];
-  const samples = 96;
-  for (let k = 0; k < count; k++) {
-    let best: Vec3 = [1, 0, 0];
-    let bestScore = -Infinity;
-    for (let s = 0; s < samples; s++) {
-      const z = 1 - (2 * (s + 0.5)) / samples;
-      const t = s * Math.PI * (3 - Math.sqrt(5));
-      const r = Math.sqrt(1 - z * z);
-      const v: Vec3 = [r * Math.cos(t), r * Math.sin(t), z];
-      const score = -[...directions, ...out].reduce((worst, d) => Math.max(worst, dot(d, v)), -1);
-      if (score > bestScore) {
-        bestScore = score;
-        best = v;
-      }
+  if (taken.length === 0) out.push(count === 1 ? right : add(scale(right, Math.sin(ideal / 2)), scale(up, -Math.cos(ideal / 2))));
+  while (out.length < count) {
+    const around = [...taken, ...out];
+    let [best, least] = [SAMPLES[0]!, Infinity];
+    for (const v of SAMPLES) {
+      const strain = around.reduce((sum, d) => sum + square(Math.acos(Math.max(-1, Math.min(1, dot(d, v)))) - ideal), 0);
+      // The preferences only choose between directions that strain the angles equally little. The room, up to 3 Å, is looked at last because it takes longest.
+      const cost = strain + 0.01 * square(dot(v, turned)) + 0.003 * dot(v, up);
+      if (cost - 0.03 >= least) continue;
+      const total = cost - 0.01 * room(v);
+      if (total < least) [best, least] = [v, total];
     }
     out.push(best);
   }
   return out;
 }
 
-/** Add the hydrogens every unfinished atom still needs. Existing atoms keep their indices. */
-export function fillHydrogens(snapshot: Snapshot): Snapshot {
+/** Add the hydrogens every unfinished atom still needs, seen from `eye`. Existing atoms keep their indices. */
+export function fillHydrogens(snapshot: Snapshot, eye: Vec3 = [0, 0, 1]): Snapshot {
   const { mol } = analyze(snapshot);
   // A ring drawn with aromatic bonds has no double bonds yet: each of its carbons will get one.
   const drawnAromatic = new Set(mol.kekulized ? [] : snapshot.bonds.flatMap((b) => (b.order === 1.5 ? [b.a, b.b] : [])));
+  const missing = mol.atoms.map((atom, i) => (atom.z === 1 ? 0 : Math.max(0, missingBonds(mol, i) - (drawnAromatic.has(i) ? 1 : 0))));
+  if (missing.every((n) => n === 0)) return { atoms: [...snapshot.atoms], bonds: [...snapshot.bonds] };
+  // The finished molecule's electron domains set the angles, so it is put together first and arranged afterwards.
   const atoms: SnapAtom[] = [...snapshot.atoms];
   const bonds: SnapBond[] = [...snapshot.bonds];
-  mol.atoms.forEach((atom, i) => {
-    if (atom.z === 1) return;
-    const missing = missingBonds(mol, i) - (drawnAromatic.has(i) ? 1 : 0);
-    if (missing <= 0) return;
-    const existing = ligands(mol, i).map((j) => sub(mol.atoms[j]!.pos, atom.pos));
-    const length = elementByZ(atom.z)!.radius + elementByZ(1)!.radius;
-    for (const direction of freeDirections(existing, missing)) {
-      atoms.push({ z: 1, charge: 0, pos: [atom.pos[0] + direction[0] * length, atom.pos[1] + direction[1] * length, atom.pos[2] + direction[2] * length] });
+  missing.forEach((count, i) => {
+    for (let k = 0; k < count; k++) {
+      atoms.push({ z: 1, charge: 0, pos: mol.atoms[i]!.pos });
       bonds.push({ a: i, b: atoms.length - 1, order: 1 });
+    }
+  });
+  const whole = analyze({ atoms, bonds }).mol;
+  let next = snapshot.atoms.length;
+  missing.forEach((count, i) => {
+    if (count === 0) return;
+    const centre = mol.atoms[i]!;
+    const { steric, pairs } = domains(whole, i);
+    const length = elementByZ(centre.z)!.radius + elementByZ(1)!.radius;
+    const at = (v: Vec3) => add(centre.pos, scale(v, length));
+    const bonded = ligands(mol, i);
+    const others = atoms.slice(0, next).filter((_a, j) => j !== i && !bonded.includes(j));
+    // Beyond 3 Å it makes no difference how far away the others are.
+    const room = (v: Vec3) => others.reduce((least, o) => Math.min(least, dist(at(v), o.pos)), 3);
+    const existing = bonded.map((j) => sub(mol.atoms[j]!.pos, centre.pos));
+    for (const v of freeDirections(existing, count, steric >= 5 ? 90 : vseprAngle(steric, pairs), eye, room)) {
+      atoms[next] = { ...atoms[next]!, pos: at(v) };
+      next++;
     }
   });
   return { atoms, bonds };

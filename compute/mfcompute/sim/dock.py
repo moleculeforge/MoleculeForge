@@ -14,7 +14,7 @@ import uuid
 from typing import Any
 
 import numpy as np
-from rdkit import Chem, DataStructs
+from rdkit import Chem, DataStructs, RDLogger, rdBase
 from rdkit.Chem import Crippen, Lipinski, rdFingerprintGenerator
 
 from .. import capabilities, paths
@@ -54,13 +54,22 @@ def _prepared(molecule: Any, role: str, notes: Notes) -> Chem.Mol:
     return mol
 
 
-def _typed(mol: Chem.Mol) -> str:
-    from meeko import MoleculePreparation, PDBQTWriterLegacy
+def _meeko() -> Any:
+    """Meeko, which is loaded only for docking. In doing so it switches RDKit's log on for the whole program and sends it through
+    Python's, where a message that quotes half a letter of a damaged file ends the reading of that file in an error of its own."""
+    import meeko
 
-    prep = MoleculePreparation(rigid_macrocycles=True, merge_these_atom_types=("H",))
+    rdBase.LogToCppStreams()
+    RDLogger.DisableLog("rdApp.*")
+    return meeko
+
+
+def _typed(mol: Chem.Mol) -> str:
+    meeko = _meeko()
+    prep = meeko.MoleculePreparation(rigid_macrocycles=True, merge_these_atom_types=("H",))
     try:
         setups = prep.prepare(mol)
-        text, ok, err = PDBQTWriterLegacy.write_string(setups[0])
+        text, ok, err = meeko.PDBQTWriterLegacy.write_string(setups[0])
     except (ValueError, RuntimeError, KeyError) as exc:  # Meeko has no types for this molecule, or cannot lay it out
         ok, err, text = False, str(exc), ""
     if not ok:
@@ -171,9 +180,8 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
     finally:
         shutil.rmtree(work, ignore_errors=True)
     ctx.progress(92, "analyse", say("dockAnalyse"), force=True)
-    from meeko import PDBQTMolecule, RDKitMolCreate
-
-    docked = RDKitMolCreate.from_pdbqt_mol(PDBQTMolecule(out_text, skip_typing=True))[0]
+    meeko = _meeko()
+    docked = meeko.RDKitMolCreate.from_pdbqt_mol(meeko.PDBQTMolecule(out_text, skip_typing=True))[0]
     best = Chem.Mol(docked, confId=docked.GetConformers()[0].GetId())
     best_h = convert.place_hydrogens(best)
     contacts = _contacts(rec, best_h)

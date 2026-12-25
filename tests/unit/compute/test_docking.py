@@ -9,10 +9,12 @@ would only block the site it sits in.
 from __future__ import annotations
 
 import pytest
+from rdkit import rdBase
 
 from mfcompute.chem import convert
 from mfcompute.jobs import JobContext
 from mfcompute.models import DockParams, Molecule
+from mfcompute.rpc import RpcError
 from mfcompute.sim import dock
 
 CROWN = "C1COCCOCCOCCOCCOCCO1"
@@ -49,3 +51,14 @@ def test_a_receptor_of_water_alone_is_kept() -> None:
     out = docked("O.O.O.O")
     assert not any(note["code"] == "receptorWater" for note in out["warningCodes"])
     assert out["data"]["receptorAtomCount"] == 12
+
+
+def test_a_damaged_file_is_refused_politely_after_docking() -> None:
+    """The typing library switches RDKit's log on for the whole program when it is loaded, and sends it through Python's. What
+    RDKit says of this file quotes half of a letter, and that ended the reading of it in an "internal error"."""
+    rdBase.LogToPythonLogger()  # as loading it does, which another test may have done before
+    dock._typed(convert.to_rdkit(built("CCO")))
+    assert "enabled" not in rdBase.LogStatus()
+    with pytest.raises(RpcError) as refused:
+        convert.parse("mol", "name\n  made\n\n  2  \N{SUPERSCRIPT TWO}  0\n    0.0000    0.0000    0.0000 C   0  0\nM  END\n")
+    assert refused.value.data["code"] == "PARSE_FAILED"

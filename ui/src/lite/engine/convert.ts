@@ -13,7 +13,8 @@ import type { Drawn } from "./embed";
 import { generate } from "./generate";
 import { refuseNetworks } from "./large";
 import { hydrogenPositions, type Vec3 } from "./ocl";
-import { atomicNumber, isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, rdkit, readJson, REMOVE_HS, REMOVE_HS_ONLY, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
+import { molfileAtoms, molfileBonds, setMolfileCoords } from "./molfile";
+import { atomicNumber, drawnLabel, isThreeD, isWedgeSketch, matchAtoms, neighboursOf, parseWithLog, perceive, pyRound, rdkit, readJson, REMOVE_HS, REMOVE_HS_ONLY, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
 import { isDrawing, METALS, toGraph, type Shown, type Stated } from "./shapes";
 import { plainSmiles, readSmiles } from "./smiles";
 import { nothingToChoose, relabelled, stated as statedIn, structureOf, withSettledLabels, type Hand } from "./stereocentres";
@@ -115,29 +116,31 @@ export function settledByChance(mol: RDMol): boolean {
   return atoms.some(({ z }, i) => METALS.has(z) && (held.get(i) ?? 0) > 1);
 }
 
-/** Puts a molecule into 2D coordinates, by CoordGen, or by RDKit's own depictor where CoordGen gives none (H₂), draws another
- * isomer, as it does of a trans double bond in a ring of eight or nine atoms, or would draw it differently every time. Returns
- * the drawing as a molfile. */
+/** Puts a molecule into 2D coordinates, by CoordGen, or by RDKit's own depictor where CoordGen gives none (H₂), would draw it
+ * differently every time, or shows the double bonds less well: another isomer, as of a trans double bond in a ring of eight or
+ * nine atoms, or one that is hard to tell, as at the double bond of a cage (sarpagine). Returns the drawing as a molfile. */
 export function draw(mol: RDMol): string {
-  const block = () => (mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock());
   const { ends, cisTrans, labelled } = readJson(mol);
-  if (settledByChance(mol)) {
-    mol.set_new_coords(false);
-    const own = block();
-    return setMolfileCoords(own, molfileAtoms(own).atoms.map(({ x, y }) => [(x * 2) / 3, (y * 2) / 3, 0]), "2D");
-  }
-  mol.set_new_coords(true);
-  const drawing = block();
-  const at = molfileAtoms(drawing).atoms;
-  const side = (a: number, b: number, i: number) => Math.sign((at[b]!.x - at[a]!.x) * (at[i]!.y - at[a]!.y) - (at[b]!.y - at[a]!.y) * (at[i]!.x - at[a]!.x));
-  const asLabelled = ends.every(([a, b], k) => {
-    const [p, q] = labelled[k] ?? [];
-    return !cisTrans[k] || p === undefined || q === undefined || (side(a, b, p) === side(a, b, q)) === (cisTrans[k] === "cis");
-  });
-  if (asLabelled && at.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))) return drawing;
-  mol.set_new_coords(false);
-  const large = block(); // CoordGen's bonds are 1 long, RDKit's 1.5; its own way to make them shorter loses H₂
-  return setMolfileCoords(large, molfileAtoms(large).atoms.map(({ x, y }) => [(x * 2) / 3, (y * 2) / 3, 0]), "2D");
+  const near = neighboursOf(mol.get_num_atoms(), ends);
+  /** 2 where it shows them plainly, 1 where both groups at an end of one lie on the same side of it, 0 for another isomer. */
+  const shows = (drawing: string): number => {
+    const at = molfileAtoms(drawing).atoms;
+    if (!at.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))) return 0;
+    const seen = ends.flatMap((pair, k) => (cisTrans[k] && labelled[k] ? [{ wanted: cisTrans[k], ...drawnLabel(pair, labelled[k], near, at) }] : []));
+    return seen.some(({ label, wanted }) => label !== wanted) ? 0 : seen.every(({ plain }) => plain) ? 2 : 1;
+  };
+  const by = (coordGen: boolean): string => {
+    mol.set_new_coords(coordGen);
+    const block = mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock();
+    // CoordGen's bonds are 1 long, RDKit's 1.5; its own way to make them shorter loses H₂.
+    return coordGen ? block : setMolfileCoords(block, molfileAtoms(block).atoms.map(({ x, y }) => [(x * 2) / 3, (y * 2) / 3, 0]), "2D");
+  };
+  if (settledByChance(mol)) return by(false);
+  const first = by(true);
+  const clear = shows(first);
+  if (clear === 2) return first;
+  const own = by(false);
+  return shows(own) > clear || clear === 0 ? own : by(true);
 }
 
 /** Atoms that RDKit takes for stereocentres in a text or by a drawing's wedges, but not by coordinates in space: the phosphorus
@@ -277,43 +280,6 @@ export function toRDKitStrict(m: Molecule): RDMol {
 // RDKit molecule -> canonical schema
 // ---------------------------------------------------------------------------------------------
 
-interface MolfileAtom {
-  el: string;
-  x: number;
-  y: number;
-  z: number;
-}
-
-/** Atom symbols and coordinates from a molfile (V2000 or V3000), and whether they are three-dimensional: as RDKit has it, where
- * the second line says so or an atom is off the plane of the page, as many programs leave that line empty. */
-export function molfileAtoms(block: string): { atoms: MolfileAtom[]; wedges: Map<string, number>; threeD: boolean } {
-  const lines = block.split("\n");
-  const threeD = () => /^3d$/i.test((lines[1] ?? "").slice(20, 22)) || atoms.some(({ z }) => Math.abs(z) > 1e-3);
-  const atoms: MolfileAtom[] = [];
-  const wedges = new Map(molfileBonds(block).flatMap(({ a, b, stereo }) => (stereo === 1 || stereo === 6 ? [[`${a}-${b}`, stereo] as const] : [])));
-  const counts = lines[3] ?? "";
-  if (counts.includes("V3000")) {
-    let inAtoms = false;
-    for (const line of lines) {
-      if (!line.startsWith("M  V30 ")) continue;
-      const body = line.slice(7).trim();
-      if (body === "BEGIN ATOM") inAtoms = true;
-      else if (body === "END ATOM") inAtoms = false;
-      else if (inAtoms) {
-        const f = body.split(/\s+/);
-        atoms.push({ el: f[1]!, x: Number(f[2]), y: Number(f[3]), z: Number(f[4]) });
-      }
-    }
-    return { atoms, wedges, threeD: threeD() };
-  }
-  const nAtoms = Number(counts.slice(0, 3));
-  for (let i = 0; i < nAtoms; i++) {
-    const line = lines[4 + i] ?? "";
-    atoms.push({ x: Number(line.slice(0, 10)), y: Number(line.slice(10, 20)), z: Number(line.slice(20, 30)), el: line.slice(31, 34).trim() });
-  }
-  return { atoms, wedges, threeD: threeD() };
-}
-
 export interface FromRDKitOptions {
   id?: string;
   name?: string;
@@ -397,62 +363,6 @@ export function withExplicitHydrogens(m: Molecule, perception: Perception, coord
     }
   });
   return { atoms, bonds, parents, nOriginal: m.atoms.length };
-}
-
-/** Molfile bonds as written by RDKit: atoms, Kekulé type and wedge flag (1 wedge, 6 hash). */
-export function molfileBonds(block: string): { a: number; b: number; type: number; stereo: number }[] {
-  const lines = block.split("\n");
-  const counts = lines[3] ?? "";
-  const out: { a: number; b: number; type: number; stereo: number }[] = [];
-  if (counts.includes("V3000")) {
-    let inBonds = false;
-    for (const line of lines) {
-      if (line.startsWith("M  V30 BEGIN BOND")) inBonds = true;
-      else if (line.startsWith("M  V30 END BOND")) inBonds = false;
-      else if (inBonds && line.startsWith("M  V30 ")) {
-        const f = line.slice(7).trim().split(/\s+/);
-        const cfg = /CFG=(\d)/.exec(line);
-        out.push({ a: Number(f[2]) - 1, b: Number(f[3]) - 1, type: Number(f[1]), stereo: cfg ? (cfg[1] === "1" ? 1 : cfg[1] === "3" ? 6 : 0) : 0 });
-      }
-    }
-    return out;
-  }
-  const nAtoms = Number(counts.slice(0, 3));
-  const nBonds = Number(counts.slice(3, 6));
-  for (let i = 0; i < nBonds; i++) {
-    const line = lines[4 + nAtoms + i] ?? "";
-    out.push({ a: Number(line.slice(0, 3)) - 1, b: Number(line.slice(3, 6)) - 1, type: Number(line.slice(6, 9)), stereo: Number(line.slice(9, 12)) || 0 });
-  }
-  return out;
-}
-
-/** Replace the coordinates in an RDKit-written molfile. */
-export function setMolfileCoords(block: string, coords: Vec3[], dimension: "2D" | "3D" = "3D"): string {
-  const lines = block.split("\n");
-  lines[1] = (lines[1] ?? "").padEnd(22).slice(0, 20) + dimension + (lines[1] ?? "").slice(22);
-  if ((lines[3] ?? "").includes("V3000")) {
-    let inAtoms = false;
-    return lines
-      .map((line) => {
-        if (line.startsWith("M  V30 BEGIN ATOM")) inAtoms = true;
-        else if (line.startsWith("M  V30 END ATOM")) inAtoms = false;
-        else if (inAtoms && line.startsWith("M  V30 ")) {
-          const f = line.slice(7).trim().split(/\s+/);
-          const [x, y, z] = coords[Number(f[0]) - 1]!;
-          f.splice(2, 3, x.toFixed(4), y.toFixed(4), z.toFixed(4));
-          return `M  V30 ${f.join(" ")}`;
-        }
-        return line;
-      })
-      .join("\n");
-  }
-  const nAtoms = Number((lines[3] ?? "").slice(0, 3));
-  for (let i = 0; i < nAtoms; i++) {
-    const line = lines[4 + i] ?? "";
-    const [x, y, z] = coords[i]!;
-    lines[4 + i] = x.toFixed(4).padStart(10) + y.toFixed(4).padStart(10) + z.toFixed(4).padStart(10) + line.slice(30);
-  }
-  return lines.join("\n");
 }
 
 /** How the source says the ligands of a centre with more than four of them, or a square, are arranged, and the labels of a

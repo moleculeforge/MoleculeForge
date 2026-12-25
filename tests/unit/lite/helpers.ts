@@ -2,11 +2,12 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Molecule } from "@/ipc/schema";
-import { annotate, canonicalSmiles, drawingOf, molfileAtoms, molfileBonds, parse } from "@/lite/engine/convert";
+import { annotate, canonicalSmiles, drawingOf, parse } from "@/lite/engine/convert";
 import { setElements, type ElementsPayload } from "@/lite/engine/elements";
 import { quickRelax } from "@/lite/engine/geometry";
 import { JobContext } from "@/lite/engine/jobs";
 import { build, ForceField, loadOCL, minimiseFully, positions } from "@/lite/engine/ocl";
+import { molfileAtoms, molfileBonds } from "@/lite/engine/molfile";
 import { minimizeJob } from "@/lite/engine/properties";
 import { loadRDKit, rdkit, setRDKitWasm, withMol } from "@/lite/engine/rdkit";
 import { cross, distance, dot, norm, scale, sub, unit, type Vec3 } from "@/lite/engine/vectors";

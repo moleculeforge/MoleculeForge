@@ -14,6 +14,7 @@ beforeAll(loadEngine);
 type Point = [number, number];
 const DRAWINGS = readJson<{
   "read back": [name: string, smiles: string][];
+  crowded: [name: string, atoms: [el: string, x: number, y: number, charge?: number, isotope?: number][], bonds: [a: number, b: number, order: Bond["order"], stereo?: Bond["stereo"]][], smiles: string][];
   "no wedges": [name: string, smiles: string][];
   apart: [name: string, smiles: string][];
   around: [name: string, smiles: string, angles: number[]][];
@@ -41,6 +42,15 @@ function drawn(m: Molecule, explicitH: boolean, layout: Point[] = layout2d(m)): 
     }),
   };
 }
+/** The double bonds that both groups of one of their atoms lie on the same side of. */
+const oneSided = (m: Molecule) => {
+  const left = (a: number, b: number, i: number) => {
+    const [p, q, r] = [m.atoms[a]!, m.atoms[b]!, m.atoms[i]!];
+    return (q.x - p.x) * (r.y - p.y) > (q.y - p.y) * (r.x - p.x);
+  };
+  return m.bonds.filter(({ order }) => order === "double").flatMap(({ a, b }) => [[a, b], [b, a]] as const)
+    .filter(([a, b]) => near(m, a).length === 3 && new Set(near(m, a).flatMap((i) => (i === b ? [] : [left(a, b, i)]))).size === 1);
+};
 const asRead = (m: Molecule) => parse("mol", write("mol", [m]), { embed3d: false })[0]!.meta.smiles;
 
 describe("a sketch", () => {
@@ -48,7 +58,28 @@ describe("a sketch", () => {
     const m = open(smiles);
     expect(m.meta.smiles).toBe(canonical(smiles));
     expect(asRead(drawn(m, true))).toBe(m.meta.smiles);
+    expect(oneSided(drawn(m, true))).toEqual([]);
     if (!smiles.startsWith("[H]")) expect(asRead(drawn(m, false))).toBe(m.meta.smiles);
+  });
+
+  it("shows the double bond of a cage, sarpagine, plainly", () => {
+    const m = open("C/C=C\\1/CN2[C@H]3C[C@@H]1[C@H]([C@@H]2CC4=C3NC5=C4C=C(C=C5)O)CO");
+    expect(oneSided(drawn(m, true))).toEqual([]);
+    expect(asRead(drawn(m, true))).toBe(m.meta.smiles);
+    expect(m.meta.inchikey).toBe("VTVQHYQGTTVKDE-CCUKBNNFSA-N"); // as PubChem has it
+  });
+
+  it.each(DRAWINGS.crowded)("with a crowded double bond is read as drawn: %s", (_, atoms, bonds, smiles) => {
+    const held: Molecule = {
+      ...open("C"),
+      atoms: atoms.map(([el, x, y, charge = 0, isotope = 0], i) => ({ i, el, x, y, z: 0, charge, isotope: isotope || null, hCount: null })),
+      bonds: bonds.map(([a, b, order, stereo = "none"]) => ({ a, b, order, stereo })),
+    };
+    expect(oneSided(held)).not.toEqual([]);
+    for (const m of [annotate(held), parse("mol", write("mol", [held]), { embed3d: false })[0]!]) {
+      expect(m.meta.smiles).toBe(smiles);
+      expect(m.meta.inchi).toBe(withMol(rdkit().get_mol(smiles)!, (mol) => mol.get_inchi()));
+    }
   });
 
   it.each(DRAWINGS["no wedges"])("has no wedges for %s", (_, smiles) => {

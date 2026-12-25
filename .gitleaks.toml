@@ -1,0 +1,9 @@
+# What Gitleaks is not to take for a secret; all its own rules stay in force. CI runs it over the whole history of every branch
+# (.github/workflows/ci.yml, dependency-audit).
+[extend]
+useDefault = true
+
+# The names of the game's season rewards in the server's queries: reward_key = 'R03_LOBBY_MUSEUM_SPOT'.
+[[allowlists]]
+targetRules = ["generic-api-key"]
+regexes = ['''^R\d\d(_[A-Z]+)+$''']

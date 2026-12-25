@@ -104,6 +104,8 @@ interface DevViewerHook {
   project: (atom: number) => { x: number; y: number } | null;
   hit: (x: number, y: number) => { kind: "atom" | "bond"; index: number } | null;
   elements: () => string[];
+  /** What this view holds on the graphics card, so a test can see that building and clearing leaks nothing. */
+  resources: () => { geometries: number; textures: number; programs: number };
 }
 
 /** The marks round atoms with an issue pulse this long when they appear, then stay steady: anything that
@@ -391,6 +393,7 @@ function View({
           return h ? { kind: h.kind, index: h.index } : null;
         },
         elements: () => latest.current.molecule.atoms.map((a) => a.el),
+        resources: () => ({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length ?? 0 }),
       };
     }
 

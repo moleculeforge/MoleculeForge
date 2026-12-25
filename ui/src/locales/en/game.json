@@ -53,7 +53,7 @@
     "students": "{count, plural, one {# student} other {# students}}",
     "tables": "Tables",
     "visit": "Visit lab",
-    "visitOf": "Visit the lab of {name}"
+    "visitOf": "Visit the lab of {handle}"
   },
   "auth": {
     "title": {
@@ -95,7 +95,7 @@
     "signOut": "Sign out",
     "signUp": "Create account",
     "signUpNote": "It puts you on the monthly table and opens your lab on every device.",
-    "welcome": "Welcome, {name}",
+    "welcome": "Welcome, {handle}",
     "with": "Continue with {provider}"
   },
   "bond": {
@@ -445,7 +445,7 @@
     "enter": "Build any molecule to enter this month's table.",
     "guest": "You can look around as a guest. With an account your molecules count here.",
     "lead": "You lead by {points} points.",
-    "overtake": "{points} points to pass {name} at rank {rank}.",
+    "overtake": "{points} points to pass {handle} at rank {rank}.",
     "top10": "{points} points to a Top 10 honour medal."
   },
   "group": {
@@ -483,7 +483,7 @@
   },
   "hub": {
     "title": "Your lab",
-    "titleOf": "{name}'s lab",
+    "titleOf": "{handle}'s lab",
     "greet": "{count, plural, one {# molecule is} other {# molecules are}} in your Codex. What shall we build next?",
     "greetMystery": "Today's mystery:",
     "greetNew": "Your shelves are empty, the nicest moment to begin. Somebody is waiting in the clinic.",
@@ -497,7 +497,7 @@
   },
   "idCard": {
     "title": "Chemist ID card",
-    "alt": "ID card of {name}",
+    "alt": "ID card of {handle}",
     "download": "Download PNG",
     "new": "New to the lab",
     "share": "My chemist ID from MoleculeForge",
@@ -624,7 +624,7 @@
   "portal": {
     "back": "Back to my lab",
     "champions": "Last month's champions",
-    "continueAs": "Continue as {name}",
+    "continueAs": "Continue as {handle}",
     "featured": "Molecule of the month: {name}. Season: {theme}.",
     "firstSeason": "No champions yet. The first are crowned when the season ends on {date}.",
     "guest": "Open the guest lab",
@@ -792,27 +792,27 @@
   "ribbon": {
     "calculator": {
       "name": "The Golden Scale",
-      "leader": "{name}, {value} right the first time",
+      "leader": "{handle}, {value} right the first time",
       "rule": "Every formula right the first time, for at least 30 molecules"
     },
     "pioneer": {
       "name": "The Uncharted Pioneer",
-      "leader": "{name}, {value} molecules",
+      "leader": "{handle}, {value} molecules",
       "rule": "Most different molecules of band 6 and up"
     },
     "rookie": {
       "name": "The Rising Star Rookie",
-      "leader": "{name}, {value} points",
+      "leader": "{handle}, {value} points",
       "rule": "Best score in a first month"
     },
     "streak": {
       "name": "The Cozy Streaker",
-      "leader": "{name}, {value} days",
+      "leader": "{handle}, {value} days",
       "rule": "Daily Mystery solved on 25 days of the month"
     },
     "helper": {
       "name": "The Cozy Helper",
-      "leader": "{name}, {value} visitors",
+      "leader": "{handle}, {value} visitors",
       "rule": "All twelve visitors of the clinic helped"
     }
   },
@@ -955,10 +955,10 @@
     "zen": "Built in the Zen Sandbox, so it does not count for the month."
   },
   "visit": {
-    "title": "{name}'s lab",
+    "title": "{handle}'s lab",
     "molecules": "{count, plural, one {{total} molecule discovered} other {{total} molecules discovered}}",
     "offline": "Visiting other labs needs a MoleculeForge game server.",
-    "scene": "The lab of {name}. Drag to look around."
+    "scene": "The lab of {handle}. Drag to look around."
   },
   "wardrobe": {
     "atoms": "Atoms",

@@ -64,7 +64,7 @@ export default function PortalScreen() {
               }}
               data-testid="enter-lab"
             >
-              {profile ? t("game:portal.continueAs", { name: profile.handle }) : introDone ? t("game:portal.back") : t("game:portal.guest")}
+              {profile ? t("game:portal.continueAs", { handle: profile.handle }) : introDone ? t("game:portal.back") : t("game:portal.guest")}
             </Button>
             {online && !profile && (
               <>

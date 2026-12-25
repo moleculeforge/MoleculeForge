@@ -24,7 +24,7 @@ import { ArenaPicker } from "./ArenaPicker";
 
 function Visit({ handle }: { handle: string }) {
   const { t } = useTranslation();
-  return <IconButton size="sm" label={t("game:arena.visitOf", { name: handle })} onClick={() => go("decorate", handle)}><DoorOpen className="size-4" /></IconButton>;
+  return <IconButton size="sm" label={t("game:arena.visitOf", { handle })} onClick={() => go("decorate", handle)}><DoorOpen className="size-4" /></IconButton>;
 }
 
 function Champions({ board }: { board: Leaderboard }) {
@@ -118,7 +118,7 @@ function Ribbons({ board }: { board: Leaderboard }) {
               <Ribbon id={id} width={38} className={cx("shrink-0", !leader && "opacity-60 grayscale")} />
               <span className="min-w-0 text-sm leading-5">
                 <span className="block text-ink">{t(`game:ribbon.${id}.name`)}</span>
-                <span className="block text-ink-2">{leader ? t(`game:ribbon.${id}.leader`, { name: leader.handle, value: formatNumber(leader.value, i18n.language, 0) }) : t("game:arena.ribbonOpen")}</span>
+                <span className="block text-ink-2">{leader ? t(`game:ribbon.${id}.leader`, { handle: leader.handle, value: formatNumber(leader.value, i18n.language, 0) }) : t("game:arena.ribbonOpen")}</span>
                 <span className="block text-xs leading-4 text-ink-3">{t(`game:ribbon.${id}.rule`)}</span>
               </span>
             </li>
@@ -135,7 +135,7 @@ function Footer({ board }: { board: Leaderboard }) {
   const profile = useGame((s) => s.profile);
   const goal = nextGoal(board);
   const n = (v: number) => formatNumber(v, i18n.language, 0);
-  const text = !profile ? t("game:goal.guest") : t(`game:goal.${goal.kind}`, { ...("points" in goal ? { points: n(goal.points) } : {}), ...("handle" in goal ? { name: goal.handle, rank: goal.rank } : {}) });
+  const text = !profile ? t("game:goal.guest") : t(`game:goal.${goal.kind}`, { ...("points" in goal ? { points: n(goal.points) } : {}), ...("handle" in goal ? { handle: goal.handle, rank: goal.rank } : {}) });
   return (
     <aside className="glass z-20 shrink-0 px-4 py-3 max-md:border-x-0 md:absolute md:bottom-20 md:start-1/2 md:w-[min(34rem,calc(100%-3rem))] md:-translate-x-1/2 md:rounded-xl md:shadow-3 xl:bottom-4 xl:end-[max(1.5rem,calc((100%-80rem)/2))] xl:start-auto xl:w-80 xl:translate-x-0 rtl:md:translate-x-1/2 rtl:xl:translate-x-0" aria-label={t("game:season.label")} data-testid="rank-footer" data-goal={goal.kind}>
       {board.me && <p className="flex items-baseline gap-3 text-sm text-ink-2"><span className="game-display text-xl tabular-nums text-ink">#{n(board.me.rank)}</span><span className="tabular-nums">{t("game:portal.points", { score: n(board.me.score) })}</span></p>}

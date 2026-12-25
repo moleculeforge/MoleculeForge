@@ -23,16 +23,32 @@ export function calendarSeason(now = Date.now()): SeasonInfo {
   return { code, themeTh: th, themeEn: en, startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString(), featuredKey: calendarFeatured(catalog, code).key, featuredBy: null };
 }
 
-export async function loadBoard(): Promise<void> {
+let loading: Promise<void> | null = null;
+export function loadBoard(): Promise<void> {
   const server = remote();
-  if (!server) return;
-  try {
-    useSeason.setState({ board: await server.leaderboard(), failed: false });
-  } catch {
-    // The page says that the standings are unavailable and offers to try again.
-    useSeason.setState({ failed: true });
-  }
+  if (!server) return Promise.resolve();
+  // The arena asks every 30 seconds, and a screen asks when it opens: one request answers them all.
+  loading ??= (async () => {
+    try {
+      useSeason.setState({ board: await server.leaderboard(), failed: false });
+    } catch {
+      // The page says that the standings are unavailable and offers to try again.
+      useSeason.setState({ failed: true });
+    } finally {
+      loading = null;
+    }
+  })();
+  return loading;
 }
+
+// Signing in or out changes whose rank the table shows, so fetch it again, whichever screen is open.
+let whose: string | null = null;
+useGame.subscribe((state) => {
+  const handle = state.profile?.handle ?? null;
+  if (handle === whose) return;
+  whose = handle;
+  void loadBoard();
+});
 
 const SEEN = "game.ceremony";
 /** Fetch the last closed month; its ceremony opens by itself once for everyone who has not seen it. */

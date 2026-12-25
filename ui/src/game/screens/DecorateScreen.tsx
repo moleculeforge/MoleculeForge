@@ -40,9 +40,9 @@ function Visit({ handle }: { handle: string }) {
   }, [handle, t]);
   return (
     <Shell
-      title={t("game:visit.title", { name: lab?.handle ?? handle })}
+      title={t("game:visit.title", { handle: lab?.handle ?? handle })}
       scroll={false}
-      backdrop={lab ? <LabStage layout={shownLayout(lab.layout, [])} theme={theme} mascot label={t("game:visit.scene", { name: lab.handle })} className="!absolute inset-0" /> : undefined}
+      backdrop={lab ? <LabStage layout={shownLayout(lab.layout, [])} theme={theme} mascot label={t("game:visit.scene", { handle: lab.handle })} className="!absolute inset-0" /> : undefined}
     >
       {problem && (
         <div className="grid h-full place-items-center" data-testid="visit-problem"><div className="text-center"><p className="text-md text-ink-2">{problem}</p><Button className="mt-3" onClick={() => go("hub")}>{t("game:victory.home")}</Button></div></div>

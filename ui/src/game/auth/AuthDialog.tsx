@@ -82,7 +82,7 @@ function Forms({ view }: { view: AuthView }) {
   const enter = async (session: Session) => {
     await signedIn(session);
     openAuth(null);
-    cheer(t("game:auth.welcome", { name: session.profile.handle }));
+    cheer(t("game:auth.welcome", { handle: session.profile.handle }));
   };
 
   const register = () => remote()!.signUp({ handle, email, password, ...(school.trim() ? { school } : {}), lang: lang() === "th" ? "TH" : "EN" });

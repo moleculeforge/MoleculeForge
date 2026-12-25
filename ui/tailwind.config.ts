@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 const token = (name: string) => `hsl(var(--${name}) / <alpha-value>)`;
 const family = (name: string) => ({
@@ -94,7 +95,6 @@ export default {
     },
     extend: {
       /** A short window: a phone lying down, or a laptop window at 200% zoom. */
-      screens: { short: { raw: "(max-height: 700px)" } },
       keyframes: {
         "halo-pulse": {
           "0%, 100%": { opacity: "0.55", transform: "scale(1)" },
@@ -108,5 +108,6 @@ export default {
       },
     },
   },
-  plugins: [],
+  // A screen of its own would be simpler, but one defined by a raw query silences every max-* variant.
+  plugins: [plugin(({ addVariant }) => addVariant("short", "@media (max-height: 700px)"))],
 } satisfies Config;

@@ -203,7 +203,7 @@ function Papers({ history }: { history: readonly EarnedReward[] }) {
           </span>
         }
       >
-        {picture && <img src={picture} alt={t("game:idCard.alt", { name: facts.handle })} className="w-full max-w-2xl rounded-lg shadow-2" data-testid="id-card" />}
+        {picture && <img src={picture} alt={t("game:idCard.alt", { handle: facts.handle })} className="w-full max-w-2xl rounded-lg shadow-2" data-testid="id-card" />}
       </Section>
       <Section title={t("game:certificate.titlePlural")} note={certificates.length === 0 ? t(online ? "game:certificate.none" : "game:certificate.offline") : undefined}>
         <ul className="divide-y divide-line">

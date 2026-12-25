@@ -103,7 +103,7 @@ export default function HubScreen() {
 
   return (
     <Shell
-      title={profile ? t("game:hub.titleOf", { name: profile.handle }) : t("game:hub.title")}
+      title={profile ? t("game:hub.titleOf", { handle: profile.handle }) : t("game:hub.title")}
       scroll={phone}
       backdrop={<LabStage layout={shownLayout(lab, built)} theme={theme} skin={skin} exhibits={exhibits} label={t("game:hub.scene")} className={cx("!absolute inset-0", phone && "bottom-[45%] [mask-image:linear-gradient(#000_72%,transparent)]")} />}
     >

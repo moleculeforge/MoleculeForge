@@ -95,4 +95,16 @@ export async function checkGame({ ui, catalog, sources, fail, requireKey }) {
   family("goal", [...kinds("ui/src/game/state/standing.ts", "Goal"), "guest"], "goal on the monthly table");
   family("remark", kinds("ui/src/game/studio/flow.ts", "Remark").filter((k) => !["advice", "hint", "chooseAtom"].includes(k)), "Orbit's remark");
   family("ribbon", members("ui/src/game/medals/ribbons.ts", "export const RIBBON_IDS = [", "]"), "ribbon", "name", "rule", "leader");
+
+  // ---- Thai joins a name to the verb or preposition before it: "วาง{name}", not "วาง {name}". (A space
+  // after it is a clause break, which Thai does use.) Handles are left alone: they are often Latin.
+  const JOINED = /\{\s*(name|album|theme|reward|quest|group|title)\s*\}/g;
+  const THAI = /[\u0E00-\u0E7F]/;
+  for (const [key, message] of Object.entries(catalog.th?.game ?? {})) {
+    if (typeof message !== "string") continue;
+    for (const hit of message.matchAll(JOINED)) {
+      const before = message.slice(0, hit.index);
+      if (/\s$/.test(before) && THAI.test(before.trimEnd().slice(-1))) fail(`th/game:${key}: Thai puts no space before {${hit[1]}}`);
+    }
+  }
 }

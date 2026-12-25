@@ -100,6 +100,20 @@ export async function openWorld({ port = 8787, webRoot = fileURLToPath(new URL("
 
   // Two of the three on the podium share a tip, and two labs are worth a visit.
   for (const player of players.slice(0, 2)) await player.renew();
+  for (const [i, player] of players.slice(0, 2).entries()) {
+    const codex = await player.get<{ cards: { key: string | null }[] }>("/api/game/codex");
+    const molecules = codex.body.cards.flatMap((c) => c.key ?? []).slice(0, 5);
+    const ring = (k: number) => [Math.cos(k * 1.3) * (1.1 + k * 0.3), Math.sin(k * 1.3) * (1.1 + k * 0.3)] as const;
+    await player.send("PUT", `/api/game/lab/${encodeURIComponent(CHEMISTS[i]!.handle)}`, {
+      outfit: i === 0 ? "OUTFIT_GOLDEN_COAT" : null,
+      items: [
+        { item: "DECOR_OAK_DESK", x: 0, z: -0.4, turn: 0 },
+        { item: "DECOR_READING_LAMP", x: 0.72, z: -0.55, turn: 2.7 },
+        { item: "DECOR_POTTED_FERN", x: -2.6, z: -2.6, turn: 0 },
+        ...molecules.map((molecule, k) => ({ item: "TERRARIUM", molecule, x: ring(k)[0], z: ring(k)[1], turn: k * 0.4 })),
+      ],
+    });
+  }
   await players[1]!.post("/api/game/codex/caffeine/tip", { text: "เริ่มจากวงพิวรีน แล้วค่อยเติมหมู่เมทิลสามหมู่" });
   await players[0]!.post("/api/game/codex/caffeine/tip", { text: "Place the purine rings first, then three methyl groups: two on the six-ring, one on the five-ring." });
   world.live();

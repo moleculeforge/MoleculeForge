@@ -13,10 +13,10 @@ import type { Drawn } from "./embed";
 import { generate } from "./generate";
 import { refuseNetworks } from "./large";
 import { hydrogenPositions, type Vec3 } from "./ocl";
-import { atomicNumber, isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, rdkit, readJson, REMOVE_HS, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
-import { isDrawing, toGraph, type Shown, type Stated } from "./shapes";
+import { atomicNumber, isThreeD, isWedgeSketch, matchAtoms, parseWithLog, perceive, pyRound, rdkit, readJson, REMOVE_HS, REMOVE_HS_ONLY, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
+import { isDrawing, METALS, toGraph, type Shown, type Stated } from "./shapes";
 import { readSmiles } from "./smiles";
-import { relabelled, stated as statedIn, structureOf, withSettledLabels, type Hand } from "./stereocentres";
+import { nothingToChoose, relabelled, stated as statedIn, structureOf, withSettledLabels, type Hand } from "./stereocentres";
 import { SYMBOLS } from "./tables.generated";
 import { cross, dot, jumbled, sub, unit } from "./vectors";
 
@@ -99,11 +99,33 @@ export function formulaOf(m: Molecule, perception: Perception): string {
   return formula;
 }
 
-/** Puts a molecule into 2D coordinates, by CoordGen, or by RDKit's own depictor where CoordGen gives none (H₂) or draws another
- * isomer, as it does of a trans double bond in a ring of eight or nine atoms. Returns the drawing as a molfile. */
+/** Whether CoordGen would lay this molecule out from a start of its own choosing, so that it is drawn differently every time it
+ * is opened: it does so where a ring holds a metal with more than one of its atoms, as ferrocene, chromocene, Ni(cod)₂ and the
+ * chelates of Ru(bpy)₃ and Co(en)₃ do. RDKit's own depictor draws those, the same way each time (compute/mfcompute/chem/depict.py
+ * does the same). */
+export function settledByChance(mol: RDMol): boolean {
+  const { atoms, ends, ext } = readJson(mol);
+  if (!atoms.some(({ z }) => METALS.has(z))) return false;
+  const inRing = new Set(((ext["atomRings"] as number[][] | undefined) ?? []).flat());
+  const held = new Map<number, number>();
+  for (const [a, b] of ends) {
+    if (inRing.has(b)) held.set(a, (held.get(a) ?? 0) + 1);
+    if (inRing.has(a)) held.set(b, (held.get(b) ?? 0) + 1);
+  }
+  return atoms.some(({ z }, i) => METALS.has(z) && (held.get(i) ?? 0) > 1);
+}
+
+/** Puts a molecule into 2D coordinates, by CoordGen, or by RDKit's own depictor where CoordGen gives none (H₂), draws another
+ * isomer, as it does of a trans double bond in a ring of eight or nine atoms, or would draw it differently every time. Returns
+ * the drawing as a molfile. */
 export function draw(mol: RDMol): string {
   const block = () => (mol.get_num_atoms() > 999 ? mol.get_v3Kmolblock() : mol.get_molblock());
   const { ends, cisTrans, labelled } = readJson(mol);
+  if (settledByChance(mol)) {
+    mol.set_new_coords(false);
+    const own = block();
+    return setMolfileCoords(own, molfileAtoms(own).atoms.map(({ x, y }) => [(x * 2) / 3, (y * 2) / 3, 0]), "2D");
+  }
   mol.set_new_coords(true);
   const drawing = block();
   const at = molfileAtoms(drawing).atoms;
@@ -186,12 +208,12 @@ export function canonicalSmiles(mol: RDMol): string {
   if (!copy) return "";
   return withMol(copy, (c) => {
     try {
-      c.remove_hs_in_place(REMOVE_HS);
+      c.remove_hs_in_place(REMOVE_HS_ONLY);
       const smiles = c.get_smiles();
       const settled = withSettledLabels(c, smiles);
       const again = settled === smiles ? null : parseWithLog(settled);
       // The hydrogens of SH₆ or PH₅ stay as long as a label says how they are arranged.
-      return again?.ok ? withMol(again.mol, (m) => (m.remove_hs_in_place(REMOVE_HS), m.get_smiles())) : smiles;
+      return again?.ok ? withMol(again.mol, (m) => (m.remove_hs_in_place(REMOVE_HS_ONLY), m.get_smiles())) : smiles;
     } catch (error) {
       unlessCrashed(error);
       return "";
@@ -202,15 +224,20 @@ export function canonicalSmiles(mol: RDMol): string {
 /** InChI names no molecule with more atoms than this, those hydrogens among them that are atoms. */
 const INCHI_LIMIT = 1024;
 
+/**
+ * The standard InChI and its key. InChI reads the stereochemistry from the coordinates, also at the bridgeheads of a cage that can
+ * only be one way (amantadine, eucalyptol). Databases, which hold drawings, have it without these, so such a molecule is named by
+ * its labels: those of its SMILES.
+ */
 export function inchiOf(mol: RDMol, options = "-w"): { inchi: string; inchikey: string } {
   try {
-    if (mol.get_num_atoms() > INCHI_LIMIT && mol.get_num_atoms(true) <= INCHI_LIMIT) return withMol(mol.copy()!, (bare) => {
-      bare.remove_hs_in_place(REMOVE_HS); // they say nothing it does not know
-      return bare.get_num_atoms() <= INCHI_LIMIT ? inchiOf(bare, options) : { inchi: "", inchikey: "" };
+    if (mol.get_num_atoms(true) > INCHI_LIMIT) return { inchi: "", inchikey: "" };
+    const labels = nothingToChoose(mol) ? parseWithLog(canonicalSmiles(mol)) : null;
+    return withMol(labels?.ok ? labels.mol : mol.copy()!, (named) => {
+      if (named.get_num_atoms() > INCHI_LIMIT) named.remove_hs_in_place(REMOVE_HS); // they say nothing it does not know
+      const inchi = named.get_num_atoms() <= INCHI_LIMIT ? named.get_inchi(options) || "" : "";
+      return { inchi, inchikey: inchi ? rdkit().get_inchikey_for_inchi(inchi) : "" };
     });
-    const inchi = mol.get_num_atoms() <= INCHI_LIMIT ? mol.get_inchi(options) || "" : "";
-    const inchikey = inchi ? rdkit().get_inchikey_for_inchi(inchi) : "";
-    return { inchi, inchikey };
   } catch (error) {
     unlessCrashed(error);
     return { inchi: "", inchikey: "" };
@@ -679,13 +706,23 @@ export function embedMolecule(mol: RDMol, options: { name?: string; noImplicit?:
     const parsed = parseWithLog(setMolfileCoords(block, coords));
     if (!parsed.ok) throw embedFailure(parsed.errors.at(-1) ?? (coords.flat().every(Number.isFinite) ? "" : "the coordinates built are not all finite"));
     const base = options.keepIds;
-    return withMol(parsed.mol, (mol3d) =>
+    const molecule = withMol(parsed.mol, (mol3d) =>
       fromRDKit(mol3d, {
         id: base?.id, name: options.name ?? base?.name ?? "", source: base?.meta.source, props: base?.props, category: base?.meta.category,
         noImplicit: options.noImplicit,
       }),
     );
+    const named = annotate(molecule); // as the isomer that was built, also where the text leaves that open
+    return options.arrangement?.stated?.size ? named : asPlainArrangements(named);
   });
+}
+
+/** The molecule without an arrangement of five or six ligands that its text does not state. RDKit reads one from the coordinates
+ * (@SP1 at platinum, @TB16 at chlorine) and spells it from the order of the atoms, so one read back would be spelt otherwise.
+ * Standard InChI leaves them out as well, so only the SMILES has to lose them. */
+function asPlainArrangements(m: Molecule): Molecule {
+  const smiles = m.meta.smiles.replace(/@(?:SP|TB|OH)\d+/g, "");
+  return smiles === m.meta.smiles ? m : { ...m, meta: { ...m.meta, smiles } };
 }
 
 function failure(errors: string[], what: string): RpcFailure {

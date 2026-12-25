@@ -1,5 +1,5 @@
 {
-  "$comment": "Molecules for the 2D sketch of both editions, and for their stereocentres. 'read back': a name and its SMILES; the sketch, wedges included, saved as a MOL file and read again must have that SMILES. A SMILES with [H]/N=C is read back with its hydrogens only. 'no wedges': some of their atoms look like stereocentres, but turning any of them over changes nothing. 'apart': no two atoms of the sketch are nearer than 0.6 of a bond, each hydrogen is one bond from its atom, and separate molecules are a bond apart. 'around': the angles between the bonds of the first atom, one after the other round it, in order of size. 'stated': whether the SMILES says which isomer it is ('defined'), leaves a centre open ('partial') or has nothing to say ('none'), and the number of stereocentres: atoms with four different neighbours, a lone pair being one, and those that define an isomer though two of their neighbours are alike. 'one name': a name and one molecule's SMILES in several ways, more or fewer of the bridgeheads of its cage having a label. Whichever it is opened from, in 2D or 3D, and saved and opened again, it has the first of them.",
+  "$comment": "Molecules for the 2D sketch of both editions, and for their stereocentres. 'read back': a name and its SMILES; the sketch, wedges included, saved as a MOL file and read again must have that SMILES. A SMILES with [H]/N=C is read back with its hydrogens only. 'no wedges': some of their atoms look like stereocentres, but turning any of them over changes nothing. 'apart': no two atoms of the sketch are nearer than 0.6 of a bond, each hydrogen is one bond from its atom, and separate molecules are a bond apart. 'around': the angles between the bonds of the first atom, one after the other round it, in order of size. 'stated': whether the SMILES says which isomer it is ('defined'), leaves a centre open ('partial') or has nothing to say ('none'), and the number of stereocentres: atoms with four different neighbours, a lone pair being one, and those that define an isomer though two of their neighbours are alike. 'one name': a name and one molecule's SMILES in several ways, more or fewer of the bridgeheads of its cage having a label. Whichever it is opened from, in 2D or 3D, and saved and opened again, it has the first of them. 'keys': the InChIKeys that PubChem has for molecules with cages, most of which have nothing to choose at their bridgeheads. 'aromatic': a name, a SMILES, the canonical one, and the number of aromatic bonds: rings of lone pairs have none.",
   "read back": [
     ["maleic acid", "O=C(O)/C=C\\C(=O)O"],
     ["fumaric acid", "O=C(O)/C=C/C(=O)O"],
@@ -206,5 +206,44 @@
     ["sulfur hexahydride", "[SH6]", "[H]S([H])([H])([H])([H])[H]"],
     ["hydridopentacarbonylmanganese", "O=[C]=[MnH](=[C]=O)(=[C]=O)(=[C]=O)=[C]=O", "[H][Mn]([C-]#[O+])([C-]#[O+])([C-]#[O+])([C-]#[O+])[C-]#[O+]", "O=C=[MnH](=C=O)(=C=O)(=C=O)=C=O"],
     ["nonahydridorhenate(2-)", "[ReH9-2]", "[H][Re-2]([H])([H])([H])([H])([H])([H])([H])[H]"]
+  ],
+  "keys": [
+    ["adamantane", "C1C2CC3CC1CC(C2)C3", "ORILYTVJVMAKLC-UHFFFAOYSA-N"],
+    ["amantadine", "NC12CC3CC(CC(C3)C1)C2", "DKNWSYNQZKUICI-UHFFFAOYSA-N"],
+    ["memantine", "CC12CC3CC(C)(C1)CC(N)(C3)C2", "BUGYDGFZZOZRHP-UHFFFAOYSA-N"],
+    ["saxagliptin", "C1[C@@H]2C[C@@H]2N([C@@H]1C#N)C(=O)[C@H](C34CC5CC(C3)CC(C5)(C4)O)N", "QGJUIPDUBHWZPV-SGTAVMJGSA-N"],
+    ["vildagliptin", "N#C[C@@H]1CCCN1C(=O)CNC12CC3CC(CC(O)(C3)C1)C2", "SYOKIDBDQMKNDQ-XWTIBIIYSA-N"],
+    ["adapalene", "COc1ccc(-c2ccc3cc(C(=O)O)ccc3c2)cc1C12CC3CC(CC(C3)C1)C2", "LZCDAPDGXCYOEH-UHFFFAOYSA-N"],
+    ["eucalyptol", "CC1(C2CCC(O1)(CC2)C)C", "WEEGYLXZBRQIMU-UHFFFAOYSA-N"],
+    ["norbornane", "C1CC2CCC1C2", "UMRZSTCPUPJPOJ-UHFFFAOYSA-N"],
+    ["bicyclo[2.2.2]octane", "C1CC2CCC1CC2", "GPRLTFBKWDERLU-UHFFFAOYSA-N"],
+    ["barrelene", "C1=CC2C=CC1C=C2", "RHCCUQVVABYRDN-UHFFFAOYSA-N"],
+    ["cubane", "C12C3C4C1C5C2C3C45", "TXWRERCHRDBNLG-UHFFFAOYSA-N"],
+    ["bullvalene", "C1=CC2C3C2C=CC1C=C3", "UKFBVTJTKMSPMI-UHFFFAOYSA-N"],
+    ["tropane", "CN1C2CCCC1CC2", "XLRPYZSEQKXZAA-UHFFFAOYSA-N"],
+    ["triptycene", "C1=CC=C2C3C4=CC=CC=C4C(C2=C1)C5=CC=CC=C35", "NGDCLPXRKSWRPY-UHFFFAOYSA-N"],
+    ["quinuclidine", "C1CN2CCC1CC2", "SBYHFKPVCBCYGV-UHFFFAOYSA-N"],
+    ["methenamine", "C1N2CN3CN1CN(C2)C3", "VKYKSIONXSXAKP-UHFFFAOYSA-N"],
+    ["white phosphorus", "P12P3P1P23", "OBSZRRSYVTXPNB-UHFFFAOYSA-N"],
+    ["phosphorus sesquisulfide", "P12P3P1SP(S2)S3", "RWQFRHVDPXXRQN-UHFFFAOYSA-N"],
+    ["phosphorus pentoxide", "O=P12OP3(=O)OP(=O)(O1)OP(=O)(O2)O3", "DLYUQMMRRRQYAE-UHFFFAOYSA-N"],
+    ["(+)-camphor", "CC1(C)[C@@H]2CC[C@@]1(C)C(=O)C2", "DSSYKIVIOFKYAU-XCBNKYQSSA-N"],
+    ["morphine", "CN1CC[C@]23[C@@H]4[C@H]1CC5=C2C(=C(C=C5)O)O[C@H]3[C@H](C=C4)O", "BQJCRHHNABKAKU-KBQPJGBKSA-N"]
+  ],
+  "aromatic": [
+    ["white phosphorus", "P12P3P1P23", "P12P3P1P23", 0],
+    ["the same, written as aromatic", "p12p3p1p23", "P12P3P1P23", 0],
+    ["phosphorus sesquisulfide", "P12P3P1SP(S2)S3", "S1P2SP3P1P3S2", 0],
+    ["triaziridine", "N1NN1", "N1NN1", 0],
+    ["trimethyltriaziridine", "C[N@]1[N@@](C)[N@]1C", "C[N@]1[N@@](C)[N@]1C", 0],
+    ["trimethylcyclotriphosphane", "C[P@]1[P@@](C)[P@]1C", "C[P@]1[P@@](C)[P@]1C", 0],
+    ["cycloheptasulfur", "S1SSSSSS1", "S1SSSSSS1", 0],
+    ["cyclopentaselenium", "[Se]1[Se][Se][Se][Se]1", "[Se]1[Se][Se][Se][Se]1", 0],
+    ["1-phenyltriaziridine", "N1NN1c1ccccc1", "c1ccc(N2NN2)cc1", 6],
+    ["tetrasulfur(2+)", "[S+]1=[S+]SS1", "s1s[s+][s+]1", 4],
+    ["pentazolide", "[N-]1N=NN=N1", "n1nn[n-]n1", 5],
+    ["benzotriazole", "C1=CC2=NNN=C2C=C1", "c1ccc2n[nH]nc2c1", 10],
+    ["urazole", "O=C1NNC(=O)N1", "O=c1[nH][nH]c(=O)[nH]1", 5],
+    ["1,2,3-thiadiazole", "C1=CSN=N1", "c1csnn1", 5]
   ]
 }

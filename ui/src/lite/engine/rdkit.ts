@@ -362,12 +362,49 @@ const MOL_OPTIONS = JSON.stringify({ removeHs: false });
  * RDKit's own RemoveHsParameters defaults, as Chem.RemoveHs uses them on the desktop (MinimalLib's
  * remove_hs would otherwise also drop isotopic hydrogens and H2).
  */
-export const REMOVE_HS = JSON.stringify({
+const HYDROGENS = {
   removeDegreeZero: false, removeHigherDegrees: false, removeOnlyHNeighbors: false, removeIsotopes: false,
   removeAndTrackIsotopes: false, removeDummyNeighbors: false, removeDefiningBondStereo: false, removeWithWedgedBond: true,
   removeWithQuery: false, removeMapped: true, removeInSGroups: false, showWarnings: false, removeNonimplicit: true,
   updateExplicitCount: false, removeHydrides: true, removeNontetrahedralNeighbors: false,
-});
+};
+export const REMOVE_HS = JSON.stringify(HYDROGENS);
+/** The same without perceiving the molecule anew: enough for its SMILES, and the atoms of a ring of lone pairs keep their labels. */
+export const REMOVE_HS_ONLY = JSON.stringify({ ...HYDROGENS, sanitize: false });
+
+/** In a ring without carbon every atom is between two others. */
+const BETWEEN_OTHERS = "[!#6;a](:[!#6;a]):[!#6;a]";
+
+/**
+ * RDKit counts the lone pairs of a ring, and takes one of three, five or seven atoms that has nothing else (white phosphorus, P₄S₃,
+ * triaziridine, S₇) for aromatic. Without a double bond it is not. A ring with carbon has one, or, as urazole, a tautomer that has.
+ * The molecule's JSON without them, and how many aromatic bonds that leaves; null where there are none.
+ */
+function withoutLonePairRings(mol: RDMol): { json: string; aromatic: number; labelled: boolean } | null {
+  if (!matchAtoms(mol, BETWEEN_OTHERS).length) return null;
+  const { atoms, ends, orders, cisTrans, ext } = readJson(mol);
+  const aromatic = new Set(ext["aromaticBonds"] as number[]);
+  const rings = (ext["atomRings"] as number[][]).map((ring) => ends.flatMap((pair, k) => (pair.every((i) => ring.includes(i)) ? [k] : [])))
+    .filter((ring) => ring.every((k) => aromatic.has(k)));
+  const others = rings.filter((ring) => ring.some((k) => orders[k] !== 1 || ends[k]!.some((i) => atoms[i]!.z === 6)));
+  if (others.length === rings.length) return null;
+  const left = { Bonds: [...new Set(others.flat())], Atoms: [...new Set(others.flat().flatMap((k) => ends[k]!))] };
+  const json = mol.get_json().replace(/"aromatic(Atoms|Bonds)":\[[\d,]*\]/g, (_, kind: keyof typeof left) => `"aromatic${kind}":[${left[kind].join()}]`);
+  return { json, aromatic: left.Bonds.length, labelled: cisTrans.some(Boolean) };
+}
+
+/** A molecule from its JSON, with the aromatic rings that this names. RDKit drops the labels of double bonds here. */
+const asWritten = (json: string) => rdkit().get_mol(json, JSON.stringify({ removeHs: false, kekulize: false, setAromaticity: false }));
+
+/** The molecule in place of this one, without the hydrogens that can be left out, perceived anew: what its descriptors need. Its
+ * atoms keep their order. */
+export function bareOf(mol: RDMol): RDMol {
+  mol.remove_hs_in_place(REMOVE_HS);
+  const cleared = withoutLonePairRings(mol);
+  const again = cleared && asWritten(cleared.json);
+  if (again) mol.delete();
+  return again ?? mol;
+}
 
 /** Parse a molfile/SMILES/InChI with sanitisation; on failure return RDKit's error log. */
 export function parseWithLog(input: string, options: string = MOL_OPTIONS): ParseSuccess | ParseFailure {
@@ -376,6 +413,14 @@ export function parseWithLog(input: string, options: string = MOL_OPTIONS): Pars
   let mol: RDMol | null = null;
   try {
     mol = R.get_mol(input, options);
+    const cleared = mol?.is_valid() ? withoutLonePairRings(mol) : null;
+    // One that has other aromatic rings and labelled double bonds stays as it is.
+    const again = !cleared || (cleared.aromatic && cleared.labelled) ? null
+      : cleared.aromatic ? asWritten(cleared.json) : R.get_mol(input, JSON.stringify({ ...JSON.parse(options) as object, setAromaticity: false }));
+    if (again) {
+      mol?.delete();
+      mol = again;
+    }
   } catch (error) {
     unlessCrashed(error);
     mol = null;

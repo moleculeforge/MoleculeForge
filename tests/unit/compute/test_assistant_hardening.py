@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from mfcompute.ai import assistant, llm, policy, tools
+from mfcompute.ai import assistant, knowledge, llm, policy, tools
 from mfcompute.chem import convert
 from mfcompute.jobs import JobContext
 from mfcompute.models import AiQueryParams
@@ -438,3 +438,54 @@ def test_the_model_reads_file_text_as_quoted_data() -> None:
     # The check that sends an answer back quotes the name the same way.
     message = assistant._check_message(crafted, [("descriptors", "CC", convert.parse("smiles", "CC", embed3d=False)[0])], True)
     assert message.startswith(f"Check: the molecule open in the editor is {json.dumps(' '.join(name.split())[:120], ensure_ascii=False)} (C2H6O, SMILES CCO)")
+
+
+#: A question in each of the twelve languages, and the note that answers it.
+NOTES = [
+    ("en", "Why is benzene aromatic?", "Aromaticity"),
+    ("es", "¿Por qué el benceno es aromático?", "Aromaticity"),
+    ("fr", "Qu'est-ce que l'aromaticité ?", "Aromaticity"),
+    ("de", "Was sagt die Oktettregel?", "Octet rule and valence"),
+    ("pt-BR", "Por que o benzeno é aromático?", "Aromaticity"),
+    ("ru", "Почему бензол ароматичен?", "Aromaticity"),
+    ("th", "เบนซีนมีความเป็นอะโรมาติกอย่างไร", "Aromaticity"),
+    ("zh-Hans", "苯为什么有芳香性？", "Aromaticity"),
+    ("ja", "ベンゼンはなぜ芳香族なのですか", "Aromaticity"),
+    ("ko", "벤젠은 왜 방향족인가요", "Aromaticity"),
+    ("vi", "Tại sao benzen có tính thơm?", "Aromaticity"),
+    ("id", "Mengapa benzena bersifat aromatik?", "Aromaticity"),
+    ("ru", "Что такое рКа уксусной кислоты?", "pKa"),
+    ("de", "Was ist der pKs-Wert?", "pKa"),
+    ("es", "¿Qué es la constante de acidez?", "pKa"),
+    ("th", "ค่า pKa คืออะไร", "pKa"),
+    ("ja", "ドッキングとは何ですか", "Docking"),
+    ("ko", "도킹이란 무엇인가요", "Docking"),
+    ("zh-Hans", "什么是分子对接？", "Docking"),
+    ("ru", "Что такое молекулярная динамика?", "Molecular dynamics"),
+    ("th", "พลวัตโมเลกุลคืออะไร", "Molecular dynamics"),
+    ("vi", "Trường lực là gì?", "Computational methods in MoleculeForge"),
+    ("ko", "힘장이란 무엇인가요", "Computational methods in MoleculeForge"),
+    ("ja", "混成軌道とは", "Hybridization"),
+    ("id", "Apa itu hibridisasi?", "Hybridization"),
+    ("fr", "Quelle est la longueur de liaison C–C ?", "Typical bond lengths"),
+    ("zh-Hans", "键长是多少？", "Typical bond lengths"),
+    ("pt-BR", "O que é entropia?", "Thermochemistry"),
+    ("es", "¿Qué es el coeficiente de reparto?", "logP and TPSA"),
+    ("ru", "Что такое граничные орбитали?", "Frontier orbitals"),
+]
+
+
+@pytest.mark.parametrize(("question", "note"), [(q, n) for _, q, n in NOTES], ids=[f"{lang}-{note}" for lang, _, note in NOTES])
+def test_a_question_finds_its_note_in_every_language(question: str, note: str) -> None:
+    """The notes are in English and are looked up by their words, so a question in Thai, Chinese, Japanese, Korean or Russian
+    found none of them at all, and one in Spanish or German only by chance (audit round 58)."""
+    assert note in [found.title for found in knowledge.search(question)]
+
+
+def test_every_topic_is_in_the_notes() -> None:
+    """A topic is looked up by its English words, which the notes must have, and every note is named by one."""
+    text = " ".join(f"{p.title} {p.text}" for p in knowledge.passages()).lower()
+    for topic, _ in knowledge.TOPICS:
+        assert [word for word in topic.split() if word in text], topic
+    found = {passage.title for question in [q for _, q, _ in NOTES] for passage in knowledge.search(question)}
+    assert found >= {note for _, _, note in NOTES}

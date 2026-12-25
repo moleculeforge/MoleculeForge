@@ -185,7 +185,7 @@ Against 348 measured lengths all this is 0.05 Å off on average, where the radii
 
 **Chelate rings.** Two atoms of one ligand that hold the same metal are as far apart as the ligand's own bonds
 and angles put them, so the angle they span at the metal is seldom the 90° of its shape. The program works it
-out from that distance and the lengths of the two bonds to the metal: 87° in [Co(en)₃]³⁺ and 78° in
+out from that distance and the lengths of the two bonds to the metal: 87° in [Co(en)₃]³⁺ and 77° in
 [Ru(bpy)₃]²⁺, where crystals have 85° and 79°, and 65 to 75° around the large calcium ion of Ca(EDTA)²⁻. The
 other ligands move into the room this leaves. In a porphyrin or a crown ether, which closes around the metal, it
 is the ring that sets the angles.
@@ -944,9 +944,12 @@ checking and repairing structures, computing descriptors and properties, docking
 and library molecules. Numbers in its answers must come from those tools, from your message or from
 the curated reference passages it reads: before an answer is shown, every number in it is checked
 against those sources, and an answer that fails the check is withdrawn and worked out again with the
-tools. Even so, a language model can misunderstand a question or explain something wrongly, so treat
-its explanations as you would a colleague's, and the tool results as the measurements. It refuses
-questions outside chemistry and requests for anything dangerous.
+tools. The check reads the unit with the number, so a mass in kilograms per mole is not taken for one in
+grams per mole. Nothing is ever computed from a structure the model has written itself: a question about a
+substance is answered from the library, from a formula or structure you give, or not at all. Even so, a
+language model can misunderstand a question or explain something wrongly, so treat its explanations as you
+would a colleague's, and the tool results as the measurements. It refuses questions outside chemistry and
+requests for anything dangerous.
 
 ## Privacy and security
 

@@ -283,6 +283,19 @@ def stated(mol: Chem.Mol) -> str:
     return next((state for state in ("partial", "defined") if state in states), "none")
 
 
+def nothing_to_choose(mol: Chem.Mol) -> bool:
+    """Whether a structure has a small cage whose bridgeheads define no isomer (norbornane, amantadine), labelled or not."""
+    rings = mol.GetRingInfo()
+    shared = {a.GetIdx() for a in mol.GetAtoms() if not a.GetIsAromatic() and rings.NumAtomRings(a.GetIdx()) > 1}
+    if not any(_cages(mol, shared).values()):
+        return False
+    for piece, _ in _molecules(mol):
+        copy, units, _, cages = _centres(piece)
+        if cages.difference(*_telling(copy, [unit for unit in units if len(unit) > 1], units, unsure=True)):
+            return True
+    return False
+
+
 def settle_cages(mol: Chem.Mol) -> None:
     """Label the bridgeheads of a small cage together: all of them where the label of one defines an isomer (camphor, quinine),
     none where there is nothing to choose (norbornane, amantadine). RDKit has them as they were typed, or on all that it finds in

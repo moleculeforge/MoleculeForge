@@ -47,7 +47,7 @@ def _prepared(molecule: Any, role: str, notes: Notes) -> Chem.Mol:
             for i in sorted({i for piece in water for i in piece}, reverse=True):
                 mol.RemoveAtom(i)
             mol = mol.GetMol()
-            Chem.SanitizeMol(mol)  # RWMol leaves no ring information behind, which the descriptors below need
+            convert.sanitise(mol)  # RWMol leaves no ring information behind, which the descriptors below need
         if mol.GetNumAtoms() > MAX_RECEPTOR_ATOMS:
             raise RpcError(CHEMISTRY_ERROR, f"Receptor exceeds {MAX_RECEPTOR_ATOMS} atoms",
                            {"code": "RECEPTOR_TOO_LARGE", "limit": MAX_RECEPTOR_ATOMS})
@@ -179,7 +179,7 @@ def run(params: DockParams, ctx: JobContext) -> dict[str, Any]:
     contacts = _contacts(rec, best_h)
     inter = _interaction_energy(rec, best_h)
     complex_mol = Chem.CombineMols(rec, best_h)
-    Chem.SanitizeMol(complex_mol)
+    convert.sanitise(complex_mol)
     geometry = convert.from_rdkit(complex_mol, name=f"{params.receptor.name or 'receptor'} + {params.ligand.name or 'ligand'}")
     properties: dict[str, dict[str, Any]] = {
         "bestAffinity": {"value": modes[0]["affinity"], "unit": "kcal/mol", "method": VINA_METHOD, "uncertainty": 2.85},

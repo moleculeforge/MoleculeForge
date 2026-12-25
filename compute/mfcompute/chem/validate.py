@@ -158,7 +158,7 @@ def chemistry_issues(molecule: Molecule, stated: Container[int] | None = None) -
     if issues:
         return issues, None
     try:
-        Chem.SanitizeMol(mol)
+        convert.sanitise(mol)
     except Exception as exc:
         raise RpcError(CHEMISTRY_ERROR, f"Structure could not be sanitized: {exc}", {"code": "SANITIZE_FAILED", "detail": str(exc)}) from exc
     left_open = [a.GetNumRadicalElectrons() > 0 and a.GetAtomicNum() in MAIN_GROUP for a in mol.GetAtoms()]

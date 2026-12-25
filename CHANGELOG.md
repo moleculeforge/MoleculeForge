@@ -340,7 +340,20 @@ entry for its version (`scripts/release_assets.py`).
   and no sketch showed those of a molecule from an XYZ or PDB file. Both editions now follow one rule, and count by it
   too: ATP has 4 stereocentres, not 6, adamantane and cubane have none, not 4 and 8.
 * A molecule had two SMILES, one as typed and another once it was saved and opened again: norbornane, amantadine,
-  tropane, camphor and others with small cages, and phosphates. It has one now, wherever it comes from.
+  tropane, camphor and others with small cages, and phosphates. It has one now, wherever it comes from. One typed
+  without its stereochemistry had an open SMILES beside the InChIKey of the isomer that was built (since 1.0.0); both
+  name that isomer now.
+* The InChI and InChIKey of adamantane, amantadine, memantine, eucalyptol, norbornane, cubane and other cages held a
+  statement about their bridgeheads, which can only be one way. Databases do not have it, so that a search by such a
+  key found nothing. The keys are now those of PubChem, for the library's adamantane too. (This dates from 1.0.0.)
+* White phosphorus, P₄S₃, triaziridines, cyclic phosphanes and the sulfur ring S₇ counted as aromatic, because their
+  lone pairs were counted as those of thiophene are. Their bonds are single now; the logP of pentaphenylcyclopentaphosphane
+  is 8.6 instead of 12.7. (This dates from 1.0.0.)
+* Ferrocene, Ni(cod)₂, Ru(bpy)₃ and other molecules whose ring holds a metal were drawn differently every time they were
+  opened, because the layout started from a point chosen at random. Each is now drawn the same way every time. (1.0.0)
+* The assistant's reference notes, which are in English, were looked up by the words of the question, so a question in
+  Thai, Chinese, Japanese, Korean or Russian found none of them, and one in Spanish, German or Portuguese only by
+  chance. It now knows what each note is about in all twelve languages. (1.0.0)
 * The wedge at a selenium or arsenic atom with a double bond (a selenoxide's) was not read from a flat drawing.
 * In the desktop app's sketch of small molecules (methane, ammonia, urea, cyclohexane) hydrogens lay on other atoms or
   pointed into the ring, and in either edition's of salts and of many molecules at once, the molecules lay on one

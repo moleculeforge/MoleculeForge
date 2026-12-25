@@ -18,6 +18,7 @@ import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from typing import TypedDict
 
 import numpy as np
 from rdkit import Chem, RDLogger
@@ -32,6 +33,16 @@ EFFECTS = {"AQUA_RIPPLE", "ENERGETIC_SPARK", "FROST_BLOOM", "AROMA_PASTEL_PLUME"
 FIELDS = ("key", "score", "effect", "smiles", "en", "th", "iupac", "factEn", "factTh", "aliases")
 CORRIN = "C1CC2=CC3=NC(=CC4=NC(=CC5=NC(C1N2)CC5)CC4)CC3"
 SEED = 20261224
+
+
+class Exported(TypedDict):
+    """A structure as shared/data/structures.json holds it: flat lists, read by shared/src/structure.ts."""
+
+    z: list[int]
+    q: dict[str, int]
+    b: list[int]
+    p: list[float]
+    f: list[float]
 
 
 def read_source() -> list[dict[str, str]]:
@@ -122,7 +133,7 @@ class Structure:
             coordinates(mol) + shift, layout(mol) + flat_shift,
         )
 
-    def export(self) -> dict[str, object]:
+    def export(self) -> Exported:
         pos = self.pos - self.pos.mean(axis=0)
         flat = self.flat - self.flat.mean(axis=0)
         return {
@@ -251,24 +262,24 @@ def structure_of(smiles: str) -> Structure:
     return out
 
 
-def to_rdkit(data: dict[str, object]) -> Chem.Mol:
+def to_rdkit(data: Exported) -> Chem.Mol:
     """Rebuild an RDKit molecule from an exported structure (used to check it, here and in the verifier)."""
     rw = Chem.RWMol()
-    charge = {int(i): c for i, c in data["q"].items()}  # type: ignore[attr-defined]
+    charge = {int(i): c for i, c in data["q"].items()}
     pos = data["p"]
-    n = len(data["z"])  # type: ignore[arg-type]
+    n = len(data["z"])
     conformer = Chem.Conformer(n)
-    for i, z in enumerate(data["z"]):  # type: ignore[arg-type]
+    for i, z in enumerate(data["z"]):
         atom = Chem.Atom(z)
         atom.SetFormalCharge(charge.get(i, 0))
         atom.SetNoImplicit(True)
         rw.AddAtom(atom)
-        conformer.SetAtomPosition(i, Point3D(*pos[3 * i : 3 * i + 3]))  # type: ignore[index]
+        conformer.SetAtomPosition(i, Point3D(*pos[3 * i : 3 * i + 3]))
     types = {1: Chem.BondType.SINGLE, 2: Chem.BondType.DOUBLE, 3: Chem.BondType.TRIPLE}
     b = data["b"]
-    metals = {i for i, z in enumerate(data["z"]) if z in (12, 26, 27, 78) and any(i in b[k : k + 2] for k in range(0, len(b), 3))}  # type: ignore[arg-type, index]
-    for k in range(0, len(b), 3):  # type: ignore[arg-type]
-        a, c, order = b[k : k + 3]  # type: ignore[index]
+    metals = {i for i, z in enumerate(data["z"]) if z in (12, 26, 27, 78) and any(i in b[k : k + 2] for k in range(0, len(b), 3))}
+    for k in range(0, len(b), 3):
+        a, c, order = b[k : k + 3]
         rw.AddBond(a, c, Chem.BondType.DATIVE if c in metals else types[order])
     # Donors that gave up a proton (porphyrin nitrogens, chloride, cyanide) are anions to RDKit.
     for i in metals:
@@ -312,7 +323,7 @@ def cip(mol: Chem.Mol) -> tuple[list[str], list[str]]:
     return centres, sorted(doubles)
 
 
-def build(row: dict[str, str]) -> tuple[str, dict[str, object] | None, dict[str, object] | None, str]:
+def build(row: dict[str, str]) -> tuple[str, Exported | None, dict[str, object] | None, str]:
     """One catalogue row: (key, structure, record, error)."""
     RDLogger.DisableLog("rdApp.*")
     key, smiles = row["key"], row["smiles"]
@@ -324,7 +335,7 @@ def build(row: dict[str, str]) -> tuple[str, dict[str, object] | None, dict[str,
         got = Chem.MolToSmiles(Chem.RemoveHs(mol))
         if not smiles.startswith("@") and "." not in smiles and "[H]" not in smiles:
             expected = Chem.MolToSmiles(Chem.MolFromSmiles(smiles))
-            if len(data["z"]) > 1 and Chem.CanonSmiles(got) != expected:  # type: ignore[arg-type]
+            if len(data["z"]) > 1 and Chem.CanonSmiles(got) != expected:
                 raise ValueError(f"3D structure is {got}, not {expected}")
         aliases = []
         for alias in row["aliases"].split():
@@ -337,7 +348,7 @@ def build(row: dict[str, str]) -> tuple[str, dict[str, object] | None, dict[str,
             "inchikey": inchikey(mol), "aliases": aliases,
         }
         return key, data, record, ""
-    except Exception as error:  # noqa: BLE001 - every failure is reported together at the end
+    except Exception as error:  # every failure is reported together at the end
         return key, None, None, str(error)
 
 

@@ -1,8 +1,11 @@
 /** Scoring, calculations, submissions, seasons, handles and QR codes. */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import jsQR from "jsqr";
 import { ALBUMS } from "../../shared/src/albums.ts";
 import { analyze } from "../../shared/src/canonical.ts";
+import { ELEMENTS, elementByZ } from "../../shared/src/chemistryConstants.ts";
 import { TOPICS, type CalcAnswer, calcFacts, proFields, proMistakes, visualPassed, workedSolution } from "../../shared/src/calculations.ts";
 import { certificatePayload, parseCertificatePayload } from "../../shared/src/certificate.ts";
 import { elementGap, mapAtoms, stereoDifferences } from "../../shared/src/compare.ts";
@@ -32,6 +35,36 @@ const proAnswer = (key: string): object => {
   const { facts } = identify(known(key), catalog);
   return { mode: "PRO_FORMULA", molarMassAnswer: facts.molarMass, isPolarAnswer: facts.polar, formalChargeAnswer: facts.charge.value, unsaturationAnswer: facts.unsaturation, enthalpyAnswer: facts.enthalpy, firstTryAttempt: true };
 };
+
+describe("the game's elements agree with the project's", () => {
+  /** data/elements.json states every value with its uncertainty, unit and source; the workbench's masses come from it. */
+  type Sourced = { value: number } | null;
+  const reference = new Map<string, { atomicMass: Sourced; electronegativityPauling: Sourced }>(
+    (JSON.parse(readFileSync(join(import.meta.dirname, "../../data/elements.json"), "utf8")).elements as
+      { symbol: string; atomicMass: Sourced; electronegativityPauling: Sourced }[])
+      .map((e) => [e.symbol, e]));
+  const massOf = (symbol: string) => reference.get(symbol)?.atomicMass?.value ?? Number.NaN;
+
+  it("rounds the same atomic masses for mental arithmetic, and uses the same electronegativities", () => {
+    expect(ELEMENTS.length).toBe(28);
+    for (const element of ELEMENTS) {
+      expect(Math.abs(element.weight - massOf(element.symbol)), element.symbol).toBeLessThan(0.005);
+      expect(String(element.weight).length, `${element.symbol} is short enough to write into a sum`).toBeLessThanOrEqual(7);
+      const en = reference.get(element.symbol)!.electronegativityPauling;
+      if (en) expect(element.en, element.symbol).toBeCloseTo(en.value, 2);
+    }
+  });
+
+  it("accepts the molar mass that the workbench shows for every catalogue molecule", () => {
+    for (const entry of catalog.entries) {
+      const atoms = structures[entry.key]!.z.map((z) => elementByZ(z)!);
+      const [shownByTheWorkbench, ownSum] = [atoms.reduce((sum, e) => sum + massOf(e.symbol), 0), atoms.reduce((sum, e) => sum + e.weight, 0)];
+      expect(entry.mw, entry.key).toBeCloseTo(ownSum, 3);
+      const { facts } = identify(known(entry.key), catalog);
+      expect(proMistakes(facts, { mode: "PRO_FORMULA", molarMassAnswer: shownByTheWorkbench }), entry.key).not.toContain("molarMassAnswer");
+    }
+  });
+});
 
 describe("catalogue", () => {
   it("has 150–300 molecules in all ten bands, with bilingual names and facts", () => {

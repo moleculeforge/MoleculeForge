@@ -23,7 +23,7 @@ from rdkit import Chem, RDLogger
 from rdkit.Chem import Descriptors, rdMolDescriptors
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_game_catalog import cip, inchikey, to_rdkit  # noqa: E402
+from build_game_catalog import cip, inchikey, to_rdkit
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / "docs" / "GAME_UPGRADE_SPEC_LOCKED.md"

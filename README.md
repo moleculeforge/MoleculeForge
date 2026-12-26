@@ -339,7 +339,7 @@ CI runs all of these on every push (`.github/workflows/ci.yml`, job `dependency-
 | Check | Command |
 |---|---|
 | Known vulnerabilities in every lockfile | `osv-scanner scan source --config osv-scanner.toml --lockfile compute/uv.lock --lockfile pnpm-lock.yaml --lockfile app-shell/src-tauri/Cargo.lock --lockfile android/app/gradle.lockfile` |
-| Secrets in the repository and its history | `gitleaks git --no-banner --redact .` |
+| Secrets in the repository and its history | `gitleaks git --no-banner --redact --log-opts="--full-history HEAD" .` |
 | GitHub Actions workflows | `uvx zizmor==1.33.1 --offline .github/workflows` |
 | npm and Python advisories | `pnpm audit` and `cd compute && uv export --frozen --no-hashes --all-extras --no-emit-project > /tmp/req.txt && uvx pip-audit -r /tmp/req.txt --no-deps --disable-pip` |
 | Python static analysis | `uvx bandit -r compute/mfcompute scripts -x '*/tests/*'` |

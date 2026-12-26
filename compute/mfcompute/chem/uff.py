@@ -60,7 +60,7 @@ def _length(bond: Chem.Bond, by_uff: float) -> float:
     if any(a.GetAtomicNum() in METALS for a in ends):
         return shapes.bond_length(ends[0], ends[1].GetIdx())
     usual, extra = reference.bond_type(bond)[2], max(shapes.longer(*ends), shapes.longer(*ends[::-1]))
-    known = not extra and usual.low <= by_uff <= usual.high and all(a.GetAtomicNum() in ORGANIC for a in ends)
+    known = not extra and reference.shared(bond) is None and usual.low <= by_uff <= usual.high and all(a.GetAtomicNum() in ORGANIC for a in ends)
     return by_uff if known else usual.typical + extra
 
 

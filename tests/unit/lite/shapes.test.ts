@@ -30,6 +30,7 @@ const SHAPES = readJson<{
   opposite: Rows<[smiles: string, atom: string, ligand: string, length: number]>;
   rules: Rows<[rule: string, smiles: string, atom: string, ligand: string, length: number]>;
   oxides: Rows<[smiles: string, atom: string, lengths: number[]]>;
+  sharing: Rows<[smiles: string, atom: string, end: string, length: number]>;
   arrangements: Rows<[smiles: string, chlorides: number]>;
   drawings: Rows<[name: string, text: string, opposite: [number, number][]]>;
 }>("tests/fixtures/shapes.json");
@@ -212,6 +213,14 @@ describe("ligands that lie opposite each other on a main-group atom", () => {
     const found = lengths(m, el, "O").sort();
     expect(found).toHaveLength(measured.length);
     measured.forEach((length, k) => expect(Math.abs(found[k]! - length)).toBeLessThan(0.045));
+    expect(geometryTables(m, withMol(toRDKitStrict(m), perceive)).bondTable.every((row) => row.withinRange)).toBe(true);
+  });
+  it.each(SHAPES.sharing.rows)("%s: the atoms that share the charge of %s are equally far", (smiles, el, end, measured) => {
+    const m = open(smiles);
+    const found = lengths(m, el, end);
+    expect(found.length).toBeGreaterThan(1);
+    expect(Math.max(...found) - Math.min(...found)).toBeLessThan(0.02);
+    for (const length of found) expect(Math.abs(length - measured)).toBeLessThan(0.03);
     expect(geometryTables(m, withMol(toRDKitStrict(m), perceive)).bondTable.every((row) => row.withinRange)).toBe(true);
   });
   it("perchloric acid's long bond is right without its hydrogen, too", () => {

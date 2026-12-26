@@ -369,9 +369,11 @@ entry for its version (`scripts/release_assets.py`).
   tropane, camphor and others with small cages, and phosphates. It has one now, wherever it comes from. One typed
   without its stereochemistry had an open SMILES beside the InChIKey of the isomer that was built (since 1.0.0); both
   name that isomer now.
-* The InChI and InChIKey of adamantane, amantadine, memantine, eucalyptol, norbornane, cubane and other cages held a
-  statement about their bridgeheads, which can only be one way. Databases do not have it, so that a search by such a
-  key found nothing. The keys are now those of PubChem, for the library's adamantane too. (This dates from 1.0.0.)
+* The InChI and InChIKey were read from the coordinates, and these say more than the structure does: at the
+  bridgeheads of adamantane, amantadine, eucalyptol, cubane and other cages, which can only be one way, and at the
+  double bonds of porphyrins and other large rings, whose key could change with the drawing. PubChem's have neither, so
+  that a search by such a key found nothing. They now state what the SMILES states, and are PubChem's for all but 144
+  of 71,330 molecules compared. (This dates from 1.0.0.)
 * White phosphorus, P₄S₃, triaziridines, cyclic phosphanes and the sulfur ring S₇ counted as aromatic, because their
   lone pairs were counted as those of thiophene are. Their bonds are single now; the logP of pentaphenylcyclopentaphosphane
   is 8.6 instead of 12.7. (This dates from 1.0.0.)

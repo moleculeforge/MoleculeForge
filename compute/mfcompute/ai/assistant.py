@@ -43,7 +43,7 @@ import time
 import unicodedata
 from typing import Any, NamedTuple
 
-from ..chem import formula
+from ..chem import formula, lookalikes
 from ..data import elements, library
 from ..jobs import JobContext
 from ..models import AiQueryParams, LibraryListParams, Molecule
@@ -72,7 +72,21 @@ OF_THE_OPEN = {
     "vi": "Các giá trị này là của phân tử đang mở: {name}.",
     "id": "Nilai-nilai ini berlaku untuk molekul yang sedang terbuka: {name}.",
 }
-
+#: The answer when the model has used all its turns on tools and drafts that were sent back.
+UNFINISHED = {
+    "en": "I used up the tool calls that one question may take without reaching an answer. Please ask a shorter question, or about one thing at a time.",
+    "th": "ฉันเรียกใช้เครื่องมือจนครบจำนวนที่กำหนดต่อหนึ่งคำถามแล้ว แต่ยังไม่ได้คำตอบ ลองถามให้สั้นลง หรือถามทีละเรื่อง",
+    "zh-Hans": "一个问题可用的工具调用次数已经用完，但仍未得出答案。请把问题问得简短一些，或者一次只问一件事。",
+    "ja": "1つの質問で使えるツールの呼び出し回数を使い切りましたが、答えにたどり着けませんでした。質問を短くするか、1つずつ質問してください。",
+    "ko": "질문 하나에 쓸 수 있는 도구 호출 횟수를 모두 썼지만 답을 얻지 못했습니다. 질문을 더 짧게 하거나 한 번에 한 가지만 물어봐 주세요.",
+    "es": "He agotado las llamadas a herramientas permitidas para una pregunta sin llegar a una respuesta. Haz una pregunta más corta o pregunta por una sola cosa cada vez.",
+    "fr": "J’ai épuisé les appels d’outils autorisés pour une question sans parvenir à une réponse. Posez une question plus courte ou n’abordez qu’un seul point à la fois.",
+    "de": "Die für eine Frage erlaubten Werkzeugaufrufe sind aufgebraucht, ohne dass ich zu einer Antwort gekommen bin. Bitte stellen Sie eine kürzere Frage oder fragen Sie nach einer Sache auf einmal.",
+    "pt-BR": "Usei todas as chamadas de ferramentas permitidas para uma pergunta sem chegar a uma resposta. Faça uma pergunta mais curta ou pergunte sobre uma coisa de cada vez.",
+    "ru": "Все обращения к инструментам, допустимые для одного вопроса, исчерпаны, но ответ так и не получен. Задайте вопрос короче или спрашивайте о чём-то одном.",
+    "vi": "Tôi đã dùng hết số lần gọi công cụ cho phép của một câu hỏi mà vẫn chưa có câu trả lời. Hãy đặt câu hỏi ngắn hơn hoặc hỏi từng việc một.",
+    "id": "Saya sudah memakai semua pemanggilan alat yang diizinkan untuk satu pertanyaan tanpa sampai pada jawaban. Ajukan pertanyaan yang lebih singkat atau tanyakan satu hal saja setiap kali.",
+}
 #: The language of each interface locale (ui/src/locales), named for the model in English and in itself.
 LANGUAGE = {
     "en": "English", "th": "Thai (ภาษาไทย)", "zh-Hans": "Simplified Chinese (简体中文)", "ja": "Japanese (日本語)",
@@ -504,8 +518,9 @@ _ABBREVIATIONS = {"BCC", "CBC", "CCCP", "CCS", "CNC", "FCC", "FCCP", "PCC", "PCP
 def _typed_structures(text: str) -> dict[str, str]:
     """The structures that a text gives as SMILES, by the connectivity block of their InChIKeys. Words in capitals ("CNS") are none."""
     found: dict[str, str] = {}
-    for stated, run in re.findall(r"((?i:smiles)\s*[:=]\s*)?([A-Za-z0-9@+\-\[\]()=#$%/\\.:]+)", unicodedata.normalize("NFKC", text))[:400]:
-        smiles = run.strip(".:")
+    runs = re.findall(rf"((?i:smiles)\s*[:=]\s*)?([A-Za-z0-9{lookalikes.LETTERS}@+\-\[\]()=#$%/\\.:]+)", lookalikes.plain(text))
+    for stated, run in [(stated, run) for stated, run in runs if stated or re.search("[A-Za-z0-9]", run)][:400]:
+        smiles = lookalikes.latin(run).strip(".:")
         if smiles.startswith("(") or smiles.count("(") != smiles.count(")"):
             smiles = re.sub(r"^\(+|\)+$", "", smiles) if smiles.startswith("(") else smiles.rstrip(")")
             smiles += ")" * max(0, smiles.count("(") - smiles.count(")"))
@@ -529,8 +544,9 @@ def _typed_formulas(text: str) -> list[str]:
     """The chemical formulas of more than one atom that a text gives."""
     joined = re.sub(r"\s*([·⋅∙•・])\s*", r"\1", text)
     found = []
-    for run in re.findall(r"[A-Za-z0-9()\[\]{}·⋅∙•・*.^+\-−₀-₉⁰¹²³⁴-⁹⁺⁻]+", joined)[:400]:
-        word = run.rstrip(".*")
+    runs = re.findall(rf"[A-Za-z0-9{lookalikes.LETTERS}()\[\]{{}}·⋅∙•・*.^+\-−₀-₉⁰¹²³⁴-⁹⁺⁻]+", joined)
+    for run in [run for run in runs if re.search("[A-Za-z0-9₀-₉]", run)][:400]:  # the others are parts of Russian words
+        word = lookalikes.latin(run).rstrip(".*")
         if word.count("(") != word.count(")") or (word.startswith("(") and word.endswith(")")):
             word = re.sub(r"^\(+", "", word) if word.startswith("(") else word
             word = word[:-1] if word.endswith(")") and word.count(")") > word.count("(") else word
@@ -1102,7 +1118,7 @@ def answer(params: AiQueryParams, ctx: JobContext) -> dict[str, Any]:
                 return lacks(unknown)
             nameless = bool(wanted) and not settled
     else:
-        final = final or "I could not complete the request within the tool-call limit."
+        final = final or UNFINISHED[locale]
     if nameless and params.molecule is not None and _unattributed(final):
         said = "\n\n" + OF_THE_OPEN[locale].replace("{name}", params.molecule.name.strip() or params.molecule.formula)
         final = final.rstrip() + said

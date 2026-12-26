@@ -568,8 +568,13 @@ export function expectedBond(g: Graph, a: number, b: number, usual: BondRef): Bo
   return extra > 0 ? { ...usual, typical: r3(usual.typical + extra), high: r3(usual.high + 1.5 * extra) } : usual;
 }
 
+type DrawnBond = { a: number; b: number; order: number; aromatic: boolean };
+
 /** The expected length of each bond (Å). */
-export function typicalLengths(g: Graph, bonds: { a: number; b: number; order: number; aromatic: boolean }[]): number[] {
+export const typicalLengths = (g: Graph, bonds: DrawnBond[]): number[] => typicalBonds(g, bonds).map((b) => b.length);
+
+/** The expected length of each bond, and whether it is as long as others of its atom because they share an ion's charge. */
+export function typicalBonds(g: Graph, bonds: DrawnBond[]): { length: number; alike: boolean }[] {
   const orders = bonds.map((b) => (b.aromatic ? "aromatic" : b.order === 2 ? "double" : b.order === 3 ? "triple" : "single"));
   const around = g.z.map(() => [] as { atom: number; order: string }[]);
   bonds.forEach(({ a, b }, k) => {
@@ -579,7 +584,9 @@ export function typicalLengths(g: Graph, bonds: { a: number; b: number; order: n
   const atoms = g.z.map((z, i) => ({ el: SYMBOLS[z]!, charge: g.charge[i]! }));
   return bonds.map(({ a, b }, k) => {
     const metal = [a, b].find((i) => METALS.has(g.z[i]!));
-    return metal !== undefined ? metalBond(g, metal, metal === a ? b : a) : expectedBond(g, a, b, typeOfBond(atoms, around, [a, b], orders[k]!).reference).typical;
+    if (metal !== undefined) return { length: metalBond(g, metal, metal === a ? b : a), alike: false };
+    const { reference, alike } = typeOfBond(atoms, around, [a, b], orders[k]!);
+    return { length: expectedBond(g, a, b, reference).typical, alike };
   });
 }
 

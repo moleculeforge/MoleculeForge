@@ -35,7 +35,7 @@ from rdkit.Chem import rdDetermineBonds
 
 from ..data import elements
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import donors, large
+from . import donors, large, lookalikes
 from .lewis import CHALCOGENS, HALOGENS, TRIPLE, Lewis, Pair, Shape, Skeleton
 from .lewis import pair as _pair
 
@@ -104,6 +104,9 @@ TRIVALENT = 2.04  # Å: cobalt(III)'s bonds to nitrogen are shorter (1.96 in hex
 #: Small molecules that are anions far more often than radicals: CN⁻, N₃⁻, OCN⁻, SCN⁻, SeCN⁻, N(CN)₂⁻, C(CN)₃⁻.
 PSEUDOHALIDES = {(6, 7), (7, 7, 7), (6, 7, 8), (6, 7, 16), (6, 7, 34), (6, 6, 7, 7, 7), (6, 6, 6, 6, 7, 7, 7)}
 CYANIDE = 1.25  # the same for the bond between them (0: single, 1: double)
+#: By how much (Å) an acid's bonds to two atoms of oxygen, sulfur or selenium differ: by 0.12 and more in 28 acids by GFN2-xTB, by 0.04 at
+#: most in their ions.
+UNEVEN = 0.075
 NITRITE, NITRONIUM = 125.0, 160.0  # degrees: O–N–O is 115 in nitrite, 134 in nitrogen dioxide, 180 in the nitronium ion
 STEEP = 0.25  # Å, how far an atom with three neighbours is at least from their plane where it has a lone pair (sulfite 0.5)
 
@@ -555,9 +558,29 @@ class Reader:
         """Whether a structure without hydrogens can be all there is: urea's nitrogens would have unpaired electrons, uric acid's
         double bonds that are not short enough. A salt whose ions make up for each other is."""
         salt = not lewis.charge and any(len(piece) == 1 and lewis.charges.get(piece[0]) for piece in self.pieces)
-        return (not self.without_hydrogens() or (salt and not lewis.radical)
-                or (sum(lewis.unpaired.values()) < 2 and all(order < 2 or METALS & {self.numbers[i], self.numbers[j]} or self.shortness(i, j) > 0.5
-                                                            for (i, j), order in lewis.orders.items())))
+        if not self.without_hydrogens() or (salt and not lewis.radical):
+            return True
+        if sum(lewis.unpaired.values()) > 1:
+            return False
+        for (i, j), order in lewis.orders.items():
+            if METALS & {self.numbers[i], self.numbers[j]}:
+                continue
+            at, end = (i, j) if self.near[j] == [i] else (j, i)
+            ends = [n for n in self.near[at] if self.numbers[n] == self.numbers[end] and self.near[n] == [at]] if self.numbers[end] in CHALCOGENS else []
+            if ends and self.lost(lewis, at, ends):
+                return False
+            if order > 1 and (not any(self.shortness(at, n) for n in ends) if ends else self.shortness(i, j) <= 0.5):  # resonance writes it to any of them
+                return False
+        return True
+
+    def lost(self, lewis: Lewis, at: int, ends: list[int]) -> bool:
+        """Whether one of these atoms of oxygen, sulfur or selenium, which only the atom ``at`` holds, has lost its hydrogen. In an
+        ion they are as far from it as each other, in an acid the one with the hydrogen is farther, but not as far as a single bond
+        is long: so they are in an ion too where a force field that knows no resonance has placed them. And beside a double bond a
+        radical's is near, a phenol's is not."""
+        far = [float(np.linalg.norm(self.positions[n] - self.positions[at])) for n in ends]
+        return (max(far) - min(far) > UNEVEN and max(far) < single_bond(self.numbers[at], self.numbers[ends[0]])) or (
+            any(lewis.unpaired.get(n) and not self.shortness(at, n) for n in ends) and any(lewis.orders[_pair(at, n)] > 1 for n in self.near[at]))
 
     def heavy(self, atoms: list[int], contacts: Collection[int] = ()) -> Lewis:
         """A molecule, or a ligand bound through ``contacts``, by its heavy atoms alone."""
@@ -1000,7 +1023,7 @@ def _element(token: str) -> tuple[str, int]:
         z = int(token[:4])
         symbol = Chem.GetPeriodicTable().GetElementSymbol(z) if 0 < z < 119 else None
     else:
-        letters = SYMBOL.match(token)
+        letters = SYMBOL.match(lookalikes.latin(token))
         name = letters.group().capitalize() if letters else token
         if name in ("D", "T"):
             return "H", 2 if name == "D" else 3

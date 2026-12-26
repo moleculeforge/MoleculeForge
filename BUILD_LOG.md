@@ -753,24 +753,24 @@ under the limits (400 atoms with nine bonds each) still take several gigabytes.
 
 ### Loop 58 in detail
 
-**The periodic table.** Every value of all 118 elements was read against IUPAC's 2021 technical report, CIAAW's 2021 standard
-atomic weights, CODATA 2022 and NIST's own pages, and the few that no source supports were corrected; the elements whose weight
-is given as an interval keep the conventional value with the interval beside it, and the ones with no stable isotope keep the mass
-number of their longest-lived one, marked as such. `scripts/build_elements.py` writes `data/elements.json` from those sources, so
-the next check starts from the same place.
+**The periodic table.** `data/elements.json` comes from the `mendeleev` package. Each of its columns was compared with an independent
+table (the CRC and Lange's handbooks' values, CIAAW's atomic weights of 2024, IUPAC's isotopic compositions, the reviews of electron
+affinities of 2022 and 2023, RDKit's and the `chemicals` package's data), and what differed was looked up. The corrections are in
+`scripts/element_values.py`, each table of them with its source, and `scripts/build_elements.py` puts them in place of the package's:
+53 electron affinities (neodymium twenty times too large, and one for helium, which binds no electron), heats and conductivities
+that stood in the wrong column (potassium) or belonged to another element (cadmium), 15 atomic weights, 23 densities, missing
+oxidation states, 83 nuclides wrongly called measured stable ones, and about 90 discoverers.
 
-**Identifiers (SMILES, InChI, InChIKey).** A molecule has one name in a database and must have the same one here, or a search for
-it finds nothing. Three things stood between the two, all of them in 1.0.x as well.
+**Identifiers (SMILES, InChI, InChIKey).** A molecule must have the name here that it has in a database, or a search for it finds
+nothing. Three things stood between the two, all of them in 1.0.1 as well (its code was run again to see).
 
 *Cages.* Standard InChI reads stereochemistry from the coordinates, and at a bridgehead there is nothing to read: adamantane's
-four bridgehead carbons can only be arranged one way. Databases hold drawings, so their key has no stereo layer; a structure built
-here had one (`ORILYTVJVMAKLC-YNFQOJQRSA-N` where PubChem has `ORILYTVJVMAKLC-UHFFFAOYSA-N`). `stereocentres.nothing_to_choose`
-asks whether every labelled atom of a structure is a bridgehead whose label its neighbours fix, and `convert.standard_inchi` then
-names the molecule by its labels rather than its coordinates. Checked over 1,698 cage molecules of PubChem: 159 keys became
-PubChem's, none moved away from it. Amantadine, memantine, saxagliptin, vildagliptin, adapalene, eucalyptol, norbornane, cubane,
-bullvalene, triptycene, quinuclidine, methenamine, white phosphorus, P₄S₃, P₄O₁₀ and camphor are among them, and 23 of the keys are
-written into `tests/fixtures/drawings.json` so that a change to the rule has to answer for them. Morphine, whose cage carbons do
-have a choice, keeps its stereo layer.
+four bridgehead carbons can only be arranged one way. PubChem's key has no stereo layer; a structure built here had one
+(`ORILYTVJVMAKLC-YNFQOJQRSA-N` where PubChem has `ORILYTVJVMAKLC-UHFFFAOYSA-N`). Such a molecule was named by its labels instead of
+its coordinates; since loop 59 every molecule is (see there). Amantadine, memantine, saxagliptin, vildagliptin, adapalene,
+eucalyptol, norbornane, cubane, bullvalene, triptycene, quinuclidine, methenamine, white phosphorus, P₄S₃, P₄O₁₀ and camphor are
+among the 21 whose keys are written into `tests/fixtures/drawings.json`. Morphine, whose cage carbons do have a choice, keeps its
+stereo layer.
 
 *A built structure named as another isomer.* Typed flat, butan-2-ol gets 3D coordinates with one handedness or the other, and the
 app showed the SMILES of the text (`CCC(C)O`) beside the InChIKey of the structure (`-SCSAIBSYSA-N`, the (R) one): two identifiers

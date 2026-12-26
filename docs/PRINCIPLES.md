@@ -76,15 +76,19 @@ semi-empirical methods treat them.
 
 **Identifiers.** From the graph come the formula, the molecular weight (from IUPAC standard atomic
 weights), the canonical SMILES (one text string per molecule), and the InChI and InChIKey (the IUPAC
-identifiers, used to find a molecule in databases). Tautomers and an amino acid's zwitterion share one
-InChIKey, so the library takes a structure for one it already has only when the SMILES agrees as well.
+identifiers, used to find a molecule in databases). The InChI states the stereochemistry that the SMILES
+does, as PubChem's do. Databases that read it from a drawing, such as ChemSpider, also state the double
+bonds of large conjugated rings, and have another key for cyclooctatetraene. Tautomers and an amino acid's
+zwitterion share one InChIKey, so the library takes a structure for one it already has only when the SMILES
+agrees as well.
 
 **Stereochemistry.** Stereocentres (R/S) and double-bond geometry (E/Z) are read from the 3D structure
 by the Cahn–Ingold–Prelog rules. MoleculeForge records where a structure's stereo came from: a 3D
 file states it, a SMILES string or a file's drawing may state it fully, partly or not at all, and a
 sketch made here does not state it. Wedge and hash bonds appear in the sketch only for stereo that its
 source actually specified; when 3D coordinates had to be generated for unspecified centres, the program
-does not pretend to know them.
+does not pretend to know them. Which hand an allene has, and on which sides of a butatriene the groups at
+its ends lie, the 3D structure shows, but neither the SMILES nor the InChI says it.
 
 An isomer that is stated is kept. What the 3D generator, live physics, minimisation and repair return is
 compared with what they were given. A force field that cannot hold an isomer (MMFF94 turns some crowded
@@ -369,8 +373,10 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
   1.44 Å (measured 1.31 Å), turns the O–H groups of boronic acids out of the plane, and closes the angles at
   heavier atoms with lone pairs to about 91° ((CH₃)₂Se has 96°). Here the bonds of boron, silicon,
   phosphorus and the heavier elements have their usual lengths and those of metals follow the rule above,
-  the lone pairs of O, N and S next to boron lie flat with it, and the angles beside lone pairs are the
-  usual ones. UFF energies of such molecules therefore differ from those of other programs.
+  atoms that share an ion's charge are equally far from the atom between them (1.28 Å in carbonate, where
+  UFF has 1.21 and 1.39 Å), the lone pairs of O, N and S next to boron lie flat with it, and the angles
+  beside lone pairs are the usual ones. UFF energies of such molecules therefore differ from those of other
+  programs.
 * Around a metal, UFF is used only where the angles it prefers are those of the metal's shape. It would
   fold a square or an octahedron of some metals.
 * **An unpaired electron** is outside both force fields where it sits on nitrogen, oxygen or a halogen: they
@@ -390,8 +396,10 @@ joined nitrogens is added, for want of which MMFF94 opens hydrazine in the wrong
 
 What remains is part of the force fields. MMFF94 turns the rings of azobenzene, N-benzylideneaniline and
 thioanisole further out of the plane than they are, and its order of the forms of acetals and aminals can
-be wrong by 2 to 3 kcal/mol. Refining with GFN2-xTB or density-functional theory corrects the first; for
-the second, compare the forms with a quantum method.
+be wrong by 2 to 3 kcal/mol. It also takes an enolate, an allyl cation or a cyanine for what is drawn, a
+double bond beside a single one: 1.35 and 1.49 Å in the acetylacetonate ion, where both are 1.40 Å. Refining
+with GFN2-xTB or density-functional theory corrects the angles and the lengths; for the order of the forms,
+compare them with a quantum method.
 
 ## Finding minimum-energy structures
 

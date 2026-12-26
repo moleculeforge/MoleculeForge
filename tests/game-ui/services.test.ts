@@ -212,6 +212,22 @@ describe("the service on a server", () => {
     expect(new ServiceError("CONNECTION").code).toBe("CONNECTION");
   });
 
+  it("gives up on a connection that died without a word", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", (_url: string, { signal }: RequestInit) => new Promise((_answer, end) => signal?.addEventListener("abort", () => end(signal.reason))));
+      let ended: unknown = null;
+      const asked = new RemoteGameService("/api").health().catch((error: unknown) => (ended = error));
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect(ended, "a slow server is waited for").toBeNull();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(ended).toMatchObject({ code: "CONNECTION" });
+      await asked;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("is chosen only when the page says where the API is", () => {
     const offline = document.implementation.createHTMLDocument("offline");
     expect(createService(offline).online).toBe(false);

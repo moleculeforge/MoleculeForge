@@ -21,10 +21,14 @@ export class DevOutbox implements Mailer {
   }
 }
 
+/** A sign-up waits for its letter, and nodemailer's own limits for a mail server that says nothing are minutes. */
+const PATIENCE_MS = 15_000;
+
 /** null in production without a mail service: sign-up by email is then switched off instead of silently failing. */
-export function createMailer(config: Config): Mailer | null {
+export function createMailer(config: Config, patience = PATIENCE_MS): Mailer | null {
   if (config.smtpUrl) {
-    const transport = nodemailer.createTransport(config.smtpUrl);
+    // Limits written into the address itself (?socketTimeout=60000) come before these.
+    const transport = nodemailer.createTransport({ url: config.smtpUrl, connectionTimeout: patience, greetingTimeout: patience, socketTimeout: patience });
     return { kind: "smtp", send: async (mail) => void (await transport.sendMail({ from: config.mailFrom, ...mail })) };
   }
   if (config.resendApiKey) {
@@ -35,7 +39,7 @@ export function createMailer(config: Config): Mailer | null {
           method: "POST",
           headers: { Authorization: `Bearer ${config.resendApiKey}`, "Content-Type": "application/json" },
           body: JSON.stringify({ from: config.mailFrom, ...mail, to: [mail.to] }),
-          signal: AbortSignal.timeout(15_000),
+          signal: AbortSignal.timeout(patience),
         });
         if (!response.ok) throw new Error(`Resend answered ${response.status}`);
       },

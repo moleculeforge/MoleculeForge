@@ -13,6 +13,8 @@ import { type PlayService, ServiceError } from "./types";
 type Method = "GET" | "POST" | "PATCH" | "PUT";
 /** Refresh this long before the token really expires. */
 const EARLY_MS = 30_000;
+/** A connection that died without a word is given up after this long; the browser itself would wait for minutes. */
+const PATIENCE_MS = 30_000;
 
 export class RemoteGameService implements PlayService {
   readonly online = true;
@@ -30,10 +32,14 @@ export class RemoteGameService implements PlayService {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (token) headers.Authorization = `Bearer ${token.value}`;
+    const silence = new AbortController();
+    const timer = setTimeout(() => silence.abort(), PATIENCE_MS);
     try {
-      return await fetch(`${this.base}${path}`, { method, headers, credentials: "same-origin", cache: "no-store", ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      return await fetch(`${this.base}${path}`, { method, headers, credentials: "same-origin", cache: "no-store", signal: silence.signal, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     } catch {
       throw new ServiceError("CONNECTION");
+    } finally {
+      clearTimeout(timer);
     }
   }
   private async read<T>(response: Response): Promise<T> {

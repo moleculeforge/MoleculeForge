@@ -8,6 +8,26 @@ interface MolfileAtom {
   z: number;
 }
 
+/** The fields of each entry of a V3000 file's atoms or bonds. A line that ends with a hyphen goes on in the next. */
+function entries(lines: string[], part: "ATOM" | "BOND"): string[][] {
+  const texts: string[] = [];
+  let [inside, open] = [false, false];
+  for (const line of lines) {
+    if (!line.startsWith("M  V30 ")) continue;
+    const text = line.slice(7).trim();
+    if (text === `BEGIN ${part}`) inside = true;
+    else if (text === `END ${part}`) inside = false;
+    else if (inside) {
+      const more = text.endsWith("-");
+      const own = more ? text.slice(0, -1) : text;
+      if (open) texts.push(`${texts.pop()!} ${own}`);
+      else texts.push(own);
+      open = more;
+    }
+  }
+  return texts.map((text) => text.trim().split(/\s+/));
+}
+
 /** Atom symbols and coordinates from a molfile (V2000 or V3000), and whether they are three-dimensional: as RDKit has it, where
  * the second line says so or an atom is off the plane of the page, as many programs leave that line empty. */
 export function molfileAtoms(block: string): { atoms: MolfileAtom[]; wedges: Map<string, number>; threeD: boolean } {
@@ -17,17 +37,7 @@ export function molfileAtoms(block: string): { atoms: MolfileAtom[]; wedges: Map
   const wedges = new Map(molfileBonds(block).flatMap(({ a, b, stereo }) => (stereo === 1 || stereo === 6 ? [[`${a}-${b}`, stereo] as const] : [])));
   const counts = lines[3] ?? "";
   if (counts.includes("V3000")) {
-    let inAtoms = false;
-    for (const line of lines) {
-      if (!line.startsWith("M  V30 ")) continue;
-      const body = line.slice(7).trim();
-      if (body === "BEGIN ATOM") inAtoms = true;
-      else if (body === "END ATOM") inAtoms = false;
-      else if (inAtoms) {
-        const f = body.split(/\s+/);
-        atoms.push({ el: f[1]!, x: Number(f[2]), y: Number(f[3]), z: Number(f[4]) });
-      }
-    }
+    for (const f of entries(lines, "ATOM")) atoms.push({ el: f[1]!, x: Number(f[2]), y: Number(f[3]), z: Number(f[4]) });
     return { atoms, wedges, threeD: threeD() };
   }
   const nAtoms = Number(counts.slice(0, 3));
@@ -38,23 +48,17 @@ export function molfileAtoms(block: string): { atoms: MolfileAtom[]; wedges: Map
   return { atoms, wedges, threeD: threeD() };
 }
 
-/** Molfile bonds as written by RDKit: atoms, Kekulé type and wedge flag (1 wedge, 6 hash). */
+/** The bonds of a molfile: atoms, Kekulé type and wedge flag (1 wedge, 6 hash). */
 export function molfileBonds(block: string): { a: number; b: number; type: number; stereo: number }[] {
   const lines = block.split("\n");
   const counts = lines[3] ?? "";
   const out: { a: number; b: number; type: number; stereo: number }[] = [];
   if (counts.includes("V3000")) {
-    let inBonds = false;
-    for (const line of lines) {
-      if (line.startsWith("M  V30 BEGIN BOND")) inBonds = true;
-      else if (line.startsWith("M  V30 END BOND")) inBonds = false;
-      else if (inBonds && line.startsWith("M  V30 ")) {
-        const f = line.slice(7).trim().split(/\s+/);
-        const cfg = /CFG=(\d)/.exec(line);
-        out.push({ a: Number(f[2]) - 1, b: Number(f[3]) - 1, type: Number(f[1]), stereo: cfg ? (cfg[1] === "1" ? 1 : cfg[1] === "3" ? 6 : 0) : 0 });
-      }
-    }
-    return out;
+    const place = new Map(entries(lines, "ATOM").map((f, i) => [f[0], i])); // atoms have any numbers there, each its own
+    return entries(lines, "BOND").map((f) => {
+      const wedge = f.find((field) => field.startsWith("CFG="));
+      return { a: place.get(f[2])!, b: place.get(f[3])!, type: Number(f[1]), stereo: wedge === "CFG=1" ? 1 : wedge === "CFG=3" ? 6 : 0 };
+    });
   }
   const nAtoms = Number(counts.slice(0, 3));
   const nBonds = Number(counts.slice(3, 6));

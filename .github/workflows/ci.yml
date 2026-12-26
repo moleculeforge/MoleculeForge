@@ -124,8 +124,10 @@ jobs:
           osv-scanner scan source --config osv-scanner.toml \
             --lockfile compute/uv.lock --lockfile pnpm-lock.yaml --lockfile app-shell/src-tauri/Cargo.lock \
             --lockfile android/app/gradle.lockfile
+      # The history of the commit that is built. Without --log-opts Gitleaks reads every branch, and what it finds on another
+      # one, which has checks of its own once it is a pull request, fails this one too.
       - name: Gitleaks (no secrets in the repository or its history)
-        run: gitleaks git --no-banner --redact --verbose .
+        run: gitleaks git --no-banner --redact --verbose --log-opts="--full-history HEAD" .
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with: { enable-cache: false }
       - name: zizmor (GitHub Actions security audit)

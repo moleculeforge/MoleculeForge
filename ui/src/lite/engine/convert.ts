@@ -16,7 +16,7 @@ import { hydrogenPositions, type Vec3 } from "./ocl";
 import { molfileAtoms, molfileBonds, setMolfileCoords } from "./molfile";
 import { atomicNumber, drawnLabel, isThreeD, isWedgeSketch, matchAtoms, neighboursOf, parseWithLog, perceive, pyRound, rdkit, readJson, REMOVE_HS, REMOVE_HS_ONLY, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
 import { isDrawing, METALS, toGraph, type Shown, type Stated } from "./shapes";
-import { readSmiles } from "./smiles";
+import { plainSmiles, readSmiles } from "./smiles";
 import { relabelled, stated as statedIn, structureOf, withSettledLabels, type Hand } from "./stereocentres";
 import { SYMBOLS } from "./tables.generated";
 import { cross, dot, jumbled, sub, unit } from "./vectors";
@@ -740,13 +740,15 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
     const entries = lines(text);
     if (entries.length > MAX_RECORDS) throw tooManyRecords(fmt);
     for (const line of entries) {
-      const [smiles, ...rest] = line.split(/\s+/);
-      const read = readSmiles(smiles!)?.atoms;
+      const [written, ...rest] = line.replace(/\uFEFF/g, "").split(/\s+/);
+      const smiles = plainSmiles(written!);
+      if (smiles === null) throw failure([], "SMILES");
+      const read = readSmiles(smiles)?.atoms;
       const bracket = read?.map((a) => a.bracket);
       if (bracket) atMostAtoms(bracket.length); // RDKit's web build crashes on chains of some 5,000 atoms
       if (read) refuseNetworks(read.length, read.flatMap(({ neighbours }, a) => neighbours.filter((b) => b > a).map((b) => ({ a, b }))));
       if (embed && bracket) canBeBuilt(bracket.length);
-      const given = stateSmiles(smiles!);
+      const given = stateSmiles(smiles);
       const parsed = parseWithLog(given, JSON.stringify({ removeHs: false }));
       if (!parsed.ok) throw failure(parsed.errors, "SMILES");
       out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, { noImplicit: bracket, arrangement: statedArrangements(given, mol) })));

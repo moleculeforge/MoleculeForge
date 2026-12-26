@@ -1,11 +1,11 @@
 // @vitest-environment node
-/** MOL files with coordinates of their own: when they are taken for a structure in space, and very large cages. */
+/** MOL files with coordinates of their own: when they are taken for a structure in space, and very large cages. SMILES as they are typed. */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { parse } from "@/lite/engine/convert";
 import { rdkit, withMol } from "@/lite/engine/rdkit";
 import { count } from "@/lite/engine/stereocentres";
 import { distance, type Vec3 } from "@/lite/engine/vectors";
-import { loadEngine, places } from "./helpers";
+import { loadEngine, places, readJson } from "./helpers";
 
 vi.setConfig({ testTimeout: 60_000 });
 beforeAll(loadEngine);
@@ -106,5 +106,14 @@ describe("networks of rings", () => {
     const { at, bonds, elements } = sheet(15);
     expect(parse("mol", molfile(elements, at, bonds, SAYS["3D"], true))[0]!.atoms).toHaveLength(512);
     expect(parse("smiles", Array.from({ length: 400 }, () => "C1CC1").join("."), { embed3d: false })[0]!.atoms).toHaveLength(1200);
+  });
+});
+
+describe("a SMILES typed on another keyboard or pasted from a page", () => {
+  const { rows } = readJson<{ rows: [what: string, text: string, smiles: string | null, name: string][] }>("tests/fixtures/typed.json");
+  it.each(rows)("%s", (_, text, smiles, name) => {
+    const read = () => parse("smiles", text, { embed3d: false }).map((m) => [m.meta.smiles, m.name]);
+    if (smiles === null) expect(read).toThrow("Could not parse SMILES");
+    else expect(read()).toEqual([[smiles, name]]);
   });
 });

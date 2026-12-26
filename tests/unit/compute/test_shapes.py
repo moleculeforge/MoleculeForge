@@ -285,6 +285,17 @@ def test_oxygen_on_a_halogen_or_on_xenon(smiles: str, element: str, measured: li
     assert all(row["withinRange"] for row in geometry.geometry_tables(convert.to_rdkit(molecule))["bondTable"])
 
 
+@pytest.mark.parametrize(("smiles", "element", "end", "measured"), rows("sharing"))
+def test_atoms_that_share_a_charge_are_equally_far(smiles: str, element: str, end: str, measured: float) -> None:
+    """Carbonate opened with one C–O bond of 1.21 Å and two of 1.39, ozone with bonds of 1.21 and 1.36."""
+    molecule, p = read(smiles), places(read(smiles))
+    found = [float(np.linalg.norm(p[b.a] - p[b.b])) for b in molecule.bonds if sorted((molecule.atoms[b.a].el, molecule.atoms[b.b].el)) == sorted((element, end))]
+    assert len(found) > 1
+    assert max(found) - min(found) < 0.02
+    assert found == pytest.approx([measured] * len(found), abs=0.03)
+    assert all(row["withinRange"] for row in geometry.geometry_tables(convert.to_rdkit(molecule))["bondTable"])
+
+
 def test_a_hydrogen_that_is_not_drawn_counts() -> None:
     """Perchloric acid's long bond is right without its hydrogen, too."""
     molecule = read("O[Cl+3]([O-])([O-])[O-]")

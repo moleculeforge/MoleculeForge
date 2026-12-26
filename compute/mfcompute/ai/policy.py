@@ -262,11 +262,12 @@ def _smiles_blocks(text: str) -> set[str]:
     """InChIKey blocks of SMILES-like words in the text."""
     from rdkit import Chem
 
+    from ..chem import lookalikes
     from ..chem.convert import inchikey_block  # importing convert also silences RDKit's parser messages
 
     blocks: set[str] = set()
     for word in text.split()[:200]:
-        word = word.strip(".,;:!?\"'")
+        word = lookalikes.smiles(word).strip(".,;:!?\"'")
         if not _SMILES_TOKEN.match(word):
             continue
         mol = Chem.MolFromSmiles(word)

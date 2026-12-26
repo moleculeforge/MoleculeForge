@@ -4,7 +4,7 @@
  */
 import { expectedBondLength, isMetal, record } from "./elements";
 import { pyRound } from "./rdkit";
-import { BOND_REFERENCES, CUMULATED_BONDS, FOUR_ON_BORON, OXIDES, VSEPR_ANGLES } from "./tables.generated";
+import { BOND_REFERENCES, CUMULATED_BONDS, FOUR_ON_BORON, OXIDES, SHARED_BONDS, VSEPR_ANGLES } from "./tables.generated";
 
 export interface BondRef {
   typical: number;
@@ -85,32 +85,54 @@ function oxide(atoms: Bonded[], around: Neighbour[][], x: number, o: number): Bo
   return ref([r3(length), r3(length * 0.96), r3(length * 1.06)], "NIST CCCBDB");
 }
 
+/**
+ * The length of a bond in an ion whose charge is on several atoms of one element that the atom `x` alone holds, or shares with
+ * a metal: the same for all of them, whichever is drawn with the double bond or the charge.
+ */
+function sharedLength(atoms: Bonded[], around: Neighbour[][], x: number, end: number): BondRef | null {
+  const lengths = SHARED_BONDS[`${atoms[x]!.el}|${atoms[end]!.el}`];
+  if (!lengths) return null;
+  const { charge } = atoms[x]!;
+  const missing = new Map<number, number>(); // from a double bond
+  for (const { atom, order } of around[x]!) {
+    const rest = around[atom]!.filter((n) => n.atom !== x);
+    if (atoms[atom]!.el !== atoms[end]!.el || atoms[atom]!.hs || !rest.every((n) => isMetal(atoms[n.atom]!.el))) continue;
+    if (order === "double" || rest.length || atoms[atom]!.charge < 0) missing.set(atom, 2 - (ORDER[order] ?? 1));
+  }
+  const all = [...missing.values()];
+  if (!missing.has(end) || all.length < 2 || Math.max(...all) < 1 || (Math.min(...all) > 0 && charge <= 0)) return null;
+  const [double, single] = lengths;
+  const length = double + Math.min(1, Math.max(0, (all.reduce((sum, m) => sum + m, 0) - charge) / all.length)) * (single - double);
+  return ref([r3(length), r3(double * 0.96), r3(single * 1.06)]);
+}
+
 /** An atom's neighbours are both doubly bonded to it, as at the middle of X=C=Y. */
 export const twoDoubles = (nbrs: Neighbour[]) => nbrs.length === 2 && nbrs.every((n) => n.order === "double");
 
 /**
  * How a report names the bond between two atoms, and its expected length. A double bond of an atom with two shows that
- * (`=C=O`); one drawn single to an anion whose charge is shared shows the charge (`N–O⁻` in a nitro group).
+ * (`=C=O`); one drawn single to an anion whose charge is shared shows the charge (`N–O⁻` in a nitro group). `alike`: it is
+ * as long as others of its atom because they share a charge.
  */
-export function typeOfBond(atoms: Bonded[], around: Neighbour[][], [i, j]: [number, number], order: string): { type: string; aromatic: boolean; reference: BondRef } {
+export function typeOfBond(atoms: Bonded[], around: Neighbour[][], [i, j]: [number, number], order: string): { type: string; aromatic: boolean; reference: BondRef; alike: boolean } {
   // By symbol, in the bond's own order where both are the same element (Python's stable sort).
   const ends = atoms[i]!.el > atoms[j]!.el ? [j, i] : [i, j];
   const [a, b] = ends.map((k) => atoms[k]!.el) as [string, string];
   const other = (k: number) => ends[k === ends[0] ? 1 : 0]!;
   const middle = ends.find((k) => (atoms[k]!.el === "C" || atoms[k]!.el === "N") && twoDoubles(around[k]!));
   if (order === "double" && middle !== undefined && cumulates(a, b)) {
-    return { type: `=${atoms[middle]!.el}=${atoms[other(middle)]!.el}`, aromatic: false, reference: bondReference(a, b, order, { cumulated: true }) };
+    return { type: `=${atoms[middle]!.el}=${atoms[other(middle)]!.el}`, aromatic: false, reference: bondReference(a, b, order, { cumulated: true }), alike: false };
   }
-  const onHalogen = oxide(atoms, around, i, j) ?? oxide(atoms, around, j, i);
+  const shared = oxide(atoms, around, i, j) ?? oxide(atoms, around, j, i) ?? sharedLength(atoms, around, i, j) ?? sharedLength(atoms, around, j, i);
   const anions = ends.filter((k) => atoms[k]!.charge < 0 && around[k]!.length === 1);
   if (order === "single" && anions.length === 1) {
     const centre = other(anions[0]!);
     if (atoms[centre]!.charge > 0 || around[centre]!.some((n) => n.order !== "single")) {
-      return { type: `${atoms[centre]!.el}–${atoms[anions[0]!]!.el}⁻`, aromatic: false, reference: onHalogen ?? bondReference(a, b, order, { anion: true }) };
+      return { type: `${atoms[centre]!.el}–${atoms[anions[0]!]!.el}⁻`, aromatic: false, reference: shared ?? bondReference(a, b, order, { anion: true }), alike: shared !== null };
     }
   }
   const four = order === "single" && ends.some((k) => atoms[k]!.el === "B" && around[k]!.length === 4);
-  return { type: `${a}${BOND_SIGN[order]}${b}`, aromatic: order === "aromatic", reference: onHalogen ?? bondReference(a, b, order, { four }) };
+  return { type: `${a}${BOND_SIGN[order]}${b}`, aromatic: order === "aromatic", reference: shared ?? bondReference(a, b, order, { four }), alike: shared !== null };
 }
 
 export function vseprClass(stericBonds: number, lonePairs: number): string {

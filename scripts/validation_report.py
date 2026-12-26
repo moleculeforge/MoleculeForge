@@ -3,7 +3,9 @@
 
 Every number in the report is computed here, through the same JSON-RPC calls the desktop app
 makes: SMILES → chem.convertFormat → chem.repairGeometry → sim.properties (standard level).
-Each molecule is computed twice in fresh processes to demonstrate reproducibility.
+Each molecule is computed twice in fresh processes to demonstrate reproducibility. The quantum
+workspace (qc.run) is checked against the Gaussian 16 energies in tests/fixtures/gaussian-parity.json, and
+heavy water against water (both engines) against the Teller–Redlich product rule.
 
     compute/.venv/bin/python scripts/validation_report.py
 """
@@ -11,6 +13,7 @@ Each molecule is computed twice in fresh processes to demonstrate reproducibilit
 from __future__ import annotations
 
 import itertools
+import json
 import math
 import platform
 import sys
@@ -86,11 +89,133 @@ def run_once() -> dict[str, Any]:
             client.close()
 
 
+PARITY = json.loads((ROOT / "tests" / "fixtures" / "gaussian-parity.json").read_text(encoding="utf-8"))
+SUBSCRIPT = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
+
+
+def qc_parity() -> list[dict[str, Any]] | None:
+    """Each Gaussian parity case as a single point through qc.run, at the reference geometry, with
+    Gaussian's defaults (no stability analysis, as Gaussian runs none unless asked). None when this
+    build has no PySCF."""
+    with tempfile.TemporaryDirectory() as tmp:
+        client = Sidecar(Path(tmp))
+        try:
+            if not client.call("system.capabilities", {})["engines"]["libraries"].get("pyscf"):
+                return None
+            out = []
+            for case in PARITY["cases"]:
+                molecule = {"id": case["formula"], "name": case["formula"], "bonds": [],
+                            "atoms": [{"i": i, "el": el, "x": x, "y": y, "z": z} for i, (el, x, y, z) in enumerate(case["atoms"])]}
+                settings = {"method": case["method"], "basis": case["basis"], "stable": False,
+                            "frozenCore": bool(case["options"].get("frozenCore", True))}
+                started = time.perf_counter()
+                result = client.call("qc.run", {"molecule": molecule, "settings": settings,
+                                                "task": {"type": "energy", "population": []}}, timeout=3600)
+                out.append({"case": case, "energy": result["energy"]["total"], "seconds": time.perf_counter() - started})
+            return out
+        finally:
+            client.close()
+
+
+def _product_rule(xyz: np.ndarray, light: np.ndarray, heavy: np.ndarray) -> float:
+    """Teller–Redlich: Π ν'/ν = [Π (m/m')³ · (M'/M)³ · I'a I'b I'c / Ia Ib Ic]^½ for a non-linear molecule."""
+    def inertia(m: np.ndarray) -> float:
+        r = xyz - (m @ xyz) / m.sum()
+        return float(np.linalg.det(sum(mi * (np.dot(v, v) * np.eye(3) - np.outer(v, v)) for mi, v in zip(m, r, strict=True))))
+    return math.sqrt(float(np.prod((light / heavy) ** 3)) * (heavy.sum() / light.sum()) ** 3 * inertia(heavy) / inertia(light))
+
+
+def isotope_checks() -> list[dict[str, Any]]:
+    """Heavy water against water. An isotopic pair's harmonic frequencies obey the Teller–Redlich product rule exactly,
+    whatever the method, at a stationary point: the Quantum workspace at HF/STO-3G's minimum (optimised very tightly)
+    and, where xtb is present, Simulate's GFN2-xTB, whose two optimisations stop at slightly different points."""
+    water = [("O", 0.0, 0.0, 0.119662), ("H", 0.0, 0.761641, -0.478648), ("H", 0.0, -0.761641, -0.478648)]
+
+    def molecule(atoms: list[tuple[str, float, float, float]], labels: list[int | None]) -> dict[str, Any]:
+        return {"id": "w", "name": "water", "bonds": [{"a": 0, "b": 1, "order": "single"}, {"a": 0, "b": 2, "order": "single"}],
+                "atoms": [{"i": i, "el": el, "x": x, "y": y, "z": z, "isotope": labels[i]} for i, (el, x, y, z) in enumerate(atoms)]}
+
+    out: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        client = Sidecar(Path(tmp))
+        try:
+            caps = client.call("system.capabilities", {})
+            settings = {"method": "HF", "basis": "STO-3G"}
+            if caps["engines"]["libraries"].get("pyscf"):
+                opt = client.call("qc.run", {"molecule": molecule(water, [None] * 3), "settings": settings,
+                                             "task": {"type": "opt", "frequencies": True, "optimization": {"convergence": "verytight"}}},
+                                  timeout=3600)
+                xyz = np.array(opt["coordinates"])
+                atoms = [(el, *c) for el, c in zip(opt["symbols"], opt["coordinates"], strict=True)]
+                h2o = np.sort(opt["vibrations"]["frequencies"])
+                light = np.array([15.9949146, 1.0078250, 1.0078250])
+                for name, labels in (("D₂O", [None, 2, 2]), ("HDO", [None, 2, None])):
+                    run = client.call("qc.run", {"molecule": molecule(atoms, labels), "settings": settings,
+                                                 "task": {"type": "energy", "frequencies": True}}, timeout=3600)
+                    heavy = np.array([2.0141018 if label else m for m, label in zip(light, labels, strict=True)])
+                    thermo = run["thermochemistry"]
+                    out.append({"pair": f"{name} / H₂O", "engine": "Quantum, HF/STO-3G at its minimum",
+                                "frequencies": np.sort(run["vibrations"]["frequencies"]), "reference": h2o,
+                                "ratio": float(np.prod(np.sort(run["vibrations"]["frequencies"]) / h2o)),
+                                "rule": _product_rule(xyz, light, heavy), "tolerance": 1e-6,
+                                "group": f"{thermo['pointGroup']}, σ = {thermo['symmetryNumber']}"})
+            if caps["engines"].get("xtb", {}).get("available"):
+                results = []
+                for smiles in ("O", "[2H]O[2H]"):
+                    mol = client.call("chem.convertFormat", {"source": "smiles", "target": "molecule", "data": smiles})["molecules"][0]
+                    results.append(client.call("sim.properties", {"molecule": mol, "level": "standard", "include": ["nocache"]},
+                                               timeout=3600)["properties"])
+                light, heavy = np.array([15.999, 1.008, 1.008]), np.array([15.999, 2.014101778, 2.014101778])
+                freqs = [np.sort(r["vibrationalFrequencies"]["value"]) for r in results]
+                moments = [float(np.prod(r["principalMoments"]["value"])) for r in results]
+                rule = math.sqrt(float(np.prod((light / heavy) ** 3)) * (heavy.sum() / light.sum()) ** 3 * moments[1] / moments[0])
+                out.append({"pair": "D₂O / H₂O", "engine": "Simulate, GFN2-xTB", "frequencies": freqs[1], "reference": freqs[0],
+                            "ratio": float(np.prod(freqs[1] / freqs[0])), "rule": rule, "tolerance": 2e-3,
+                            "group": "σ = " + str(results[1]["rotationalSymmetryNumber"]["value"])})
+        finally:
+            client.close()
+    return out
+
+
+THERMO_HARTREE = (("zeroPointCorrection", "Zero-point correction"), ("thermalEnergyCorrection", "Thermal correction to energy"),
+                  ("thermalEnthalpyCorrection", "Thermal correction to enthalpy"),
+                  ("thermalGibbsCorrection", "Thermal correction to Gibbs energy"),
+                  ("sumZeroPoint", "Electronic + zero-point energy"), ("sumThermalEnergy", "Electronic + thermal energy"),
+                  ("sumEnthalpy", "Enthalpy"), ("sumGibbs", "Gibbs energy"))
+THERMO_TABLE = (("thermalEnergy", "kcalPerMol", "E (thermal)", "kcal/mol"), ("heatCapacityCv", "cvCalPerMolK", "Cv", "cal/(mol K)"),
+                ("entropy", "sCalPerMolK", "S", "cal/(mol K)"))
+
+
+def thermo_checks() -> dict[str, Any] | None:
+    """The workspace's thermochemistry (mfcompute.qc.vib) from the structure, frequencies and energy of a real Gaussian 16
+    frequency job (tests/fixtures/gaussian-thermo-dvb.json), against every value Gaussian printed for it; None where
+    PySCF, which gives the atomic masses, is missing."""
+    try:
+        import pyscf  # noqa: F401
+
+        from mfcompute.qc import vib
+        from mfcompute.qc.scf import BOHR
+    except ImportError:
+        return None
+    job = json.loads((ROOT / "tests" / "fixtures" / "gaussian-thermo-dvb.json").read_text(encoding="utf-8"))
+    ours = vib.thermochemistry(job["symbols"], np.asarray(job["coordinates"]) / BOHR, np.asarray(job["frequencies"]),
+                               job["energy"], job["multiplicity"], temperature=job["temperature"], pressure_atm=job["pressure"])
+    g = job["gaussian"]
+    rows = [{"quantity": label, "unit": "Eh", "gaussian": g[key], "ours": ours[key], "digits": 6, "tolerance": 1e-6}
+            for key, label in THERMO_HARTREE]
+    for ours_key, g_key, label, unit in THERMO_TABLE:
+        rows += [{"quantity": f"{label}, {part}", "unit": unit, "gaussian": value, "ours": ours[ours_key][part] / 4.184,
+                  "digits": 3, "tolerance": 1e-3} for part, value in g[g_key].items()]
+    return {"rows": rows, "frequencies": len(job["frequencies"]),
+            "group": (ours["pointGroup"], ours["symmetryNumber"]), "gaussianGroup": (g["pointGroup"], g["symmetryNumber"])}
+
+
 def geometry_method(repair: dict[str, Any]) -> str:
     """Name the geometry that was actually reported. A structure already at the refined minimum
     (within the idempotency thresholds) keeps its input coordinates, which come from SMILES
     conversion (ETKDGv3 + MMFF94s); otherwise the refinement method produced them."""
-    refined = repair["residualEnergy"]["method"].replace(" total energy", "")
+    energy = repair["residualEnergy"]
+    refined = energy.get("model") or energy["method"].replace(" total energy", "").replace(" potential energy", "")
     if repair["status"] == "already-optimal":
         return f"MMFF94s input geometry; {refined}: already optimal"
     return f"{refined} geometry"
@@ -102,6 +227,9 @@ def fmt(v: float | None, d: int = 3) -> str:
 
 def main() -> int:
     first, second = run_once(), run_once()
+    parity = qc_parity()
+    isotopes = isotope_checks()
+    thermo = thermo_checks()
     rows, failures = [], 0
 
     def check(ok: bool) -> str:
@@ -153,6 +281,71 @@ def main() -> int:
             max_de = max(max_de, abs(ea - eb))
     reproducible = max_dev < 1e-4 and max_de < 1e-6
     failures += 0 if reproducible else 1
+
+    qc_rows = []
+    for item in parity or []:
+        case, energy = item["case"], item["energy"]
+        diff = energy - case["reference"]
+        qc_rows.append(f"| {case['formula'].translate(SUBSCRIPT)} | {case['method']}/{case['basis']} | {case['checks']} | "
+                       f"{case['reference']:.6f} | {energy:.7f} | {diff:+.1e} | {case['tolerance']:.0e} | "
+                       f"{check(abs(diff) < case['tolerance'])} |")
+    isotope_rows = []
+    for item in isotopes:
+        diff = (item["ratio"] - item["rule"]) / item["rule"]
+        cm = " / ".join(f"{f:.1f}" for f in item["frequencies"] if f > 10)
+        ref = " / ".join(f"{f:.1f}" for f in item["reference"] if f > 10)
+        isotope_rows.append(f"| {item['pair']} | {item['engine']} | {cm} (H₂O: {ref}) | {item['group']} | {item['ratio']:.9f} | "
+                            f"{item['rule']:.9f} | {diff:+.1e} | {item['tolerance']:.0e} | {check(abs(diff) < item['tolerance'])} |")
+    isotope_section = [
+        "An atom labelled with an isotope has that isotope's mass in the frequencies, thermochemistry and reaction paths.",
+        "Two molecules that differ only in isotopes share one energy surface, so the product of their harmonic frequency",
+        "ratios is fixed by masses and geometry alone (Teller–Redlich): Π ν'/ν = [Π (m/m')³ · (M'/M)³ · I'a I'b I'c / Ia Ib Ic]^½.",
+        "The relative difference is shown; Simulate optimises the two molecules separately, so its tolerance is wider.",
+        "",
+        "| Pair | Engine | Frequencies (cm⁻¹) | Symmetry | Π ν'/ν | Teller–Redlich | Difference | Tolerance | |",
+        "|---|---|---|---|---|---|---|---|---|",
+        *isotope_rows,
+        "",
+    ] if isotope_rows else ["Neither PySCF nor xtb is available in this build, so isotopes were not checked.", ""]
+    if thermo is None:
+        thermo_section = ["PySCF is not available in this build, so the thermochemistry was not checked.", ""]
+    else:
+        thermo_rows = [f"| {r['quantity']} ({r['unit']}) | {r['gaussian']:.{r['digits']}f} | {r['ours']:.{r['digits'] + 1}f} | "
+                       f"{r['ours'] - r['gaussian']:+.1e} | {r['tolerance']:.0e} | {check(abs(r['ours'] - r['gaussian']) <= r['tolerance'])} |"
+                       for r in thermo["rows"]]
+        group, gaussian_group = thermo["group"], thermo["gaussianGroup"]
+        thermo_section = [
+            f"The structure, the {thermo['frequencies']} harmonic frequencies and the energy of a real Gaussian 16 frequency job",
+            "(B3LYP/STO-3G trans-divinylbenzene, from cclib's regression data; `tests/fixtures/gaussian-thermo-dvb.json`",
+            "holds the numbers only), through the workspace's own thermochemistry (`qc/vib.py`), against every value",
+            "Gaussian printed for it: hartree values to the 6 decimals it printed, its E, Cv and S table to its 3 (the",
+            "workspace keeps the table in kJ/mol and J/(mol K) and shows it, as here, in Gaussian's kcal and cal). Point group",
+            f"and rotational symmetry number: {group[0]}, σ = {group[1]} (Gaussian: {gaussian_group[0]}, σ = {gaussian_group[1]})"
+            f" {check(group == gaussian_group)}.",
+            "",
+            "| Quantity | Gaussian 16 | MoleculeForge | Difference | Tolerance | |",
+            "|---|---|---|---|---|---|",
+            *thermo_rows,
+            "",
+        ]
+    if parity is None:
+        qc_section = ["PySCF is not available in this build, so the quantum workspace was not checked.", ""]
+    else:
+        worst = max(abs(i["energy"] - i["case"]["reference"]) for i in parity)
+        qc_section = [
+            "Total energies from the Quantum workspace (`qc.run`, single points at the reference geometries) against",
+            "the Gaussian 16 values that NIST CCCBDB lists for the same molecule, geometry, method and basis",
+            "(Release 22). Each case pins down one of the Gaussian conventions the engine follows; the tolerance is",
+            "2 × 10⁻⁶ Eh where Gaussian defines the method and basis identically, a little more where its integration",
+            "grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level (`docs/QUANTUM.md`,",
+            f"*Agreement with Gaussian*). Largest difference: {worst:.1e} Eh; "
+            f"{sum(i['seconds'] for i in parity):.0f} s for all {len(parity)} cases.",
+            "",
+            "| Molecule | Level | What it checks | Gaussian 16 (Eh) | MoleculeForge (Eh) | Difference | Tolerance | |",
+            "|---|---|---|---|---|---|---|---|",
+            *qc_rows,
+            "",
+        ]
     caps = first["caps"]
     lines = [
         "# Validation report",
@@ -170,20 +363,29 @@ def main() -> int:
         "|---|---|---|---|---|---|---|",
         *rows,
         "",
+        "## Quantum chemistry against Gaussian 16",
+        "",
+        *qc_section,
+        "## Isotopes against the Teller–Redlich product rule",
+        "",
+        *isotope_section,
+        "## Thermochemistry against Gaussian 16",
+        "",
+        *thermo_section,
         "## Methods",
         "",
-        "* **Geometry.** Repair embeds with RDKit ETKDGv3 (seed 0x5EED) when needed, minimises with MMFF94, then refines:",
-        "  hydrides of a single heavy atom (H₂O, NH₃, CH₄) with B3LYP/def2-SVP (PySCF, PyBerny optimiser), larger",
-        "  molecules with GFN2-xTB (xtb 6.8.0, tight convergence). A structure already within 0.005 Å RMSD or",
-        "  0.05 kcal/mol of the refined minimum is reported as already optimal and returned unchanged; SMILES input",
-        "  arrives with an ETKDGv3 + MMFF94s geometry, and the table says where that geometry was kept.",
+        "* **Geometry.** SMILES input arrives in the lowest of up to 40 forms (RDKit ETKDGv3, seed 0x5EED, and MMFF94s).",
+        "  Repair minimises it with MMFF94, then refines it: hydrides of a single heavy atom (H₂O, NH₃, CH₄) with",
+        "  B3LYP/def2-TZVPD (PySCF, PyBerny optimiser), larger molecules with GFN2-xTB (xtb 6.8.0, tight convergence).",
+        "  A structure already within 0.005 Å RMSD or 0.05 kcal/mol of the refined minimum is reported as already",
+        "  optimal and returned unchanged; the table says where the force field's geometry was kept.",
         "* **Dipole moments.** B3LYP/def2-SVPD single point (PySCF) at the GFN2-xTB geometry of the property battery.",
-        "* **Windows.** PySCF is not published for Windows. There the three hydrides keep their force-field",
-        "  geometry and dipole moments come from GFN2-xTB, so the ±0.3 D dipole check does not apply (assumption 9 in",
-        "  `BUILD_LOG.md`). The chemistry tests run on every platform; on Windows they check the geometries, and that",
-        "  each dipole names GFN2-xTB and warns that DFT was skipped.",
-        "* **Molecular weight, H-bond donors/acceptors, logP, Lipinski.** RDKit (IUPAC standard atomic weights,",
-        "  Lipinski definitions, Wildman–Crippen logP).",
+        "* **Builds without PySCF.** PySCF 2.15 is published for Windows, macOS and Linux and every installer",
+        "  carries it. Should a build lack it, the three hydrides keep their force-field geometry and dipole moments",
+        "  come from GFN2-xTB, so the ±0.3 D dipole check does not apply; the tests then check the geometries, and",
+        "  that each dipole names GFN2-xTB and warns that DFT was skipped.",
+        "* **Molecular weight.** The sum of IUPAC's standard atomic weights (CIAAW 2024), as the periodic table has them.",
+        "* **H-bond donors/acceptors, logP, Lipinski.** RDKit (Lipinski definitions, Wildman–Crippen logP).",
         "",
         "## Environment",
         "",

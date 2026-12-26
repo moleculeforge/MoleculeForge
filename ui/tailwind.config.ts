@@ -1,4 +1,6 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
+import { LOW_QUERY } from "./src/game/lib/low";
 
 const token = (name: string) => `hsl(var(--${name}) / <alpha-value>)`;
 const family = (name: string) => ({
@@ -24,6 +26,8 @@ export default {
       danger: { DEFAULT: token("danger"), soft: token("danger-soft") },
       info: { DEFAULT: token("info"), soft: token("info-soft") },
       viewport: { DEFAULT: token("viewport-bg"), grid: token("viewport-grid") },
+      gold: token("gold"), // defined by the game's themes only
+      scrim: "hsl(var(--scrim, var(--ink) / 0.3))", // the game's dark themes set their own
       el: {
         c: token("el-c"),
         o: token("el-o"),
@@ -104,5 +108,13 @@ export default {
       },
     },
   },
-  plugins: [],
+  // short: a small phone, or a laptop window at 200% zoom. low: a phone lying down, where parts stand side by side;
+  // ":root &" lets it win over md: and max-md:, whichever of the two the width would choose. Screens of their own
+  // would be simpler, but one defined by a raw query silences every max-* variant.
+  plugins: [
+    plugin(({ addVariant }) => {
+      addVariant("short", "@media (max-height: 700px)");
+      addVariant("low", `@media ${LOW_QUERY} { :root & }`);
+    }),
+  ],
 } satisfies Config;

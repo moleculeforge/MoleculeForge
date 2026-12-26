@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { openFile } from "../e2e/structures";
 
 /**
  * MoleculeForge Lite (web trial / Android): the same journey as the desktop app on the in-browser
@@ -15,9 +16,11 @@ async function start(page: Page, locale: "en" | "th" = "en", theme: "light" | "d
   });
   await page.addInitScript(([l, t]) => {
     try {
-      localStorage.setItem("moleculeforge.onboarding", "done");
+      localStorage.setItem("moleculeforge.onboarding", "done-3d");
       localStorage.setItem("moleculeforge.locale", l);
       localStorage.setItem("moleculeforge.theme", t);
+      // These tests draw in the 2D sketch, so they start with it beside the 3D view.
+      localStorage.setItem("moleculeforge.canvasLayout", "split");
     } catch {
       /* storage unavailable: defaults apply */
     }
@@ -103,6 +106,31 @@ test("the trial journey runs on the in-browser engine", async ({ page }) => {
   expect(foreign).toEqual([]);
 });
 
+test("the molecule's name is one undoable step and stays within what the engines keep", async ({ page }) => {
+  await start(page);
+  await drawWater(page);
+  await expect(page.getByTestId("formula")).toHaveText("H2O");
+  const name = page.getByTestId("molecule-name");
+  await name.fill("water");
+  await name.press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("· water"); // the title bar follows
+  // Escape puts the name back.
+  await name.fill("not this");
+  await name.press("Escape");
+  await expect(name).toHaveValue("water");
+  // One undo takes back the rename (and only the rename).
+  await page.keyboard.press("Control+z");
+  await expect(name).toHaveValue("");
+  await expect(page.getByTestId("formula")).toHaveText("H2O");
+  await page.keyboard.press("Control+y");
+  await expect(name).toHaveValue("water");
+  // A name longer than the engines keep cannot be typed.
+  await name.click();
+  await name.press("Control+a");
+  await page.keyboard.insertText("x".repeat(300));
+  await expect(name).toHaveValue("x".repeat(256));
+});
+
 test("library: 187 prebuilt molecules, sorting, and a saved molecule survives a reload", async ({ page }) => {
   await start(page);
   await page.keyboard.press("Control+3");
@@ -114,9 +142,7 @@ test("library: 187 prebuilt molecules, sorting, and a saved molecule survives a 
 
   // Open a SMILES file (a molecule that is not prebuilt), save it, reload: it is still in "Mine".
   await page.keyboard.press("Control+1");
-  const chooser = page.waitForEvent("filechooser");
-  await page.keyboard.press("Control+o");
-  await (await chooser).setFiles({ name: "neopentyl-alcohol.smi", mimeType: "text/plain", buffer: Buffer.from("CC(C)(C)CO neopentyl alcohol\n") });
+  await openFile(page, { name: "neopentyl-alcohol.smi", mimeType: "text/plain", buffer: Buffer.from("CC(C)(C)CO neopentyl alcohol\n") });
   await expect(page.getByTestId("formula")).toHaveText("C5H12O");
   await page.getByRole("button", { name: "Save to library" }).click();
   await expect(page.getByText("Saved to the library").first()).toBeVisible();
@@ -126,6 +152,20 @@ test("library: 187 prebuilt molecules, sorting, and a saved molecule survives a 
   await page.getByRole("radio", { name: "Mine" }).click();
   await expect(page.locator('[data-testid^="library-card-"]')).toHaveCount(1);
   await expect(page.locator('[data-testid^="library-card-"]').first()).toContainText("neopentyl alcohol");
+});
+
+test("the molecule on the canvas is there again when the trial is closed and opened again", async ({ page, context }) => {
+  await start(page);
+  await drawWater(page);
+  await expect(page.getByTestId("formula")).toHaveText("H2O");
+  // Closed at once, as when the browser or the phone ends the app, then opened again.
+  await page.close();
+  const again = await context.newPage();
+  await again.goto("");
+  await expect(again.getByTestId("engine-status")).toHaveClass(/success/, { timeout: 120_000 });
+  await expect(again.getByTestId("formula")).toHaveText("H2O");
+  await expect(again.getByRole("heading", { level: 1 })).toContainText("•");
+  await expect(again.getByTestId("validation-status")).toHaveAttribute("data-status", "valid");
 });
 
 test("a shared link shows the app's name, description and icon", async ({ page, request }) => {
@@ -207,14 +247,32 @@ for (const [theme, locale] of [["light", "en"], ["dark", "th"]] as const) {
       const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
       expect(serious.map((v) => `${name}: ${v.id} (${v.nodes.length})`)).toEqual([]);
     };
-    for (const [shortcut, name] of [["Control+1", "build"], ["Control+2", "elements"], ["Control+3", "library"], ["Control+4", "simulate"]] as const) {
+    for (const [shortcut, name] of [["Control+1", "build"], ["Control+2", "elements"], ["Control+3", "library"], ["Control+4", "simulate"], ["Control+5", "quantum"], ["Control+6", "manual"]] as const) {
       await page.keyboard.press(shortcut);
       await page.waitForTimeout(800);
       await scan(name);
     }
+    // The manual again, with equations and tables on screen, then with search results marked.
+    await page.getByTestId("manual-contents").getByRole("button", { name: "Properties from quantum chemistry", exact: true }).click();
+    await page.waitForTimeout(300);
+    await scan("manual: equations and tables");
+    await page.getByTestId("manual-search").fill("point group");
+    await page.getByTestId("manual-hit").first().click();
+    await page.waitForTimeout(300);
+    await scan("manual: search");
     await page.keyboard.press("Control+j");
     await expect(page.getByTestId("assistant-panel")).toHaveCSS("opacity", "1");
     await page.waitForTimeout(300);
     await scan("assistant");
+    await page.keyboard.press("Control+j");
+    // Again with a molecule, which enables the controls that need one (Repair and its shortcut, Run).
+    await page.keyboard.press("Control+1");
+    await page.getByTestId("template-benzene").click();
+    await expect(page.getByTestId("repair-button")).toBeEnabled();
+    for (const [shortcut, name] of [["Control+1", "build"], ["Control+4", "simulate"], ["Control+5", "quantum"]] as const) {
+      await page.keyboard.press(shortcut);
+      await page.waitForTimeout(800);
+      await scan(`${name} with a molecule`);
+    }
   });
 }

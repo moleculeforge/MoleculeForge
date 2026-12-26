@@ -14,7 +14,7 @@ const DEFAULTS: Record<string, string> = {
   removedAtoms: "Atoms removed by valence fixes", geometryCheck: "Geometry check", minContact: "Closest non-bonded contact",
   methods: "Methods", remainingIssues: "Remaining issues", none: "None", colAtoms: "Atoms", colBefore: "Before",
   colAfter: "After", colDelta: "Change", colMethod: "Method", colBondType: "Bond type", colCount: "Count", colMean: "Mean",
-  colExpected: "Expected", colStatus: "Status", ok: "OK", check: "Check", footer: "Computed offline by MoleculeForge {version}.",
+  colExpected: "Expected", colStatus: "Status", ok: "OK", check: "Check", aromatic: "aromatic", footer: "Computed offline by MoleculeForge {version}.",
 };
 const STATUS_DEFAULTS: Record<string, string> = { repaired: "Repaired", "already-optimal": "Already optimal", failed: "Repair failed" };
 const MAX_TABLE_ROWS = 200;
@@ -24,8 +24,14 @@ type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
 const text = (v: unknown, limit = 400) => String(v ?? "").slice(0, limit);
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const fmt = (v: unknown, digits = 4) => (num(v) ? v.toFixed(digits) : "—");
-const md = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
+/** A number with `digits` decimals and the reader's decimal mark ("," or "."). */
+const fixed = (v: unknown, digits: number, decimal: string) => (num(v) ? v.toFixed(digits).replace(".", decimal) : "—");
+/**
+ * Text as literal Markdown on one line: a backslash before each character that could open a link or
+ * an image, raw HTML or an autolink, emphasis, code or a table cell, so a name read from a file cannot
+ * load an image from elsewhere wherever the report is previewed (the desktop's _md_escape).
+ */
+const md = (s: string) => s.replace(/[\r\n]+/g, " ").replace(/[\\`*_[\]<>|~]/g, "\\$&");
 
 function atomsLabel(change: Obj): string {
   const elements = (change["elements"] as unknown[]) ?? [];
@@ -41,6 +47,9 @@ export function slug(name: string): string {
 }
 
 export function toMarkdown(report: Obj, strings: Obj = {}): string {
+  // The decimal mark the interface sends with the labels, as chem/report.py reads it.
+  const decimal = strings["decimal"] === "," ? "," : ".";
+  const fmt = (v: unknown, digits = 4) => fixed(v, digits, decimal);
   const L = { ...DEFAULTS };
   for (const [k, v] of Object.entries(strings)) if (k in DEFAULTS && typeof v === "string" && v.trim()) L[k] = v.slice(0, 400);
   const lines = (key: string): string[] => {
@@ -54,7 +63,8 @@ export function toMarkdown(report: Obj, strings: Obj = {}): string {
   const statusText = typeof strings["statusText"] === "string" && strings["statusText"] ? text(strings["statusText"]) : STATUS_DEFAULTS[status] ?? status;
   const reason = text(report["reason"] || "");
   const residual = obj(report["residualEnergy"]);
-  const energy = num(residual["value"]) ? `${fmt(residual["value"], 6)} ${text(residual["unit"], 20)} (${text(residual["method"], 120)})` : "—";
+  const energyMethod = typeof strings["energyMethod"] === "string" && strings["energyMethod"].trim() ? strings["energyMethod"] : residual["method"];
+  const energy = num(residual["value"]) ? `${fmt(residual["value"], 6)} ${text(residual["unit"], 20)} (${text(energyMethod, 120)})` : "—";
   const rmsdObj = obj(report["rmsd"]);
   const rmsd = num(rmsdObj["value"]) ? `${fmt(rmsdObj["value"], 4)} Å` : "—";
   const duration = num(report["durationMs"]) ? `${Math.trunc(report["durationMs"] as number)} ms` : "—";
@@ -99,16 +109,29 @@ export function toMarkdown(report: Obj, strings: Obj = {}): string {
   }
   const added = ((changes["addedAtoms"] as Obj[]) ?? []).filter((a) => Number.isInteger(obj(a)["atom"])).map((a) => `${text(a["element"], 3)}${(a["atom"] as number) + 1}`);
   const removed = ((changes["removedAtoms"] as Obj[]) ?? []).filter((a) => Number.isInteger(obj(a)["atom"])).map((a) => String((a["atom"] as number) + 1));
-  if (added.length) out.push("", `## ${L["addedAtoms"]}`, "", added.join(", "));
-  if (removed.length) out.push("", `## ${L["removedAtoms"]}`, "", removed.join(", "));
+  if (added.length) out.push("", `## ${L["addedAtoms"]}`, "", md(added.join(", ")));
+  if (removed.length) out.push("", `## ${L["removedAtoms"]}`, "", md(removed.join(", ")));
   const check = obj(report["geometryCheck"]);
+  const verdict = (r: Obj) => L[r["withinRange"] ? "ok" : "check"]!;
+  // Where one of them is unusual, the smallest and the largest follow the mean.
+  const spread = (r: Obj, digits: number) => {
+    const [low, high] = [fmt(r["min"], digits), fmt(r["max"], digits)];
+    return r["withinRange"] || low === high ? "" : ` (${low}–${high})`;
+  };
   const rows: string[][] = [];
   for (const r of ((check["bondTable"] as Obj[]) ?? []).slice(0, MAX_TABLE_ROWS)) {
     const ref = obj(r["reference"]);
-    rows.push([text(r["type"], 60), String(r["count"] ?? ""), `${fmt(r["mean"], 4)} Å`, `${fmt(ref["low"], 2)}–${fmt(ref["high"], 2)} Å`, r["withinTenPercent"] ? L["ok"]! : L["check"]!]);
+    rows.push([
+      text(r["type"], 60) + (r["aromatic"] ? ` (${L["aromatic"]})` : ""), String(r["count"] ?? ""), `${fmt(r["mean"], 4)} Å${spread(r, 4)}`,
+      `${fmt(ref["low"], 2)}–${fmt(ref["high"], 2)} Å`, verdict(r),
+    ]);
   }
   for (const r of ((check["angleTable"] as Obj[]) ?? []).slice(0, MAX_TABLE_ROWS)) {
-    rows.push([`∠ ${text(r["class"], 40)}`, String(r["count"] ?? ""), `${fmt(r["mean"], 2)}°`, num(r["ideal"]) ? `${fmt(r["ideal"], 2)}°` : "—", r["withinTenPercent"] ? L["ok"]! : L["check"]!]);
+    const span = Array.isArray(r["range"]) ? r["range"] : [];
+    rows.push([
+      `∠ ${text(r["element"], 3)} ${text(r["class"], 40)}`, String(r["count"] ?? ""), `${fmt(r["mean"], 2)}°${spread(r, 2)}`,
+      span.length === 2 ? `${fmt(span[0], 0)}–${fmt(span[1], 0)}°` : "—", verdict(r),
+    ]);
   }
   const contact = obj(check["minNonBondedDistance"]);
   const pair = Array.isArray(contact["atoms"]) ? (contact["atoms"] as number[]) : null;
@@ -121,12 +144,18 @@ export function toMarkdown(report: Obj, strings: Obj = {}): string {
     }
     if (contactText) out.push("", `${L["minContact"]}: ${contactText}`);
   }
-  const methods = ((report["methods"] as Obj[]) ?? []).filter((m) => m && typeof m === "object").slice(0, 50);
+  const methods = ((report["methods"] as Obj[]) ?? []).filter((m) => m && typeof m === "object");
+  // The UI's translations line up with report.methods one for one; otherwise the engine's English.
+  let names = lines("methodNames");
+  let details = lines("methodDetails");
+  if (names.length !== methods.length || details.length !== methods.length) {
+    names = methods.map((m) => text(m["method"]));
+    details = methods.map((m) => text(m["details"]));
+  }
   if (methods.length) {
     out.push("", `## ${L["methods"]}`, "");
-    methods.forEach((m, i) => {
-      const details = text(m["details"]);
-      out.push(`${i + 1}. **${md(stage(text(m["stage"], 40)))}** — ${md(text(m["method"]))}${details ? ` (${md(details)})` : ""}`);
+    methods.slice(0, 50).forEach((m, i) => {
+      out.push(`${i + 1}. **${md(stage(text(m["stage"], 40)))}** — ${md(names[i]!)}${details[i] ? ` (${md(details[i]!)})` : ""}`);
     });
   }
   out.push("", `## ${L["remainingIssues"]}`, "");

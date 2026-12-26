@@ -89,7 +89,30 @@ def test_library_persists_across_restarts(tmp_path: Path) -> None:
         second.close()
 
 
-def test_property_results_are_cached_by_inchikey_and_method(sidecar: Any) -> None:
+def test_a_damaged_library_and_results_cache_are_set_aside_at_start(tmp_path: Path) -> None:
+    """Audit loop 48: an engine whose library and results cache SQLite cannot read (a crash or a failing disk
+    mid-write) used to fail every library request and every property calculation."""
+    from conftest import Sidecar
+
+    damaged = b"SQLite format 2\x00" + bytes(range(256)) * 32
+    (tmp_path / "library.sqlite").write_bytes(damaged)
+    (tmp_path / "results-cache.sqlite").write_bytes(b"not a database " * 300)
+    engine = Sidecar(tmp_path)
+    try:
+        listing = engine.call("library.list", {"limit": 5})
+        assert listing["total"] > 100, "a new library with the built-in molecules"
+        assert listing["recovered"]["kept"] == 0
+        aside = Path(listing["recovered"]["file"])
+        assert aside.parent == tmp_path and aside.read_bytes() == damaged, "the damaged file is kept beside it"
+        molecule = engine.molecule("OCC(O)CO", "glycerol")
+        assert engine.call("library.save", {"molecule": molecule, "layout2d": None, "overwrite": True})["saved"]
+        result = engine.call("sim.properties", {"molecule": molecule, "level": "fast"}, timeout=600)
+        assert result["properties"]["molecularWeight"]["value"] > 90
+    finally:
+        engine.close()
+
+
+def test_property_results_are_cached_by_structure_and_method(sidecar: Any) -> None:
     """§7.8: an identical second run is served from the cache, and says so."""
     molecule = sidecar.molecule("CC(C)O", "isopropanol")
     first = sidecar.call("sim.properties", {"molecule": molecule, "level": "fast"}, timeout=600)

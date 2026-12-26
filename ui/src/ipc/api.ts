@@ -1,7 +1,7 @@
 /**
  * Typed wrappers for every sidecar method (spec 4.3). Responses are schema-validated.
  */
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { type CallOptions, rpc } from "./client";
 import {
   type Molecule,
@@ -35,12 +35,13 @@ export const ElementSchema = z
       uncertainty: z.number().nullable(),
       unit: z.string(),
       isMassNumberOfLongestLived: z.boolean(),
+      source: z.string(),
     }),
     category: z.string(),
     group: z.number().nullable(),
     period: z.number(),
     block: z.string(),
-    electronConfiguration: z.object({ full: z.string(), nobleGasShorthand: z.string() }),
+    electronConfiguration: z.object({ full: z.string(), nobleGasShorthand: z.string(), status: z.string() }),
     shellElectrons: z.array(z.number()),
     electronegativityPauling: ElementQuantity,
     electronegativityAllen: ElementQuantity.extend({ eV: z.number().nullable() }),
@@ -49,7 +50,7 @@ export const ElementSchema = z
     radiusAtomic: ElementQuantity,
     ionicRadii: z.object({
       unit: z.string(),
-      source: z.string(),
+      source: z.string().nullable(),
       entries: z.array(
         z.object({
           charge: z.number(),
@@ -60,12 +61,14 @@ export const ElementSchema = z
         }),
       ),
     }),
-    ionizationEnergies: z.object({ unit: z.string(), values: z.array(z.number()), source: z.string().nullable() }),
+    ionizationEnergies: z.object({ unit: z.string(), values: z.array(z.number()), status: z.string(), source: z.string().nullable() }),
     electronAffinity: ElementQuantity,
     oxidationStates: z.object({ common: z.array(z.number()), all: z.array(z.number()) }),
     isotopes: z.array(
       z.object({
         massNumber: z.number(),
+        /** "m" for a long-lived excited nucleus that occurs in nature (tantalum-180m). */
+        isomer: z.string().optional(),
         mass: z.object({ value: z.number().nullable(), uncertainty: z.number().nullable(), unit: z.string() }),
         abundance: z.object({ value: z.number().nullable(), unit: z.string() }),
         halfLife: z.object({
@@ -74,7 +77,8 @@ export const ElementSchema = z
           seconds: z.number().nullable(),
           stable: z.boolean(),
         }),
-        decayMode: z.array(z.object({ mode: z.string(), intensityPercent: z.number().nullable(), relation: z.string().nullable() })),
+        /** The modes seen, in NUBASE's letters ("B-", "24Ne"). */
+        decayModes: z.array(z.string()),
         nuclearSpin: z.string().nullable(),
         gFactor: z.number().nullable(),
         quadrupoleMomentBarn: z.number().nullable(),
@@ -133,6 +137,8 @@ export const CapabilitiesSchema = z
       model: Loose,
     }),
     selected: z.object({ openmmPlatform: z.string().nullable(), threads: z.number(), llmOffload: z.string() }),
+    /** The web edition's storage: not persistent when the browser refuses it (lite/engine/storage.ts). */
+    storage: z.object({ persistent: z.boolean() }).optional(),
   })
   .passthrough();
 export type Capabilities = z.infer<typeof CapabilitiesSchema>;
@@ -152,7 +158,25 @@ export const LibraryItemSchema = z.object({
 });
 export type LibraryItem = z.infer<typeof LibraryItemSchema>;
 
+/** library.list. ``recovered``: the desktop library was found damaged and set aside (data/library.py open_store),
+ *  with where it was kept and how many saved molecules were read back from it. */
+export const LibraryListSchema = z.object({
+  total: z.number(),
+  items: z.array(LibraryItemSchema),
+  recovered: z.object({ file: z.string(), kept: z.number() }).optional(),
+});
+
 const Layout2D = z.array(z.tuple([z.number(), z.number()]));
+
+/** chem.symmetrize: the point group within a tolerance and the structure with it made exact. */
+export const SymmetrySchema = z.object({
+  pointGroup: z.string().regex(/^[A-Z][0-9a-z]{0,4}$/),
+  order: z.number().int().min(0).max(120),
+  maxShift: z.number().min(0),
+  equivalent: z.array(z.array(z.number().int().min(0))),
+  molecule: MoleculeSchema,
+});
+export type Symmetry = z.infer<typeof SymmetrySchema>;
 
 export const api = {
   ping: () => rpc().call("system.ping", {}, z.object({ pong: z.literal(true), version: z.string() }), { timeoutMs: 1500 }),
@@ -171,6 +195,8 @@ export const api = {
     ),
   descriptors: (molecule: Molecule) =>
     rpc().call("chem.descriptors", { molecule }, z.object({ properties: z.record(z.string(), PropertyValueSchema) })),
+  symmetrize: (molecule: Molecule, tolerance: number, options: CallOptions = {}) =>
+    rpc().call("chem.symmetrize", { molecule, tolerance }, SymmetrySchema, options),
   layout2d: (molecule: Molecule) => rpc().call("chem.layout2d", { molecule }, z.object({ layout2d: Layout2D })),
   convert: (params: Record<string, unknown>) =>
     rpc().call(
@@ -190,8 +216,7 @@ export const api = {
   /** Wedge/hash bonds for the 3D stereocentres; ``layout2d`` in RDKit orientation (y up). */
   wedges: (molecule: Molecule, layout2d: [number, number][], explicitH: boolean) =>
     rpc().call("chem.wedges", { molecule, layout2d, explicitH }, z.object({ wedges: z.array(WedgeSchema) })),
-  libraryList: (params: Record<string, unknown>) =>
-    rpc().call("library.list", params, z.object({ total: z.number(), items: z.array(LibraryItemSchema) })),
+  libraryList: (params: Record<string, unknown>) => rpc().call("library.list", params, LibraryListSchema),
   libraryLoad: (id: string) =>
     rpc().call(
       "library.load",

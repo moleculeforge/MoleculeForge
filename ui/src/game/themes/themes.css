@@ -1,0 +1,468 @@
+/*
+ * "Quantum Cozy Glass": three themes. The first block of each theme holds the specification's own
+ * variables; the second gives the workbench's tokens (HSL triplets, see design-system/tokens.css)
+ * matching values, so every shared component and the simulator's canvas follow the theme. Text pairs
+ * meet WCAG AA in all three (asserted by tests/game-ui/themes.test.ts).
+ */
+@import "@fontsource/mitr/latin-400.css";
+@import "@fontsource/mitr/latin-500.css";
+@import "@fontsource/mitr/thai-400.css";
+@import "@fontsource/mitr/thai-500.css";
+
+:root[data-game-theme] {
+  --font-display: "Mitr", "IBM Plex Sans Thai", "IBM Plex Sans", sans-serif;
+  --spring-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+:root[data-game-theme="quantum-midnight"] {
+  color-scheme: dark;
+  --bg-stage-primary: #090D1A;
+  --bg-stage-radial: radial-gradient(circle at 50% 42%, #15203B 0%, #090D1A 78%);
+  --glass-panel-bg: rgba(18, 27, 49, 0.74);
+  --glass-panel-border: rgba(148, 163, 184, 0.18);
+  --glass-blur: blur(18px);
+  --text-primary: #F8FAFC;
+  --text-muted: #94A3B8;
+  --accent-primary: #38BDF8;
+  --accent-stability-ok: #10B981;
+  --accent-gentle-warn: #FBBF24;
+  --accent-prestige-gold: #F59E0B;
+
+  --bg: 225.9 48.6% 6.9%;
+  --surface-1: 222.6 46.3% 13.1%;
+  --surface-2: 222.6 42.2% 17.6%;
+  --surface-3: 223 39% 23.1%;
+  --line: 222.3 34.4% 25.1%;
+  --line-strong: 220.8 26% 37.6%;
+  --ink: 210 40% 98%;
+  --ink-2: 212.7 26.8% 83.9%;
+  --ink-3: 215 20.2% 65.1%;
+  --accent: 198.4 93.2% 59.6%;
+  --accent-soft: 206.9 65.9% 17.3%;
+  --on-accent: 207.7 76.5% 6.7%;
+  --focus: 199.4 95.5% 73.9%;
+  --success: 158.1 64.4% 51.6%;
+  --success-soft: 174.7 56.7% 11.8%;
+  --warning: 43.3 96.4% 56.3%;
+  --warning-soft: 41.7 50% 14.1%;
+  --danger: 352.6 95.7% 81.8%;
+  --danger-soft: 322.2 30.3% 17.5%;
+  --info: 229.7 93.5% 81.8%;
+  --info-soft: 232.7 44.1% 21.8%;
+  --gold: 43.3 96.4% 56.3%;
+  --scrim: 226 55% 4% / 0.62;
+  --viewport-bg: 223.2 47.2% 10.4%;
+  --viewport-grid: 222.4 36.3% 22.2%;
+}
+
+:root[data-game-theme="cozy-botanical"] {
+  color-scheme: dark;
+  --bg-stage-primary: #1A241E;
+  --bg-stage-radial: radial-gradient(circle at 50% 40%, #2A3B30 0%, #17201A 80%);
+  --glass-panel-bg: rgba(34, 48, 39, 0.78);
+  --glass-panel-border: rgba(212, 228, 208, 0.22);
+  --glass-blur: blur(16px);
+  --text-primary: #F7F4EB;
+  --text-muted: #B8C7B4;
+  --accent-primary: #6EE7B7;
+  --accent-stability-ok: #34D399;
+  --accent-gentle-warn: #FCD34D;
+  --accent-prestige-gold: #FBBF24;
+
+  --bg: 144 16.1% 12.2%;
+  --surface-1: 141.4 17.1% 16.1%;
+  --surface-2: 141.2 16.5% 20.2%;
+  --surface-3: 140 14.1% 25.1%;
+  --line: 141 13.9% 28.2%;
+  --line-strong: 139.2 12% 41%;
+  --ink: 45 42.9% 94.5%;
+  --ink-2: 88 21.7% 86.5%;
+  --ink-3: 107.4 14.5% 74.3%;
+  --accent: 156.2 71.6% 66.9%;
+  --accent-soft: 158.5 38.6% 19.8%;
+  --on-accent: 159.1 53.5% 8.4%;
+  --focus: 152.4 76% 80.4%;
+  --success: 156.2 71.6% 66.9%;
+  --success-soft: 158.5 38.6% 19.8%;
+  --warning: 45.9 96.7% 64.5%;
+  --warning-soft: 46 45.3% 18.6%;
+  --danger: 19 96.1% 80%;
+  --danger-soft: 20 35.8% 21.4%;
+  --info: 199.2 71.4% 79.4%;
+  --info-soft: 195 37.7% 20.8%;
+  --gold: 43.3 96.4% 56.3%;
+  --scrim: 144 22% 6% / 0.6;
+  --viewport-bg: 143.1 17.3% 14.7%;
+  --viewport-grid: 138.9 14.1% 26.5%;
+}
+
+:root[data-game-theme="daylight-studio"] {
+  color-scheme: light;
+  --bg-stage-primary: #F1F5F9;
+  --bg-stage-radial: radial-gradient(circle at 50% 45%, #FFFFFF 0%, #E2E8F0 85%);
+  --glass-panel-bg: rgba(255, 255, 255, 0.82);
+  --glass-panel-border: rgba(15, 23, 42, 0.10);
+  --glass-blur: blur(16px);
+  --text-primary: #0F172A;
+  --text-muted: #475569;
+  --accent-primary: #0284C7;
+  --accent-stability-ok: #059669;
+  --accent-gentle-warn: #D97706;
+  --accent-prestige-gold: #B45309;
+
+  --bg: 210 40% 96.1%;
+  --surface-1: 0 0% 100%;
+  --surface-2: 210 38.5% 94.9%;
+  --surface-3: 211.8 36.2% 90.8%;
+  --line: 213 29.4% 86.7%;
+  --line-strong: 215 20.2% 65.1%;
+  --ink: 222.2 47.4% 11.2%;
+  --ink-2: 215.3 25% 26.7%;
+  --ink-3: 215.3 19.3% 34.5%;
+  /* One step darker than --accent-primary, which is too light behind white text. */
+  --accent: 201.3 96.3% 32.2%;
+  --accent-soft: 204 93.8% 93.7%;
+  --on-accent: 0 0% 100%;
+  --focus: 200.4 98% 39.4%;
+  /* Dark enough for small text on every surface here, a hovered tile and the player's own row included. */
+  --success: 162.9 93.5% 23.5%;
+  --success-soft: 154.3 58.3% 90.6%;
+  --warning: 22.7 82.5% 31.4%;
+  --warning-soft: 43.2 96.2% 89.8%;
+  --danger: 10.9 61.4% 42.5%;
+  --danger-soft: 15 87.5% 93.7%;
+  --info: 244.5 57.9% 50.6%;
+  --info-soft: 235 85.7% 94.5%;
+  --gold: 26 90.5% 34%;
+  --viewport-bg: 212.7 47.8% 95.5%;
+  --viewport-grid: 212.7 26.8% 83.9%;
+}
+
+/* Element ink, tiles and shadows are shared by the two dark themes. */
+:root[data-game-theme="quantum-midnight"],
+:root[data-game-theme="cozy-botanical"] {
+  --tile-s: 30%;
+  --tile-l: 19%;
+  --tile-ink-s: 70%;
+  --tile-ink-l: 82%;
+  --el-c: 225 9% 90%;
+  --el-o: 4 90% 72%;
+  --el-n: 222 100% 78%;
+  --el-s: 48 90% 60%;
+  --el-p: 31 95% 65%;
+  --el-hal: 140 55% 64%;
+  --el-br: 14 75% 70%;
+  --el-i: 276 70% 80%;
+  --el-metal: 200 35% 74%;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-2: 0 10px 28px rgb(0 0 0 / 0.32);
+  --shadow-3: 0 18px 50px rgb(0 0 0 / 0.5);
+  /* The ten bands run through the visible spectrum, from red (low energy) to violet (high). */
+  --band-1: #F4635E;
+  --band-2: #F98B4B;
+  --band-3: #F7B23B;
+  --band-4: #E6D13A;
+  --band-5: #9DD147;
+  --band-6: #4CC98A;
+  --band-7: #3FBFD0;
+  --band-8: #5B9DF2;
+  --band-9: #8B84F2;
+  --band-10: #C07BEA;
+}
+:root[data-game-theme="daylight-studio"] {
+  --tile-s: 58%;
+  --tile-l: 89%;
+  --tile-ink-s: 52%;
+  --tile-ink-l: 24%;
+  --el-c: 222 30% 14%;
+  --el-o: 3 66% 45%;
+  --el-n: 225 66% 48%;
+  --el-s: 45 100% 27%;
+  --el-p: 31 100% 33%;
+  --el-hal: 141 65% 27%;
+  --el-br: 13 72% 32%;
+  --el-i: 276 55% 40%;
+  --el-metal: 200 30% 32%;
+  --shadow-1: 0 1px 2px rgb(15 23 42 / 0.08);
+  --shadow-2: 0 8px 24px rgb(15 23 42 / 0.1);
+  --shadow-3: 0 18px 50px rgb(15 23 42 / 0.2);
+  --band-1: #D8423F;
+  --band-2: #CF5B14;
+  --band-3: #B07404;
+  --band-4: #867B08;
+  --band-5: #54871A;
+  --band-6: #138A56;
+  --band-7: #0B8396;
+  --band-8: #2467CB;
+  --band-9: #5548D1;
+  --band-10: #8B35BE;
+}
+
+/* ---- the shell --------------------------------------------------------------------------- */
+
+.game-root {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  color: hsl(var(--ink));
+  background: var(--bg-stage-radial), var(--bg-stage-primary);
+}
+.game-display {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: -0.005em;
+}
+.glass {
+  background: var(--glass-panel-bg);
+  border: 1px solid var(--glass-panel-border);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+/* Where blurring is unavailable the panel must not let the stage show through the text. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: hsl(var(--surface-1) / 0.96);
+  }
+}
+/* On touch screens every control is at least 44 pixels tall. */
+@media (pointer: coarse) {
+  .game-root button:not([role="switch"]),
+  .game-sheet button:not([role="switch"]),
+  .game-root [role="tab"] {
+    min-height: 44px;
+  }
+  .game-root button.game-compact {
+    min-height: 32px;
+  }
+  /* A switch keeps its shape; the space around it takes the tap as well. */
+  .game-root [role="switch"]::after,
+  .game-sheet [role="switch"]::after {
+    content: "";
+    position: absolute;
+    inset: -12px -6px;
+  }
+}
+
+/* ---- element vials: the liquid has the colour of the element on the canvas ----------------- */
+
+.vial {
+  position: relative;
+  width: 44px;
+  height: 62px;
+  flex: none;
+  border-radius: 8px 8px 16px 16px;
+  color: hsl(var(--ink));
+  transition: transform var(--dur-3) var(--spring-bounce);
+}
+.vial::before {
+  /* neck and glass */
+  content: "";
+  position: absolute;
+  inset: 9px 3px 0;
+  border: 1.5px solid hsl(var(--line-strong));
+  border-top: 0;
+  border-radius: 5px 5px 15px 15px;
+  background:
+    linear-gradient(90deg, rgb(255 255 255 / 0.32) 0 9%, transparent 22%),
+    linear-gradient(to top, var(--vial) 0 var(--fill, 56%), transparent var(--fill, 56%));
+}
+.vial::after {
+  /* cork */
+  content: "";
+  position: absolute;
+  inset: 0 9px auto;
+  height: 10px;
+  border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(#c99b66, #a97843);
+}
+.vial > .vial-label {
+  position: absolute;
+  inset: 24px 6px auto;
+  z-index: 1;
+  border-radius: 4px;
+  background: hsl(var(--surface-1) / 0.94);
+  font: 600 14px/20px var(--font-mono);
+  text-align: center;
+}
+.vial > .vial-key {
+  position: absolute;
+  inset: auto 0 3px;
+  z-index: 1;
+  font: 500 10px/12px var(--font-mono);
+  text-align: center;
+  color: var(--vial-ink);
+}
+.vial:hover {
+  transform: translateY(-3px);
+}
+.vial[aria-pressed="true"] {
+  --fill: 74%;
+  transform: translateY(-7px);
+}
+.vial[aria-pressed="true"]::before {
+  border-color: hsl(var(--accent));
+  box-shadow: 0 0 0 2px hsl(var(--accent) / 0.35), 0 6px 18px var(--vial);
+}
+
+/* ---- synthesise button: pulses only when the molecule is complete ---------------------------- */
+
+.synthesize {
+  --go: var(--accent-stability-ok);
+  background: hsl(var(--surface-3));
+  color: hsl(var(--ink-2));
+  transition: background-color var(--dur-3), color var(--dur-3);
+}
+.synthesize[data-ready="true"] {
+  background: #0b7a58;
+  color: #fff;
+  animation: synth-pulse 1.8s ease-in-out infinite;
+}
+@keyframes synth-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(16 185 129 / 0.55); }
+  60% { box-shadow: 0 0 0 12px rgb(16 185 129 / 0); }
+}
+
+/* ---- something the guide points at ----------------------------------------------------------- */
+
+.beckon {
+  animation: beckon 1.4s ease-in-out infinite;
+  border-radius: 12px;
+}
+@keyframes beckon {
+  0%, 100% { box-shadow: 0 0 0 0 hsl(var(--accent) / 0.7); }
+  70% { box-shadow: 0 0 0 14px hsl(var(--accent) / 0); }
+}
+
+/* ---- Orbit ----------------------------------------------------------------------------------- */
+
+.orbit-film {
+  transform-origin: 60px 62px;
+  animation: orbit-breathe 5s ease-in-out infinite;
+}
+@keyframes orbit-breathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.025, 0.975); }
+}
+.orbit-electron {
+  animation: orbit-round 4.5s linear infinite;
+}
+@keyframes orbit-round {
+  to { offset-distance: 100%; }
+}
+.orbit-eyes {
+  transform-origin: 60px 58px;
+  animation: orbit-blink 5.2s infinite;
+}
+@keyframes orbit-blink {
+  0%, 95%, 100% { transform: scaleY(1); }
+  97.5% { transform: scaleY(0.08); }
+}
+.orbit[data-mood="spin"] .orbit-body {
+  transform-origin: 60px 62px;
+  animation: orbit-spin 0.9s var(--spring-bounce) 2;
+}
+@keyframes orbit-spin {
+  to { transform: rotate(360deg); }
+}
+.orbit[data-mood="cheer"] .orbit-body {
+  animation: orbit-hop 0.55s ease-in-out 4;
+}
+@keyframes orbit-hop {
+  0%, 100% { transform: translateY(0); }
+  45% { transform: translateY(-12px); }
+}
+.soap-bubble {
+  animation: bubble-in 0.38s var(--spring-bounce);
+  transform-origin: 24px 100%;
+}
+@keyframes bubble-in {
+  from { opacity: 0; transform: scale(0.7); }
+}
+
+/* ---- card flip --------------------------------------------------------------------------------- */
+
+.flip {
+  perspective: 1200px;
+}
+.flip-inner {
+  position: relative;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 700ms cubic-bezier(0.3, 0, 0.1, 1);
+}
+.flip[data-face="back"] .flip-inner {
+  transform: rotateY(180deg);
+}
+.flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.flip-face[data-side="back"] {
+  transform: rotateY(180deg);
+}
+.flip-face[aria-hidden="true"] {
+  pointer-events: none;
+}
+
+/* ---- stickers and molecules nobody has built yet --------------------------------------------------- */
+
+.silhouette {
+  filter: brightness(0) invert(1);
+  opacity: 0.16;
+}
+:root[data-game-theme="daylight-studio"] .silhouette {
+  filter: brightness(0);
+  opacity: 0.2;
+}
+/* Always white paper, in every theme, so that a sticker looks like a sticker. */
+.sticker {
+  border-radius: 44% 56% 52% 48% / 52% 46% 54% 48%;
+  background: #ffffff;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.3), 0 5px 12px rgb(0 0 0 / 0.24);
+  transition: transform var(--dur-3) var(--spring-bounce);
+}
+.sticker-slot:hover .sticker {
+  transform: rotate(0deg) scale(1.08) !important;
+}
+
+/* ---- avatar frames: electrons on their orbitals -------------------------------------------------- */
+
+.avatar-orbital {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: orbit-spin 9s linear infinite;
+}
+.avatar-orbital:nth-of-type(2) {
+  animation-direction: reverse;
+  animation-duration: 13s;
+}
+
+/* A short window (a phone lying down, a laptop at 200% zoom): the bench gives the stage its room back. */
+@media (max-height: 700px) {
+  .vial {
+    width: 38px;
+    height: 50px;
+  }
+  .vial > .vial-label {
+    inset: 19px 5px auto;
+    font: 600 13px/18px var(--font-mono);
+  }
+  .vial > .vial-key {
+    font-size: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-film, .orbit-electron, .orbit-eyes, .orbit-body, .avatar-orbital, .beckon, .synthesize[data-ready="true"], .soap-bubble {
+    animation: none !important;
+  }
+  .beckon {
+    outline: 3px solid hsl(var(--accent));
+    outline-offset: 3px;
+  }
+  .flip-inner, .vial, .sticker {
+    transition: none;
+  }
+}

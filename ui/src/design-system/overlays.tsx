@@ -2,6 +2,7 @@ import * as RadixDialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Info, OctagonAlert, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { keepOpenWhileComposing } from "@/lib/keys";
 import { useTranslation } from "react-i18next";
 import { type Toast, useApp } from "@/state/app";
 import { cx } from "./primitives";
@@ -32,22 +33,24 @@ export function Dialog({
           <RadixDialog.Portal forceMount>
             <RadixDialog.Overlay asChild>
               <motion.div
-                className="fixed inset-0 z-40 bg-ink/30 backdrop-blur-[2px]"
+                className="fixed inset-0 z-40 bg-scrim backdrop-blur-[2px]"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                exit={{ opacity: 0, pointerEvents: "none" }}
                 transition={{ duration: 0.16 }}
               />
             </RadixDialog.Overlay>
-            <RadixDialog.Content asChild>
+            {/* Escape that drops an input method's conversion in a field of the dialog does not close it. */}
+            <RadixDialog.Content asChild onEscapeKeyDown={keepOpenWhileComposing}>
               <motion.div
                 className={cx(
                   "fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl bg-surface-1 shadow-3 hairline",
                   widths[width],
                 )}
                 initial={{ opacity: 0, scale: 0.97, y: "-48%", x: "-50%" }}
-                animate={{ opacity: 1, scale: 1, y: "-50%", x: "-50%" }}
-                exit={{ opacity: 0, scale: 0.98, y: "-49%", x: "-50%" }}
+                animate={{ opacity: 1, scale: 1, y: "-50%", x: "-50%", pointerEvents: "auto" }}
+                // While it fades out the dialog takes no more clicks: the next tap belongs to the page behind it.
+                exit={{ opacity: 0, scale: 0.98, y: "-49%", x: "-50%", pointerEvents: "none" }}
                 transition={{ type: "spring", stiffness: 420, damping: 34 }}
               >
                 <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
@@ -93,8 +96,9 @@ function ToastCard({ toast }: { toast: Toast }) {
     const timer = window.setTimeout(() => dismiss(toast.id), toast.tone === "danger" ? 9000 : 5200);
     return () => window.clearTimeout(timer);
   }, [dismiss, expanded, toast.id, toast.tone]);
+  // Not a list item: each toast is a status (or alert) region of its own, which a list item cannot be.
   return (
-    <motion.li
+    <motion.div
       layout
       initial={{ opacity: 0, y: 16, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -141,19 +145,19 @@ function ToastCard({ toast }: { toast: Toast }) {
           <X className="size-3.5" />
         </button>
       </div>
-    </motion.li>
+    </motion.div>
   );
 }
 
 export function Toaster() {
   const toasts = useApp((s) => s.toasts);
   return (
-    <ol className="pointer-events-none fixed bottom-4 end-4 z-50 flex flex-col gap-2 max-md:inset-x-3 max-md:bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-4 end-4 z-50 flex flex-col gap-2 max-md:inset-x-3 max-md:bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" aria-live="polite">
       <AnimatePresence initial={false}>
         {toasts.map((toast) => (
           <ToastCard key={toast.id} toast={toast} />
         ))}
       </AnimatePresence>
-    </ol>
+    </div>
   );
 }

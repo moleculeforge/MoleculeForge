@@ -16,26 +16,30 @@ from __future__ import annotations
 import contextlib
 import math
 import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 from rdkit import Chem
-from rdkit.Chem import AllChem
+from rdkit.Chem import rdMolAlign
 
 from .. import capabilities
+from ..data import elements
 from ..jobs import JobContext
 from ..models import Molecule
+from ..progress import say
 from ..rpc import RpcError
 from ..sim import dft, forcefield, xtb
-from . import convert, reference, validate
+from . import conformers, convert, large, reference, shapes, uff, validate
 
 OPTIMAL_RMSD = 0.005  # Å: a fresh optimisation moves further; a re-run of a converged one does not
-# MMFF94 lacks parameters for some species (e.g. cumulated C=O in CO2, where it falls back to an
-# empirical 1.405 Å rule), so "auto" refinement finishes small/medium systems with GFN2-xTB.
+# A force field knows only the structures it was fitted to, so "auto" refinement finishes small and medium systems with
+# GFN2-xTB.
 AUTO_XTB_MAX_ATOMS = 300
 OPTIMAL_DE = 0.05  # kcal/mol
-DFT_FINAL = "B3LYP/def2-SVP"
+DFT_FINAL = dft.OPT_LEVEL
 MAX_LISTED_CHANGES = 2000
+OVERLAPS = ("ATOMS_OVERLAP", "CLASH")
 HYBRID_STERIC = {
     Chem.HybridizationType.SP: 2,
     Chem.HybridizationType.SP2: 3,
@@ -43,6 +47,61 @@ HYBRID_STERIC = {
     Chem.HybridizationType.SP3D: 5,
     Chem.HybridizationType.SP3D2: 6,
 }
+#: The methods a repair report names, in English, by key. Each methods entry carries "methodKey" and,
+#: for its details, "detailsKey" with "detailsParams", so the interface shows them in the reader's
+#: language (common.json repair.methodName.<key>, repair.details.<key>); tests keep both in step.
+METHOD_NAMES = {
+    "sanitize": "RDKit sanitisation + MoleculeForge minimal-fix rules",
+    "perceive": "RDKit hybridisation + VSEPR (Gillespie) domain counting",
+    "etkdg": "RDKit ETKDGv3 distance geometry",
+    "classicalForceField": "classical force field",
+    "xtbOpt": "GFN2-xTB (ANC optimiser, tight)",
+    "dftOpt": dft.OPT_METHOD,
+}
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def _outcome(converged: bool) -> str:
+    return "converged" if converged else "not converged"
+
+
+DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {
+    "corrections": lambda p: _count(p["count"], "automatic correction"),
+    "seed": lambda p: f"random seed {p['seed']}",
+    "lowestForm": lambda p: f"lowest in energy of up to {_count(p['count'], 'structure')}, random seed {p['seed']}",
+    # Steps are counted in whole chunks (forcefield.minimize), so a converged count is an upper bound.
+    "steps": lambda p: f"converged within {_count(p['count'], 'step')}" if p["converged"] else f"not converged after {_count(p['count'], 'step')}",
+    "cycles": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}",
+    "heldFlat": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}; the C=O groups on either side of {p['bond']} were held in one plane, because GFN2-xTB alone twists such groups too easily",
+    "otherShape": lambda p: f"not used: it gives {p['atom']} a shape other than the one VSEPR predicts",
+    "stretched": lambda p: f"not used: it makes the bond {p['bond']} {p['length']:.2f} Å long, where {p['usual']:.2f} Å is usual",
+    "failed": lambda p: "not used: the calculation failed; the geometry from before it was kept",
+    "skippedXtb": lambda p: "skipped: GFN2-xTB is unavailable or an element lies outside H–Rn",
+    "skippedForceField": lambda p: "skipped: no MMFF94 or UFF atom types; GFN2-xTB used directly",
+    "skippedDft": lambda p: f"skipped: PySCF is not available on this platform; the {p['forceField']} geometry was kept",
+}
+#: Why a repair could not run, by key (common.json repair.reason.<key>).
+REASONS = {"noEnergyModel": "No force field or tight-binding method in MoleculeForge covers every element in this structure."}
+
+
+def _method(stage: str, *, name: str | None = None, method: str | None = None,
+            details: tuple[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One methods-list entry: the English text, plus the keys the interface translates.
+
+    ``name`` is a METHOD_NAMES key; ``method`` is a proper name shown as it is (MMFF94s, GFN2-xTB).
+    """
+    entry: dict[str, Any] = {"stage": stage, "method": METHOD_NAMES[name] if name else str(method), "details": ""}
+    if name:
+        entry["methodKey"] = name
+    if details:
+        key, params = details
+        entry.update(details=DETAILS[key](params), detailsKey=key, detailsParams=params)
+    return entry
+
+
 HYBRID_LABEL = {
     Chem.HybridizationType.S: "s",
     Chem.HybridizationType.SP: "sp",
@@ -78,10 +137,9 @@ def measure(mol: Chem.Mol, conf_id: int = -1) -> dict[str, list[dict[str, Any]]]
     pos = mol.GetConformer(conf_id).GetPositions()
     symbols = [a.GetSymbol() for a in mol.GetAtoms()]
     bonds, angles, dihedrals = [], [], []
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
-        order = "aromatic" if bond.GetIsAromatic() else {Chem.BondType.DOUBLE: "double", Chem.BondType.TRIPLE: "triple"}.get(bond.GetBondType(), "single")
-        bonds.append({"atoms": [i, j], "elements": [symbols[i], symbols[j]], "order": order,
+        bonds.append({"atoms": [i, j], "elements": [symbols[i], symbols[j]], "order": reference.bond_order(bond),
                       "value": float(np.linalg.norm(pos[i] - pos[j]))})
     for atom in mol.GetAtoms():
         j = atom.GetIdx()
@@ -91,7 +149,7 @@ def measure(mol: Chem.Mol, conf_id: int = -1) -> dict[str, list[dict[str, Any]]]
                 i, k = nbrs[x], nbrs[y]
                 angles.append({"atoms": [i, j, k], "elements": [symbols[i], symbols[j], symbols[k]],
                                "value": _angle(pos[i], pos[j], pos[k])})
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         j, k = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
         for ni in mol.GetAtomWithIdx(j).GetNeighbors():
             i = ni.GetIdx()
@@ -107,7 +165,7 @@ def measure(mol: Chem.Mol, conf_id: int = -1) -> dict[str, list[dict[str, Any]]]
 
 
 def perceive(mol: Chem.Mol) -> list[dict[str, Any]]:
-    """Hybridisation, steric number, lone pairs and VSEPR class for every non-terminal heavy atom."""
+    """Hybridisation, steric number, lone pairs and VSEPR class for every heavy atom (no class for a metal or a terminal atom)."""
     ring_info = mol.GetRingInfo()
     out = []
     for atom in mol.GetAtoms():
@@ -117,7 +175,7 @@ def perceive(mol: Chem.Mol) -> list[dict[str, Any]]:
         hyb = atom.GetHybridization()
         steric = HYBRID_STERIC.get(hyb)
         lone_pairs = max(0, steric - sigma) if steric is not None else 0
-        vclass = reference.vsepr_class(sigma, lone_pairs) if sigma >= 2 else None
+        vclass = reference.vsepr_class(sigma, lone_pairs) if sigma >= 2 and not elements.is_metal(atom.GetSymbol()) else None
         ideal = reference.VSEPR_ANGLES.get(vclass) if vclass else None
         small_ring = ring_info.MinAtomRingSize(atom.GetIdx()) if ring_info.NumAtomRings(atom.GetIdx()) else 0
         out.append({
@@ -133,6 +191,15 @@ def perceive(mol: Chem.Mol) -> list[dict[str, Any]]:
             "smallestRing": small_ring or None,
         })
     return out
+
+
+def _soft(atom: Chem.Atom) -> bool:
+    """An angle that bends easily: at an oxygen bound to a heavier atom or boron, or at the nitrogen of X=C=N–R."""
+    neighbours = atom.GetNeighbors()
+    if atom.GetAtomicNum() == 8:
+        return any(n.GetAtomicNum() > 10 or n.GetAtomicNum() == 5 for n in neighbours)
+    return atom.GetAtomicNum() == 7 and any(
+        n.GetDegree() == 2 and all(b.GetBondType() == Chem.BondType.DOUBLE for b in n.GetBonds()) for n in neighbours)
 
 
 def kabsch_rmsd(a: np.ndarray, b: np.ndarray) -> float:
@@ -158,7 +225,7 @@ def _usable_geometry(molecule: Molecule) -> bool:
     if not convert.is_3d(molecule):
         return False
     issues = validate.geometry_issues(molecule)
-    if any(i.code in ("ATOMS_OVERLAP", "CLASH") for i in issues):
+    if any(i.code in OVERLAPS for i in issues):
         return False
     long_or_short = sum(1 for i in issues if i.code in ("BOND_TOO_LONG", "BOND_TOO_SHORT"))
     return long_or_short == 0
@@ -173,7 +240,10 @@ def _diff(before: dict[str, list[dict[str, Any]]], after: dict[str, list[dict[st
             if -1 in atoms:
                 continue
             key = tuple(atoms)
-            out[key if key[0] <= key[-1] else key[::-1]] = item
+            if key[0] <= key[-1]:
+                out[key] = item
+            else:  # read from the other end, its elements too, so each atom number keeps its own element
+                out[key[::-1]] = {**item, "elements": item["elements"][::-1]}
         return out
 
     result: dict[str, Any] = {}
@@ -200,65 +270,53 @@ def _diff(before: dict[str, list[dict[str, Any]]], after: dict[str, list[dict[st
     return result
 
 
+def _within(values: np.ndarray, low: float, high: float) -> bool:
+    return bool(np.all((values >= low) & (values <= high)))
+
+
 def geometry_tables(mol: Chem.Mol) -> dict[str, Any]:
+    """The bonds by type and the angles by atom, against their expected ranges, and the closest contact."""
     data = measure(mol)
-    cumulated = {a.GetIdx() for a in mol.GetAtoms()
-                 if a.GetAtomicNum() == 6 and a.GetDegree() == 2 and all(b.GetBondType() == Chem.BondType.DOUBLE for b in a.GetBonds())}
-    groups: dict[str, dict[str, Any]] = {}
-    for bond in data["bonds"]:
-        el_a, el_b = bond["elements"]
-        is_cum = bond["atoms"][0] in cumulated or bond["atoms"][1] in cumulated
-        ref = reference.bond_reference(el_a, el_b, bond["order"], cumulated=is_cum)
-        a, b = sorted((el_a, el_b))
-        label = f"{a}–{b} ({bond['order']}{', cumulated' if is_cum and ref is reference.CUMULATED_CO else ''})"
-        g = groups.setdefault(label, {"type": label, "values": [], "reference": ref})
-        g["values"].append(bond["value"])
+    groups: dict[tuple[str, bool], list[tuple[float, reference.BondRef]]] = {}
+    for bond, (label, aromatic, ref) in zip(data["bonds"], map(shapes.expected_bond, large.bonds(mol)), strict=True):
+        groups.setdefault((label, aromatic), []).append((bond["value"], ref))
+    margin = reference.BOND_MARGIN
     bond_table = []
-    for g in groups.values():
-        vals = np.array(g["values"])
-        ref = g["reference"]
-        within = bool(np.all(np.abs(vals - ref.typical) <= 0.10 * ref.typical))
+    for (label, aromatic), of_type in sorted(groups.items(), key=lambda g: g[0]):
+        vals = np.array([value for value, _ in of_type])
+        refs = [ref for _, ref in of_type]  # a metal's bonds of one name can differ (a carbonyl's to it and to its neighbour)
         bond_table.append({
-            "type": g["type"], "count": int(vals.size), "mean": round(float(vals.mean()), 4),
+            "type": label, "aromatic": aromatic, "count": int(vals.size), "mean": round(float(vals.mean()), 4),
             "min": round(float(vals.min()), 4), "max": round(float(vals.max()), 4), "unit": "Å",
-            "reference": {"typical": ref.typical, "low": ref.low, "high": ref.high, "source": ref.source},
-            "withinTenPercent": within, "withinRange": bool(np.all((vals >= ref.low - 0.02) & (vals <= ref.high + 0.02))),
+            "reference": {"typical": round(sum(r.typical for r in refs) / len(refs), 3), "low": min(r.low for r in refs),
+                          "high": max(r.high for r in refs), "source": refs[0].source},
+            "withinRange": all(r.low * (1 - margin) <= value <= r.high * (1 + margin) for value, r in of_type),
         })
     perceived = {p["atom"]: p for p in perceive(mol)}
-    angle_groups: dict[str, list[float]] = {}
-    strained: list[float] = []
+    angle_groups: dict[tuple[str, str], list[tuple[float, tuple[float, float, float]]]] = {}
     for ang in data["angles"]:
-        center = ang["atoms"][1]
-        info = perceived.get(center)
-        if info is None or info["vsepr"] is None:
-            continue
-        if info["smallestRing"] and info["smallestRing"] <= 4:
-            strained.append(ang["value"])
-            continue
-        if info["vsepr"] in ("AX5", "AX6", "AX4E", "AX3E2", "AX4E2"):
-            continue  # multiple ideal angles; reported per atom in the hybridisation table
-        angle_groups.setdefault(info["vsepr"], []).append(ang["value"])
+        info = perceived.get(ang["atoms"][1])
+        if info is None or info["vsepr"] is None or (info["smallestRing"] or 9) <= 4:
+            continue  # in small rings the ring sets the angles
+        expected = reference.angle_reference(info["element"], info["vsepr"], soft=_soft(mol.GetAtomWithIdx(info["atom"])))
+        if expected is not None:
+            angle_groups.setdefault((info["element"], info["vsepr"]), []).append((ang["value"], expected))
     angle_table = []
-    for cls, values in sorted(angle_groups.items()):
-        ideal, low, high = reference.VSEPR_ANGLES[cls]
-        vals = np.array(values)
+    for (element, cls), found in sorted(angle_groups.items()):
+        vals = np.array([value for value, _ in found])
+        low, high = min(e[1] for _, e in found), max(e[2] for _, e in found)
         angle_table.append({
-            "class": cls, "count": int(vals.size), "mean": round(float(vals.mean()), 3), "min": round(float(vals.min()), 3),
-            "max": round(float(vals.max()), 3), "unit": "°", "ideal": ideal, "range": [low, high],
-            "withinTenPercent": bool(np.all(np.abs(vals - ideal) <= 0.10 * ideal)),
+            "element": element, "class": cls, "count": int(vals.size), "mean": round(float(vals.mean()), 3),
+            "min": round(float(vals.min()), 3), "max": round(float(vals.max()), 3), "unit": "°", "ideal": found[0][1][0], "range": [low, high],
+            "withinRange": all(e[1] - reference.ANGLE_MARGIN <= value <= e[2] + reference.ANGLE_MARGIN for value, e in found),
         })
-    if strained:
-        vals = np.array(strained)
-        angle_table.append({"class": "small-ring (strained)", "count": int(vals.size), "mean": round(float(vals.mean()), 3),
-                            "min": round(float(vals.min()), 3), "max": round(float(vals.max()), 3), "unit": "°",
-                            "ideal": None, "range": None, "withinTenPercent": True})
     pos = mol.GetConformer().GetPositions()
     min_nb: dict[str, Any] = {"value": None, "unit": "Å", "atoms": None}
     if len(pos) > 1:
         from scipy.spatial import cKDTree
 
         excluded = set()
-        for bond in mol.GetBonds():
+        for bond in large.bonds(mol):
             excluded.add((min(bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()), max(bond.GetBeginAtomIdx(), bond.GetEndAtomIdx())))
         for atom in mol.GetAtoms():
             nbrs = [n.GetIdx() for n in atom.GetNeighbors()]
@@ -275,41 +333,42 @@ def geometry_tables(mol: Chem.Mol) -> dict[str, Any]:
                 best, min_nb["atoms"] = d, [int(i), int(j)]
         if math.isfinite(best):
             min_nb["value"] = round(best, 4)
-    return {"bondTable": sorted(bond_table, key=lambda r: r["type"]), "angleTable": angle_table, "minNonBondedDistance": min_nb}
+    return {"bondTable": bond_table, "angleTable": angle_table, "minNonBondedDistance": min_nb}
 
 
 def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext) -> dict[str, Any]:
     started = time.perf_counter()
     methods: list[dict[str, Any]] = []
-    ctx.progress(2, "detect", "Checking valence, charges and aromaticity", force=True)
+    ctx.progress(2, "detect", say("detect"), force=True)
     initial_issues, _ = validate.detect(molecule)
     fix = validate.validate(molecule, [], [], True)
     fixed: Molecule = fix["molecule"]
-    if fix["status"] == "invalid":
+    # Atoms on top of each other are what a repair is for: it builds a new geometry (_usable_geometry).
+    blocking = [i for i in fix["issues"] if i.severity == "error" and i.code not in OVERLAPS]
+    if blocking:
         return {
             "status": "failed",
-            "reason": fix["message"],
+            "reason": blocking[0].message,
             "issuesFound": initial_issues,
             "fixesApplied": fix["fixes"],
-            "remainingIssues": [i for i in fix["issues"] if i.severity == "error"],
+            "remainingIssues": blocking,
             "molecule": fixed,
             "durationMs": int((time.perf_counter() - started) * 1000),
         }
-    methods.append({"stage": "sanitize", "method": "RDKit sanitisation + MoleculeForge minimal-fix rules",
-                    "details": f"{len(fix['fixes'])} automatic correction(s)"})
+    methods.append(_method("sanitize", name="sanitize", details=("corrections", {"count": len(fix["fixes"])})))
     atom_map = {old: new for old, new in enumerate(fix["atomMap"]) if new >= 0}
 
-    ctx.progress(8, "perceive", "Perceiving hybridisation and VSEPR geometry", force=True)
+    ctx.progress(8, "perceive", say("perceive"), force=True)
     rd = convert.to_rdkit(fixed)
     before_measure: dict[str, list[dict[str, Any]]] = {"bonds": [], "angles": [], "dihedrals": []}
     if molecule.atoms and not any(i.code in ("SELF_BOND", "DUPLICATE_BOND", "UNKNOWN_ELEMENT") for i in initial_issues):
         with contextlib.suppress(Exception):  # an unmeasurable input simply yields no "before" values
             before_measure = measure(convert.to_rdkit(molecule, sanitize=False))
-    usable = _usable_geometry(fixed)
+    usable = _usable_geometry(fixed) and not shapes.is_drawing(rd) and not shapes.misshapen(rd)
     n_before = rd.GetNumAtoms()
-    rd_h = Chem.AddHs(rd, addCoords=rd.GetConformer().Is3D() if rd.GetNumConformers() else False)
+    rd_h = convert.place_hydrogens(rd) if rd.GetNumConformers() and rd.GetConformer().Is3D() else Chem.AddHs(rd)
     added = list(range(n_before, rd_h.GetNumAtoms()))
-    methods.append({"stage": "perceive", "method": "RDKit hybridisation + VSEPR (Gillespie) domain counting", "details": ""})
+    methods.append(_method("perceive", name="perceive"))
     chemically_clean = not any(i.severity == "error" for i in initial_issues)
 
     try:
@@ -323,75 +382,115 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     if ff_name is None and not use_xtb:
         return {
             "status": "failed",
-            "reason": "No force field or tight-binding method in MoleculeForge covers every element in this structure.",
+            "reason": REASONS["noEnergyModel"],
+            "reasonKey": "noEnergyModel",
             "issuesFound": initial_issues, "fixesApplied": fix["fixes"], "remainingIssues": [], "molecule": fixed,
             "durationMs": int((time.perf_counter() - started) * 1000),
         }
     final_method = "GFN2-xTB" if use_xtb else str(ff_name)
     # Tiny molecules get a B3LYP geometry: GFN2-xTB is too coarse there (water opens to 107°).
-    # Where PySCF is not installed (Windows) they keep the force-field geometry, which is closer to
-    # experiment for these hydrides than GFN2-xTB.
+    # A build without PySCF keeps the force-field geometry, which is closer to experiment for these
+    # hydrides than GFN2-xTB.
     dft_unavailable = False
     if refine == "auto" and dft.tiny_hydride(rd_h):
         if dft.can_optimize_here():
             final_method = DFT_FINAL
+            usable = usable and not shapes.flat_peroxide(rd_h)
         elif ff_name is not None:
             final_method = str(ff_name)
             dft_unavailable = True
     if refine == "gfn2-xtb" and final_method != "GFN2-xTB":
-        methods.append({"stage": "refine", "method": "GFN2-xTB", "details": "skipped: engine unavailable or element outside H–Rn"})
+        methods.append(_method("refine", method="GFN2-xTB", details=("skippedXtb", {})))
     if ff_name is None:
-        methods.append({"stage": "minimize", "method": "classical force field", "details": "skipped: no MMFF94/UFF atom types; GFN2-xTB used directly"})
+        methods.append(_method("minimize", name="classicalForceField", details=("skippedForceField", {})))
 
     start_coords = rd_h.GetConformer().GetPositions().copy()
-    embedded = False
-    if not (usable and not added) and (not usable or not rd_h.GetConformer().Is3D()):
-        ctx.progress(15, "embed", "Generating 3D coordinates (ETKDGv3)", force=True)
+    embedded = tidied = False
+    ff_result = None
+
+    def rebuild() -> None:
+        """New coordinates, whatever the present ones are."""
+        nonlocal rd_h, embedded, added
+        ctx.progress(15, "embed", say("embed", method="ETKDGv3"), force=True)
         rd_h = convert.embed_3d(rd_h, keep_existing=False)
         embedded = True
         added = list(range(n_before, rd_h.GetNumAtoms()))
-        methods.append({"stage": "embed", "method": "RDKit ETKDGv3 distance geometry", "details": f"random seed {convert.EMBED_SEED}"})
-    candidate_optimal = chemically_clean and usable and not added and not embedded
-    total_cycles = 0
-    ff_result = None
-    if ff_name is not None and (final_method not in ("GFN2-xTB", DFT_FINAL) or embedded or added or not usable):
+        forms = conformers.compared(rd_h.GetNumAtoms())
+        methods.append(_method("embed", name="etkdg", details=("lowestForm", {"count": forms, "seed": convert.EMBED_SEED}) if forms > 1 else ("seed", {"seed": convert.EMBED_SEED})))
+
+    def by_force_field() -> None:
+        nonlocal ff_result
+        if ff_name is None:
+            return
         ff_result = forcefield.minimize(rd_h, ff_name, ctx, max_steps=5000, stage="minimize", percent_from=25, percent_to=70)
-        methods.append({"stage": "minimize", "method": ff_name, "details": f"{ff_result.iterations} steps, converged={ff_result.converged}"})
+        methods.append(_method("minimize", method=ff_name, details=(
+            "steps", {"count": int(ff_result.iterations), "converged": bool(ff_result.converged)})))
+
+    if not (usable and not added) and (not usable or not rd_h.GetConformer().Is3D()):
+        rebuild()
+    candidate_optimal = chemically_clean and usable and not added and not embedded
+    if final_method not in ("GFN2-xTB", DFT_FINAL) or embedded or added or not usable:
+        by_force_field()
     xtb_result = None
     xtb_start_energy: float | None = None
     if final_method == "GFN2-xTB" and rd_h.GetNumAtoms() > 1:
-        if candidate_optimal:
-            xtb_start_energy = xtb.run(rd_h, ctx, task="sp", gfn="2", percent_from=60, percent_to=70, stage="refine").energy_hartree
-        total_cycles = 0
-        for attempt in range(3):  # restart from the last geometry until the optimiser reports convergence
-            xtb_result = xtb.run(rd_h, ctx, task="opt", gfn="2", opt_level="tight", percent_from=70 + 8 * attempt,
-                                 percent_to=78 + 8 * attempt, stage="refine")
-            total_cycles += xtb_result.cycles
-            if xtb_result.coordinates:
-                conf = rd_h.GetConformer()
-                for idx, (x, y, z) in enumerate(xtb_result.coordinates):
-                    conf.SetAtomPosition(idx, (x, y, z))
-            if xtb_result.converged:
+        without_xtb = METHOD_NAMES["etkdg"] if ff_name is None else ff_name
+        start = Chem.Mol(rd_h), embedded, added, ff_result, candidate_optimal
+        steps_before = len(methods)
+        for last in (embedded, True):
+            before = Chem.Mol(rd_h)
+            try:
+                if candidate_optimal:
+                    xtb_start_energy = xtb.run(rd_h, ctx, task="sp", gfn="2", percent_from=60, percent_to=70, stage="refine").energy_hartree
+                xtb_result = xtb.optimize(rd_h, ctx, percent_from=70, percent_to=95, stage="refine")
                 break
-        assert xtb_result is not None  # the loop above runs at least once
-        methods.append({"stage": "refine", "method": "GFN2-xTB (ANC optimiser, tight)",
-                        "details": f"{total_cycles} cycles, converged={xtb_result.converged}"})
+            except RpcError as exc:  # no solution for the electrons at these coordinates (XeF₂ bent to 100°)
+                nothing_else = ff_name is None and not start[1]
+                if (exc.data or {}).get("code") != "ENGINE_FAILED" or (last and nothing_else):
+                    raise
+                if not last:
+                    candidate_optimal, xtb_start_energy = False, None
+                    rebuild()
+                    by_force_field()
+        if xtb_result is None:
+            (rd_h, embedded, added, ff_result, candidate_optimal), final_method = start, without_xtb
+            del methods[steps_before:]
+            if ff_result is None:
+                by_force_field()
+            methods.append(_method("refine", name="xtbOpt", details=("failed", {})))
+        elif (strayed := shapes.strayed(rd_h)) or xtb.stretched(rd_h):
+            if strayed:
+                methods.append(_method("refine", name="xtbOpt", details=("otherShape", {"atom": strayed[0]})))
+            elif long := xtb.stretched(rd_h):
+                methods.append(_method("refine", name="xtbOpt", details=("stretched", {"bond": long.bond, "length": long.length, "usual": long.usual})))
+            rd_h, xtb_result, final_method = before, None, without_xtb
+            if ff_name is None:
+                tidied = uff.tidy(rd_h, shapes.shapes(rd_h)) is not None
+            elif ff_result is None:
+                by_force_field()
+        else:
+            candidate_optimal = candidate_optimal and not xtb_result.from_saddle  # however little lower the minimum is
+            count, converged = int(xtb_result.cycles), bool(xtb_result.converged)
+            if xtb_result.held:
+                methods.append(_method("refine", name="xtbOpt", details=("heldFlat", {"count": count, "converged": converged, "bond": xtb_result.held[0]})))
+            else:
+                methods.append(_method("refine", name="xtbOpt", details=("cycles", {"count": count, "converged": converged})))
 
     if dft_unavailable:
-        methods.append({"stage": "refine", "method": dft.OPT_METHOD,
-                        "details": f"skipped: PySCF is not available on this platform; {ff_name} geometry kept"})
+        methods.append(_method("refine", name="dftOpt", details=("skippedDft", {"forceField": str(ff_name)})))
     dft_result: dict[str, Any] | None = None
     if final_method == DFT_FINAL:
         dft_result = dft.optimize(rd_h, ctx, threads=capabilities.recommended_threads(), percent_from=60, percent_to=95, stage="refine")
         conf = rd_h.GetConformer()
         for idx, (x, y, z) in enumerate(dft_result["coordinates"]):
             conf.SetAtomPosition(idx, (x, y, z))
-        methods.append({"stage": "refine", "method": dft.OPT_METHOD,
-                        "details": f"{dft_result['steps']} steps, converged={dft_result['converged']}"})
+        methods.append(_method("refine", name="dftOpt", details=(
+            "steps", {"count": int(dft_result["steps"]), "converged": bool(dft_result["converged"])})))
 
     final_coords = rd_h.GetConformer().GetPositions()
     common = min(len(start_coords), len(final_coords))
     rmsd = kabsch_rmsd(np.asarray(start_coords[:common]), np.asarray(final_coords[:common])) if not embedded else None
+    energy_change: float | None
     if dft_result is not None:
         energy_change = abs(dft_result["initialEnergy"] - dft_result["energy"]) * dft.HARTREE_TO_KCAL
     elif xtb_result is not None and xtb_start_energy is not None and xtb_result.energy_hartree is not None:
@@ -399,10 +498,10 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     elif ff_result is not None:
         energy_change = abs(ff_result.energy_final - ff_result.energy_initial)
     else:
-        energy_change = 0.0
+        energy_change = None if tidied else 0.0
     # "Already optimal" = nothing material changes: either the atoms barely move, or they drift along a
     # flat coordinate (e.g. a free benzyl rotation) with a negligible energy change.
-    already_optimal = candidate_optimal and rmsd is not None and (rmsd < OPTIMAL_RMSD or energy_change < OPTIMAL_DE)
+    already_optimal = candidate_optimal and rmsd is not None and (rmsd < OPTIMAL_RMSD or (energy_change is not None and energy_change < OPTIMAL_DE))
     if already_optimal:
         final_molecule = molecule
         rd_report = convert.to_rdkit(molecule)
@@ -413,7 +512,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         kept = molecule.meta.stereo if not fix["fixes"] else ""
         final_molecule = final_molecule.model_copy(update={"meta": final_molecule.meta.model_copy(update={"stereo": kept})})
         rd_report = rd_h
-    ctx.progress(97, "report", "Writing repair report", force=True)
+    ctx.progress(97, "report", say("report"), force=True)
     after_measure = measure(rd_report)
     changes = {"bonds": [], "angles": [], "dihedrals": [], "bondsTotal": 0, "anglesTotal": 0, "dihedralsTotal": 0}
     if not already_optimal and before_measure["bonds"]:
@@ -422,12 +521,15 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
     final_issues, _ = validate.detect(final_molecule)
     residual: dict[str, Any]
     if dft_result is not None:
-        residual = {"value": round(dft_result["energy"], 8), "unit": "Eh", "method": "B3LYP/def2-SVP total energy"}
+        residual = {"value": round(dft_result["energy"], 8), "unit": "Eh", "method": f"{DFT_FINAL} total energy",
+                    "kind": "total", "model": DFT_FINAL}
     elif xtb_result is not None and xtb_result.energy_hartree is not None:
-        residual = {"value": round(xtb_result.energy_hartree, 8), "unit": "Eh", "method": "GFN2-xTB total energy"}
+        residual = {"value": round(xtb_result.energy_hartree, 8), "unit": "Eh", "method": "GFN2-xTB total energy",
+                    "kind": "total", "model": "GFN2-xTB"}
     else:
         if ff_name is not None:
-            residual = {"value": round(forcefield.energy(rd_report, ff_name), 6), "unit": "kcal/mol", "method": f"{ff_name} potential energy"}
+            residual = {"value": round(forcefield.energy(rd_report, ff_name), 6), "unit": "kcal/mol",
+                        "method": f"{ff_name} potential energy", "kind": "potential", "model": ff_name}
         else:
             residual = {"value": None, "unit": "kcal/mol", "method": "not applicable (single atom or no energy model)"}
     report = {
@@ -443,7 +545,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         "methods": methods,
         "convergence": {
             "forceField": ff_result.as_dict() if ff_result else None,
-            "xtb": {"method": "GFN2-xTB", "converged": xtb_result.converged, "cycles": total_cycles,
+            "xtb": {"method": "GFN2-xTB", "converged": xtb_result.converged, "cycles": xtb_result.cycles,
                     "energy": xtb_result.energy_hartree, "unit": "Eh"} if xtb_result else None,
             "dft": {"method": dft.OPT_METHOD, "converged": dft_result["converged"], "steps": dft_result["steps"],
                     "energy": dft_result["energy"], "unit": "Eh"} if dft_result else None,
@@ -456,22 +558,8 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         "atomMap": fix["atomMap"],
         "durationMs": int((time.perf_counter() - started) * 1000),
     }
-    ctx.progress(100, "done", "Repair complete", force=True)
+    ctx.progress(100, "done", say("repairDone"), force=True)
     return report
-
-
-def _break_symmetry(mol: Chem.Mol, amplitude: float = 0.02) -> None:
-    """Nudge every atom by a tiny, reproducible amount (seeded).
-
-    Sketched input is often exactly planar or linear (H-O-H drawn at 180 degrees); there the
-    bending gradient vanishes by symmetry and a minimiser would stay on the saddle point.
-    """
-    if mol.GetNumConformers() == 0:
-        return
-    conf = mol.GetConformer()
-    pos = conf.GetPositions() + np.random.default_rng(convert.EMBED_SEED).normal(scale=amplitude, size=(mol.GetNumAtoms(), 3))
-    for i, p in enumerate(pos):
-        conf.SetAtomPosition(i, p.tolist())
 
 
 def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_hydrogens: bool = False) -> Molecule:
@@ -479,17 +567,22 @@ def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_h
 
     Implicit hydrogens are included in the force field so heavy-atom geometry is realistic, then
     dropped again unless ``add_hydrogens`` is set, so the document's atom list never changes
-    underneath the editor. Frames are streamed for the original atoms only.
+    underneath the editor. Frames are streamed for the original atoms only. What no force field
+    knows (SF₆, cisplatin) stays where it is, but gets its shape if it is a drawing or its bonds are far from their lengths.
     """
     n_original = len(molecule.atoms)
     rd = convert.to_rdkit(molecule)
     has_coords = rd.GetNumConformers() > 0 and rd.GetConformer().Is3D()
-    rd_h = Chem.AddHs(rd, addCoords=True) if has_coords else convert.embed_3d(rd)
+    rd_h = convert.place_hydrogens(rd) if has_coords else convert.embed_3d(rd)
     try:
-        ff = forcefield.choose_force_field(rd_h)
+        ff: str | None = forcefield.choose_force_field(rd_h)
     except RpcError:
-        return molecule
-    _break_symmetry(rd_h)
+        ff = None
+    # UFF leaves a flat PF₅ in a tangle, and MMFF94 a flat cubane
+    unshaped = (shapes.is_drawing(rd) and (ff != "MMFF94" or conformers.fused(rd))) or (ff != "MMFF94" and shapes.misshapen(rd))
+    if has_coords and rd_h.GetNumAtoms() <= convert.LARGEST_BUILT and (unshaped or (ff is None and not _usable_geometry(molecule))):
+        rd_h = convert.embed_3d(rd_h)
+        rdMolAlign.AlignMol(rd_h, rd, atomMap=[(i, i) for i in range(n_original)])  # as near what is on screen as it can be
     stream_ctx = ctx
     if not add_hydrogens:
         def forward(method: str, params: dict[str, Any]) -> None:
@@ -501,7 +594,10 @@ def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_h
 
         ctx_emit = ctx._emit
         stream_ctx = ctx.derive(forward)
-    forcefield.minimize(rd_h, ff, stream_ctx, max_steps=max_steps, stream=True, stage="relax")
+    if ff is not None:
+        start = Chem.Mol(rd_h)
+        forcefield.nudge(rd_h)
+        forcefield.minimize(rd_h, ff, stream_ctx, max_steps=max_steps, stream=True, stage="relax", start=start)
     if not add_hydrogens:
         rw = Chem.RWMol(rd_h)
         for idx in sorted(range(n_original, rd_h.GetNumAtoms()), reverse=True):
@@ -512,6 +608,6 @@ def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_h
         atoms = [a.model_copy(update={"x": round(float(p[0]), 6), "y": round(float(p[1]), 6), "z": round(float(p[2]), 6)})
                  for a, p in zip(molecule.atoms, relaxed, strict=True)]
         return molecule.model_copy(update={"atoms": atoms})
-    AllChem.AssignStereochemistryFrom3D(rd_h)
+    convert.assign_stereo(rd_h)
     return convert.from_rdkit(rd_h, mol_id=molecule.id, name=molecule.name, source=molecule.meta.source,
                               props=molecule.props, category=molecule.meta.category)

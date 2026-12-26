@@ -23,3 +23,10 @@ id = "RUSTSEC-2024-0370"
 ignoreUntil = 2027-06-30
 reason = """'proc-macro-error is unmaintained' (informational). A compile-time procedural macro used by the
 GTK3 bindings; it is not part of the shipped binary's runtime and no fixed version exists."""
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-03-31
+reason = """Pillow (CVE-2026-137940): dividing by -1 with ImageMath crashes on a crafted 32-bit image. Pillow is here
+for RDKit and ReportLab, and neither they nor MoleculeForge call ImageMath; the app opens no image files.
+No release has the fix yet. Resolved by the first Pillow release after 13.0.0."""

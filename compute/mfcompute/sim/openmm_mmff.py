@@ -2,8 +2,9 @@
 
 Every term is taken from RDKit's MMFF parameter assignment, so the OpenMM energy matches
 RDKit's ``MMFFGetMoleculeForceField(...).CalcEnergy()`` (verified per term by
-tests/unit/compute/test_openmm_mmff.py). Functional forms: Halgren, J. Comput. Chem. 17,
-490 (1996). Internal units: Å and kcal/mol converted to OpenMM's nm and kJ/mol.
+tests/unit/compute/test_openmm_mmff.py), except for the bonds MMFF94 lacks (mmff.py). Functional
+forms: Halgren, J. Comput. Chem. 17, 490 (1996). Internal units: Å and kcal/mol converted to OpenMM's
+nm and kJ/mol.
 """
 
 from __future__ import annotations
@@ -16,23 +17,21 @@ from typing import Any
 import openmm
 from openmm import unit
 from rdkit import Chem
-from rdkit.Chem import AllChem
 
+from ..chem import large, torsions
 from ..rpc import CHEMISTRY_ERROR, RpcError
+from . import mmff
+from .mmff import LINEAR_TYPES, MDYNE_A_TO_KCAL, RAD_TO_DEG, STRETCH_BEND_K
 
 KCAL_TO_KJ = 4.184
-RAD_TO_DEG = 57.29577951308232
-MDYNE_A_TO_KCAL = 143.9325
 # Halgren prints these as 0.043844 and 2.51210; RDKit (the reference implementation) uses the exact
 # products, and so do we, so energies agree to rounding error rather than to 1e-5 relative.
 ANGLE_K = MDYNE_A_TO_KCAL / RAD_TO_DEG**2
-STRETCH_BEND_K = MDYNE_A_TO_KCAL / RAD_TO_DEG
-LINEAR_TYPES = {4, 42, 53, 61}  # MMFFPROP "lin" flag: sp carbon, sp nitrogen, central =N=, isonitrile N
 CUTOFF_ATOMS = 2000  # above this, non-bonded interactions use a 1.2 nm cutoff with switching
 
 
-def build_system(mol: Chem.Mol, variant: str = "MMFF94") -> tuple[openmm.System, dict[str, int]]:
-    props = AllChem.MMFFGetMoleculeProperties(mol, mmffVariant=variant)
+def build_system(mol: Chem.Mol, variant: str = "MMFF94", *, between_molecules: bool = True) -> tuple[openmm.System, dict[str, int]]:
+    mol, props = mmff.typed(mol, variant)
     if props is None:
         raise RpcError(CHEMISTRY_ERROR, "MMFF typing failed for this structure", {"code": "NO_FF_PARAMS"})
     n = mol.GetNumAtoms()
@@ -48,11 +47,11 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94") -> tuple[openmm.System,
     bond_force.addPerBondParameter("kb")
     bond_force.addPerBondParameter("r0")
     r0_of: dict[tuple[int, int], float] = {}
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
-        params = props.GetMMFFBondStretchParams(mol, i, j)
+        params = mmff.stretch(mol, props, i, j)
         if params is None:
-            raise RpcError(CHEMISTRY_ERROR, "Missing MMFF bond parameter", {"atoms": [i, j]})
+            raise RpcError(CHEMISTRY_ERROR, "Missing MMFF bond parameter", {"code": "NO_FF_PARAMS", "atoms": [i, j]})
         _, kb, r0 = params
         bond_force.addBond(i, j, [kb, r0])
         r0_of[(i, j)] = r0_of[(j, i)] = r0
@@ -77,7 +76,7 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94") -> tuple[openmm.System,
         nbrs = sorted(n_.GetIdx() for n_ in atom.GetNeighbors())
         linear = props.GetMMFFAtomType(j) in LINEAR_TYPES
         for i, kk in itertools.combinations(nbrs, 2):
-            params = props.GetMMFFAngleBendParams(mol, i, j, kk)
+            params = mmff.bend(mol, props, i, j, kk)
             if params is None:
                 continue
             _, ka, theta0 = params
@@ -117,7 +116,7 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94") -> tuple[openmm.System,
     for name in ("v1", "v2", "v3"):
         torsion_force.addPerTorsionParameter(name)
     seen: set[tuple[int, int, int, int]] = set()
-    for bond in mol.GetBonds():
+    for bond in large.bonds(mol):
         j, kk = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
         for ni in mol.GetAtomWithIdx(j).GetNeighbors():
             i = ni.GetIdx()
@@ -131,15 +130,17 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94") -> tuple[openmm.System,
                 if key in seen:
                     continue
                 seen.add(key)
-                params = props.GetMMFFTorsionParams(mol, i, j, kk, l_idx)
-                if params is None:
-                    continue
-                _, v1, v2, v3 = params
+                v1, v2, v3 = mmff.torsion(mol, props, i, j, kk, l_idx)
                 if v1 == v2 == v3 == 0:
                     continue
                 torsion_force.addTorsion(i, j, kk, l_idx, [v1, v2, v3])
                 counts["torsions"] += 1
     system.addForce(torsion_force)
+    across_force = openmm.CustomTorsionForce(f"{k}*0.5*(abs(v2)-v2*cos(2*theta))")
+    across_force.addPerTorsionParameter("v2")
+    for atoms, v2 in torsions.across(mol):
+        across_force.addTorsion(*atoms, [v2])
+    system.addForce(across_force)
 
     # --- non-bonded: buffered 14-7 vdW + buffered Coulomb -------------------------------
     types = [props.GetMMFFAtomType(i) for i in range(n)]
@@ -165,14 +166,14 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94") -> tuple[openmm.System,
     charges = [props.GetMMFFPartialCharge(i) for i in range(n)]
     for i in range(n):
         nb.addParticle([float(local[types[i]]), charges[i]])
-    topo = Chem.GetDistanceMatrix(mol)
+    topo = Chem.GetDistanceMatrix(mol)  # more than n between two molecules
     pair14 = openmm.CustomBondForce(f"{k}*(eps*(1.07*rs/(R+0.07*rs))^7*((1.12*rs^7/(R^7+0.12*rs^7))-2)+0.75*332.0716*qq/(R+0.05)); R=10*r")
     for name in ("rs", "eps", "qq"):
         pair14.addPerBondParameter(name)
     for i in range(n):
         for j in range(i + 1, n):
             d = topo[i][j]
-            if d <= 3:
+            if d <= 3 or (d > n and not between_molecules):
                 nb.addExclusion(i, j)
             if d == 3:
                 params = props.GetMMFFVdWParams(i, j)
@@ -202,6 +203,13 @@ def positions_nm(mol: Chem.Mol) -> list[openmm.Vec3]:
 # (OpenCL on an Apple-silicon virtual machine: "No compatible OpenCL platform is available"), so
 # a platform counts only once it has opened a Context.
 PLATFORM_PREFERENCE = ("CUDA", "HIP", "OpenCL", "Metal", "CPU", "Reference")
+#: Dynamics of up to so many atoms runs on the Reference platform, in double precision on one core, which repeats a run with
+#: the same seed exactly. Threads and graphics cards add up the forces in another order each time, and what that changes in the
+#: last digit grows until the paths part: two equal runs of aspirin ended 1.4 Å apart after 10 ps.
+REPEATABLE_ATOMS = 100
+#: Without a graphics card that platform is also the faster one, up to about 350 atoms: a third of the time for 50 atoms and two
+#: thirds for 300, against four cores.
+REPEATABLE_ATOMS_ON_CPU = 300
 
 
 def _opens_context(name: str) -> bool:
@@ -223,29 +231,34 @@ def usable_platforms() -> tuple[str, ...]:
     return usable or ("Reference",)
 
 
-def open_context(system: openmm.System, make_integrator: Callable[[], openmm.Integrator]) -> tuple[openmm.Context, openmm.Integrator]:
-    """A Context for ``system`` on the fastest usable platform that accepts it.
+def platforms_for_dynamics(atoms: int) -> tuple[str, ...]:
+    """The platforms a simulation of so many atoms may run on, the first choice first."""
+    usable = usable_platforms()
+    limit = REPEATABLE_ATOMS_ON_CPU if usable[0] in ("CPU", "Reference") else REPEATABLE_ATOMS
+    return ("Reference", *(name for name in usable if name != "Reference")) if atoms <= limit else usable
+
+
+def open_context(system: openmm.System, make_integrator: Callable[[], openmm.Integrator],
+                 platforms: tuple[str, ...] | None = None) -> tuple[openmm.Context, openmm.Integrator]:
+    """A Context for ``system`` on the first of ``platforms`` that accepts it, by default the fastest usable one.
 
     A platform that opens a Context for one free particle can still fail on this system's kernels;
     the next platform is then tried, down to Reference. Each attempt gets a new integrator, because
     an integrator stays bound to the first Context it is given.
     """
     error: Exception | None = None
-    for name in usable_platforms():
+    for name in platforms or usable_platforms():
         integrator = make_integrator()
         try:
             return openmm.Context(system, integrator, openmm.Platform.getPlatformByName(name)), integrator
         except openmm.OpenMMException as exc:
             error = exc
-    assert error is not None  # usable_platforms() is never empty
+    assert error is not None  # neither is ever empty
     raise error
 
 
 def energy_kcal(mol: Chem.Mol, variant: str = "MMFF94", platform: str = "Reference") -> float:
     system, _ = build_system(mol, variant)
-    integrator = openmm.VerletIntegrator(0.001)
-    context = openmm.Context(system, integrator, openmm.Platform.getPlatformByName(platform))
+    context = openmm.Context(system, openmm.VerletIntegrator(0.001), openmm.Platform.getPlatformByName(platform))
     context.setPositions(positions_nm(mol))
-    value = context.getState(getEnergy=True).getPotentialEnergy().value_in_unit(unit.kilocalorie_per_mole)
-    del context
-    return float(value)
+    return float(context.getState(getEnergy=True).getPotentialEnergy().value_in_unit(unit.kilocalorie_per_mole))

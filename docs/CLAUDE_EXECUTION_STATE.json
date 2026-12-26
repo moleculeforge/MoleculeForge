@@ -1,0 +1,118 @@
+{
+  "status": "IN_PROGRESS",
+  "pass": 1,
+  "tasks": {
+    "T01": {
+      "status": "DONE",
+      "evidence": "docs/CODEBASE_AUDIT.md, CLAUDE.md, .claude/settings.json, 5 agents, ledgers"
+    },
+    "T02": {
+      "status": "DONE",
+      "evidence": "docs/CODEBASE_AUDIT.md, CLAUDE.md, .claude/settings.json, 5 agents, ledgers"
+    },
+    "T03": {
+      "status": "DONE",
+      "evidence": "Baseline: the 2.0 UI suite and tests/baseline (5). Bridge: tests/game-ui/bridge.test.ts (45 tests), incl. all 167 catalogue molecules through the simulator's own document, the five edits refused while the studio is closed, and the wedge refresh that must not reach a borrowed canvas."
+    },
+    "T04": {
+      "status": "DONE",
+      "evidence": "Baseline: the 2.0 UI suite and tests/baseline (5). Bridge: tests/game-ui/bridge.test.ts (45 tests), incl. all 167 catalogue molecules through the simulator's own document, the five edits refused while the studio is closed, and the wedge refresh that must not reach a borrowed canvas."
+    },
+    "T05": {
+      "status": "DONE",
+      "evidence": "tests/chem-precision/rules.test.ts: the 15 rules in 15 describe blocks, 68 tests, incl. every name's R/S/E/Z against the structure"
+    },
+    "T06": {
+      "status": "DONE",
+      "evidence": "tests/chem-precision/rules.test.ts: the 15 rules in 15 describe blocks, 68 tests, incl. every name's R/S/E/Z against the structure"
+    },
+    "T07": {
+      "status": "DONE",
+      "evidence": "viewportHost.tsx: screens.test.tsx 'fills its host, whatever the viewer's own layout says' and 'hands the overlay the size it measured'; e2e-game redteam.spec.ts V20 (0 px drift with the drawer open, closed and after a resize)"
+    },
+    "T08": {
+      "status": "DONE",
+      "evidence": "scripts/chem_accuracy_verifier.py: 167 structures (formula, mass, rings, aromatic rings, R/S, E/Z, 3D geometry, 16 functional groups), 100 benchmarks, 28 elements, 25 bond enthalpies, 101 identities shared with the workbench library, 10 more against ChEBI/ChEMBL/PubChem; run by CI"
+    },
+    "T09": {
+      "status": "DONE",
+      "evidence": "scripts/chem_accuracy_verifier.py: 167 structures (formula, mass, rings, aromatic rings, R/S, E/Z, 3D geometry, 16 functional groups), 100 benchmarks, 28 elements, 25 bond enthalpies, 101 identities shared with the workbench library, 10 more against ChEBI/ChEMBL/PubChem; run by CI"
+    },
+    "T10": {
+      "status": "DONE",
+      "evidence": "tests/game/core.test.ts (94 tests): scoring, the 16 groups, both calculation modes and their worked solutions for all 167 molecules, polarity, the submission payload"
+    },
+    "T11": {
+      "status": "DONE",
+      "evidence": "tests/game/core.test.ts (94 tests): scoring, the 16 groups, both calculation modes and their worked solutions for all 167 molecules, polarity, the submission payload"
+    },
+    "T12": {
+      "status": "DONE",
+      "evidence": "audio/synth.ts: game-ui/redteam.test.ts V26 (one limiter into the destination, 12 voices for 15 notes a second); e2e-game V26 (OfflineAudioContext peak <= 1)"
+    },
+    "T13": {
+      "status": "DONE",
+      "evidence": "audio/ambient.ts: the three soundscapes measured in a real browser — tests/e2e-game/audio.spec.ts (rain through a 650 Hz window over four chords, the nebula's pad, the pentatonic plucks, the crossfade, two volumes)"
+    },
+    "T14": {
+      "status": "DONE",
+      "evidence": "vfx/: game-ui/vfx.test.ts (the eight effects drawn and counted, reduced motion), game-ui/redteam.test.ts V19 (the governor's patience, step and floor), e2e-game V19"
+    },
+    "T15": {
+      "status": "DONE",
+      "evidence": "mascot/ and studio/flow.ts: game-ui/studio.test.ts (coach keys, hints, guide steps, remarks)"
+    },
+    "T16": {
+      "status": "DONE",
+      "evidence": "themes/themes.css and screens/: game-ui/themes.test.ts (the specification's variables, every text colour on every surface, scrims, band colours), letters.test.tsx and e2e-game/letters.spec.ts (a readable letter on every one of the 28 elements, for every kind of colour vision), phone.spec.ts (23 places, both languages, standing and lying down), screens.spec.ts (all eight screens of the built page in three themes and two languages: nothing missing, nothing out of reach, nothing unreadable)"
+    },
+    "T17": {
+      "status": "DONE",
+      "evidence": "studio/guide.ts and Coach.tsx: game-ui/studio.test.ts 'leads from an empty bench to water, one step at a time'; e2e-game journey.spec.ts 'the first visit'"
+    },
+    "T18": {
+      "status": "DONE",
+      "evidence": "five modes: tests/game (modes, mystery, seasons), game-ui/services.test.ts (local referee per mode), e2e-game 'the daily mystery keeps its answer to itself'"
+    },
+    "T19": {
+      "status": "DONE",
+      "evidence": "shared/src/albums.ts and CodexScreen: core.test.ts 'has eight albums of 78 different molecules' and the 12 quests; game-ui/progress.test.ts (search by four names, mastery, stickers, emblems)"
+    },
+    "T20": {
+      "status": "DONE",
+      "evidence": "lab/: game-ui/progress.test.ts (arranging, the lab's limit, starter furniture, cosmetics); the seeded world furnishes two labs for a visit"
+    },
+    "T21": {
+      "status": "DONE",
+      "evidence": "tests/redteam/server: V01-V16, V21, V22, V24, V25, V28-V35 (V31 inside V35) on SQLite, PGlite, PostgreSQL and Redis; the client's V17, V19, V23, V26, V27, V32 in tests/game-ui/redteam.test.ts; V18, V19, V20, V26, V27 in a real browser"
+    },
+    "T22": {
+      "status": "DONE",
+      "evidence": "server/src/auth: tests/redteam/server/accounts.test.ts (sign-up, codes, limits, oracles, OAuth)"
+    },
+    "T23": {
+      "status": "DONE",
+      "evidence": "guest merge and the ID card: vectors.test.ts 'V28 moves a guest's progress into an account exactly once' and 'V28 rolls everything back when the merge fails half-way'; tests/game-ui/account.test.ts (8 tests: signing out without a connection, work that cannot be moved, a start with no network); cards.test.ts (ID card, monogram, fonts)"
+    },
+    "T24": {
+      "status": "DONE",
+      "evidence": "tests/redteam/server: V01-V16, V21, V22, V24, V25, V28-V35 (V31 inside V35) on SQLite, PGlite, PostgreSQL and Redis; the client's V17, V19, V23, V26, V27, V32 in tests/game-ui/redteam.test.ts; V18, V19, V20, V26, V27 in a real browser"
+    },
+    "T25": {
+      "status": "DONE",
+      "evidence": "rewards and certificates: cards.test.ts (10 medals, 5 ribbons, the A4 certificate with its QR code, the transcript), vectors.test.ts 'V35 ... and V31 its certificates cannot be forged', V30 (refresh-token replay ends the family), V32 (markup out of handles, schools and tips), V33 (nobody touches another player's lab)"
+    },
+    "T26": {
+      "status": "DONE",
+      "evidence": "integration: scripts/redteam.mjs runs server, client and browser suites in one go; tests/e2e-game/journey.spec.ts plays a whole first visit against the real server"
+    },
+    "T27": {
+      "status": "DONE",
+      "evidence": "tests/chem-precision/rules.test.ts (15 describe blocks, 68 tests) and all 35 vectors green in one run of scripts/redteam.mjs"
+    },
+    "T28": {
+      "status": "PENDING"
+    }
+  },
+  "openDefects": 0
+}

@@ -5,23 +5,54 @@
  * maps below translate between the two orders.
  */
 import * as OCL from "openchemlib";
+import { ringsFollow } from "./embed";
+import { crowded, folds, hasOwnAngle, lonePairShape, openCarbon, toGraph, trigonal, type Graph } from "./shapes";
+import { MMFF_BONDS } from "./tables.generated";
+import { chainsOf, restOf, turnedTo, twistEnergy, type Chain } from "./torsions";
+import { add, cross, norm, perpendicular, scale, sub, unit, type Vec3 } from "./vectors";
 
 type OclMolecule = InstanceType<typeof OCL.Molecule>;
 
-let resourcesReady: Promise<void> | null = null;
+interface NodeModules {
+  "node:fs": { readFileSync(path: string, encoding: "utf8"): string };
+  "node:module": { createRequire(from: string): { resolve(name: string): string } };
+}
+type NodeProcess = { versions?: { node?: string }; getBuiltinModule<K extends keyof NodeModules>(name: K): NodeModules[K] };
 
-/** Register OpenChemLib's force-field and torsion tables: in Node from the package, in the browser
- * from resources.json next to the bundled library (the build emits it), or from ``resourcesUrl``. */
-export function loadOCL(resourcesUrl?: string): Promise<void> {
-  resourcesReady ??= (async () => {
-    const node = Boolean((globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node);
-    if (node && !resourcesUrl) OCL.Resources.registerFromNodejs();
-    else await OCL.Resources.registerFromUrl(resourcesUrl);
-  })();
-  return resourcesReady;
+/** OpenChemLib's resources.json: in Node from the package, in the browser the copy the build emits for the library. */
+async function resources(): Promise<string> {
+  const process = (globalThis as { process?: NodeProcess }).process;
+  if (process?.versions?.node) {
+    const library = process.getBuiltinModule("node:module").createRequire(import.meta.url).resolve("openchemlib");
+    return process.getBuiltinModule("node:fs").readFileSync(library.replace(/[^/\\]+$/, "resources.json"), "utf8");
+  }
+  const response = await fetch(new URL("../../../node_modules/openchemlib/dist/resources.json", import.meta.url));
+  if (!response.ok) throw new Error(`could not load the force field's tables (${response.status})`);
+  return response.text();
 }
 
-export type Vec3 = [number, number, number];
+const BOND_TABLE = "/resources/forcefield/mmff94/bond.csv";
+
+/** MMFF94's table of bonds with those it lacks, in the order OpenChemLib's binary search needs. */
+export function completeBonds(csv: string): string {
+  const [, columns, ...lines] = csv.trim().split("\n");
+  const rows = [...lines.map((line) => line.split(",").map(Number)), ...MMFF_BONDS];
+  rows.sort((p, q) => p[1]! - q[1]! || p[2]! - q[2]! || p[0]! - q[0]!);
+  return [rows.length, columns, ...rows.map((row) => row.join(","))].join("\n") + "\n";
+}
+
+let ready: Promise<void> | null = null;
+
+/** Register OpenChemLib's force-field and torsion tables. */
+export function loadOCL(): Promise<void> {
+  ready ??= resources().then((text) => {
+    const tables = JSON.parse(text) as Record<string, string>;
+    OCL.Resources.register({ ...tables, [BOND_TABLE]: completeBonds(tables[BOND_TABLE]!) });
+  });
+  return ready;
+}
+
+export type { Vec3 };
 
 export interface OclAtom {
   z: number;
@@ -41,6 +72,12 @@ export interface OclBuild {
   mol: OclMolecule;
   /** input atom index -> OpenChemLib atom index */
   toOcl: number[];
+  /** Whether MMFF94 knows the shape of every atom it has a type for: it takes the sulfur of SF₄ for a sulfate's, that of SO₃
+   * for a sulfoxide's and the carbon of a methyl anion for an alkene's. */
+  shaped: boolean;
+  graph: Graph;
+  /** Double bonds one after the other, whose ends MMFF94 does not hold (torsions.ts). */
+  chains: Chain[];
 }
 
 const BOND_TYPE = () => [OCL.Molecule.cBondTypeSingle, OCL.Molecule.cBondTypeSingle, OCL.Molecule.cBondTypeDouble, OCL.Molecule.cBondTypeTriple];
@@ -64,7 +101,42 @@ export function build(atoms: OclAtom[], bonds: OclBond[]): OclBuild {
     const k = mol.addBond(toOcl[b.a]!, toOcl[b.b]!);
     mol.setBondType(k, types[b.order] ?? OCL.Molecule.cBondTypeSingle);
   }
-  return { mol, toOcl };
+  closeValences(mol);
+  const graph = toGraph(atoms, bonds);
+  const odd = [crowded, lonePairShape, trigonal, folds, hasOwnAngle];
+  const shaped = atoms.every((_, i) => !odd.some((isOdd) => isOdd(graph, i)) && (mol.isAromaticAtom(toOcl[i]!) || !openCarbon(graph, i)));
+  hideLargeRings(mol);
+  return { mol, toOcl, shaped, graph, chains: chainsOf(graph) };
+}
+
+/** OpenChemLib takes the seven-membered ring of an azulene for aromatic, where MMFF94 has aromatic rings of five and six atoms
+ * only, and gives two bonds of the ten 1.54 Å. It asks each atom of a ring whether it can be part of an aromatic one: an atom
+ * with a list of elements to choose from cannot where none of them can. */
+function hideLargeRings(mol: OclMolecule): void {
+  const rings = mol.getRingSet();
+  const aromatic = [...new Array(rings.getSize()).keys()].filter((r) => rings.isAromatic(r));
+  const shared = (r: number, atom: number) => aromatic.some((other) => other !== r && rings.isAtomMember(other, atom));
+  const hidden = aromatic.flatMap((r) => {
+    const atoms = rings.getRingSize(r) > 6 ? rings.getRingAtoms(r) : [];
+    return atoms.some((atom) => shared(r, atom)) ? atoms.filter((atom) => !shared(r, atom)).slice(0, 1) : [];
+  });
+  if (!hidden.length) return; // the list makes OpenChemLib take the molecule for a pattern to search for, with no other effect
+  for (const atom of hidden) mol.setAtomList(atom, [9, 17], false);
+  mol.ensureHelperArrays(OCL.Molecule.cHelperRings);
+}
+
+/** Say of every atom with an open valence that it is meant: OpenChemLib fills them with hydrogens, and its MMFF94 refuses a
+ * molecule with any missing. */
+export function closeValences(mol: OclMolecule): void {
+  mol.ensureHelperArrays(OCL.Molecule.cHelperRings);
+  for (let k = 0; k < mol.getAllAtoms(); k++) {
+    const open = () => mol.getImplicitHydrogens(k) > 0 || mol.getFreeValence(k) < 0;
+    if (!open()) continue;
+    const used = mol.getOccupiedValence(k);
+    mol.setAtomAbnormalValence(k, used);
+    if (open()) mol.setAtomAbnormalValence(k, 2 * used - mol.getMaxValence(k)); // it allows a charged atom more or less
+  }
+  mol.ensureHelperArrays(OCL.Molecule.cHelperRings);
 }
 
 export function positions(b: OclBuild): Vec3[] {
@@ -82,6 +154,28 @@ export function setPositions(b: OclBuild, pos: Vec3[]): void {
 
 export type Variant = "MMFF94" | "MMFF94s";
 
+/**
+ * The gradient tolerances a minimisation runs to in turn (descend). A run that converges hands its
+ * geometry to the next, so one that fails loses only its own work. The loose first rung clears
+ * clashes cheaply and gives a live view its first frame; the last is RDKit's default force
+ * tolerance, the one the desktop engine minimises to.
+ */
+export const GRADIENT_TOLERANCES = [1, 1e-2, 1e-4] as const;
+
+/**
+ * Of a molecule with more atoms than LARGE, what is opened or being edited is only minimised to where no force exceeds these,
+ * in kcal/mol/Å (ForceField.settle). Its bonds are then within 0.015 Å of those at the minimum and its angles on average within
+ * 1°. The minimum itself would take minutes to reach: a step of OpenChemLib's minimiser takes a time that grows with the square
+ * of the number of atoms, and the number of steps grows as well.
+ */
+export const LARGE = 150;
+export const ROUGHLY = [30, 6] as const;
+/** Å, see ForceField.settle. */
+const ASIDE = 100;
+
+/** Iterations enough for a run to converge, which otherwise is lost (ForceField.minimise). */
+export const enough = (atoms: number): number => Math.max(500, 10 * atoms);
+
 export class ForceField {
   private ff: InstanceType<typeof OCL.ForceFieldMMFF94>;
 
@@ -89,56 +183,122 @@ export class ForceField {
     readonly built: OclBuild,
     readonly variant: Variant,
   ) {
+    this.ff = this.start();
+  }
+
+  private start(): InstanceType<typeof OCL.ForceFieldMMFF94> {
     // Throws when MMFF has no atom type for some atom (e.g. most metals).
-    this.ff = new OCL.ForceFieldMMFF94(built.mol, variant === "MMFF94s" ? OCL.ForceFieldMMFF94.MMFF94S : OCL.ForceFieldMMFF94.MMFF94);
+    return new OCL.ForceFieldMMFF94(this.built.mol, this.variant === "MMFF94s" ? OCL.ForceFieldMMFF94.MMFF94S : OCL.ForceFieldMMFF94.MMFF94);
   }
 
+  /** The energy at the minimiser's positions: the molecule's when new and after a converged run. */
   energy(): number {
-    return this.ff.getTotalEnergy();
+    return this.ff.getTotalEnergy() + (this.built.chains.length ? twistEnergy(this.built.chains, positions(this.built)) : 0);
   }
 
-  /** Minimise for at most `steps` iterations; returns true when converged. */
-  minimise(steps: number, gradTol = 1e-4, funcTol = 1e-7): boolean {
-    return this.ff.minimise({ maxIts: steps, gradTol, funcTol }) === 0;
+  /**
+   * One run of OpenChemLib's BFGS minimiser (a port of RDKit's): at most `maxIts` iterations, to
+   * the relative gradient tolerance `gradTol`. Returns 0 when it converged, 1 when it ran out of
+   * iterations and 2 when its line search failed. Unlike RDKit's, every run starts from the
+   * molecule's coordinates and writes its result back only when it converged: after 1 or 2 the
+   * molecule is where it was, so a run cannot be continued in chunks, and energy() then describes
+   * the abandoned positions rather than the molecule. The ends of an allene and its like, which the run leaves anywhere, are
+   * turned back to where they rest.
+   */
+  minimise(maxIts: number, gradTol: number): number {
+    const { chains, graph } = this.built;
+    const rests = chains.length ? chains.map((chain) => restOf(chain, positions(this.built))) : [];
+    const code = this.ff.minimise({ maxIts, gradTol });
+    if (code !== 0 || !chains.length) return code;
+    const inRings = chains.filter((chain) => !chain.end);
+    let at = chains.reduce((now, chain, k) => (chain.end ? turnedTo(chain, now, rests[k]!) : now), positions(this.built));
+    if (inRings.length) at = ringsFollow(graph, at, inRings, rests.filter((_, k) => !chains[k]!.end));
+    setPositions(this.built, at);
+    this.ff = this.start();
+    return code;
+  }
+
+  /**
+   * One run as well, to where no atom feels a force of more than about `force` kcal/mol/Å. OpenChemLib's tolerance is on the
+   * force times the atom's coordinate, over the energy, and so tells little of the forces near the origin or in a strained
+   * molecule: the run is made where all coordinates are much the same.
+   */
+  settle(maxIts: number, force: number): number {
+    const at = positions(this.built);
+    const by = [0, 1, 2].map((k) => ASIDE - at.reduce((sum, p) => sum + p[k]!, 0) / at.length) as Vec3;
+    setPositions(this.built, at.map((p) => add(p, by)));
+    const code = this.minimise(maxIts, (10 * force) / Math.max(1, this.energy() / 10));
+    setPositions(this.built, code === 0 ? positions(this.built).map((p) => sub(p, by)) : at);
+    return code;
   }
 }
 
-/** Whether MMFF can type every atom of the structure. */
+/** Reruns that may be spent rescuing the progress of failed runs (see descend). */
+const MAX_RESCUES = 2;
+/** The least energy gain, in kcal/mol, worth a rescue: well below thermal energy (RT ≈ 0.6). */
+const RESCUE_GAIN = 0.01;
+
+/**
+ * Minimise down GRADIENT_TOLERANCES or ROUGHLY, one run (of at most `maxIts` iterations) per step of the
+ * iteration, so the caller can yield, check for cancellation and stream a frame in between; the
+ * return value is the last run's code (0 when the tightest tolerance was reached).
+ *
+ * A failed run's work need not be lost. Its path does not depend on the tolerance, and the energy
+ * only falls along it, so a rerun to a looser tolerance (halfway, on a log scale, to the last one
+ * reached) retraces the path and converges, written back, at the first point that meets it; the
+ * failed tolerance is then tried again from there. Such a rescue is made only when the failed run
+ * got at least RESCUE_GAIN lower than the molecule, and at most MAX_RESCUES times.
+ */
+export function* descend(ff: ForceField, maxIts: number, roughly = false): Generator<{ tolerance: number; code: number }, number, void> {
+  const pending: number[] = [...(roughly ? ROUGHLY : GRADIENT_TOLERANCES)];
+  let reached: number | null = null;
+  let energy = ff.energy(); // the molecule's (the force field is new)
+  let rescues = 0;
+  let code = 0;
+  while (pending.length) {
+    const tolerance = pending[0]!;
+    code = roughly ? ff.settle(maxIts, tolerance) : ff.minimise(maxIts, tolerance);
+    yield { tolerance, code };
+    if (code === 0) {
+      reached = tolerance;
+      energy = ff.energy();
+      pending.shift();
+      continue;
+    }
+    // energy() is now that of the failed run's last point, the lowest on its path.
+    if (rescues === MAX_RESCUES || !(energy - ff.energy() >= RESCUE_GAIN)) break;
+    rescues += 1;
+    pending.unshift(reached === null ? tolerance * 10 : Math.sqrt(reached * tolerance));
+  }
+  return code;
+}
+
+/** descend() without pauses. */
+export function minimiseFully(ff: ForceField, maxIts: number): number {
+  const runs = descend(ff, maxIts);
+  for (;;) {
+    const run = runs.next();
+    if (run.done) return run.value;
+  }
+}
+
+/**
+ * Whether MMFF has a type for every atom of the structure. Only the typing decides: the energy at
+ * the coordinates given may be NaN where they are placeholders (a flat drawing's atoms all at the
+ * origin, before 3D coordinates exist) or where an angle is exactly linear.
+ */
 export function mmffCovers(b: OclBuild, variant: Variant = "MMFF94"): boolean {
+  if (!b.shaped) return false;
   try {
-    const ff = new ForceField(b, variant);
-    return Number.isFinite(ff.energy());
+    return new ForceField(b, variant).variant === variant; // the constructor throws for an untyped atom
   } catch {
     return false;
   }
 }
 
-/** One 3D conformer (OpenChemLib's torsion-library generator, fixed seed); null if none is found. */
-export function conformer(b: OclBuild, seed = 0x5eed): Vec3[] | null {
-  const generator = new OCL.ConformerGenerator(seed);
-  const result = generator.getOneConformerAsMolecule(b.mol);
-  if (!result || result.getAllAtoms() !== b.mol.getAllAtoms()) return null;
-  return b.toOcl.map((k) => [result.getAtomX(k), result.getAtomY(k), result.getAtomZ(k)]);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Geometry helpers
 // ---------------------------------------------------------------------------------------------
-
-const sub = (p: Vec3, q: Vec3): Vec3 => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
-const add = (p: Vec3, q: Vec3): Vec3 => [p[0] + q[0], p[1] + q[1], p[2] + q[2]];
-const scale = (p: Vec3, s: number): Vec3 => [p[0] * s, p[1] * s, p[2] * s];
-const norm = (p: Vec3) => Math.hypot(p[0], p[1], p[2]);
-const unit = (p: Vec3): Vec3 => {
-  const n = norm(p);
-  return n > 1e-9 ? scale(p, 1 / n) : [1, 0, 0];
-};
-const cross = (p: Vec3, q: Vec3): Vec3 => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
-
-function perpendicular(v: Vec3): Vec3 {
-  const trial: Vec3 = Math.abs(v[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
-  return unit(cross(v, trial));
-}
 
 /**
  * Starting positions for hydrogens added to an atom: spread away from its existing bonds at
@@ -166,26 +326,4 @@ export function hydrogenPositions(center: Vec3, neighbours: Vec3[], count: numbe
     out.push(add(center, scale(dir, length)));
   }
   return out;
-}
-
-/** Small seeded PRNG (mulberry32), so nudges and conformers are reproducible. */
-export function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Nudge every atom by a tiny reproducible amount: exactly planar or linear sketches sit on saddle points. */
-export function breakSymmetry(pos: Vec3[], amplitude = 0.02, seed = 0x5eed): Vec3[] {
-  const r = rng(seed);
-  const gauss = () => {
-    const u = Math.max(r(), 1e-12);
-    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r());
-  };
-  return pos.map((p) => [p[0] + amplitude * gauss(), p[1] + amplitude * gauss(), p[2] + amplitude * gauss()]);
 }

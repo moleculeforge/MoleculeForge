@@ -477,8 +477,10 @@ client and the server share, so the game needs no engine and works the same ever
   15 rules), `tests/redteam/` (the server's vectors and its adapters), `tests/game-ui/` (bridge,
   services, studio, cards, screens, themes, sound, effects, letters, and the vectors of the page) and
   `tests/e2e-game/` (a first visit, every screen on a phone in both languages, the soundscapes as the
-  browser renders them, and the vectors only a browser can answer). `node scripts/redteam.mjs` runs
-  all of them and reports V01–V35.
+  browser renders them, the vectors only a browser can answer, and a walk through the page as the
+  server hands it out: all eight screens in the three themes and both languages, with every request,
+  console message, control, label and contrast checked). `node scripts/redteam.mjs` runs the suites
+  that hold the rules and the vectors and reports V01–V35.
 
 ## Repository layout
 

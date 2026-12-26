@@ -38,11 +38,11 @@ describe.each(GAME_THEMES)("%s", (theme) => {
   it("has the specification's variables", () => {
     for (const name of ["bg-stage-primary", "bg-stage-radial", "glass-panel-bg", "glass-panel-border", "glass-blur", "text-primary", "text-muted", "accent-primary", "accent-stability-ok", "accent-gentle-warn", "accent-prestige-gold"]) expect(v[name], name).toBeTruthy();
   });
-  it.each([
-    ["ink", "bg"], ["ink-2", "surface-1"], ["ink-3", "bg"], ["ink-3", "surface-1"], ["ink-3", "surface-2"], ["accent", "surface-1"], ["accent", "accent-soft"], ["on-accent", "accent"],
-    ["success", "surface-1"], ["success", "success-soft"], ["warning", "surface-1"], ["warning", "warning-soft"], ["danger", "surface-1"], ["danger", "danger-soft"], ["info", "info-soft"], ["gold", "surface-1"],
-    ["text-primary", "bg-stage-primary"], ["text-muted", "bg-stage-primary"],
-  ])("text %s on %s has a contrast of at least 4.5", (a, b) => expect(ratio(a, b)).toBeGreaterThanOrEqual(4.5));
+  // Every one on every other, whether or not a screen pairs them today: a tile changes its colour under the pointer, and a row when it is the player's own.
+  it.each(["ink", "ink-2", "ink-3", "accent", "success", "warning", "danger", "info", "gold"])("small text in %s can be read on every surface", (ink) => {
+    for (const surface of ["bg", "surface-1", "surface-2", "surface-3", "accent-soft", "success-soft", "warning-soft", "danger-soft", "info-soft"]) expect(ratio(ink, surface), `on ${surface}`).toBeGreaterThanOrEqual(4.5);
+  });
+  it.each([["on-accent", "accent"], ["surface-1", "gold"], ["text-primary", "bg-stage-primary"], ["text-muted", "bg-stage-primary"]])("text %s on %s has a contrast of at least 4.5", (a, b) => expect(ratio(a, b)).toBeGreaterThanOrEqual(4.5));
   it("a dialog darkens the page behind it, and never lightens it", () => {
     // What `scrim` in the Tailwind configuration falls back to when a theme has no colour of its own.
     const [scrim, page] = [rgb(v.scrim ?? v.ink!), rgb(v.bg!)];

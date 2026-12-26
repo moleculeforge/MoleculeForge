@@ -244,7 +244,7 @@ README, choose *Settings > Pages > Build and deployment > Source: Deploy from a 
 | Android: lint, build, instrumented test on a device or emulator | `cd android && ./gradlew lintRelease assembleRelease connectedDebugAndroidTest` |
 | Game rules and server: chemistry, scoring, accounts, seasons, adapters, red team (Vitest) | `pnpm --dir server test` |
 | Game screens, bridge, sound and effects (Vitest, part of the UI suite) | `pnpm --dir ui exec vitest run ../tests/game-ui` |
-| Game in a browser: a first visit, every screen on a phone, sound, and the red-team vectors only a browser can answer | `pnpm --dir ui e2e:game` |
+| Game in a browser: a first visit, every screen on a phone, all eight screens in three themes and two languages, sound, and the red-team vectors only a browser can answer | `pnpm --dir ui e2e:game` |
 | All 35 red-team vectors and the 15 precision rules, in one run | `node scripts/redteam.mjs` |
 | Dependency audit | `osv-scanner scan source --config osv-scanner.toml --lockfile compute/uv.lock --lockfile pnpm-lock.yaml --lockfile app-shell/src-tauri/Cargo.lock --lockfile android/app/gradle.lockfile` |
 | Validation report | `compute/.venv/bin/python scripts/validation_report.py` |

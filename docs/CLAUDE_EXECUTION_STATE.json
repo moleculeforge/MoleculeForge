@@ -64,7 +64,7 @@
     },
     "T16": {
       "status": "DONE",
-      "evidence": "themes/themes.css and screens/: game-ui/themes.test.ts (the specification's variables, scrims, band colours), letters.test.tsx and e2e-game/letters.spec.ts (a readable letter on every one of the 28 elements, for every kind of colour vision), phone.spec.ts (23 places, both languages, standing and lying down)"
+      "evidence": "themes/themes.css and screens/: game-ui/themes.test.ts (the specification's variables, every text colour on every surface, scrims, band colours), letters.test.tsx and e2e-game/letters.spec.ts (a readable letter on every one of the 28 elements, for every kind of colour vision), phone.spec.ts (23 places, both languages, standing and lying down), screens.spec.ts (all eight screens of the built page in three themes and two languages: nothing missing, nothing out of reach, nothing unreadable)"
     },
     "T17": {
       "status": "DONE",

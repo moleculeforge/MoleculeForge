@@ -1,5 +1,5 @@
 /** What the game's browser tests share: opening the game, a molecule on the bench, and a way into the page's own modules. */
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 export interface Viewers {
   project: (atom: number) => { x: number; y: number } | null;
@@ -75,4 +75,101 @@ export async function bench(page: Page, molecule: string, atoms = 11): Promise<v
     bridge.start(docFromStructure(structures[key]));
   }, molecule);
   await page.waitForFunction((least) => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) >= least, atoms, { timeout: 60_000 });
+}
+
+/** Controls drawn outside the window with no scrolling container that could bring them into view. */
+export function outOfReach(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    const scrolls = (el: Element, axis: "x" | "y") => {
+      const style = getComputedStyle(el);
+      const overflow = axis === "x" ? style.overflowX : style.overflowY;
+      return (overflow === "auto" || overflow === "scroll") && (axis === "x" ? el.scrollWidth > el.clientWidth + 1 : el.scrollHeight > el.clientHeight + 1);
+    };
+    for (const el of document.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href], [tabindex='0'], [role=tab], [role=radio], [role=switch]")) {
+      const box = el.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0 || getComputedStyle(el).visibility === "hidden" || el.closest("[aria-hidden=true], [inert]")) continue;
+      const outX = box.right > innerWidth + 1 || box.left < -1;
+      const outY = box.bottom > innerHeight + 1 || box.top < -1;
+      if (!outX && !outY) continue;
+      let canX = false;
+      let canY = false;
+      for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+        canX ||= scrolls(parent, "x");
+        canY ||= scrolls(parent, "y");
+      }
+      if ((outX && !canX) || (outY && !canY)) {
+        const name = (el.getAttribute("aria-label") || el.textContent || el.getAttribute("data-testid") || el.tagName).trim().replace(/\s+/g, " ").slice(0, 40);
+        out.push(`"${name}" at ${Math.round(box.left)},${Math.round(box.top)}`);
+      }
+    }
+    if (document.documentElement.scrollWidth > innerWidth + 1) out.push(`the page is ${document.documentElement.scrollWidth} px wide in ${innerWidth}`);
+    return out;
+  });
+}
+
+/** Labels wider than the button or tab they stand in. */
+export function tooWide(page: Page): Promise<string[]> {
+  return page.evaluate(() => [...document.querySelectorAll<HTMLElement>("button, [role=tab], [role=radio], a[href]")].flatMap((el) => {
+    const box = el.getBoundingClientRect();
+    if (!el.textContent?.trim() || box.width === 0 || getComputedStyle(el).visibility === "hidden" || el.closest("[aria-hidden=true], [inert]")) return [];
+    const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const out: string[] = [];
+    while (words.nextNode()) {
+      const parent = words.currentNode.parentElement!;
+      // An ellipsis is a decision, and text for screen readers alone is a pixel wide.
+      if (parent.closest(".truncate, .sr-only, .max-md\\:sr-only, [class*=line-clamp]")) continue;
+      const range = document.createRange();
+      range.selectNodeContents(words.currentNode);
+      const text = range.getBoundingClientRect();
+      if (text.width > 0 && (text.left < box.left - 1 || text.right > box.right + 1)) out.push(`"${words.currentNode.textContent!.trim().slice(0, 40)}" is ${Math.round(text.width)} px wide in ${Math.round(box.width)}`);
+    }
+    return out;
+  }));
+}
+
+export interface Place { readonly name: string; readonly taps: readonly string[]; readonly opens: string; readonly closes?: true }
+/** Everywhere a guest can go, one place after another: each step starts where the one before it ended. */
+export const GUEST: readonly Place[] = [
+  { name: "the lab", taps: [], opens: "hub" },
+  { name: "the settings", taps: ["game-settings"], opens: "game-language", closes: true },
+  { name: "signing in", taps: ["sign-in"], opens: "auth-form-signIn" },
+  { name: "a new account", taps: ["to-sign-up"], opens: "auth-form-signUp" },
+  { name: "a forgotten password", taps: ["to-sign-in", "to-forgot"], opens: "auth-form-forgot", closes: true },
+  { name: "a guest's profile", taps: ["open-profile"], opens: "pass" },
+  { name: "a guest's account", taps: ["tab-account"], opens: "profile-sign-up" },
+];
+/** The same for somebody who has signed in. */
+export const MEMBER: readonly Place[] = [
+  { name: "the museum", taps: ["game-nav-hub", "open-museum"], opens: "museum", closes: true },
+  { name: "the clinic", taps: ["mode-STORY_CLINIC"], opens: "clinic", closes: true },
+  { name: "the arena's targets", taps: ["mode-RANKED_ARENA"], opens: "arena-picks", closes: true },
+  { name: "the albums", taps: ["mode-STICKER_ALBUMS"], opens: "album-KITCHEN_PANTRY" },
+  { name: "the Codex", taps: ["tab-molecules"], opens: "codex-search" },
+  { name: "a molecule's card", taps: ["tile-water"], opens: "molecule-detail", closes: true },
+  { name: "the monthly table", taps: ["game-nav-arena"], opens: "rank-footer" },
+  { name: "the trophies", taps: ["open-profile"], opens: "pass" },
+  { name: "the wardrobe", taps: ["tab-wardrobe"], opens: "to-decorate" },
+  { name: "the papers", taps: ["tab-papers"], opens: "id-card" },
+  { name: "the account", taps: ["tab-account"], opens: "save-profile" },
+  { name: "decorating", taps: ["tab-wardrobe", "to-decorate"], opens: "save-lab" },
+  { name: "the studio", taps: ["game-nav-hub", "game-nav-studio"], opens: "synthesize" },
+  { name: "the rings", taps: ["studio-templates"], opens: "ring-benzene", closes: true },
+  { name: "the periodic table", taps: ["open-periodic"], opens: "element-Pt", closes: true },
+  { name: "the drawer", taps: ["toggle-drawer"], opens: "studio-drawer" },
+];
+
+/** Go to one place after another and look at each. One that does not open fails the test: what is on the screen instead says nothing about it. */
+export async function tour(page: Page, places: readonly Place[], look: (where: string) => Promise<void>): Promise<void> {
+  for (const { name, taps, opens, closes } of places) {
+    for (const id of taps) await page.getByTestId(id).click({ timeout: 15_000 });
+    const there = page.getByTestId(opens).first();
+    await expect(there, `${name} opens`).toBeVisible();
+    await page.waitForTimeout(350); // what slides in has arrived
+    await look(name);
+    if (closes) {
+      await page.keyboard.press("Escape");
+      await expect(there, `${name} closes`).toBeHidden();
+    }
+  }
 }

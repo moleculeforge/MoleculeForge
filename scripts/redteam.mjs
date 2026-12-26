@@ -68,9 +68,10 @@ try {
   suites.push({ name: "client", code: client.code, out: client.out, tests: fromVitest(clientReport) });
   if (browser) {
     const browserReport = join(work, "browser.json");
+    // The game's other browser tests answer no vector: they run with `pnpm --dir ui e2e:game`.
     say("Running the browser's vectors (a real Chromium against a seeded world) …");
     const started = Date.now();
-    const run3 = await run("node_modules/.bin/playwright", ["test", "-c", "playwright.game.config.ts", "--trace", "off", "--reporter=json"], join(ROOT, "ui"), { PLAYWRIGHT_JSON_OUTPUT_NAME: browserReport });
+    const run3 = await run("node_modules/.bin/playwright", ["test", "-c", "playwright.game.config.ts", "--project", "desktop", "--trace", "off", "--reporter=json", "redteam"], join(ROOT, "ui"), { PLAYWRIGHT_JSON_OUTPUT_NAME: browserReport });
     say(`  … ${Math.round((Date.now() - started) / 1000)} s`);
     suites.push({ name: "browser", code: run3.code, out: run3.out, tests: fromPlaywright(browserReport) });
   }

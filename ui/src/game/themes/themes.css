@@ -124,15 +124,16 @@
   --accent-soft: 204 93.8% 93.7%;
   --on-accent: 0 0% 100%;
   --focus: 200.4 98% 39.4%;
-  --success: 162.9 93.5% 24.3%;
+  /* Dark enough for small text on every surface here, a hovered tile and the player's own row included. */
+  --success: 162.9 93.5% 23.5%;
   --success-soft: 154.3 58.3% 90.6%;
   --warning: 22.7 82.5% 31.4%;
   --warning-soft: 43.2 96.2% 89.8%;
-  --danger: 10.9 61.4% 43.7%;
+  --danger: 10.9 61.4% 42.5%;
   --danger-soft: 15 87.5% 93.7%;
   --info: 244.5 57.9% 50.6%;
   --info-soft: 235 85.7% 94.5%;
-  --gold: 26 90.5% 37.1%;
+  --gold: 26 90.5% 34%;
   --viewport-bg: 212.7 47.8% 95.5%;
   --viewport-grid: 212.7 26.8% 83.9%;
 }

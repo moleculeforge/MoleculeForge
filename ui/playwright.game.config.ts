@@ -24,12 +24,15 @@ export default defineConfig({
     launchOptions: chromium ? { executablePath: chromium } : {},
   },
   projects: [
-    { name: "desktop", testIgnore: /phone\.spec\.ts/ },
+    { name: "desktop", testIgnore: /(phone|screens)\.spec\.ts/ },
     { name: "phone", testMatch: /phone\.spec\.ts/, use: { ...devices["Pixel 7"] } },
+    // The built page, as the game server hands it out: file names, headers and all.
+    { name: "served", testMatch: /screens\.spec\.ts/, use: { baseURL: `http://127.0.0.1:${world}/` } },
   ],
   webServer: [
     {
-      command: `node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON ../tests/e2e-game/serve.ts`,
+      // Built first, so that the page the server hands out is today's.
+      command: `pnpm exec vite build --mode lite --logLevel error && node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON ../tests/e2e-game/serve.ts`,
       url: `http://127.0.0.1:${world}/api/health`,
       env: { PORT: String(world) },
       timeout: 300_000,

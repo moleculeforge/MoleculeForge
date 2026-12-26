@@ -17,7 +17,7 @@ import { molfileAtoms, molfileBonds, setMolfileCoords } from "./molfile";
 import { atomicNumber, drawnLabel, isThreeD, isWedgeSketch, matchAtoms, neighboursOf, parseWithLog, perceive, pyRound, rdkit, readJson, REMOVE_HS, REMOVE_HS_ONLY, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
 import { isDrawing, METALS, toGraph, type Shown, type Stated } from "./shapes";
 import { readSmiles } from "./smiles";
-import { nothingToChoose, relabelled, stated as statedIn, structureOf, withSettledLabels, type Hand } from "./stereocentres";
+import { relabelled, stated as statedIn, structureOf, withSettledLabels, type Hand } from "./stereocentres";
 import { SYMBOLS } from "./tables.generated";
 import { cross, dot, jumbled, sub, unit } from "./vectors";
 
@@ -228,15 +228,15 @@ export function canonicalSmiles(mol: RDMol): string {
 const INCHI_LIMIT = 1024;
 
 /**
- * The standard InChI and its key. InChI reads the stereochemistry from the coordinates, also at the bridgeheads of a cage that can
- * only be one way (amantadine, eucalyptol). Databases, which hold drawings, have it without these, so such a molecule is named by
- * its labels: those of its SMILES.
+ * The standard InChI and its key, by the same labels as the SMILES, as on the desktop. From coordinates InChI would read more: which
+ * way round the only form of a cage is (amantadine), and which bonds of a porphyrin's rings are Z, by where its drawing or the last
+ * calculation left them. Databases have neither, and a molecule would have another name after every one.
  */
-export function inchiOf(mol: RDMol, options = "-w"): { inchi: string; inchikey: string } {
+export function inchiOf(mol: RDMol, smiles = canonicalSmiles(mol), options = "-w"): { inchi: string; inchikey: string } {
   try {
     if (mol.get_num_atoms(true) > INCHI_LIMIT) return { inchi: "", inchikey: "" };
-    const labels = nothingToChoose(mol) ? parseWithLog(canonicalSmiles(mol)) : null;
-    return withMol(labels?.ok ? labels.mol : mol.copy()!, (named) => {
+    const labels = parseWithLog(smiles);
+    return withMol(labels.ok ? labels.mol : mol.copy()!, (named) => {
       if (named.get_num_atoms() > INCHI_LIMIT) named.remove_hs_in_place(REMOVE_HS); // they say nothing it does not know
       const inchi = named.get_num_atoms() <= INCHI_LIMIT ? named.get_inchi(options) || "" : "";
       return { inchi, inchikey: inchi ? rdkit().get_inchikey_for_inchi(inchi) : "" };
@@ -254,7 +254,10 @@ export function annotate(m: Molecule, mol?: RDMol | null): Molecule {
   if (!rd) return m;
   try {
     const formula = formulaOf(m, perceive(rd));
-    return asNamed(m, rd, (named) => ({ ...m, formula, meta: { ...m.meta, smiles: canonicalSmiles(named), ...inchiOf(named) } }));
+    return asNamed(m, rd, (named) => {
+      const smiles = canonicalSmiles(named);
+      return { ...m, formula, meta: { ...m.meta, smiles, ...inchiOf(named, smiles) } };
+    });
   } finally {
     own?.delete();
   }
@@ -820,7 +823,7 @@ export function write(fmt: string, molecules: Molecule[]): string {
   }
   if (fmt === "inchi") {
     return molecules.map((m) => {
-      const { inchi } = withMol(toRDKitStrict(m), (mol) => asNamed(m, mol, (named) => inchiOf(named, "")));
+      const { inchi } = withMol(toRDKitStrict(m), (mol) => asNamed(m, mol, (named) => inchiOf(named, canonicalSmiles(named), "")));
       if (!inchi) throw new RpcFailure(CHEMISTRY_ERROR, `InChI covers at most ${inEnglish(INCHI_LIMIT)} atoms`, { code: "INCHI_TOO_LARGE", limit: INCHI_LIMIT });
       return inchi + "\n";
     }).join("");

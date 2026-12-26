@@ -464,26 +464,26 @@ def inchikey_block(mol: Chem.Mol) -> str:
         return ""
 
 
-def canonical_smiles(mol: Chem.Mol) -> str:
-    """The SMILES of a structure, without hydrogens, the same wherever it comes from."""
+def _named(mol: Chem.Mol) -> Chem.Mol:
+    """A structure as its names have it: without hydrogens and coordinates, by the labels of its stereocentres and double bonds."""
     # This also takes the labels off atoms that are flat, such as phosphorus with two double bonds, and looks for the rings again.
     # A crystal, in which that takes long, has neither.
     bare = without_hydrogens(mol) if mol.GetNumHeavyAtoms() < max(mol.GetNumAtoms(), large.MANY) else Chem.Mol(mol)
     stereocentres.settle_cages(bare)
-    return large.smiles(bare)
-
-
-def standard_inchi(molecule: Molecule, mol: Chem.Mol, options: str = "") -> str:
-    """The standard InChI of a structure and its RDKit molecule. InChI reads the stereochemistry from the coordinates, also at the
-    bridgeheads of a cage that can only be one way (amantadine, eucalyptol). Databases, which hold drawings, have it without
-    these, so such a molecule is named by its labels."""
-    if mol.GetNumHeavyAtoms() > large.INCHI_LIMIT or not stereocentres.nothing_to_choose(mol):
-        return large.inchi(mol, options)
-    labelled = to_rdkit(molecule) if mol.GetNumConformers() and mol.GetConformer().Is3D() else mol
-    bare = without_hydrogens(labelled)
-    stereocentres.settle_cages(bare)
     bare.RemoveAllConformers()
-    return large.inchi(bare, options)
+    return bare
+
+
+def canonical_smiles(mol: Chem.Mol) -> str:
+    """The SMILES of a structure, without hydrogens, the same wherever it comes from."""
+    return large.smiles(_named(mol))
+
+
+def standard_inchi(mol: Chem.Mol, options: str = "") -> str:
+    """The standard InChI of a structure, by the same labels as its SMILES. From coordinates InChI would read more: which way round
+    the only form of a cage is (amantadine), and which bonds of a porphyrin's rings are Z, by where its drawing or the last
+    calculation left them. Databases have neither, and a molecule would have another name after every one."""
+    return large.inchi(_named(mol), options) if mol.GetNumHeavyAtoms() <= large.INCHI_LIMIT else ""
 
 
 def annotate(molecule: Molecule, mol: Chem.Mol | None = None) -> Molecule:
@@ -502,7 +502,7 @@ def annotate(molecule: Molecule, mol: Chem.Mol | None = None) -> Molecule:
     except Exception:
         smiles = ""
     try:
-        inchi = standard_inchi(molecule, rd, "-w")
+        inchi = standard_inchi(rd, "-w")
         inchikey = Chem.InchiToInchiKey(inchi) if inchi else ""
     except Exception:
         inchi = inchikey = ""
@@ -890,7 +890,7 @@ def write(fmt: str, molecules: list[Molecule]) -> str:
     if fmt == "smiles":
         return "".join(f"{canonical_smiles(to_rdkit(m))} {single_line(m.name)}".rstrip() + "\n" for m in molecules)
     if fmt == "inchi":
-        names = [standard_inchi(m, to_rdkit(m)) for m in molecules]
+        names = [standard_inchi(to_rdkit(m)) for m in molecules]
         if not all(names):
             raise RpcError(CHEMISTRY_ERROR, f"InChI covers at most {large.INCHI_LIMIT:,} atoms", {"code": "INCHI_TOO_LARGE", "limit": large.INCHI_LIMIT})
         return "".join(name + "\n" for name in names)

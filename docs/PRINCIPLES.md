@@ -76,15 +76,19 @@ semi-empirical methods treat them.
 
 **Identifiers.** From the graph come the formula, the molecular weight (from IUPAC standard atomic
 weights), the canonical SMILES (one text string per molecule), and the InChI and InChIKey (the IUPAC
-identifiers, used to find a molecule in databases). Tautomers and an amino acid's zwitterion share one
-InChIKey, so the library takes a structure for one it already has only when the SMILES agrees as well.
+identifiers, used to find a molecule in databases). The InChI states the stereochemistry that the SMILES
+does, as PubChem's do. Databases that read it from a drawing, such as ChemSpider, also state the double
+bonds of large conjugated rings, and have another key for cyclooctatetraene. Tautomers and an amino acid's
+zwitterion share one InChIKey, so the library takes a structure for one it already has only when the SMILES
+agrees as well.
 
 **Stereochemistry.** Stereocentres (R/S) and double-bond geometry (E/Z) are read from the 3D structure
 by the Cahn–Ingold–Prelog rules. MoleculeForge records where a structure's stereo came from: a 3D
 file states it, a SMILES string or a file's drawing may state it fully, partly or not at all, and a
 sketch made here does not state it. Wedge and hash bonds appear in the sketch only for stereo that its
 source actually specified; when 3D coordinates had to be generated for unspecified centres, the program
-does not pretend to know them.
+does not pretend to know them. Which hand an allene has, and on which sides of a butatriene the groups at
+its ends lie, the 3D structure shows, but neither the SMILES nor the InChI says it.
 
 An isomer that is stated is kept. What the 3D generator, live physics, minimisation and repair return is
 compared with what they were given. A force field that cannot hold an isomer (MMFF94 turns some crowded

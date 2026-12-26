@@ -12,6 +12,7 @@ import { angleReference, vseprClass } from "./reference";
 import { COULOMB } from "./packing";
 import { besidePair, heldBond, METALS, shapeOf, typicalLengths, type Graph, type Shape, type Shown, type Stated } from "./shapes";
 import { SYMBOLS } from "./tables.generated";
+import { chainsOf, type Chain } from "./torsions";
 import { centroid, cross, DEGREE, dihedral, dot, rng, sub, thirdSide, unit, type Vec3 } from "./vectors";
 
 /** A structure with every hydrogen an atom, and a flat drawing of it. */
@@ -35,6 +36,7 @@ const RIGID = 4; // forms of a molecule that has none but its own
 const HOLD = 60; // kcal/mol, of a torsion angle to bring about
 const FILLED = 5; // kcal/mol: half the barrier of a B–O or B–N bond, whose lone pair lies flat with boron
 const HYDROGEN_BOND = 0.8; // of the distance at which two atoms touch
+const FLAT = 0.2; // the volume that three bonds span by their directions, of an atom that counts as flat: 0.77 at a tetrahedral one
 
 type Pair = [a: number, b: number, value: number, stiffness: number];
 /** Between two atoms, or the middles of two groups of them; `most`: how far off (degrees) it may be in a sound structure. */
@@ -193,6 +195,9 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
         torsions.push([p, a, b, q, 2, 0, filling.has(a) || filling.has(b) ? FILLED : shared ? 1.5 : 0.4]);
       } else if (!flat[a] && !flat[b]) torsions.push([p, a, b, q, 3, 60, 0.15]);
     }
+  }
+  for (const { first, last, pairs, flat: plane, strength } of chainsOf(d)) {
+    for (const [p, q] of pairs) torsions.push([p, first, last, q, 2, plane ? 0 : 90, strength / 2]);
   }
 
   return { bonds, angles, torsions, volumes, centres, across, contact };
@@ -505,6 +510,35 @@ export function asItself(d: Drawn, at: Vec3[], standIns: Set<number>): Vec3[] {
     angles: r.angles.map(([a, middle, b, value, stiffness, most]): Angle => [a, middle, b, standIns.has(middle) ? value : degrees(sub(mean(a), at[middle]!), sub(mean(b), at[middle]!)), stiffness, most]),
     across: [], torsions: [], contact: new Float64Array(d.z.length ** 2),
   }, turns), at).at;
+}
+
+/** The coordinates `at` with the chains of double bonds that lie in rings turned to where they rest: the rings follow, while
+ * bonds and angles stay near what they are and flat atoms flat. */
+export function ringsFollow(g: Graph, at: Vec3[], chains: Chain[], rests: number[]): Vec3[] {
+  const n = g.z.length;
+  const size = g.z.map((z) => vdwRadius(SYMBOLS[z]!));
+  const contact = Float64Array.from({ length: n * n }, (_, k) => size[Math.floor(k / n)]! + size[k % n]!);
+  const bonds: Pair[] = [];
+  const angles: Angle[] = [];
+  const volumes: Volume[] = [];
+  g.near.forEach((list, i) => {
+    contact[i * n + i] = 0;
+    const ways = list.map(({ atom }) => unit(sub(at[atom]!, at[i]!)));
+    if (list.length === 3 && Math.abs(dot(ways[0]!, cross(ways[1]!, ways[2]!))) < FLAT) volumes.push([list[0]!.atom, list[1]!.atom, list[2]!.atom, i, 0]);
+    list.forEach(({ atom: a }, k) => {
+      contact[i * n + a] = 0;
+      if (a > i) bonds.push([i, a, Math.hypot(...sub(at[i]!, at[a]!)), 600]);
+      for (let l = k + 1; l < list.length; l++) {
+        const b = list[l]!.atom;
+        contact[a * n + b] = contact[b * n + a] = 0;
+        angles.push([[a], i, [b], Math.acos(Math.max(-1, Math.min(1, dot(ways[k]!, ways[l]!)))) / DEGREE, 110, 0]);
+      }
+    });
+  });
+  // Each pair towards one place alone: it could rest on the other side as well, but in another molecule.
+  const torsions = chains.flatMap(({ first, last, pairs, strength }, k) => pairs.map(([p, q]): Torsion =>
+    [p, first, last, q, 1, rests[k]! + (p === pairs[0][0] ? 0 : 180) + (q === pairs[0][1] ? 0 : 180), 2 * strength]));
+  return downhill({ bonds, angles, torsions, volumes, centres: [], across: [], contact }, at).at;
 }
 
 /** The energy (kcal/mol) between the partial charges of a molecule, which its rules leave out; those of atoms three bonds

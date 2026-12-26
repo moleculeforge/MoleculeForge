@@ -55,12 +55,12 @@ def _prepared(molecule: Any, role: str, notes: Notes) -> Chem.Mol:
 
 
 def _meeko() -> Any:
-    """Meeko, without what importing it does to RDKit's log. It sends the log through Python's, where a message that quotes half
-    of a letter written in several bytes raises: the reader of files then crashed on a damaged file instead of refusing it."""
+    """Meeko, which is loaded only for docking. In doing so it switches RDKit's log on for the whole program and sends it through
+    Python's, where a message that quotes half a letter of a damaged file ends the reading of that file in an error of its own."""
     import meeko
 
     rdBase.LogToCppStreams()
-    RDLogger.DisableLog("rdApp.*")  # as convert.py leaves it
+    RDLogger.DisableLog("rdApp.*")
     return meeko
 
 

@@ -361,6 +361,10 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
   the rings of azulene, the tropylium ion and porphyrins the bonds are in truth alike: the desktop app gives
   each the mean of a single and a double bond over the ring's Kekulé structures, which is within 0.02 Å of
   GFN2-xTB. In Lite, single and double bonds alternate there, 0.05 Å off.
+* **Double bonds one after the other** hold the groups at their two ends: at right angles in an allene, a ketenimine
+  or a carbodiimide, in one plane in a butatriene. Neither MMFF94 nor UFF has a term for this, as the atoms between
+  the ends lie in a straight line. Here both have one, V₂/2 · (1 ∓ cos 2φ) for each pair of groups, as strong as
+  B3LYP/def2-SVP finds it for 2,3-pentadiene, hexa-2,3,4-triene, N-methylketenimine and dimethylcarbodiimide.
 * **UFF** covers what MMFF94 does not, with its largest faults corrected. As published it gives BF₃ bonds of
   1.44 Å (measured 1.31 Å), turns the O–H groups of boronic acids out of the plane, and closes the angles at
   heavier atoms with lone pairs to about 91° ((CH₃)₂Se has 96°). Here the bonds of boron, silicon,

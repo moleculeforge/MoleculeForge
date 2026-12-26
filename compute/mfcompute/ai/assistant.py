@@ -57,7 +57,6 @@ MAX_ROUNDS = 7
 FULL_BATTERY = 300
 #: Tokens kept free for the tool results of a question when its first prompt is put together.
 ROOM_FOR_RESULTS = 1500
-#: The language of each interface locale (ui/src/locales), named for the model in English and in itself.
 #: Said under an answer that gives values of the open molecule without naming it, when the question named no substance at all.
 OF_THE_OPEN = {
     "en": "These values are for the molecule that is open: {name}.",
@@ -74,6 +73,7 @@ OF_THE_OPEN = {
     "id": "Nilai-nilai ini berlaku untuk molekul yang sedang terbuka: {name}.",
 }
 
+#: The language of each interface locale (ui/src/locales), named for the model in English and in itself.
 LANGUAGE = {
     "en": "English", "th": "Thai (ภาษาไทย)", "zh-Hans": "Simplified Chinese (简体中文)", "ja": "Japanese (日本語)",
     "ko": "Korean (한국어)", "es": "Spanish (español)", "fr": "French (français)", "de": "German (Deutsch)",

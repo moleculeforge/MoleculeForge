@@ -9,6 +9,7 @@
   they are alike: there a bond has the mean of both lengths over the Kekulé structures (within 0.02 Å of GFN2-xTB, not 0.05).
 * Where MMFF94 has no parameters for a bond, those of mmff_bonds.py take the place of RDKit's, and for an angle in SO₂, in
   nitrite or beside a fluorine on nitrogen or oxygen the measured one (``shapes.own_angle``) that of its rule for all angles.
+* It has no term for the groups at the ends of C=C=C and the like, which are at right angles: ``torsions.across``.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdForceFieldHelpers
 
-from ..chem import large, shapes
+from ..chem import large, shapes, torsions
 from ..rpc import CHEMISTRY_ERROR, RpcError
 from .mmff_bonds import BONDS
 
@@ -237,6 +238,10 @@ class Field:
             self._correct_coupling(properties, too_long)
         self._correct_angles(properties, coupled=not lengths)
         self._keep_flat(properties)
+        for atoms, v2 in torsions.across(self._seen):
+            for bound, force in torsions.wave(v2):
+                self._ff.MMFFAddTorsionConstraint(*atoms, False, -bound, bound, force)
+            self._at_rest += min(0.0, v2)
 
     def _correct_bonds(self, properties: Any, lengths: Mapping[tuple[int, int], float]) -> dict[tuple[int, int], float]:
         """How much too long RDKit has each bond that is put right (Å), by its two atoms either way round."""

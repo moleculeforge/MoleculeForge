@@ -39,17 +39,14 @@ def _seen_from_the_side(rd: Chem.Mol) -> list[list[float]]:
     return [[round(float(x), 4), round(float(y), 4)] for x, y in at @ axes]
 
 
-def _as_labelled(drawn: Chem.Mol) -> bool:
-    """Whether a drawing has coordinates, and every double bond cis or trans as it is labelled."""
-    at = drawn.GetConformer().GetPositions()[:, :2]
-    for bond in large.bonds(drawn):
-        if (label := convert.cis_or_trans(bond)) and len(ends := bond.GetStereoAtoms()) == 2:
-            a, b = at[bond.GetBeginAtomIdx()], at[bond.GetEndAtomIdx()]
-            across = np.array([a[1] - b[1], b[0] - a[0]])
-            same_side = np.dot(at[ends[0]] - a, across) * np.dot(at[ends[1]] - b, across) > 0
-            if same_side != (label == "cis"):
-                return False
-    return bool(np.all(np.isfinite(at)))
+def _shows(drawn: Chem.Mol) -> int:
+    """How well a drawing shows its double bonds as they are labelled: 2 plainly, 1 where both groups at an end of one lie on the
+    same side of it, 0 as another isomer, or if it has no coordinates."""
+    at = drawn.GetConformer().GetPositions()
+    if not np.all(np.isfinite(at)):
+        return 0
+    seen = [(label, *convert.drawn_label(bond, at)) for bond in large.bonds(drawn) if (label := convert.cis_or_trans(bond)) and len(bond.GetStereoAtoms()) == 2]
+    return 0 if any(label != shown for label, shown, _ in seen) else 2 if all(plain for *_, plain in seen) else 1
 
 
 def settled_by_chance(mol: Chem.Mol) -> bool:
@@ -61,15 +58,19 @@ def settled_by_chance(mol: Chem.Mol) -> bool:
 
 
 def draw(mol: Chem.Mol) -> Chem.Mol:
-    """The molecule in 2D coordinates, by CoordGen, or by RDKit's own depictor where CoordGen gives none (H₂), draws another
-    isomer, as it does of a trans double bond in a ring of eight or nine atoms, or would draw it differently every time."""
-    drawn = Chem.Mol(mol)
+    """The molecule in 2D coordinates, by CoordGen, or by RDKit's own depictor where CoordGen gives none (H₂), would draw it
+    differently every time, or shows the double bonds less well: another isomer, as of a trans double bond in a ring of eight or
+    nine atoms, or one that is hard to tell, as at the double bond of a cage (sarpagine)."""
+    clear, first = 0, Chem.Mol(mol)
     if not settled_by_chance(mol):
         with rdDepictor.UsingCoordGen(True):  # a switch for the whole process: it is put back
-            rdDepictor.Compute2DCoords(drawn)
-    if settled_by_chance(mol) or not _as_labelled(drawn):
-        rdDepictor.Compute2DCoords(drawn, forceRDKit=True, bondLength=1.0)  # CoordGen's bonds are 1 long
-    return drawn
+            rdDepictor.Compute2DCoords(first)
+        clear = _shows(first)
+        if clear == 2:
+            return first
+    own = Chem.Mol(mol)
+    rdDepictor.Compute2DCoords(own, forceRDKit=True, bondLength=1.0)  # CoordGen's bonds are 1 long
+    return own if clear == 0 or _shows(own) > clear else first
 
 
 #: Between the hydrogens of a methyl or methylene group, in degrees: at 90° those of two methyl groups on one atom would meet.
@@ -173,7 +174,7 @@ def layout_2d(rd: Chem.Mol) -> list[list[float]]:
         atom.SetIntProp("orig", atom.GetIdx())
     if tagged.GetNumConformers():
         with contextlib.suppress(Exception):  # what is not chemically valid gets a drawing all the same
-            Chem.DetectBondStereochemistry(tagged)
+            convert.read_double_bonds(tagged)
             Chem.AssignStereochemistry(tagged, cleanIt=True, force=True)
     skeleton = Chem.RemoveHs(tagged, sanitize=False)
     skeleton.UpdatePropertyCache(strict=False)

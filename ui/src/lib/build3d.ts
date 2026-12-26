@@ -9,7 +9,7 @@
  *   as their isoelectronic neighbours: N⁺ like C, O⁻ like F), so a structure built here is complete,
  *   with every hydrogen explicit and in place. Metals get none.
  * - New groups are turned about their bond to keep away from the atoms already there, which gives
- *   staggered single bonds; the two ends of a double bond stay coplanar.
+ *   staggered single bonds; the two ends of a double bond stay coplanar, those of an allene at right angles.
  * - Geometry edits move only one side of the molecule: the part on the far side of the bond (or,
  *   inside a ring, just the moving atom and its hydrogens), as Gaussian's builder does.
  *
@@ -435,15 +435,27 @@ function bestTwist(twists: number[], score: (twist: number) => number): number {
   return pick;
 }
 
-/** The unit vector normal to the plane of the π system an atom belongs to, if it has one. */
+/** The sine of how far a bond may be out of line with the one before it and still count as straight on: 10°. */
+const STRAIGHT_ON = 0.17;
+
+/**
+ * The unit vector normal to the plane that the double bond from `centre` holds the groups of `other` in: that of `centre`'s own
+ * groups, if it has any. Where more double bonds follow in a straight line it goes by the groups at the end of the chain, and
+ * each of them turns the plane by a right angle (an allene's ends are across each other, a butatriene's in one plane).
+ */
 function piNormal(d: Draft, centre: number, other: number): Vec3 | null {
-  const c = posOf(d.atoms[centre]!);
-  const subs = neighboursIn(d, centre).filter((n) => n !== other);
-  if (!subs.length) return null;
-  const axis = sub(posOf(d.atoms[other]!), c);
-  for (const s of subs) {
-    const n = cross(axis, sub(posOf(d.atoms[s]!), c));
-    if (norm(n) > 1e-6) return unit(n);
+  const axis = unit(sub(posOf(d.atoms[other]!), posOf(d.atoms[centre]!)));
+  let [here, before, turned] = [centre, other, false];
+  for (let step = 0; step < d.atoms.length; step++) {
+    const c = posOf(d.atoms[here]!);
+    const subs = neighboursIn(d, here).filter((n) => n !== before);
+    for (const s of subs) {
+      const n = cross(axis, unit(sub(posOf(d.atoms[s]!), c)));
+      if (norm(n) > STRAIGHT_ON) return turned ? cross(axis, unit(n)) : unit(n);
+    }
+    const [next, ...more] = subs;
+    if (next === undefined || more.length || orderBetween(d, here, next) !== "double") return null;
+    [here, before, turned] = [next, here, !turned];
   }
   return null;
 }
@@ -677,7 +689,7 @@ export function growAtom(doc: Doc, anchor: number, el: string, order: BondOrderT
   if (!autoH && extra > 0 && bondOrderSum(m, anchor) + extra > maxValence(a.el, a.charge) + 1e-9) return { failed: "valence", atom: anchor };
   const d = draftOf(doc);
   if (chosen.hydrogen !== null) d.removed.add(chosen.hydrogen);
-  const p = add(posOf(a), scale(chosen.direction, idealBondLength(a.el, el, order)));
+  const p = add(posOf(a), scale(autoH ? inNewShape(d, doc, anchor, chosen, order) : chosen.direction, idealBondLength(a.el, el, order)));
   const i = addAtomTo(d, el, p, grown2D(d, anchor, chosen.hydrogen, autoH));
   addBondTo(d, anchor, i, order);
   if (autoH) {
@@ -685,6 +697,27 @@ export function growAtom(doc: Doc, anchor: number, el: string, order: BondOrderT
     saturate(d, m, i);
   }
   return result(d, doc, [anchor, i]);
+}
+
+/**
+ * Where a new bond of `order` goes from an atom that keeps its other neighbours: into the shape the atom will have with it, on
+ * the side of the site picked. A double bond on ethane's carbon stands at 120° to the C–C bond, where the hydrogen stood at
+ * 109.5°, and one on ethylene's carbon goes straight on.
+ */
+function inNewShape(d: Draft, doc: Doc, anchor: number, site: Site, order: BondOrderT): Vec3 {
+  if (order === "single") return site.direction;
+  const { el, charge } = d.atoms[anchor]!;
+  const own = new Set(terminalH(d, anchor));
+  const heavy = neighboursIn(d, anchor).filter((n) => !own.has(n));
+  if (!heavy.length) return site.direction;
+  const orders = heavyValence(doc, anchor, site.hydrogen) + ORDER_VALUE[order];
+  const target = allowedValences(el, charge).find((v) => v >= orders - 1e-9) ?? orders;
+  const hydrogens = Math.max(0, Math.floor(target - orders + 1e-9));
+  const fixed = heavy.map((n) => unit(sub(posOf(d.atoms[n]!), posOf(d.atoms[anchor]!))));
+  const total = stericNumber(el, charge, heavy.length + 1 + hydrogens, orders + hydrogens);
+  const twists = fixed.length === 1 ? alignTwists(fixed[0]!, freeDirections(fixed, total), [site.direction]) : [];
+  const places = (twists.length ? twists : [0]).flatMap((twist) => freeDirections(fixed, total, twist));
+  return places.reduce((best, v) => (dot(v, site.direction) > dot(best, site.direction) + 1e-9 ? v : best), places[0] ?? site.direction);
 }
 
 /** Bond orders at `atom` to everything but its own terminal hydrogens (and `except`). */

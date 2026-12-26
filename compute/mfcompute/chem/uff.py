@@ -12,6 +12,7 @@
   Where forms are compared, ``coulomb`` adds them.
 * A metal is a tetrahedron (zinc) or all right angles (iron, the lanthanides), whatever its ligands are, and an element may
   have no type at all: ``fits`` says so, and ``tidy`` holds the shape around such an atom instead.
+* It has no term for the groups at the ends of C=C=C and the like, which are at right angles: ``torsions.across``.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from rdkit import Chem
 from rdkit.Chem import rdForceFieldHelpers, rdPartialCharges
 from rdkit.ForceField import rdForceField
 
-from . import conformers, large, reference, shapes
+from . import conformers, large, reference, shapes, torsions
 from .packing import COULOMB
 from .xyz import METALS
 
@@ -137,6 +138,10 @@ class Field:
                     start = min(180.0, max(0.0, usual + beyond))
                     self._ff.UFFAddAngleConstraint(a, i, b, False, start, start, second)
                     self._at_rest += strength * held + second * beyond**2
+            for atoms, v2 in torsions.across(like):
+                for bound, force in torsions.wave(v2):
+                    self._ff.UFFAddTorsionConstraint(*atoms, False, -bound, bound, force)
+                self._at_rest += min(0.0, v2)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._ff, name)

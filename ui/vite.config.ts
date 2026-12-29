@@ -215,10 +215,11 @@ export default defineConfig(({ mode, command }) => {
       ],
     },
     clearScreen: false,
-    // Scan only the app's own entry for dependencies (not dist-lite/ or test reports in this folder).
+    // Scan only the app's own entry for dependencies (not dist-lite/ or test reports in this folder), and the Lite engine's
+    // worker. The scan does not follow workers by itself: RDKit was found when the engine started, and the page reloaded.
     // OpenChemLib finds resources.json next to its own module (new URL(..., import.meta.url)); a
     // pre-bundled copy would look in .vite/deps, where the file is not, so the dev server serves it as is.
-    optimizeDeps: { entries: ["index.html"], exclude: ["openchemlib"] },
+    optimizeDeps: { entries: ["index.html", ...(lite ? ["src/lite/worker.ts"] : [])], exclude: ["openchemlib"] },
     server: { host: "127.0.0.1", port: lite ? 5174 : 5173, strictPort: true },
     worker: { format: "es" },
     build: {

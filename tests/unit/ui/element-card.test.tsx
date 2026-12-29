@@ -144,7 +144,7 @@ describe("the card", () => {
       }
     }
     expect(complaints).not.toHaveBeenCalled(); // two rows with one key, for tantalum's two nuclei of mass 180
-  });
+  }, 20_000); // 2.8 s on its own, twice that beside other suites
 
   it("explains a value that does not exist instead of calling it unknown", async () => {
     let panel = await card("N");

@@ -419,6 +419,8 @@
     "validation": "Kiểm tra"
   },
   "io": {
+    "chargeAssumed": "Tệp không ghi điện tích. Dựa vào vị trí các nguyên tử, tệp được đọc với điện tích {charge, number, ::sign-except-zero} và {unpaired, plural, =0 {không có electron độc thân} other {# electron độc thân}}. Nếu không đúng, hãy ghi điện tích vào dòng thứ hai của tệp (ví dụ charge=-1) rồi mở lại tệp.",
+    "chargeNotMet": "Tệp ghi điện tích {stated, number, ::sign-except-zero}, nhưng giá trị này không phù hợp với các nguyên tử nên tệp được đọc với điện tích {charge, number, ::sign-except-zero}. Hãy kiểm tra điện tích của các nguyên tử trước khi tính toán.",
     "exportFailed": "Không xuất được",
     "exported": "Đã lưu {name}",
     "isotopesNotKept": "Tệp {format} không lưu được nhãn đồng vị: trong tệp này, mỗi nguyên tử là đồng vị phổ biến nhất của nguyên tố đó. Tệp MOL, SDF, SMILES và InChI giữ nguyên các nhãn.",

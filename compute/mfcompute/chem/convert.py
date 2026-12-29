@@ -37,7 +37,7 @@ from ..models import (
     single_line,
 )
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import conformers, donors, large, lookalikes, packing, pdb, shapes, stereocentres, xyz
+from . import conformers, donors, large, lookalikes, packing, pdb, pka, shapes, spin, stereocentres, xyz
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -850,7 +850,9 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
                 raise _too_many_records(fmt)  # refused before any is worked out
         for frame in structures:
             stated, title = xyz.stated_charge(frame.title)
-            out.append(_finish(_sanitized(frame.perceive(charge or stated), "XYZ"), title or name, embed3d=False))
+            total = charge or stated
+            mol = _sanitized(frame.perceive(total), "XYZ")
+            out.append(_finish(mol if total is None else pka.ionised(mol, total), title or name, embed3d=False))
     elif fmt == "pdb":
         text = pdb.one_place(text)
         _at_most_atoms(pdb.count(text))
@@ -858,6 +860,16 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
     else:
         raise RpcError(CHEMISTRY_ERROR, f"Unsupported input format {fmt}", {"code": "UNSUPPORTED_FORMAT", "format": fmt})
     return out
+
+
+def assumed(data: str, molecule: Molecule) -> dict[str, int] | None:
+    """What the first molecule of an XYZ file was taken for, its charge and its unpaired electrons, if whoever opens it should check
+    that: where the file states no charge and there is either, or states one (``stated``) that its atoms cannot have."""
+    title = re.split(r"\r\n?|\n", data.strip("\ufeff").lstrip(), maxsplit=2)[1]
+    stated, found = xyz.stated_charge(title)[0], {"charge": sum(a.charge for a in molecule.atoms), "unpaired": spin.unpaired(to_rdkit(molecule))}
+    if stated is None:
+        return found if any(found.values()) else None
+    return {**found, "stated": stated} if stated != found["charge"] else None
 
 
 def _lines(text: str) -> Iterable[str]:

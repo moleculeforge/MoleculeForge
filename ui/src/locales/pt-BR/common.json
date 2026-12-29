@@ -419,6 +419,8 @@
     "validation": "Validação"
   },
   "io": {
+    "chargeAssumed": "O arquivo não informa a carga. Pela posição dos átomos, ele foi lido com carga {charge, number, ::sign-except-zero} e {unpaired, plural, =0 {sem elétrons desemparelhados} one {# elétron desemparelhado} many {# de elétrons desemparelhados} other {# elétrons desemparelhados}}. Se não estiver certo, escreva a carga na segunda linha do arquivo (por exemplo, charge=-1) e abra-o novamente.",
+    "chargeNotMet": "O arquivo informa a carga {stated, number, ::sign-except-zero}, que não é compatível com os átomos: ele foi lido com carga {charge, number, ::sign-except-zero}. Verifique as cargas dos átomos antes de calcular qualquer coisa.",
     "exportFailed": "Falha na exportação",
     "exported": "{name} salvo",
     "isotopesNotKept": "Arquivos {format} não guardam marcações de isótopo: neste arquivo, cada átomo é o isótopo mais abundante do seu elemento. MOL, SDF, SMILES e InChI mantêm as marcações.",

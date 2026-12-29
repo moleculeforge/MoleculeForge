@@ -419,6 +419,8 @@
     "validation": "Validation"
   },
   "io": {
+    "chargeAssumed": "Le fichier n’indique pas de charge. D’après la position de ses atomes, il a été lu avec une charge de {charge, number, ::sign-except-zero} et {unpaired, plural, =0 {sans électron non apparié} one {# électron non apparié} many {# d’électrons non appariés} other {# électrons non appariés}}. Si c’est inexact, écrivez la charge sur la deuxième ligne du fichier (par exemple charge=-1), puis rouvrez-le.",
+    "chargeNotMet": "Le fichier indique une charge de {stated, number, ::sign-except-zero}, qui ne correspond pas à ses atomes : il a été lu avec une charge de {charge, number, ::sign-except-zero}. Vérifiez les charges des atomes avant tout calcul.",
     "exportFailed": "Échec de l'exportation",
     "exported": "Fichier enregistré : {name}",
     "isotopesNotKept": "Les fichiers {format} ne peuvent pas contenir de marques d'isotope : dans ce fichier, chaque atome est l'isotope le plus abondant de son élément. MOL, SDF, SMILES et InChI conservent les marques.",

@@ -5,6 +5,7 @@ import { RpcError } from "@/ipc/client";
 import type { Molecule } from "@/ipc/schema";
 import { errorText } from "@/lib/errors";
 import { fileStem, formatFromName, moleculeFilters, openTextFile, saveFile } from "@/lib/files";
+import { joinSentences } from "@/lib/i18n";
 import { applyCorrected, type Doc, emptyDoc, insertFragment, layoutFrom3D, newId, normalizeLayout, stereoKnown, toRdkitLayout, type Vec2 } from "@/lib/molecule";
 import { type Toast, useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
@@ -137,16 +138,13 @@ export async function openMoleculeFile(): Promise<void> {
       toast({ tone: "warning", title: i18next.t("io.unsupported"), body: file.name });
       return;
     }
-    const { molecules } = await api.convert({ source: format, target: "molecule", data: file.text, name: file.name.replace(/\.[^.]+$/, "") });
+    const { molecules, assumed } = await api.convert({ source: format, target: "molecule", data: file.text, name: file.name.replace(/\.[^.]+$/, "") });
     const first = molecules?.[0];
     if (!first) throw new RpcError(-32002, `No molecule could be read from ${file.name}`, { code: "PARSE_FAILED", format });
     const undo = loadMolecule({ ...first, id: newId(), name: first.name || file.name.replace(/\.[^.]+$/, "") }, null);
-    toast({
-      tone: "success",
-      title: i18next.t("io.opened", { name: file.name }),
-      body: molecules!.length > 1 ? i18next.t("io.openedFirstOf", { count: molecules!.length }) : undefined,
-      action: undo,
-    });
+    const notes = molecules!.length > 1 ? [i18next.t("io.openedFirstOf", { count: molecules!.length })] : [];
+    if (assumed) notes.push(i18next.t(assumed.stated === undefined ? "io.chargeAssumed" : "io.chargeNotMet", assumed));
+    toast({ tone: assumed ? "warning" : "success", title: i18next.t("io.opened", { name: file.name }), body: joinSentences(...notes) || undefined, action: undo });
   } catch (err) {
     toast({ tone: "danger", title: i18next.t("io.openFailed"), body: errorText(err) });
   }

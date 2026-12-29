@@ -87,8 +87,12 @@ class Place(NamedTuple):
     used_charge: int = 0
     free: bool = False  # left open, it is an unpaired electron, a cation or an anion: a carbon's
 
-    def weight(self, tilt: float) -> float:
-        left = self.open_cost - abs(tilt) if self.free else self.open_cost + tilt * self.open_charge
+    def weight(self, tilt: float, unpaired: float | None = None) -> float:
+        """What filling it is worth. ``unpaired``: what an electron alone costs there more than two, if it holds one when open."""
+        if unpaired is not None:
+            left = self.open_cost + (unpaired if self.open_charge < 0 else 0.0)
+        else:
+            left = self.open_cost - abs(tilt) if self.free else self.open_cost + tilt * self.open_charge
         return left - self.used_cost - tilt * self.used_charge
 
 
@@ -295,9 +299,20 @@ class Skeleton:
             for sign in (1, -1):
                 for near, far in pairwise(sorted((tilt for tilt in solved if tilt * sign >= 0), key=abs)):
                     self._first_changes(way, prefer, solved, near, far)
-            for solution in solved.values():
+            solutions = list(solved.values())
+            if len(solved) > 1:  # the best place for an electron pair is not the best for one electron: DPPH's is on the nitrogen
+                solutions += [self._match(way, tilt, prefer, start=solved[0.0], unpaired=True) for tilt in (0.0, APART)]
+                solutions.append(self._match({i: self._uncharged(i, kind) for i, kind in way.items()}, 0.0, prefer))
+            for solution in solutions:
                 self._charges(solution, prefer, out)
         return out
+
+    def _uncharged(self, i: int, kind: Kind) -> Kind:
+        """An atom without the places that make an amine, an ether or a C=O a cation. No tilt leaves them open where an anion that has
+        them costs little more, and the radical beside an imide's nitrogen is never seen between its cation and that."""
+        if self.numbers[i] == 7 and (len(self.near[i]) < 3 or any(self.numbers[n] == 8 and len(self.near[n]) == 1 for n in self.near[i])):
+            return kind  # an azide's, a nitro group's
+        return kind._replace(places=[place for place in kind.places if not place.used_charge])
 
     def _first_changes(self, way: dict[int, Kind], prefer: Collection[int], solved: dict[float, Solution], near: float, far: float) -> None:
         """Atoms that are alike give up their bonds at almost the same tilt, all of a benzene ring's: find the first ones to do so,
@@ -395,6 +410,10 @@ class Skeleton:
                        for own, others in (((a, c), (b, d)), ((b, d), (a, c)))]
             way = min(choices, key=lambda choice: self._match(choice, 0.0, prefer, shape.short).cost)
         self._write(Choice(0.0, self._match(way, 0.0, prefer, shape.short), (), (), 0), lewis)
+        for i in [i for i, q in lewis.charges.items() if q > 0 and self.numbers[i] == 7]:  # of a nitro group, a nitrone or a pyridine's
+            oxides = [n for n in self.near[i] if self.numbers[n] == 8 and len(self.near[n]) == 1]  # oxide: however long, no hydroxyl group
+            if oxides and not any(lewis.charges.get(n) for n in oxides) and (single := [n for n in oxides if lewis.orders[pair(i, n)] == 1]):
+                lewis.charges[single[0]] = -1
         return Lewis(lewis.orders, {i: q for i, q in lewis.charges.items() if q})
 
     def _tetrapyrroles(self) -> list[tuple[int, int, int, int]]:
@@ -477,9 +496,10 @@ class Skeleton:
         amine = any(len(ring) == 6 for ring in around) and c not in quinoid and not any(self.numbers[n] == 7 and len(self.near[n]) == 3 for n in others)
         return ON_RING if amine else IMINE
 
-    def _match(self, way: dict[int, Kind], tilt: float, prefer: Collection[int], short: Mapping[Pair, float] | None = None, start: Solution | None = None) -> Solution:
+    def _match(self, way: dict[int, Kind], tilt: float, prefer: Collection[int], short: Mapping[Pair, float] | None = None, start: Solution | None = None, unpaired: bool = False) -> Solution:
         """The places that meet, at least cost. Of places as good as each other those of ``prefer`` are left open, then the last.
-        ``start``: the solution at another tilt, which this one differs little from."""
+        ``start``: the solution at another tilt, which this one differs little from. ``unpaired``: an open place holds one electron,
+        not two."""
         places = [place for i in way for place in way[i].places]
         of: dict[int, list[int]] = {}
         for k, place in enumerate(places):
@@ -487,7 +507,8 @@ class Skeleton:
         reach = [[other for n in self.near[place.atom] if short is None or pair(place.atom, n) in short for other in of.get(n, ())] for place in places]
         seconds = {k for ks in of.values() for k in ks[1:]}  # of a triple bond one part opens before the other
         order = [0.2 * (place.atom in prefer) + 1e-4 * (k + len(places) * (k in seconds)) for k, place in enumerate(places)]
-        weights = [w - after if (w := place.weight(tilt)) >= 0 else w + after for place, after in zip(places, order, strict=True)]
+        own = [place.weight(tilt, self._unpaired_cost(place.atom) if unpaired else None) for place in places]
+        weights = [w - after if w >= 0 else w + after for w, after in zip(own, order, strict=True)]
         # A place that is better left open gets a stand-in to be filled with, which the gain belongs to.
         first: list[int | None] = list(start.mates) if start else [None] * len(places)
         for k in range(len(places)):

@@ -202,7 +202,13 @@ export const api = {
     rpc().call(
       "chem.convertFormat",
       params,
-      z.object({ molecules: z.array(MoleculeSchema).optional(), data: z.string().optional(), format: z.string().optional() }),
+      z.object({
+        molecules: z.array(MoleculeSchema).optional(),
+        /** What the first molecule of an XYZ file was taken for: an ion or a radical without a charge in the file, or with one (`stated`) that does not fit. */
+        assumed: z.object({ charge: z.number(), unpaired: z.number(), stated: z.number().optional() }).optional(),
+        data: z.string().optional(),
+        format: z.string().optional(),
+      }),
     ),
   minimize: (molecule: Molecule, method: string, options: CallOptions = {}) =>
     rpc().call("sim.minimize", { molecule, method }, SimulationResultSchema, options),

@@ -419,6 +419,8 @@
     "validation": "Validation"
   },
   "io": {
+    "chargeAssumed": "The file does not state a charge. From its atoms' positions, it was read with charge {charge, number, ::sign-except-zero} and {unpaired, plural, =0 {no unpaired electrons} one {# unpaired electron} other {# unpaired electrons}}. If that is wrong, write the charge on the file's second line (for example charge=-1) and open the file again.",
+    "chargeNotMet": "The file states a charge of {stated, number, ::sign-except-zero}, which does not fit its atoms: it was read with a charge of {charge, number, ::sign-except-zero}. Check the charges of the atoms before you calculate anything.",
     "exportFailed": "Export failed",
     "exported": "Saved {name}",
     "isotopesNotKept": "{format} files cannot hold isotope labels: in this file every atom is its element's most abundant isotope. MOL, SDF, SMILES and InChI keep the labels.",

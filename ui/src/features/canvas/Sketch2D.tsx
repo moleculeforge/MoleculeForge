@@ -3,7 +3,7 @@
  * are committed through ./actions so they are undoable and validated.
  */
 import { motion } from "framer-motion";
-import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
+import { memo, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "@/design-system/primitives";
 import { elementInk } from "@/lib/chemistry";
@@ -62,8 +62,11 @@ function distToSegment(p: Vec2, a: Vec2, b: Vec2): number {
 /**
  * `formula` and `atoms` (hydrogens drawn or not) name the drawing for screen readers. The drawing is made with a
  * pointer; the keyboard's way to build is the SMILES field in the inspector (SmilesField).
+ *
+ * Drawn again only when something in it changes: the view around it renders for every atom the pointer crosses in 3D,
+ * and five thousand atoms take this one most of a second.
  */
-export function Sketch2D({ className, formula = "", atoms = 0 }: { className?: string; formula?: string; atoms?: number }) {
+export const Sketch2D = memo(function Sketch2D({ className, formula = "", atoms = 0 }: { className?: string; formula?: string; atoms?: number }) {
   const { t } = useTranslation();
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
@@ -107,6 +110,16 @@ export function Sketch2D({ className, formula = "", atoms = 0 }: { className?: s
     }
     return { hidden: hiddenSet, hiddenOf: byAnchor };
   }, [m, hideCarbonH]);
+  // Bonds shown at each atom, counted once for all of them.
+  const shownDegree = useMemo(() => {
+    const degree = new Array<number>(m.atoms.length).fill(0);
+    for (const b of m.bonds) {
+      if (hidden.has(b.a) || hidden.has(b.b)) continue;
+      degree[b.a]!++;
+      degree[b.b]!++;
+    }
+    return degree;
+  }, [m, hidden]);
   const withHidden = useCallback((ids: number[]) => [...new Set([...ids, ...ids.flatMap((i) => hiddenOf.get(i) ?? [])])], [hiddenOf]);
   const errAtoms = useMemo(() => issueAtoms(issues, "error"), [issues]);
   const warnAtoms = useMemo(() => issueAtoms(issues, "warning"), [issues]);
@@ -518,7 +531,7 @@ export function Sketch2D({ className, formula = "", atoms = 0 }: { className?: s
             const p = doc.layout[i];
             if (!p || hidden.has(i)) return null;
             const ownHidden = hiddenOf.get(i)?.length ?? 0;
-            const visibleDegree = m.bonds.filter((b) => (b.a === i || b.b === i) && !hidden.has(b.a) && !hidden.has(b.b)).length;
+            const visibleDegree = shownDegree[i]!;
             const show = labelled(m, i, showCarbon) || (ownHidden > 0 && visibleDegree === 0);
             const h = (implicitH[i] ?? 0) + (visibleDegree === 0 ? ownHidden : 0);
             const err = errAtoms.has(i);
@@ -598,4 +611,4 @@ export function Sketch2D({ className, formula = "", atoms = 0 }: { className?: s
       )}
     </div>
   );
-}
+});

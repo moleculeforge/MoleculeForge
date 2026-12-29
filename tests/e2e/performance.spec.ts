@@ -69,8 +69,13 @@ async function frameTimes(page: Page, run: () => Promise<void>): Promise<{ media
 /** Open a water box, then measure frame times while orbiting the 3D view for four seconds. */
 async function orbit(page: Page, waters: number): Promise<number> {
   await start(page);
+  await page.evaluate(() => window.addEventListener("mf:fit2d", () => (document.body.dataset.sketched = "yes")));
   await openFile(page, { name: `water-${waters}.pdb`, mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(waters)) });
   await expect(page.getByTestId("formula")).toHaveText(`H${waters * 2}O${waters}`, { timeout: 300_000 });
+  // The engine's check and its flat drawing follow, later on a slower machine, and the sketch is drawn again for each.
+  // That happens once per file. Measured here is how the view turns after it.
+  await expect(page.locator("body")).toHaveAttribute("data-sketched", "yes", { timeout: 300_000 });
+  await expect(page.getByTestId("validation-status")).toHaveAttribute("data-status", "valid", { timeout: 300_000 });
   await page.waitForTimeout(3000);
   const viewer = page.getByTestId("viewer-3d");
   const box = (await viewer.boundingBox())!;

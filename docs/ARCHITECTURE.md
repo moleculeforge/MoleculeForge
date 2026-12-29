@@ -420,7 +420,8 @@ that import to a stub, so none of it is in the installers.
   that origin (`addWebMessageListener`), opening through the WebView file chooser, and other links
   open in the browser. `.github/workflows/android.yml` lints, builds the signed APK and AAB, and
   runs instrumented tests on an emulator (they drive the page through the WebView itself): the engine
-  starts and checks a drawing, the game opens, and the system's Back moves inside it.
+  starts and checks a drawing, the game opens, and the system's Back moves inside it. The game does that
+  without 3D and sound there, because the emulator's stand-ins for a graphics and a sound card crash.
 * **Phones.** Below 768 px the layout changes in CSS (`max-md:`) and `useIsPhone()`: a bottom tab
   bar, one canvas pane at a time, the inspector as a bottom sheet, full-screen overlays. The sketcher
   takes two-finger pan and pinch zoom, and touch edits run on finger-up so a pinch never edits.

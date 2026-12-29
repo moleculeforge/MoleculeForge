@@ -103,9 +103,9 @@ def test_a_molecule_has_one_name(texts: list[str]) -> None:
 
 
 @pytest.mark.parametrize(("smiles", "key"), [row[1:] for row in DRAWINGS["keys"]], ids=[row[0] for row in DRAWINGS["keys"]])
-def test_a_cage_has_the_inchikey_of_databases(smiles: str, key: str) -> None:
-    """InChI reads labels from the coordinates, also at the bridgeheads of adamantane, which can only be one way. No database, whose
-    molecules are drawn, knew the key that this gave."""
+def test_a_molecule_has_the_inchikey_of_pubchem(smiles: str, key: str) -> None:
+    """InChI reads labels from the coordinates, also at the bridgeheads of adamantane, which can only be one way, and at the double
+    bonds of a porphyrin's rings, which have no other way. PubChem did not know the keys that this gave."""
     built, flat = convert.parse("smiles", smiles)[0], convert.parse("smiles", smiles, embed3d=False)[0]
     again = [convert.parse("mol", convert.write("mol", [molecule]))[0] for molecule in (built, flat)]
     for molecule in (built, flat, *again, convert.annotate(built)):
@@ -113,12 +113,27 @@ def test_a_cage_has_the_inchikey_of_databases(smiles: str, key: str) -> None:
     assert [Chem.InchiToInchiKey(line) for line in convert.write("inchi", [built, flat]).splitlines()] == [key, key]
 
 
-@pytest.mark.parametrize("smiles", ["CCC(C)O", "CC=CC", "CC1CN1C", "C1CCC2CCCCC2C1"])
+OPEN = ["CCC(C)O", "CC=CC", "CC1CN1C", "C1CCC2CCCCC2C1", "C1=CC=CC=CC=C1"]
+
+
+@pytest.mark.parametrize("smiles", [*OPEN, "CC=C=CC", "CC=C=C=CC", "CP(C)(=O)c1ccccc1", "[2H][13CH2]O", "[Na+].[Cl-]", "O=C=O"])
+@pytest.mark.parametrize("embed3d", [True, False])
+def test_the_smiles_and_the_inchi_state_the_same(smiles: str, embed3d: bool) -> None:
+    """The InChI came from the coordinates: that of a flat drawing named an isomer which its SMILES and its text left open, and one of
+    an allene told its two hands apart, for which a SMILES of RDKit has no label."""
+    molecule = convert.parse("smiles", smiles, embed3d=embed3d)[0]
+    stated = Chem.MolToInchi(Chem.MolFromSmiles(molecule.meta.smiles))
+    assert (molecule.meta.inchi, molecule.meta.inchikey) == (stated, Chem.InchiToInchiKey(stated))
+    if embed3d or smiles not in OPEN or "=" not in smiles:  # a drawing has every double bond cis or trans
+        assert convert.write("inchi", [molecule]) == stated + "\n"
+    assert (molecule.meta.smiles == Chem.CanonSmiles(smiles)) is not (embed3d and smiles in OPEN)
+
+
+@pytest.mark.parametrize("smiles", OPEN)
 def test_a_molecule_is_described_as_it_was_built(smiles: str) -> None:
     """Typed without its isomer, it had the open SMILES beside the InChIKey of the isomer that was built."""
     built = convert.parse("smiles", smiles)[0]
     assert built.meta.smiles != Chem.CanonSmiles(smiles)
-    assert built.meta.inchikey == Chem.InchiToInchiKey(Chem.MolToInchi(Chem.MolFromSmiles(built.meta.smiles)))
     assert built.meta.model_dump(exclude={"stereo", "created"}) == convert.annotate(built).meta.model_dump(exclude={"stereo", "created"})
     assert built.meta.stereo != "defined"
 

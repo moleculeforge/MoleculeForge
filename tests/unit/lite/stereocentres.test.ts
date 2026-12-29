@@ -121,16 +121,26 @@ describe("a molecule", () => {
     }
   });
 
-  it.each(KEYS)("has the InChIKey of databases: %s", (_, smiles, key) => {
+  it.each(KEYS)("has the InChIKey of PubChem: %s", (_, smiles, key) => {
     const [built, flat] = [open(smiles), sketch(smiles)];
     const again = [built, flat].map((m) => parse("mol", write("mol", [m]))[0]!);
     for (const { meta } of [built, flat, ...again, annotate(built)]) expect([meta.inchikey, rdkit().get_inchikey_for_inchi(meta.inchi)]).toEqual([key, key]);
   });
 
-  it.each(["CCC(C)O", "CC=CC", "CC1CN1C", "C1CCC2CCCCC2C1"])("is described as it was built where its text leaves that open: %s", (smiles) => {
+  const OPEN = ["CCC(C)O", "CC=CC", "CC1CN1C", "C1CCC2CCCCC2C1", "C1=CC=CC=CC=C1"];
+  // An allene has two hands, for which a SMILES of RDKit has no label.
+  it.each([...OPEN, "CC=C=CC", "CC=C=C=CC", "CP(C)(=O)c1ccccc1", "[2H][13CH2]O", "[Na+].[Cl-]", "O=C=O"])("has a SMILES and an InChI that state the same: %s", (smiles) => {
+    for (const [m, built] of [[open(smiles), true], [sketch(smiles), false]] as const) {
+      const [inchi, key] = read(m.meta.smiles, (mol) => [mol.get_inchi(), rdkit().get_inchikey_for_inchi(mol.get_inchi())]);
+      expect([m.meta.inchi, m.meta.inchikey]).toEqual([inchi, key]);
+      if (built || !OPEN.includes(smiles) || !smiles.includes("=")) expect(write("inchi", [m])).toBe(`${inchi}\n`); // drawn, a double bond is cis or trans
+      expect(m.meta.smiles === canonical(smiles)).toBe(!(built && OPEN.includes(smiles)));
+    }
+  });
+
+  it.each(OPEN)("is described as it was built where its text leaves that open: %s", (smiles) => {
     const { meta } = open(smiles);
     expect(meta.smiles).not.toBe(canonical(smiles));
-    expect(meta.inchikey).toBe(read(meta.smiles, (mol) => rdkit().get_inchikey_for_inchi(mol.get_inchi())));
     expect({ ...annotate(open(smiles)).meta, created: "" }).toEqual({ ...meta, created: "" });
     expect(meta.stereo).not.toBe("defined");
   });

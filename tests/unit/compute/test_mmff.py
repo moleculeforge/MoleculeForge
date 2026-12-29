@@ -4,12 +4,16 @@ RDKit wrote MMFF94's own idea of the bonds into the molecule, so that caffeine c
 double bonds in its rings. It took the seven-membered rings of tropone and colchicine and the outer ring of a porphyrin for
 aromatic, and rings that go through a sulfone too, and gave their bonds lengths up to 0.15 Å off. And a single bond that
 MMFF94's table lacks got the sum of two radii: 1.54 Å for the 1.38 Å in the middle of a diyne.
+
+Audit loop 59: nothing held the ends of an allene, a carbodiimide or a butatriene (``chem/torsions.py``). 1,3-Dichloroallene
+came out flat, 2,3-pentadiene twisted by 21° instead of 90°.
 """
 
 from __future__ import annotations
 
 import itertools
 import json
+import math
 from typing import Any
 
 import numpy as np
@@ -19,7 +23,7 @@ from rdkit.Chem import AllChem, rdForceFieldHelpers
 from test_conformers import sketch, turn
 from test_shapes import ROOT, job, places, read
 
-from mfcompute.chem import convert, geometry
+from mfcompute.chem import convert, geometry, torsions
 from mfcompute.models import MdParams, MinimizeParams, Molecule
 from mfcompute.sim import forcefield, md, minimize, mmff, openmm_mmff
 from mfcompute.sim.mmff_bonds import BONDS
@@ -241,10 +245,98 @@ def test_ordinary_bonds_are_rdkits(smiles: str) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Double bonds one after the other
+# ---------------------------------------------------------------------------
+
+
+def ends(molecule: Molecule) -> list[tuple[int, int, int, int]]:
+    """The groups at the two ends of each chain of double bonds, with the ends between them."""
+    return [atoms for atoms, _ in torsions.across(convert.to_rdkit(molecule))]
+
+
+def between_ends(molecule: Molecule) -> list[float]:
+    """The turns between them, folded to 0 (in one plane) … 90° (at right angles)."""
+    at = places(molecule)
+    turns = [abs(turn(at, *atoms)) for atoms in ends(molecule)]
+    assert turns
+    return [min(t, 180 - t) for t in turns]
+
+
+@pytest.mark.parametrize(("name", "smiles", "expected"), TABLES["chains"]["rows"])
+def test_the_ends_of_a_chain_of_double_bonds(name: str, smiles: str, expected: float) -> None:
+    """Opened, minimised with either force field, and relaxed from a drawing, in which they lie flat."""
+    opened = read(smiles)
+    flat = geometry.quick_relax(sketch(smiles), job(), add_hydrogens=True)
+    for molecule in (opened, minimised(opened), minimised(opened, "UFF"), flat, minimised(flat)):
+        assert between_ends(molecule) == pytest.approx([expected] * len(ends(molecule)), abs=4)
+
+
+@pytest.mark.parametrize(("name", "smiles", "expected"), TABLES["chainsBesideOthers"]["rows"])
+def test_the_ends_of_a_chain_beside_an_element_mmff94_lacks(name: str, smiles: str, expected: float) -> None:
+    opened = read(smiles)
+    for molecule in (opened, minimised(opened, "UFF"), geometry.quick_relax(sketch(smiles), job(), add_hydrogens=True)):
+        assert between_ends(molecule) == pytest.approx([expected] * len(ends(molecule)), abs=4)
+
+
+@pytest.mark.parametrize("smiles", ["CC=C=CC", "ClC=C=CCl", "CC=C=C=C=CC"])
+@pytest.mark.parametrize("method", ["MMFF94", "UFF"])
+def test_an_allene_keeps_its_hand(smiles: str, method: str) -> None:
+    """Its two mirror images are two molecules. Neither SMILES nor InChI as RDKit writes them tells them apart: the structure does."""
+    opened = read(smiles)
+    mirrored = opened.model_copy(deep=True)
+    for atom in mirrored.atoms:
+        atom.x = -atom.x
+    pair = ends(opened)[0]
+    first, second = (turn(places(m), *pair) for m in (opened, mirrored))
+    assert first == pytest.approx(-second)
+    for start, kept in ((opened, first), (mirrored, second)):
+        assert turn(places(minimised(start, method)), *pair) == pytest.approx(kept, abs=4)
+        assert turn(places(geometry.quick_relax(start, job())), *pair) == pytest.approx(kept, abs=4)
+
+
+@pytest.mark.parametrize(("name", "smiles", "expected"), TABLES["chainsInRings"]["rows"])
+def test_an_allene_in_a_ring(name: str, smiles: str, expected: list[float]) -> None:
+    """The ring draws its two groups together, and the hydrogens stay where the double bonds have them."""
+    for molecule in (read(smiles), minimised(read(smiles))):
+        assert sorted(between_ends(molecule)) == pytest.approx(expected, abs=12)
+
+
+@pytest.mark.parametrize(("smiles", "expected"), [
+    ("C=C=C", [2]), ("CC=C=C=CC", [3]), ("CN=C=NC", [2]), ("C=C=C=C=C", [4]), ("O=C=O", [2]), ("C=[N+]=[N-]", [2]), ("CN=[N+]=[N-]", [2]),
+    ("C=[B-]=C", [2]), ("O=S=O", []), ("CN=S=NC", []), ("C=S(=C)", []), ("C=CC=C", []), ("C#CC", []), ("C=C", []), ("C=C=CC=C=C", [2, 2]), ("Cl[Ru](Cl)=C=C(C)C", []), ("CC(C)=C=[Ru](Cl)Cl", []),
+])
+def test_which_double_bonds_are_a_chain(smiles: str, expected: list[int]) -> None:
+    mol = Chem.MolFromSmiles(smiles, sanitize=False)
+    mol.UpdatePropertyCache(strict=False)
+    Chem.FastFindRings(mol)
+    assert sorted(bonds for _, _, bonds in torsions.cumulated(mol)) == expected
+
+
+@pytest.mark.parametrize("v2", [7.0, -7.0, 5.6])
+def test_the_wave_is_that_of_mmff94(v2: float) -> None:
+    """RDKit takes parabolas from a bound on: their sum against V₂/2 · (1 − cos 2φ)."""
+    parts = torsions.wave(v2)
+    for degrees in range(-180, 181, 1):
+        found = sum(force * max(0.0, abs(degrees) - bound) ** 2 for bound, force in parts)
+        assert found == pytest.approx(v2 / 2 * (1 - math.cos(2 * math.radians(degrees))), abs=0.02 * abs(v2))
+
+
+def test_an_allene_in_motion() -> None:
+    """Molecular dynamics has the term as well: at 300 K the ends of 2,3-pentadiene swing by about 10° around the right angle."""
+    opened = read("CC=C=CC")
+    pair = ends(opened)[0]
+    result = md.run(MdParams(molecule=opened, steps=4000, timestepFs=0.5, temperatureK=300, reportEvery=20, seed=5), job())
+    turns = [turn(np.array(frame), *pair) for frame in result["data"]["trajectory"][20:]]
+    side = 1 if turns[0] > 0 else -1
+    assert np.mean(turns) == pytest.approx(90 * side, abs=6)
+    assert all(40 < side * t < 140 for t in turns)
+
+
+# ---------------------------------------------------------------------------
 # The corrected field
 # ---------------------------------------------------------------------------
 
-CORRECTED = ["O=C=O", "C#CC#C", "CN(N=O)C(N)=O", "CC=NNS(C)(=O)=O", "CS(=O)(=O)Nc1nccs1", "CS(C)(=O)=NC#N", "c1cc[o+]cc1", AZULENE, TROPYLIUM, PORPHIN, "FC1=C(F)C1(F)F", "CC1=CC1", "O=C1C=C1", "C=C1CC1"]
+CORRECTED = ["CC=C=CC", "CN=C=NC", "CC=C=C=CC", "C1=C=CCCCCCC1", "O=C=O", "C#CC#C", "CN(N=O)C(N)=O", "CC=NNS(C)(=O)=O", "CS(=O)(=O)Nc1nccs1", "CS(C)(=O)=NC#N", "c1cc[o+]cc1", AZULENE, TROPYLIUM, PORPHIN, "FC1=C(F)C1(F)F", "CC1=CC1", "O=C1C=C1", "C=C1CC1"]
 
 
 @pytest.mark.parametrize("smiles", CORRECTED)
@@ -262,7 +354,7 @@ def test_it_is_mmff94_with_those_bonds(smiles: str) -> None:
     assert mol.GetConformer().GetPositions() - at == pytest.approx(0, abs=0.05)
 
 
-@pytest.mark.parametrize("smiles", ["C#CC#C", "CN(N=O)C(N)=O", AZULENE, "COC1=CC1"])
+@pytest.mark.parametrize("smiles", ["C#CC#C", "CN(N=O)C(N)=O", AZULENE, "COC1=CC1", "CC=C=CC", "CC=C=C=CC"])
 def test_its_gradient_is_that_of_its_energy(smiles: str) -> None:
     mol = convert.embed_3d(Chem.MolFromSmiles(smiles), most=1)
     at = mol.GetConformer().GetPositions() + np.random.default_rng(2).normal(scale=0.03, size=(mol.GetNumAtoms(), 3))

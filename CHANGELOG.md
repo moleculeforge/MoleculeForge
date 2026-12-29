@@ -343,9 +343,11 @@ entry for its version (`scripts/release_assets.py`).
   tropane, camphor and others with small cages, and phosphates. It has one now, wherever it comes from. One typed
   without its stereochemistry had an open SMILES beside the InChIKey of the isomer that was built (since 1.0.0); both
   name that isomer now.
-* The InChI and InChIKey of adamantane, amantadine, memantine, eucalyptol, norbornane, cubane and other cages held a
-  statement about their bridgeheads, which can only be one way. Databases do not have it, so that a search by such a
-  key found nothing. The keys are now those of PubChem, for the library's adamantane too. (This dates from 1.0.0.)
+* The InChI and InChIKey were read from the coordinates, and these say more than the structure does: at the
+  bridgeheads of adamantane, amantadine, eucalyptol, cubane and other cages, which can only be one way, and at the
+  double bonds of porphyrins and other large rings, whose key could change with the drawing. PubChem's have neither, so
+  that a search by such a key found nothing. They now state what the SMILES states, and are PubChem's for all but 144
+  of 71,330 molecules compared. (This dates from 1.0.0.)
 * White phosphorus, P₄S₃, triaziridines, cyclic phosphanes and the sulfur ring S₇ counted as aromatic, because their
   lone pairs were counted as those of thiophene are. Their bonds are single now; the logP of pentaphenylcyclopentaphosphane
   is 8.6 instead of 12.7. (This dates from 1.0.0.)
@@ -444,6 +446,11 @@ entry for its version (`scripts/release_assets.py`).
 * Cyclopropenes, 1H-azirines and sterculic acid opened folded, with their substituents 60° out of the ring's
   plane and the ring's bonds 0.08 Å too short, because MMFF94 has no angle for an unsaturated three-membered
   ring. They are now flat, with bonds within 0.01 Å of the measured ones.
+* Allenes, ketenimines, carbodiimides and butatrienes opened, relaxed and minimised in the wrong shape: the groups at
+  the two ends of an allene are at right angles to each other and those of a butatriene lie in one plane, but the
+  force fields have no term for that, so that 2,3-pentadiene came out twisted by 21° and 1,3-dichloroallene flat. Both
+  editions have the term now, molecular dynamics too, and the 3D builder places the atoms accordingly. A double bond
+  grown on an atom with neighbours also takes its 120° at once, not only after the next relaxation.
 * Large structures. A protein of 11,000 atoms took 12 s to open and could hold the engine for minutes while its
   2D sketch was laid out; a structure of 19,000 atoms took 53 s. Opening is now 1 to 4 seconds, and a structure
   of more than 500 atoms is drawn as its 3D shape looks from its widest side. Haemoglobin's descriptors take 6 s

@@ -73,6 +73,40 @@
       ["2H-azirine", "C1=NC1", [[0, 1, 1.260], [1, 2, 1.527], [0, 2, 1.443]]]
     ]
   },
+  "chains": {
+    "$comment": "Double bonds one after the other, whose ends MMFF94 and UFF have no term for: at right angles (90) or in one plane (0). Name, SMILES, the turn between the groups at the ends in degrees.",
+    "rows": [
+      ["allene", "C=C=C", 90],
+      ["2,3-pentadiene", "CC=C=CC", 90],
+      ["1,3-dichloroallene", "ClC=C=CCl", 90],
+      ["tetramethylallene", "CC(C)=C=C(C)C", 90],
+      ["1,3-diphenylallene", "C(=C=Cc1ccccc1)c1ccccc1", 90],
+      ["2,3-pentadienedioic acid", "OC(=O)C=C=CC(=O)O", 90],
+      ["vinylidenecyclohexane", "C=C=C1CCCCC1", 90],
+      ["N-methylketenimine", "C=C=NC", 90],
+      ["dimethylcarbodiimide", "CN=C=NC", 90],
+      ["diisopropylcarbodiimide", "CC(C)N=C=NC(C)C", 90],
+      ["butatriene", "C=C=C=C", 0],
+      ["2,3,4-hexatriene", "CC=C=C=CC", 0],
+      ["2,3,4,5-heptatetraene", "CC=C=C=C=CC", 90]
+    ]
+  },
+  "chainsBesideOthers": {
+    "$comment": "The same beside elements MMFF94 has no types for, which other rules build. Name, SMILES, the turn in degrees.",
+    "rows": [
+      ["1-(methylselanyl)-1,2-butadiene", "CC=C=C[Se]C", 90],
+      ["1-(methylselanyl)-1,2,3-pentatriene", "CC=C=C=C[Se]C", 0],
+      ["1,2-butadienyl(dimethyl)borane", "CB(C)C=C=CC", 90]
+    ]
+  },
+  "chainsInRings": {
+    "$comment": "Allenes in rings, which draw their two carbon atoms together. Name, SMILES, the turns between the groups at the ends by GFN2-xTB in degrees (that of the two carbon atoms first).",
+    "rows": [
+      ["1,2-cyclooctadiene", "C1=C=CCCCCC1", [72, 79, 85, 88]],
+      ["1,2-cyclononadiene", "C1=C=CCCCCCC1", [79, 86, 86, 87]],
+      ["1,2-cyclodecadiene", "C1=C=CCCCCCCC1", [86, 88, 89, 89]]
+    ]
+  },
   "kept": {
     "$comment": "Aromatic by the rule the app draws bonds with, not to MMFF94: name, SMILES.",
     "rows": [

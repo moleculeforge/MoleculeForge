@@ -189,7 +189,8 @@ runs the chemistry and simulation work.
   only turn over together, where turning them over gives the same compound, and atoms with two
   neighbours that pass a proton to each other (P=O and P–OH). The same rule settles which labels the
   canonical SMILES has, so that a molecule has one SMILES whether it was typed, drawn or read from
-  coordinates.
+  coordinates. The InChI is written from these labels too, never from the coordinates, in which InChI
+  sees more: which way round a cage is, and every double bond of a porphyrin's rings.
 
 * **Threads.** The engines get as many OpenMP threads as the computer has cores, less one. Their maths
   library (OpenBLAS) starts threads of its own inside each of those, and the two kinds wait for one another:

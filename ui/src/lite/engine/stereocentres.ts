@@ -453,19 +453,6 @@ function settledCages(s: Structure & { spare: Set<number> }): Map<number, JsonAt
   return new Map(each.flatMap(({ found, place }) => found.map(([k, label]) => [place[k]!, without(label, s.near[place[k]!]!, (n) => s.spare.has(n))] as const)));
 }
 
-/** Whether a structure has a small cage whose bridgeheads define no isomer (norbornane, amantadine), labelled or not. */
-export function nothingToChoose(mol: RDMol): boolean {
-  const s = structureOf(mol);
-  const rings = new Array<number>(s.atoms.length).fill(0);
-  for (const i of s.rings.flat()) rings[i]! += 1;
-  const tied = cagesOf(s, new Set(rings.flatMap((number, i) => (number > 1 ? [i] : []))));
-  return [...tied.values()].some((others) => others.length) && inEach(s, (molecule) => {
-    const { all, units, caged } = centresOf(molecule);
-    const said = new Set([...telling(all, units.filter((unit) => unit.length > 1), units, true)].flat());
-    return [...caged].some((i) => !said.has(i));
-  }).some(({ found }) => found);
-}
-
 /** How many stereocentres a structure has, stated or not: the atoms with four different neighbours, and those that define an
  * isomer though two of their neighbours are alike (the decalins, inositol). */
 export function count(mol: RDMol): number {

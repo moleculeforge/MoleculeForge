@@ -76,15 +76,19 @@ semi-empirical methods treat them.
 
 **Identifiers.** From the graph come the formula, the molecular weight (from IUPAC standard atomic
 weights), the canonical SMILES (one text string per molecule), and the InChI and InChIKey (the IUPAC
-identifiers, used to find a molecule in databases). Tautomers and an amino acid's zwitterion share one
-InChIKey, so the library takes a structure for one it already has only when the SMILES agrees as well.
+identifiers, used to find a molecule in databases). The InChI states the stereochemistry that the SMILES
+does, as PubChem's do. Databases that read it from a drawing, such as ChemSpider, also state the double
+bonds of large conjugated rings, and have another key for cyclooctatetraene. Tautomers and an amino acid's
+zwitterion share one InChIKey, so the library takes a structure for one it already has only when the SMILES
+agrees as well.
 
 **Stereochemistry.** Stereocentres (R/S) and double-bond geometry (E/Z) are read from the 3D structure
 by the Cahn–Ingold–Prelog rules. MoleculeForge records where a structure's stereo came from: a 3D
 file states it, a SMILES string or a file's drawing may state it fully, partly or not at all, and a
 sketch made here does not state it. Wedge and hash bonds appear in the sketch only for stereo that its
 source actually specified; when 3D coordinates had to be generated for unspecified centres, the program
-does not pretend to know them.
+does not pretend to know them. Which hand an allene has, and on which sides of a butatriene the groups at
+its ends lie, the 3D structure shows, but neither the SMILES nor the InChI says it.
 
 An isomer that is stated is kept. What the 3D generator, live physics, minimisation and repair return is
 compared with what they were given. A force field that cannot hold an isomer (MMFF94 turns some crowded
@@ -377,6 +381,10 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
   the rings of azulene, the tropylium ion and porphyrins the bonds are in truth alike: the desktop app gives
   each the mean of a single and a double bond over the ring's Kekulé structures, which is within 0.02 Å of
   GFN2-xTB. In Lite, single and double bonds alternate there, 0.05 Å off.
+* **Double bonds one after the other** hold the groups at their two ends: at right angles in an allene, a ketenimine
+  or a carbodiimide, in one plane in a butatriene. Neither MMFF94 nor UFF has a term for this, as the atoms between
+  the ends lie in a straight line. Here both have one, V₂/2 · (1 ∓ cos 2φ) for each pair of groups, as strong as
+  B3LYP/def2-SVP finds it for 2,3-pentadiene, hexa-2,3,4-triene, N-methylketenimine and dimethylcarbodiimide.
 * **UFF** covers what MMFF94 does not, with its largest faults corrected. As published it gives BF₃ bonds of
   1.44 Å (measured 1.31 Å), turns the O–H groups of boronic acids out of the plane, and closes the angles at
   heavier atoms with lone pairs to about 91° ((CH₃)₂Se has 96°). Here the bonds of boron, silicon,

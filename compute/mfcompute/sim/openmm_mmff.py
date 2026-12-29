@@ -18,7 +18,7 @@ import openmm
 from openmm import unit
 from rdkit import Chem
 
-from ..chem import large
+from ..chem import large, torsions
 from ..rpc import CHEMISTRY_ERROR, RpcError
 from . import mmff
 from .mmff import LINEAR_TYPES, MDYNE_A_TO_KCAL, RAD_TO_DEG, STRETCH_BEND_K
@@ -136,6 +136,11 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94", *, between_molecules: b
                 torsion_force.addTorsion(i, j, kk, l_idx, [v1, v2, v3])
                 counts["torsions"] += 1
     system.addForce(torsion_force)
+    across_force = openmm.CustomTorsionForce(f"{k}*0.5*(abs(v2)-v2*cos(2*theta))")
+    across_force.addPerTorsionParameter("v2")
+    for atoms, v2 in torsions.across(mol):
+        across_force.addTorsion(*atoms, [v2])
+    system.addForce(across_force)
 
     # --- non-bonded: buffered 14-7 vdW + buffered Coulomb -------------------------------
     types = [props.GetMMFFAtomType(i) for i in range(n)]

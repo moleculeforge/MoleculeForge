@@ -11,12 +11,14 @@ import {
   connect,
   deleteAtoms,
   deleteBonds,
+  dot,
   freeDirections,
   growAtom,
   inRing,
   isFailure,
   leavingHydrogenOf,
   missingHydrogens,
+  norm,
   placeAtom,
   placeFragment,
   saturateAll,
@@ -26,6 +28,7 @@ import {
   sideOf,
   sitesOf,
   stericNumber,
+  sub,
   translateAtoms,
   trimHydrogens,
   rotateAtoms,
@@ -231,6 +234,67 @@ describe("growing atoms", () => {
     const [p, q] = carbons(acetylene);
     expect(angle(acetylene.molecule, hydrogensOf(acetylene, p!)[0]!, p!, q!)).toBeCloseTo(180, 6);
     expect(angle(acetylene.molecule, p!, q!, hydrogensOf(acetylene, q!)[0]!)).toBeCloseTo(180, 6);
+  });
+
+  it("holds the ends of an allene across each other and those of a butatriene in one plane", () => {
+    /** The chain of double bonds from a CH₂ grown on again and again, its atoms in their order. */
+    const chain = (doubles: number) => {
+      let doc = methane();
+      const atoms = [0];
+      for (let k = 0; k < doubles; k++) {
+        const r = ok(growAtom(doc, atoms.at(-1)!, "C", "double", true));
+        // Growing on takes hydrogens away: the chain's carbon atoms keep their order.
+        doc = r.doc;
+        const all = carbons(doc);
+        const ends = all.filter((i) => hydrogensOf(doc, i).length);
+        const order = [ends.includes(all[0]!) ? all[0]! : ends[0]!];
+        while (order.length < all.length) order.push(heavyOf(doc, order.at(-1)!).find((n) => !order.includes(n))!);
+        atoms.splice(0, atoms.length, ...order);
+      }
+      return { doc, atoms };
+    };
+    for (const [doubles, turn] of [[1, 0], [2, 90], [3, 0], [4, 90]] as const) {
+      const { doc, atoms } = chain(doubles);
+      expect(formula(doc)).toBe(`C${doubles + 1}H4`);
+      const [first, last] = [atoms[0]!, atoms.at(-1)!];
+      for (const middle of atoms.slice(1, -1)) expect(anglesAt(doc, middle)[0]).toBeCloseTo(180, 6);
+      for (const p of hydrogensOf(doc, first)) for (const q of hydrogensOf(doc, last)) {
+        const found = Math.abs(dihedral(doc.molecule, p, first, last, q));
+        expect(Math.min(found, 180 - found), `${doubles} double bonds`).toBeCloseTo(turn, 5);
+      }
+    }
+    // A chain that a relaxation has left half a degree out of line is still straight.
+    const { doc, atoms } = chain(3);
+    const [first, second] = atoms as [number, number];
+    const bentBy = (degrees: number): Doc => ({ ...doc, molecule: { ...doc.molecule, atoms: doc.molecule.atoms.map((a, i) => (i === second ? { ...a, z: a.z + 1.3 * Math.sin((degrees * Math.PI) / 180) } : a)) } });
+    const again = saturateAll(deleteAtoms(bentBy(0.5), hydrogensOf(doc, first), false).doc).doc;
+    const all = carbons(again);
+    const ends = all.filter((i) => hydrogensOf(again, i).length);
+    expect(ends).toHaveLength(2);
+    const found = Math.abs(dihedral(again.molecule, hydrogensOf(again, ends[0]!)[0]!, ends[0]!, ends[1]!, hydrogensOf(again, ends[1]!)[0]!));
+    expect(Math.min(found, 180 - found)).toBeLessThan(2);
+  });
+
+  it("grows a double bond where the atom's new shape has a place for it, on the side pointed at", () => {
+    const ethane = alkane(2);
+    const [stay, anchor] = carbons(ethane) as [number, number];
+    for (const h of hydrogensOf(ethane, anchor)) {
+      const towards = sub(posOf(ethane, h), posOf(ethane, anchor));
+      const propene = ok(growAtom(ethane, h, "C", "double", true)).doc;
+      expect(formula(propene)).toBe("C3H6");
+      const middle = carbons(propene).find((i) => heavyOf(propene, i).length === 2)!;
+      const [first, last] = [heavyOf(propene, middle).find((i) => hydrogensOf(propene, i).length === 3)!, heavyOf(propene, middle).find((i) => hydrogensOf(propene, i).length === 2)!];
+      expect(posOf(propene, first)).toEqual(posOf(ethane, stay));
+      for (const found of anglesAt(propene, middle)) expect(found).toBeCloseTo(120, 5);
+      // In the plane of the C–C bond and the hydrogen it took the place of, 10.5° further out.
+      const grown = sub(posOf(propene, last), posOf(propene, middle));
+      expect(dot(grown, towards) / (norm(grown) * norm(towards))).toBeCloseTo(Math.cos(((120 - TETRAHEDRAL) * Math.PI) / 180), 6);
+    }
+    // A carbon with two carbon neighbours: isobutene, flat.
+    const propane = alkane(3);
+    const isobutene = ok(growAtom(propane, carbons(propane).find((i) => heavyOf(propane, i).length === 2)!, "C", "double", true)).doc;
+    const centre = carbons(isobutene).find((i) => heavyOf(isobutene, i).length === 3)!;
+    expect(offPlane(isobutene, [centre, ...heavyOf(isobutene, centre)])).toBeLessThan(1e-6);
   });
 
   it("grows a hydroxyl and a carbonyl with the right hydrogens", () => {

@@ -55,9 +55,8 @@ compute is uploaded.
 
 * **In a browser:** open the trial's web address (the release notes link it). The first visit
   downloads the chemistry engine (several megabytes); after that it opens from the device and works
-  offline. To keep it like an
-  app, use the browser's **Install** or **Add to Home screen**. It needs Chrome or Edge 80, Firefox
-  114, Safari 15 or newer (for WebAssembly in a background worker).
+  offline. To keep it like an app, use the browser's **Install** or **Add to Home screen**. It needs
+  Chrome or Edge 98, Firefox 114, Safari 16.4 or newer.
 * **On Android (8.0 or newer):** download `MoleculeForge-Lite_…_android.apk` from the Releases page
   on the phone and open it. Allow installing apps from your browser or Files app when asked, then
   tap **Install**. If Google Play Protect warns about an unknown developer, tap **More details**,
@@ -539,6 +538,8 @@ Midnight, Cozy Botanical and Daylight Studio), and music and effects have a volu
 writes every element's symbol on its atoms, so that nobody has to tell elements apart by colour; it is on
 from the start. *Calculations* come as puzzles or as formulas. When your system asks for less motion, the
 game moves less. On a phone the bench is below the stage; turn the phone on its side and it stands next to it.
+*Back*, on a phone or in a browser, closes what is open and then leads to the lab. A molecule on the stage is
+safe from a swipe that was meant to turn it: the first Back only warns, and the second puts it away.
 
 ## Keyboard shortcuts
 
@@ -596,6 +597,9 @@ or opens a search result.
 | Delete or Backspace | Remove the selection |
 | H | Ask Orbit for a hint |
 | Space or Enter | Synthesize and score |
+
+While you play, the command palette, the assistant, F1 and opening files are at rest, so that no key takes the
+molecule off your stage by surprise. Ctrl 1 … Ctrl 7 still lead to the other parts of MoleculeForge.
 
 ## Troubleshooting
 

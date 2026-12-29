@@ -6,7 +6,7 @@ import { Dialog } from "@/design-system/overlays";
 import { Button, IconButton, cx } from "@/design-system/primitives";
 import { DOWNLOAD_URL, IS_LITE, type DesktopFeature } from "@/lib/edition";
 import { readPreference, writePreference } from "@/lib/preferences";
-import { useApp } from "@/state/app";
+import { fromGameServer, useApp } from "@/state/app";
 
 /** A link to the desktop download (the repository's latest release). Hidden when none is configured. */
 export function DownloadLink({ className, compact = false }: { className?: string; compact?: boolean }) {
@@ -143,6 +143,7 @@ export function AboutLite() {
       >
         <div className="space-y-3 text-sm leading-6 text-ink-2" data-testid="about-lite-dialog">
           <p>{t("lite.about.body")}</p>
+          {fromGameServer() && <p>{t("lite.about.served")}</p>}
           <p>{t("lite.banner.body")}</p>
           <p className="text-xs text-ink-3">{t("lite.about.engines")}</p>
           {showLicences ? (

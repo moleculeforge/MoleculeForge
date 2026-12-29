@@ -51,19 +51,22 @@ function readJson(key: string): Record<string, unknown> | null {
   }
 }
 
-/** Held in memory as well, so the game also works where storage is switched off. */
-let memory: Progress | null = null;
+/** What this page knows, and what could be read from storage then: something else there comes from the game in another tab. */
+let memory: { readonly progress: Progress; readonly stored: string | null } | null = null;
 export function loadProgress(): Progress {
-  if (memory) return memory;
+  const text = readPreference(KEY);
+  if (memory && memory.stored === text) return memory.progress;
   const stored = readJson(KEY);
   const has = (k: keyof Progress) => stored !== null && typeof stored[k] === typeof EMPTY[k] && Array.isArray(stored[k]) === Array.isArray(EMPTY[k]) && stored[k] !== null;
   const kept = Object.fromEntries((Object.keys(EMPTY) as (keyof Progress)[]).filter(has).map((k) => [k, stored![k]])) as Partial<Progress>;
-  memory = { ...EMPTY, ...kept, season: { ...EMPTY.season, ...kept.season } };
-  return memory;
+  const progress = { ...EMPTY, ...kept, season: { ...EMPTY.season, ...kept.season } };
+  memory = { progress, stored: text };
+  return progress;
 }
-export function saveProgress(next: Progress): void {
-  memory = next;
-  writePreference(KEY, JSON.stringify(next));
+/** Where storage is full or switched off nothing new can be read back, and the game goes on from memory. */
+export function saveProgress(progress: Progress): void {
+  writePreference(KEY, JSON.stringify(progress));
+  memory = { progress, stored: readPreference(KEY) };
 }
 export function forgetProgress(): void {
   memory = null;

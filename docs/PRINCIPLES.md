@@ -25,7 +25,8 @@ processes: they report their progress, can be cancelled at any time, and cannot 
 
 Nothing is sent anywhere. There is no account, no telemetry and no cloud: molecules, results and the
 assistant's language model all stay on your computer, and the program works without an internet
-connection.
+connection. Only the game can be an exception, and only on a page that comes from a game server: *Privacy
+and security*, below, says what that server receives and keeps.
 
 **MoleculeForge Lite** (the web trial and the Android app) runs the same interface on a smaller engine
 written in TypeScript and WebAssembly, inside the browser: RDKit and OpenChemLib for chemistry and the
@@ -983,6 +984,13 @@ requests for anything dangerous.
 
 * Nothing leaves your computer. The program makes no network connections; the language model listens
   only on your own computer, on a random port with a random key.
+* The one exception is the game on a page that comes from a game server. There it sends that server the
+  molecules you build in the game and your answers, and the server works out the score and keeps the
+  result: for 60 days if you play as a guest, who is only a random number to it, and for as long as the
+  account exists if you have one. With an account it also keeps your chemist name, your email address,
+  your school if you give one, your settings and your lab, and either a hash of your password, from which
+  the password cannot be read, or the identity that Google, Microsoft or Apple confirms. What you draw in
+  the workbench stays on your computer there too.
 * The interface can ask the engine only for the operations on its list, and every request is checked
   for form and size before it reaches the engine.
 * Text written by the language model is cleaned before it is displayed, so it cannot contain links,

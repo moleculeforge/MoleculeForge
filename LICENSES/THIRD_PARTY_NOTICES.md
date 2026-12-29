@@ -91,6 +91,7 @@ that carry them, and CPython's `license.rst` holds the licences of the code CPyt
 | @fontsource/ibm-plex-mono | 5.3.0 | OFL-1.1 | npm/_fontsource_ibm-plex-mono-5.3.0/LICENSE |
 | @fontsource/ibm-plex-sans | 5.3.0 | OFL-1.1 | npm/_fontsource_ibm-plex-sans-5.3.0/LICENSE |
 | @fontsource/ibm-plex-sans-thai | 5.3.0 | OFL-1.1 | npm/_fontsource_ibm-plex-sans-thai-5.3.0/LICENSE |
+| @fontsource/mitr | 5.3.1 | OFL-1.1 | npm/_fontsource_mitr-5.3.1/LICENSE |
 | @formatjs/ecma402-abstract | 2.3.6 | MIT | npm/_formatjs_ecma402-abstract-2.3.6/LICENSE.md |
 | @formatjs/fast-memoize | 2.2.7 | MIT | npm/_formatjs_fast-memoize-2.2.7/LICENSE.md |
 | @formatjs/icu-messageformat-parser | 2.11.4 | MIT | npm/_formatjs_icu-messageformat-parser-2.11.4/LICENSE.md |
@@ -172,6 +173,38 @@ that carry them, and CPython's `license.rst` holds the licences of the code CPyt
 | use-sidecar | 1.1.3 | MIT | npm/use-sidecar-1.1.3/LICENSE |
 | zod | 4.6.7 | MIT | npm/zod-4.6.7/LICENSE |
 | zustand | 5.1.0 | MIT | npm/zustand-5.1.0/LICENSE |
+
+## Game server (npm; run by whoever hosts the game, not shipped in any app)
+
+| Component | Version | Licence | Text |
+|---|---|---|---|
+| @ioredis/commands | 1.10.0 | MIT | server/_ioredis_commands-1.10.0/LICENSE |
+| @node-rs/argon2 | 2.2.2 | MIT | server/_node-rs_argon2-2.2.2/LICENSE |
+| @node-rs/argon2-linux-x64-gnu | 2.2.2 | MIT | server/_node-rs_argon2-linux-x64-gnu-2.2.2/LICENSE |
+| cluster-key-slot | 1.1.1 | Apache-2.0 | server/cluster-key-slot-1.1.1/LICENSE |
+| debug | 4.4.3 | MIT | server/debug-4.4.3/LICENSE |
+| denque | 2.1.0 | Apache-2.0 | server/denque-2.1.0/LICENSE |
+| ioredis | 5.11.1 | MIT | server/ioredis-5.11.1/LICENSE |
+| jose | 6.3.1 | MIT | server/jose-6.3.1/LICENSE.md |
+| ms | 2.1.3 | MIT | server/ms-2.1.3/license.md |
+| nodemailer | 10.6.7 | MIT-0 | server/nodemailer-10.6.7/LICENSE |
+| pg | 8.23.1 | MIT | server/pg-8.23.1/LICENSE |
+| pg-cloudflare | 1.4.1 | MIT | server/pg-cloudflare-1.4.1/LICENSE |
+| pg-connection-string | 2.14.1 | MIT | server/pg-connection-string-2.14.1/LICENSE |
+| pg-int8 | 1.0.1 | ISC | server/pg-int8-1.0.1/LICENSE |
+| pg-pool | 3.14.0 | MIT | server/pg-pool-3.14.0/LICENSE |
+| pg-protocol | 1.16.1 | MIT | server/pg-protocol-1.16.1/LICENSE |
+| pg-types | 2.2.0 | MIT | common/MIT.txt |
+| pgpass | 1.0.5 | MIT | common/MIT.txt |
+| postgres-array | 2.0.0 | MIT | server/postgres-array-2.0.0/license |
+| postgres-bytea | 1.0.1 | MIT | server/postgres-bytea-1.0.1/license |
+| postgres-date | 1.0.7 | MIT | server/postgres-date-1.0.7/license |
+| postgres-interval | 1.2.0 | MIT | server/postgres-interval-1.2.0/license |
+| redis-errors | 1.2.0 | MIT | server/redis-errors-1.2.0/LICENSE |
+| redis-parser | 3.0.0 | MIT | server/redis-parser-3.0.0/LICENSE |
+| split2 | 4.2.0 | ISC | server/split2-4.2.0/LICENSE |
+| standard-as-callback | 2.1.0 | MIT | server/standard-as-callback-2.1.0/LICENSE |
+| xtend | 4.0.2 | MIT | server/xtend-4.0.2/LICENSE |
 
 ## Desktop shell (Rust)
 

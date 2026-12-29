@@ -501,6 +501,7 @@
       "engines": "Química: RDKit (compilação WebAssembly, a mesma versão do aplicativo para desktop) e o campo de força MMFF94 do OpenChemLib.",
       "licences": "Licenças de código aberto",
       "licencesMissing": "Não foi possível carregar o arquivo de licenças. Ele também é publicado com cada versão (LICENSES/lite/THIRD_PARTY_LICENSES.txt).",
+      "served": "Nesta página, o jogo é a única exceção: o que você constrói nele é enviado ao servidor de onde vem a página, que calcula a pontuação.",
       "title": "Sobre o MoleculeForge Lite"
     },
     "banner": {

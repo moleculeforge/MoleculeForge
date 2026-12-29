@@ -6,6 +6,7 @@ import { Formula } from "@/design-system/formula";
 import { cx, IconButton, Segmented } from "@/design-system/primitives";
 import { Sketch2D } from "@/features/canvas/Sketch2D";
 import type { ViewerHandle } from "@/features/canvas/Viewer3D";
+import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { QUESTS } from "@shared/quests.ts";
 import { bandOf } from "@shared/scoring.ts";
@@ -17,6 +18,7 @@ import { attempt } from "../lib/say";
 import { useShape } from "../lib/shape";
 import { Orbit } from "../mascot/Orbit";
 import { audio } from "../state/audio";
+import { useStepBack } from "../state/back";
 import { go, play, setCalcMode, useGame } from "../state/game";
 import { CalcPanel } from "../studio/CalcPanel";
 import { Blueprint, Coach } from "../studio/Coach";
@@ -68,6 +70,22 @@ export default function StudioScreen() {
   const seen = useRef(phase);
 
   const drawing = phase === "draw";
+  // A swipe from the edge of a phone is easily meant for the molecule, so the first one only says what a second would do.
+  const [warning, setWarning] = useState<string | null>(null);
+  useEffect(() => {
+    if (!warning) return;
+    // Going on means touching something. Alt with an arrow key and the button on the side of a mouse are Back themselves.
+    const goOn = (e: PointerEvent) => e.button === 0 && setWarning(null);
+    window.addEventListener("pointerup", goOn);
+    return () => {
+      window.removeEventListener("pointerup", goOn);
+      useApp.getState().dismissToast(warning);
+    };
+  }, [warning]);
+  useStepBack("drawer", drawer && small ? () => setDrawer(false) : null);
+  useStepBack("panel", phase === "calc" ? flow.backToDrawing : null);
+  const warn = () => setWarning(useApp.getState().pushToast({ tone: "info", title: t("game:studio.backAgain"), body: t("game:studio.backAgainNote") }));
+  useStepBack("work", (drawing || phase === "calc") && !empty && !warning ? warn : null);
   useStudioKeys(drawing, { tools, synthesize: () => void flow.synthesize(), hint: () => void flow.hint() });
   // Once something is on the bench the brief makes room for it; on a short window it starts closed.
   useEffect(() => setBrief(empty && window.innerHeight >= 640), [empty]);

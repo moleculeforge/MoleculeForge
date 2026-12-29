@@ -871,6 +871,8 @@
   },
   "studio": {
     "allElements": "All 28 elements",
+    "backAgain": "Your molecule is still on the stage",
+    "backAgainNote": "Go back once more to put it away and return to the lab.",
     "bondMode": "Bond type (B)",
     "brief": "What to build",
     "build": "Build",

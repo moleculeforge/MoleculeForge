@@ -419,7 +419,8 @@ that import to a stub, so none of it is in the installers.
   permission. Saving goes through `ACTION_CREATE_DOCUMENT` over a message channel injected only into
   that origin (`addWebMessageListener`), opening through the WebView file chooser, and other links
   open in the browser. `.github/workflows/android.yml` lints, builds the signed APK and AAB, and
-  runs an instrumented test on an emulator (it drives the page through the WebView itself).
+  runs instrumented tests on an emulator (they drive the page through the WebView itself): the engine
+  starts and checks a drawing, the game opens, and the system's Back moves inside it.
 * **Phones.** Below 768 px the layout changes in CSS (`max-md:`) and `useIsPhone()`: a bottom tab
   bar, one canvas pane at a time, the inspector as a bottom sheet, full-screen overlays. The sketcher
   takes two-finger pan and pinch zoom, and touch edits run on finger-up so a pinch never edits.
@@ -461,7 +462,9 @@ client and the server share, so the game needs no engine and works the same ever
   with one limiter, `audio/`). Two canvases lie over the 3D view (`vfx/`): the living effects, with an
   Auto-LOD governor that sheds particles to keep a frame under 2 ms, and the letters on the atoms, for
   players who cannot rely on colours. Orbit, the mascot, explains what is wrong with a drawing and
-  gives the hints.
+  gives the hints. All screens share one address, `#play`. For Back, the browser's history mirrors what
+  is open (`state/back.ts`): one entry for each page, molecule, calculation or dialog, added with the tap
+  that opened it, because browsers skip entries a page adds by itself.
 * **Offline, or with other people** (`ui/src/game/service/`). Without a server everything is
   computed on the device and kept in `localStorage`; the page never probes for a server. Where
   `server/` serves the page it says so in a `<meta name="mf-game-api">` tag, and the same interface

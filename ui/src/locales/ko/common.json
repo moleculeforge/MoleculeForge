@@ -501,6 +501,7 @@
       "engines": "화학 엔진: RDKit(데스크톱 앱과 같은 릴리스의 WebAssembly 빌드)과 OpenChemLib의 MMFF94 역장.",
       "licences": "오픈 소스 라이선스",
       "licencesMissing": "라이선스 파일을 불러올 수 없습니다. 이 파일은 각 릴리스에도 함께 게시됩니다(LICENSES/lite/THIRD_PARTY_LICENSES.txt).",
+      "served": "이 페이지에서는 게임만 예외입니다. 게임에서 만든 분자는 이 페이지를 제공하는 서버로 전송되고, 점수는 그 서버가 계산합니다.",
       "title": "MoleculeForge Lite 정보"
     },
     "banner": {

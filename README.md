@@ -64,9 +64,9 @@ for one calculation about it (molar mass, formal charge, polarity, unsaturation 
 as a puzzle or as a formula. Then it scores it: every molecule is worth between 1 and 1000 points (water
 30, caffeine 584), attempts that do not hold together, hints and a skipped calculation cost a few per
 cent each, and a formula that is right the first time adds some. There are five ways to play: a
-sandbox that never counts for the monthly table, a story clinic with twelve visitors, a daily mystery with six clues, eight
-sticker albums and a monthly ranked arena. The Codex keeps what you have found of its 167 molecules,
-and each of them can stand in a small 3D lab that you furnish yourself.
+sandbox that never counts for the monthly table, a story clinic with twelve visitors, a daily mystery
+with six clues, eight sticker albums and a monthly ranked arena. The Codex keeps what you have found
+of its 167 molecules, and each of them can stand in a small 3D lab that you furnish yourself.
 
 * **Alone, with no server:** press *Play* (Ctrl+7). All five ways to play work offline, on this
   device, and the desktop app, MoleculeForge Lite and the Android app still make no network requests
@@ -93,6 +93,12 @@ The game's rules, chemistry constants and scoring live in `shared/`, which the c
 import alike. The client sends a drawing and an answer. The server works out the score itself, and it
 takes the elapsed time, the hints and the first try from its own record of the single-use challenge it
 gave out, so a client cannot award itself anything.
+
+The server keeps what the game needs and nothing else. For an account: the chemist name, the email
+address, the school if one was given, a password hash (or the identity that Google, Microsoft or Apple
+confirms), the settings, the lab and the results. For a guest: the results, under a random number, for
+60 days. Network addresses only serve to limit requests and never reach the database. Whoever hosts a
+server for others is responsible for this data, and for telling the players about it.
 
 ## Build from source
 
@@ -244,7 +250,7 @@ README, choose *Settings > Pages > Build and deployment > Source: Deploy from a 
 | Android: lint, build, instrumented test on a device or emulator | `cd android && ./gradlew lintRelease assembleRelease connectedDebugAndroidTest` |
 | Game rules and server: chemistry, scoring, accounts, seasons, adapters, red team (Vitest) | `pnpm --dir server test` |
 | Game screens, bridge, sound and effects (Vitest, part of the UI suite) | `pnpm --dir ui exec vitest run ../tests/game-ui` |
-| Game in a browser: a first visit, every screen on a phone, all eight screens in three themes and two languages, sound, and the red-team vectors only a browser can answer | `pnpm --dir ui e2e:game` |
+| Game in a browser: a first visit, every place on two phones, the sizes between a phone and a wide screen, all eight screens in three themes and two languages, sound, and the red-team vectors only a browser can answer | `pnpm --dir ui e2e:game` |
 | All 35 red-team vectors and the 15 precision rules, in one run | `node scripts/redteam.mjs` |
 | Dependency audit | `osv-scanner scan source --config osv-scanner.toml --lockfile compute/uv.lock --lockfile pnpm-lock.yaml --lockfile app-shell/src-tauri/Cargo.lock --lockfile android/app/gradle.lockfile` |
 | Validation report | `compute/.venv/bin/python scripts/validation_report.py` |

@@ -501,6 +501,7 @@
       "engines": "Kimia: RDKit (versi WebAssembly, rilis yang sama dengan aplikasi desktop) dan medan gaya MMFF94 dari OpenChemLib.",
       "licences": "Lisensi sumber terbuka",
       "licencesMissing": "Berkas lisensi tidak dapat dimuat. Berkas ini juga diterbitkan bersama setiap rilis (LICENSES/lite/THIRD_PARTY_LICENSES.txt).",
+      "served": "Di halaman ini hanya permainan yang menjadi pengecualian: apa yang Anda bangun di dalamnya dikirim ke server asal halaman ini, yang menghitung skornya.",
       "title": "Tentang MoleculeForge Lite"
     },
     "banner": {

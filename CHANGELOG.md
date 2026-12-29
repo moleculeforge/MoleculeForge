@@ -11,10 +11,10 @@ entry for its version (`scripts/release_assets.py`).
   English. You build a molecule on the simulator's own canvas and in its 3D view, answer one
   calculation about it (molar mass, formal charge, polarity, unsaturation or bond enthalpy), and a
   referee scores it from 1 to 1000: how big and varied the molecule is, how cleanly you drew it,
-  whether the calculation was right first time, and how few hints you took. Four ways to play: Zen
-  Sandbox, a Story Clinic of twelve visitors, a Daily Mystery with six clues, and a monthly Ranked
-  Arena. A Codex of 167 molecules with eight sticker albums records what you have built, and it
-  furnishes a 3D lab you can decorate and others can visit.
+  whether the calculation was right first time, and how few hints you took. Five ways to play: Zen
+  Sandbox, a Story Clinic of twelve visitors, a Daily Mystery with six clues, eight Sticker Albums
+  and a monthly Ranked Arena. A Codex of 167 molecules records what you have built, and it furnishes
+  a 3D lab you can decorate and others can visit.
   * Three looks of its own (Quantum Midnight, Cozy Botanical, Daylight Studio), sound synthesised
     in the browser, living effects over the 3D view that shed particles rather than drop a frame, a
     letter on every atom (on from the start, and black or white by what the eye can tell apart),
@@ -31,8 +31,9 @@ entry for its version (`scripts/release_assets.py`).
   development outbox; Node 22.18 or newer), and uses PostgreSQL, Redis, SMTP or Resend and OAuth
   when their environment variables are set. Scores, times, hint counts and first tries are computed
   by the server from its own record of each challenge, which can be used once, never by the client.
-  Last month's top three can leave a tip on a molecule they have built, for everyone to read. The page talks to it only where the server itself
-  serves the page and says so; nothing ever probes for one.
+  Last month's top three can leave a tip on a molecule they have built, for everyone to read. The
+  page talks to it only where the server itself serves the page and says so; nothing ever probes for
+  one.
 * **Quantum workspace** (**Quantum**, Ctrl+5): Gaussian-style calculations on the molecule you are
   building. Hartree–Fock, 35 density functionals, MP2, CISD, CCSD and CCSD(T); energies,
   optimisations, transition states, reaction paths (IRC) and relaxed scans; frequencies with IR and

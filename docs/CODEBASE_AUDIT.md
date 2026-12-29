@@ -90,9 +90,12 @@ Everything outside `ui/src/game/` that the workbench shares: the *Play* view and
 `CommandPalette.tsx`, `state/app.ts`, `help.ts`), the reviewer hook (`actions.ts`), the kept document
 (`lastDocument.ts`), the two props of `Viewer3D`, the place of a new atom in the flat drawing when
 hydrogens are not automatic (`build3d.ts`), dialogs that take no clicks while they fade out
-(`overlays.tsx`), the theme's `gold`, `scrim` and `short` (`tailwind.config.ts`), and a service worker
-that leaves `/api/` and `/verify/` to the game server (`vite.config.ts`). In the compute engine, a
-damaged file is refused politely after a docking as well (`sim/dock.py`).
+(`overlays.tsx`), a flat drawing that rests until something in it changes (`Sketch2D.tsx`), an *About*
+that names the game as the exception on a game server's page (`LiteNotice.tsx`), a language loader that
+leaves the server's texts out of the app (`lib/i18n.ts`) and the theme's `gold`, `scrim`, `short` and
+`low` (`tailwind.config.ts`). In the build (`vite.config.ts`), a service worker that leaves `/api/` and
+`/verify/` to the game server, and a development server that knows the Lite worker's dependencies from
+the start. The compute engine is unchanged.
 
 ## Baseline (before any change)
 

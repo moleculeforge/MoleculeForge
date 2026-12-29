@@ -64,9 +64,11 @@ const initialTheme = (): Theme => {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 };
 
+/** A game server says in the page itself that the page comes from it. */
+export const fromGameServer = (): boolean => document.querySelector('meta[name="mf-game-api"]') !== null;
 /** The workbench comes first, except on a MoleculeForge game server and behind a link into the game. */
 const initialView = (): View =>
-  typeof document !== "undefined" && (document.querySelector('meta[name="mf-game-api"]') !== null || window.location.hash.startsWith("#play")) ? "play" : "build";
+  typeof document !== "undefined" && (fromGameServer() || window.location.hash.startsWith("#play")) ? "play" : "build";
 
 export const useApp = create<AppState>((set) => ({
   view: initialView(),

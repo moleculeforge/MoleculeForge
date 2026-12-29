@@ -125,6 +125,37 @@ describe("the referee on this device", () => {
     expect(loadProgress().season.code).toBe("2026-06");
   });
 
+  it("adds to what the game in another tab has collected in the meantime", async () => {
+    // Each tab loads the program for itself; the storage is the same.
+    const tab = async () => {
+      vi.resetModules();
+      return new (await import("@/game/service/local")).LocalGameService(clock);
+    };
+    const [one, other] = [await tab(), await tab()];
+    const build = async (service: LocalGameService, key: string) => service.synthesize(submission(key, await begin(service, "RANKED_ARENA"), { gameMode: "RANKED_ARENA" }));
+    await build(one, "water");
+    await build(other, "ethanol");
+    const third = await build(one, "caffeine");
+    expect(third).toMatchObject({ status: "SCORED", firstDiscovery: true });
+    for (const service of [one, other]) expect((await service.codex()).cards.map((c) => c.key).sort()).toEqual(["caffeine", "ethanol", "water"]);
+  });
+
+  it("goes on from memory where nothing can be stored", async () => {
+    const service = new LocalGameService(clock);
+    const build = async (key: string) => service.synthesize(submission(key, await begin(service)));
+    await build("water");
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    try {
+      await build("ethanol");
+      await build("caffeine");
+      expect((await service.codex()).cards.map((c) => c.key).sort()).toEqual(["caffeine", "ethanol", "water"]);
+    } finally {
+      full.mockRestore();
+    }
+  });
+
   it("refuses a drawing that is not a molecule, and counts the tries", async () => {
     const service = new LocalGameService(clock);
     const nonce = await begin(service);

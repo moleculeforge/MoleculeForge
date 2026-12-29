@@ -501,6 +501,7 @@
       "engines": "化学引擎：RDKit（WebAssembly 版本，与桌面应用使用同一发行版）以及 OpenChemLib 的 MMFF94 力场。",
       "licences": "开源许可证",
       "licencesMissing": "无法加载许可证文件。每个发行版也附带此文件（LICENSES/lite/THIRD_PARTY_LICENSES.txt）。",
+      "served": "在这个页面上，只有游戏是例外：你在游戏里搭建的分子会发送到提供这个页面的服务器，由它计算得分。",
       "title": "关于 MoleculeForge Lite"
     },
     "banner": {

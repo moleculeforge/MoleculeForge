@@ -11,7 +11,8 @@ import { bridge } from "./bridge/adapter";
 import { attempt } from "./lib/say";
 import PortalScreen from "./screens/PortalScreen";
 import { audio } from "./state/audio";
-import { readLink, reconnect, type Screen, start, useGame } from "./state/game";
+import { useGameAddress } from "./state/back";
+import { go, readLink, reconnect, type Screen, start, useGame } from "./state/game";
 import { loadCeremony, useSeason } from "./state/season";
 import { applyGameTheme, leaveGameTheme } from "./themes/theme";
 import { Waiting } from "./ui/parts";
@@ -23,6 +24,7 @@ const ArenaScreen = lazy(() => import("./screens/ArenaScreen"));
 const ProfileScreen = lazy(() => import("./screens/ProfileScreen"));
 const DecorateScreen = lazy(() => import("./screens/DecorateScreen"));
 const Ceremony = lazy(() => import("./screens/Ceremony").then((m) => ({ default: m.Ceremony })));
+const home = () => go("hub");
 
 function Current({ screen }: { screen: Screen }) {
   const challenge = useGame((s) => s.challenge);
@@ -86,11 +88,7 @@ export default function GameApp() {
     };
   }, []);
 
-  // The address says that this is the game, so reloading the page comes back to it.
-  useEffect(() => {
-    if (!window.location.hash.startsWith("#play")) history.replaceState(null, "", "#play");
-    return () => history.replaceState(null, "", window.location.pathname + window.location.search);
-  }, []);
+  useGameAddress(screen === "portal" || screen === "hub" ? null : home);
 
   // Give the borrowed editor back to the workbench whatever way the player leaves.
   useEffect(

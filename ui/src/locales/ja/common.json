@@ -501,6 +501,7 @@
       "engines": "化学計算：RDKit（デスクトップ版と同じリリースのWebAssemblyビルド）とOpenChemLibのMMFF94力場。",
       "licences": "オープンソースライセンス",
       "licencesMissing": "ライセンスファイルを読み込めませんでした。このファイルは各リリースにも同梱されています（LICENSES/lite/THIRD_PARTY_LICENSES.txt）。",
+      "served": "このページではゲームだけが例外です。ゲームで組み立てた分子は、このページを配信しているサーバーに送られ、そこでスコアが計算されます。",
       "title": "MoleculeForge Liteについて"
     },
     "banner": {

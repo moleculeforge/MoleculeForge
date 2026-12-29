@@ -14,10 +14,10 @@ name: Android app
 # secrets each build is signed with a key made for that build alone.
 on:
   pull_request:
-    paths: ["android/**", "ui/**", "data/**", "scripts/check_signing_cert.py", ".github/workflows/android.yml"]
+    paths: ["android/**", "ui/**", "shared/**", "data/**", "docs/**", "LICENSES/lite/**", "scripts/check_signing_cert.py", ".github/workflows/android.yml"]
   push:
     branches: [main]
-    paths: ["android/**", "ui/**", "data/**", "scripts/check_signing_cert.py", ".github/workflows/android.yml"]
+    paths: ["android/**", "ui/**", "shared/**", "data/**", "docs/**", "LICENSES/lite/**", "scripts/check_signing_cert.py", ".github/workflows/android.yml"]
   workflow_dispatch:
   workflow_call:
     inputs:

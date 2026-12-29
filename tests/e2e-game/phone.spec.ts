@@ -106,6 +106,46 @@ test("a phone taps its way to a scored molecule", async ({ page }) => {
   await expect(await outOfReach(page), "the calculation fits the phone too").toHaveLength(0);
 });
 
+test("Back closes what is open, warns before it takes a molecule away, and leads home before it leads out", async ({ page }) => {
+  const at = (screen: string) => expect(page.getByTestId("game")).toHaveAttribute("data-screen", screen);
+  const [detail, atoms] = [page.getByTestId("molecule-detail"), async () => (await places(page)).length];
+  await lab(page); // from the empty page every tab starts with
+  await page.getByTestId("game-nav-codex").click();
+  await page.getByTestId("tile-water").click();
+  await expect(detail).toBeVisible();
+  await page.goBack();
+  await expect(detail).toBeHidden();
+  await at("codex");
+  await page.goBack();
+  await at("hub");
+
+  await page.getByTestId("game-nav-studio").click();
+  await page.getByTestId("vial-O").click();
+  const stage = (await page.getByTestId("host-viewport").boundingBox())!;
+  await page.touchscreen.tap(stage.x + stage.width / 2, stage.y + stage.height / 2);
+  await page.getByTestId("studio-fill").click();
+  await expect.poll(atoms).toBe(3);
+  await page.getByTestId("synthesize").click();
+  await page.getByTestId("calc-panel").waitFor({ timeout: 30_000 });
+  await page.goBack();
+  await expect(page.getByTestId("studio")).toHaveAttribute("data-phase", "draw");
+  await page.goBack();
+  await expect(page.getByTestId("toast-info")).toBeVisible();
+  await at("studio");
+  expect(await atoms(), "the molecule is still there").toBe(3);
+  // A finger on the page means that the player goes on, so the next Back only warns again.
+  await page.getByTestId("vial-C").click();
+  await page.goBack();
+  await at("studio");
+  // On a keyboard Back is Alt with an arrow, and those keys do not mean that the player goes on.
+  await page.keyboard.press("Alt+ArrowLeft");
+  await page.goBack();
+  await at("hub");
+  await expect(page.getByTestId("toast-info"), "the notice is taken away; by itself it would stay six seconds").toHaveCount(0, { timeout: 4000 });
+  await page.goBack();
+  await expect(page).toHaveURL("about:blank");
+});
+
 /** Where the atoms of the studio are on the page. */
 const places = (page: Page) => page.evaluate(() => {
   const viewer = window.__mfViewers!["studio-3d"]!;

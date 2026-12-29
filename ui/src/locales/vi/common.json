@@ -501,6 +501,7 @@
       "engines": "Hóa học: RDKit (bản dựng WebAssembly, cùng phiên bản với ứng dụng máy tính) và trường lực MMFF94 của OpenChemLib.",
       "licences": "Giấy phép mã nguồn mở",
       "licencesMissing": "Không tải được tệp giấy phép. Tệp này cũng được phát hành kèm mỗi phiên bản (LICENSES/lite/THIRD_PARTY_LICENSES.txt).",
+      "served": "Trên trang này, trò chơi là ngoại lệ duy nhất: những gì bạn dựng trong đó được gửi đến máy chủ cung cấp trang này, nơi tính điểm.",
       "title": "Giới thiệu MoleculeForge Lite"
     },
     "banner": {

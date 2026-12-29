@@ -249,6 +249,11 @@ favourites, sort by name, recently saved or molecular weight, and star a molecul
 molecule into the editor, in place of the one there (the notice's **Undo** brings that one back), or
 add it to the current drawing.
 
+What you type is compared without case and accents, here as in every search of the app: "nuoc" finds
+"Nước cất". Each word you type must begin a word of the name, the formula, the SMILES, a tag or the
+family; in Chinese, Japanese, Korean and Thai names it is found anywhere. The built-in molecules have
+English names in every language.
+
 * **Save to library** (inspector) files your molecule into a family automatically. If an identical
   structure already exists, the app tells you and offers to save it anyway. Tautomers and charge states of a
   molecule are structures of their own; another shape (conformer) is not, but can be saved all the same.

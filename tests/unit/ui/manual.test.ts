@@ -6,8 +6,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DOCS, equationsIn, FILES, fold, highlight, internalTarget, loadAll, loadDoc, parseDoc, sanitize, search, slugger, translationsOf } from "@/features/manual/content";
+import { DOCS, equationsIn, FILES, highlight, internalTarget, loadAll, loadDoc, parseDoc, sanitize, search, slugger, translationsOf } from "@/features/manual/content";
 import { latexToMathML, splitEquations } from "@/features/manual/math";
+import { fold } from "@/lib/search";
 
 const DOCS_DIR = join(__dirname, "../../../docs");
 const dom = (html: string) => {

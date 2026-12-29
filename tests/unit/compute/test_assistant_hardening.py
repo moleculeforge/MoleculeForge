@@ -489,6 +489,10 @@ NOTES = [
     ("pt-BR", "O que é entropia?", "Thermochemistry"),
     ("es", "¿Qué es el coeficiente de reparto?", "logP and TPSA"),
     ("ru", "Что такое граничные орбитали?", "Frontier orbitals"),
+    ("th", "วิธีการคำนวณมีอะไรบ้าง", "Computational methods in MoleculeForge"),
+    ("th", "จำลองโมเลกุลอย่างไร", "Simulation"),
+    ("de", "Wie funktioniert die Reparatur?", "Repair and optimisation"),
+    ("es", "¿Qué hace la reparación?", "Repair and optimisation"),
 ]
 
 
@@ -497,6 +501,15 @@ def test_a_question_finds_its_note_in_every_language(question: str, note: str) -
     """The notes are in English and are looked up by their words, so a question in Thai, Chinese, Japanese, Korean or Russian
     found none of them at all, and one in Spanish or German only by chance (audit round 58)."""
     assert note in [found.title for found in knowledge.search(question)]
+
+
+@pytest.mark.parametrize(("question", "topic"), [
+    ("Как выполнить сборку?", "pka"), ("Проверка молекулы", "pka"), ("Apa yang diharapkan dari hasil ini?", "pka"), ("Siapkan molekulnya", "pka"),
+    ("Di mana log perhitungan?", "logp"), ("What is a buffer solution?", "uff"), ("¿Cómo preparar una molécula?", "repair"), ("Comment préparer une molécule ?", "repair"),
+])
+def test_a_word_within_another_names_no_topic(question: str, topic: str) -> None:
+    """Indonesian verbs end in -pkan and the Russian for a check is проверка: both were read as pKa, préparer as réparer (audit round 60)."""
+    assert topic not in knowledge._asked_about(question)
 
 
 def test_every_topic_is_in_the_notes() -> None:

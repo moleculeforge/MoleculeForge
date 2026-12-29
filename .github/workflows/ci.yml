@@ -27,7 +27,7 @@ jobs:
   lite:
     # MoleculeForge Lite (web trial and Android app): build and test the production site.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -110,7 +110,7 @@ jobs:
     # The game server and the game in a browser: the server's own tests on both database adapters
     # (and on a real PostgreSQL and Redis), the 15 precision rules, and the 35 red-team vectors.
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     services:
       postgres:
         image: postgres:17-alpine

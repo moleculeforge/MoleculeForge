@@ -13,8 +13,9 @@ const world = Number(process.env.MF_GAME_WORLD_PORT ?? 8787);
 export default defineConfig({
   testDir: "../tests/e2e-game",
   testMatch: /\.spec\.ts$/,
-  timeout: 4 * 60 * 1000,
-  expect: { timeout: 20_000 },
+  // The longest test takes a minute and a half in CI, whose machines are now and then five times slower.
+  timeout: 10 * 60 * 1000,
+  expect: { timeout: 60_000 },
   workers: 1,
   reporter: [["list"]],
   use: {

@@ -106,6 +106,9 @@ test("the 3D view turns, zooms and fits from the keyboard", async ({ page }) => 
   await field.fill("CC(=O)Oc1ccccc1C(=O)O aspirin");
   await field.press("Enter");
   await expect(page.getByTestId("formula")).toHaveText("C9H8O4");
+  // The message about it lies over a corner of the view and goes by itself after a while: gone before the first picture.
+  await page.getByTestId("toast-success").getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.getByTestId("toast-success")).toHaveCount(0);
   const view = page.getByRole("application", { name: /3D view of C9H8O4/ });
   await tabTo(page, "viewer-3d");
   await expect(view).toBeFocused();

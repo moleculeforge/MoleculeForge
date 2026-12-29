@@ -6,14 +6,16 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
-import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 
 /**
@@ -27,20 +29,48 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class LaunchTest {
-    @get:Rule
+    /** Whatever else waits without a limit ends here, and the report says where it waited. */
+    @get:Rule(order = 0)
+    val limit: Timeout = Timeout.seconds(600)
+
+    @get:Rule(order = 1)
     val activity = ActivityScenarioRule(MainActivity::class.java)
+
+    /**
+     * The activity itself. Its scenario waits for an idle main thread before it does or says anything, without a limit, and
+     * a page that keeps moving, like the game's, never leaves the main thread idle.
+     */
+    private lateinit var app: MainActivity
+
+    @Before
+    fun holdTheActivity() {
+        activity.scenario.onActivity { app = it }
+    }
+
+    /** The rule closes the scenario, which waits in the same way: by then the page has to be gone. */
+    @After
+    fun closeTheActivity() {
+        app.runOnUiThread { app.finish() }
+        isGoneWithin(30_000)
+    }
+
+    private fun isGoneWithin(timeoutMs: Long): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (!app.isDestroyed && SystemClock.uptimeMillis() < deadline) Thread.sleep(200)
+        return app.isDestroyed
+    }
 
     /** Runs JavaScript in the app's page and returns its JSON-encoded result. */
     private fun js(script: String): String {
         val done = CountDownLatch(1)
         val result = AtomicReference("null")
-        activity.scenario.onActivity { app ->
+        app.runOnUiThread {
             app.evaluateForTest(script) { value ->
                 result.set(value)
                 done.countDown()
             }
         }
-        check(done.await(15, TimeUnit.SECONDS)) { "the page did not answer within 15 s" }
+        check(done.await(30, TimeUnit.SECONDS)) { "the page did not answer within 30 s" }
         return result.get()
     }
 
@@ -94,10 +124,11 @@ class LaunchTest {
                 " return (b.left + b.width / 2) / innerWidth + ' ' + (b.top + b.height / 2) / innerHeight; })()",
         ).trim('"').split(' ').mapNotNull { it.toFloatOrNull() }
         if (place.size == 2 && !arrived()) {
-            activity.scenario.onActivity { app ->
+            app.runOnUiThread {
                 val view = webView(app.window.decorView)!!
-                val down = SystemClock.uptimeMillis()
-                for ((action, time) in listOf(MotionEvent.ACTION_DOWN to down, MotionEvent.ACTION_UP to down + 50)) {
+                val up = SystemClock.uptimeMillis()
+                val down = up - 50
+                for ((action, time) in listOf(MotionEvent.ACTION_DOWN to down, MotionEvent.ACTION_UP to up)) {
                     val event = MotionEvent.obtain(down, time, action, place[0] * view.width, place[1] * view.height, 0)
                     event.source = InputDevice.SOURCE_TOUCHSCREEN
                     view.dispatchTouchEvent(event)
@@ -109,7 +140,7 @@ class LaunchTest {
         arrived()
     }
 
-    private fun back() = activity.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+    private fun back() = app.runOnUiThread { app.onBackPressedDispatcher.onBackPressed() }
 
     @Test
     fun theGameOpensAndBackMovesInsideIt() {
@@ -124,10 +155,6 @@ class LaunchTest {
         waitFor("the lab again", 30_000) { page() == "hub" }
         // Nothing is left to step back from, so this one leaves the app.
         back()
-        val deadline = SystemClock.uptimeMillis() + 15_000
-        while (activity.scenario.state != Lifecycle.State.DESTROYED) {
-            check(SystemClock.uptimeMillis() < deadline) { "Back in the lab did not leave the app. Page: ${pageState()}" }
-            Thread.sleep(200)
-        }
+        check(isGoneWithin(30_000)) { "Back in the lab did not leave the app. Page: ${pageState()}" }
     }
 }

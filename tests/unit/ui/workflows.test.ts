@@ -2,6 +2,7 @@
 /**
  * The web trial is published, and the Android app built and started, when something they are made of changes. Which
  * folders those are is read from the build itself: the game brought shared/, and neither workflow watched it.
+ * On the emulator nothing may wait without a limit, or the run ends after an hour without a word about the reason.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -30,5 +31,19 @@ it("the web trial and the Android app are built again when a part of them change
   for (const { name, paths } of watched) {
     const covers = (part: string) => paths.some((path) => (path.endsWith("/**") ? `${part}/`.startsWith(path.slice(0, -2)) : path === part));
     expect(["ui/src", ...parts].filter((part) => !covers(part)), name).toEqual([]);
+  }
+});
+
+it("a test on the emulator that waits for ever ends by itself, and says where it waited", () => {
+  const step = readFileSync(join(WORKFLOWS, "android.yml"), "utf8").split(/^ {6}- /m).find((part) => part.includes("android-emulator-runner@"));
+  expect(step).toMatch(/^ {8}timeout-minutes: \d+/m);
+  const tests = join(ROOT, "android/app/src/androidTest");
+  const sources = readdirSync(tests, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".kt")).map((file) => readFileSync(join(tests, file), "utf8"));
+  expect(sources.length).toBeGreaterThan(0);
+  for (const source of sources) {
+    expect(source).toMatch(/@get:Rule\(order = 0\)\s+val \w+: Timeout = Timeout\.seconds\(\d+\)/);
+    // A scenario waits until the main thread is idle, and a page that keeps moving never lets it be: one look, before the test begins.
+    expect(source.match(/\.scenario\b/g) ?? []).toHaveLength(1);
+    expect(source).toMatch(/@Before\s+fun \w+\(\) \{\s+activity\.scenario\.onActivity/);
   }
 });

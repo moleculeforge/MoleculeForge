@@ -955,7 +955,7 @@ with the regression test that closes it.
 | | |
 |---|---|
 | Catalogue | 167 molecules in 10 bands, 78 of them in 8 sticker albums; 16 functional groups |
-| Texts | 2297 keys × 12 locales; the game written in Thai and English, the rest falling back to English |
+| Texts | 2299 keys × 12 locales; the game written in Thai and English, the rest falling back to English |
 | Tests added | `tests/game/` (the catalogue, scoring, submissions and the house rules), `tests/chem-precision/` (the 15 rules), `tests/game-ui/` (13 files, from the bridge to the account), `tests/redteam/server/` (the server's vectors on both adapters, its accounts and its mail), `tests/e2e-game/` (seven browser suites: desktop, laptop, phone, and the built page as the server hands it out) |
 | Red team | 35 of 35 vectors green in one run: `node scripts/redteam.mjs`, which counts only tests that ran and passed |
 | Chemistry | every shape, identity, functional group and name descriptor checked against RDKit, GFN2-xTB, OPSIN and the workbench's library by `scripts/chem_accuracy_verifier.py`, which CI runs |

@@ -1,4 +1,4 @@
-"""An emulator that crashes in the middle of the tests ends the workflow's step soon, and the report says what it was doing.
+"""An emulator that goes down in the middle of the tests ends the workflow's step soon, and the report says what it was doing.
 
 android/ci/emulator-test.sh runs on the emulator (.github/workflows/android.yml), scripts/android_ci_report.py after it.
 """
@@ -22,14 +22,14 @@ def _program(path: Path, *lines: str) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the workflow runs on Linux")
-def test_a_crashed_emulator_is_not_waited_for_and_its_last_words_are_reported(tmp_path: Path) -> None:
+def test_an_emulator_that_has_gone_down_is_not_waited_for_and_its_last_words_are_reported(tmp_path: Path) -> None:
     android, tools, results = tmp_path / "android", tmp_path / "tools", tmp_path / "android" / "results"
     (android / "ci").mkdir(parents=True)
     tools.mkdir()
     shutil.copy(ROOT / "android" / "ci" / "emulator-test.sh", android / "ci")
     # The device answers until the tests begin, and never again after that.
-    _program(tools / "adb", f'[ -e "{tmp_path}/crashed" ] && exec sleep 300', "exit 0")
-    _program(android / "gradlew", f'touch "{tmp_path}/crashed"', f'mkdir -p "{results}/test(AVD) - 15"',
+    _program(tools / "adb", f'[ -e "{tmp_path}/down" ] && exec sleep 300', "exit 0")
+    _program(android / "gradlew", f'touch "{tmp_path}/down"', f'mkdir -p "{results}/test(AVD) - 15"',
              f"echo '<testsuite><testcase name=\"theGame\"><failure>Test failed with status -1</failure></testcase></testsuite>' > \"{results}/TEST.xml\"",
              f'echo "I TestRunner: started: theGame(com.moleculeforge.lite.LaunchTest)" > "{results}/test(AVD) - 15/logcat-theGame.txt"',
              "exit 3")

@@ -108,7 +108,8 @@ jobs:
           target: google_apis
           profile: pixel_7
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # Not the usual swiftshader_indirect: with that renderer the emulator goes down while the game is on screen.
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
           working-directory: android
           script: bash ci/emulator-test.sh
 

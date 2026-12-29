@@ -9,7 +9,6 @@ import android.webkit.WebView
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -121,20 +120,12 @@ class LaunchTest {
     @Test
     fun theGameOpensAndBackMovesInsideIt() {
         waitFor("the way to the game") { js("document.querySelector(\"[data-testid='nav-play']\") !== null") == "true" }
-        val drawing = InstrumentationRegistry.getArguments().getString("drawing", "plain")
-        if (drawing == "software") activity.scenario.onActivity { app -> webView(app.window.decorView)!!.setLayerType(View.LAYER_TYPE_SOFTWARE, null) }
-        // An emulator without graphics and sound cards has only stand-ins for them, and crashes a few seconds into the game's
-        // 3D and music. The game goes on without either, as it does on a device that lacks them; browsers test both.
-        if (drawing != "full") js(
-            "(function (make) { delete window.AudioContext;" +
-                " HTMLCanvasElement.prototype.getContext = function (kind) { return kind.indexOf('webgl') === 0 ? null : make.apply(this, arguments); }; })" +
-                "(HTMLCanvasElement.prototype.getContext)",
-        )
         js("document.querySelector(\"[data-testid='nav-play']\").click()")
         waitFor("the game") { page() == "portal" }
         tap("enter-lab", "the bench of a first visit") { page() == "studio" }
         back()
         waitFor("the lab, one step back", 30_000) { page() == "hub" }
+        waitFor("the lab in 3D", 30_000) { js("document.querySelector(\"[data-testid='game'] canvas[data-engine]\") !== null") == "true" }
         tap("game-nav-codex", "the Codex") { page() == "codex" }
         back()
         waitFor("the lab again", 30_000) { page() == "hub" }

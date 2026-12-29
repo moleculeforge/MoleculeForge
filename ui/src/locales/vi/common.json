@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "Bộ tính toán không khởi động được trong vòng {seconds, number} giây.",
       "ENGINE_STOPPED": "Bộ tính toán đã dừng đột ngột. Hãy khởi động lại MoleculeForge để tiếp tục.",
       "EXPORT_TOO_LARGE": "Dữ liệu xuất lớn hơn {limit, number} MB nên không được lưu.",
-      "FILE_NOT_TEXT": "Tệp này không phải là tệp văn bản UTF-8.",
+      "FILE_NOT_TEXT": "Tệp này không phải là tệp văn bản.",
       "FILE_TOO_LARGE": "Tệp có dung lượng {size, number} MB; chỉ mở được tệp có dung lượng tối đa {limit, number} MB.",
       "FILE_UNREADABLE": "Không đọc được tệp: {detail}",
       "FILE_UNWRITABLE": "Không lưu được tệp: {detail}",

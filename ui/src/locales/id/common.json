@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "Mesin komputasi tidak dimulai dalam {seconds, number} detik.",
       "ENGINE_STOPPED": "Mesin komputasi berhenti secara tak terduga. Mulai ulang MoleculeForge untuk melanjutkan.",
       "EXPORT_TOO_LARGE": "Data ekspor lebih besar dari {limit, number} MB dan tidak disimpan.",
-      "FILE_NOT_TEXT": "Berkas ini bukan berkas teks UTF-8.",
+      "FILE_NOT_TEXT": "Berkas ini bukan berkas teks.",
       "FILE_TOO_LARGE": "Ukuran berkas ini {size, number} MB; hanya berkas berukuran paling besar {limit, number} MB yang dapat dibuka.",
       "FILE_UNREADABLE": "Berkas tidak dapat dibaca: {detail}",
       "FILE_UNWRITABLE": "Berkas tidak dapat disimpan: {detail}",

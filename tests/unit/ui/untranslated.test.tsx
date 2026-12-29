@@ -225,7 +225,7 @@ describe("screens shown without the app", () => {
 describe("file dialogs", () => {
   const real = () => vi.importActual<typeof import("@/lib/files")>("@/lib/files");
   /** Opens the browser's file picker (the web edition's path) and answers it with `file`. */
-  async function pick(file: { name: string; size: number; text: () => Promise<string> } | null) {
+  async function pick(file: { name: string; size: number; arrayBuffer: () => Promise<ArrayBuffer> } | null) {
     const created: HTMLInputElement[] = [];
     const create = document.createElement.bind(document);
     const spy = vi.spyOn(document, "createElement").mockImplementation((tag: string, options?: ElementCreationOptions) => {
@@ -274,12 +274,30 @@ describe("file dialogs", () => {
   });
 
   it("say why a file cannot be opened instead of doing nothing", async () => {
-    const big = { name: "huge.sdf", size: 64 * 1024 * 1024 + 1, text: async () => "" };
+    const holding = (bytes: ArrayLike<number>) => ({ name: "ok.sdf", size: bytes.length, arrayBuffer: async () => Uint8Array.from(bytes).buffer });
+    const big = { ...holding([]), name: "huge.sdf", size: 64 * 1024 * 1024 + 1 };
     await expect(pick(big)).rejects.toEqual({ code: "FILE_TOO_LARGE", size: 65, limit: 64 });
-    const broken = { name: "gone.sdf", size: 10, text: () => Promise.reject(new DOMException("The file could not be read.", "NotReadableError")) };
+    const broken = { name: "gone.sdf", size: 10, arrayBuffer: () => Promise.reject(new DOMException("The file could not be read.", "NotReadableError")) };
     await expect(pick(broken)).rejects.toEqual({ code: "FILE_UNREADABLE", detail: "The file could not be read." });
-    await expect(pick({ name: "ok.sdf", size: 2, text: async () => "C\n" })).resolves.toEqual({ name: "ok.sdf", text: "C\n" });
+    await expect(pick(holding([0x43, 0x0a]))).resolves.toEqual({ name: "ok.sdf", text: "C\n" });
+    await expect(pick(holding([0x50, 0x4b, 3, 4, 0, 0xb5]))).rejects.toEqual({ code: "FILE_NOT_TEXT" });
     await expect(pick(null)).resolves.toBeNull();
+  });
+
+  // Audit round 60. The desktop shell reads the same (text_in_other_encodings_is_read_and_data_is_refused in app-shell/src-tauri/src/files.rs).
+  it("read text in other encodings, and refuse only what is no text", async () => {
+    const { textOf } = await real();
+    const text = (bytes: Iterable<number>) => textOf(Uint8Array.from(bytes));
+    const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
+    expect(textOf(new TextEncoder().encode("CCO éthanol เอทานอล"))).toBe("CCO éthanol เอทานอล");
+    expect(text(ascii("C:\\Users\\M\u00fcller\\job.gjf"))).toBe("C:\\Users\\M\ufffdller\\job.gjf");
+    expect(text([0xe0, 0xa1, 0xc5, ...ascii(".xyz")])).toBe("\ufffd\ufffd.xyz");
+    const wide = "O R C A é ก 𝛼\r\n";
+    const units = [...Array(wide.length).keys()].map((i) => wide.charCodeAt(i));
+    expect(text([0xff, 0xfe, ...units.flatMap((u) => [u & 0xff, u >> 8])])).toBe(wide);
+    expect(text([0xfe, 0xff, ...units.flatMap((u) => [u >> 8, u & 0xff])])).toBe(wide);
+    expect(text([...ascii("PK\u0003\u0004\u0014\0"), 0xb5, 0xff])).toBeNull();
+    expect(text([])).toBe("");
   });
 
   it("report a file that cannot be opened, or holds no molecule, in the reader's language", async () => {

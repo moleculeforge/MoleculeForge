@@ -235,6 +235,20 @@ def test_another_programs_file_that_ends_before_its_normal_end_says_so() -> None
     assert "importIncomplete" not in codes(read("water-ccsdt.fchk"))
 
 
+@pytest.mark.parametrize("line_end", ["\r\n", "\r"])
+def test_an_output_written_on_windows_is_read_like_any_other(line_end: str) -> None:
+    """Audit round 60: no output of ORCA for Windows could be opened, since cclib takes the end of its first table for a row."""
+    assert gaussian_io.read_output(ORCA.replace("\n", line_end), "water.out") == gaussian_io.read_output(ORCA, "water.out")
+    log = text("mp2-opt-water.log")
+    assert read("mp2-opt-water.log", log.replace("\n", line_end)) == read("mp2-opt-water.log", log)
+
+
+def test_a_path_with_letters_of_another_character_set_does_not_matter() -> None:
+    """What the file dialogs hand on where a user's name is written in an old Windows code page."""
+    log = " Input=C:\\Users\\\ufffd\ufffd\ufffd\\water.gjf\n" + text("mp2-opt-water.log")
+    assert read("mp2-opt-water.log", log) == read("mp2-opt-water.log", text("mp2-opt-water.log"))
+
+
 def test_a_scan_is_read_as_a_scan_of_its_coordinate() -> None:
     points = [Point([8, 1, 1], STEPS[k], {"SCF": -76.4 - k / 100}) for k in range(3)]
     data = SimpleNamespace(scannames=["D(3,4,9,10)"], scanparm=[[180.0, -150.0, -120.0]])

@@ -107,6 +107,26 @@ pub fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, ShellError> {
     Ok(bytes)
 }
 
+/// The text a file holds: UTF-8, or UTF-16 with its byte-order mark, which Windows PowerShell writes for
+/// `orca job.inp > job.out`. Each byte of an older character set becomes U+FFFD, as in a browser: chemistry is
+/// written in ASCII, and a name or a path with an ä or a ก is no reason to refuse a file. `None` for data that is
+/// no text. The web view reads files by the same rules outside the shell (`textOf` in ui/src/lib/files.ts).
+pub fn text_of(bytes: Vec<u8>) -> Option<String> {
+    let utf16 = |units: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units = units.chunks_exact(2).map(|pair| unit([pair[0], pair[1]]));
+        Some(char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect())
+    };
+    match bytes.as_slice() {
+        [0xff, 0xfe, rest @ ..] => utf16(rest, u16::from_le_bytes),
+        [0xfe, 0xff, rest @ ..] => utf16(rest, u16::from_be_bytes),
+        _ => match String::from_utf8(bytes) {
+            Ok(text) => Some(text),
+            Err(other) if other.as_bytes().contains(&0) => None,
+            Err(other) => Some(String::from_utf8_lossy(other.as_bytes()).into_owned()),
+        },
+    }
+}
+
 #[tauri::command]
 pub async fn open_text_file(app: AppHandle, filters: Vec<Filter>) -> Result<Option<OpenedFile>, ShellError> {
     let mut dialog = app.dialog().file();
@@ -120,7 +140,7 @@ pub async fn open_text_file(app: AppHandle, filters: Vec<Filter>) -> Result<Opti
     let Some(picked) = dialog.blocking_pick_file() else { return Ok(None) };
     let path = into_path(picked).map_err(unreadable)?;
     let bytes = read_limited(&path, MAX_OPEN_BYTES)?;
-    let text = String::from_utf8(bytes).map_err(|_| json!({"code": "FILE_NOT_TEXT"}))?;
+    let text = text_of(bytes).ok_or_else(|| json!({"code": "FILE_NOT_TEXT"}))?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("molecule").to_string();
     Ok(Some(OpenedFile { name, text }))
 }
@@ -185,7 +205,7 @@ pub async fn choose_model(app: AppHandle, picked: State<'_, PickedModel>, filter
 
 #[cfg(test)]
 mod tests {
-    use super::{dialog_label, read_limited, safe_file_name};
+    use super::{dialog_label, read_limited, safe_file_name, text_of};
     use std::time::Instant;
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -219,6 +239,23 @@ mod tests {
         let missing = read_limited(&dir.join("missing.sdf"), 1024).unwrap_err();
         assert_eq!(missing["code"], "FILE_UNREADABLE", "the system's reason is sent as the detail: {missing}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Audit round 60: one letter outside UTF-8, or the UTF-16 that PowerShell writes, made a file impossible to open.
+    #[test]
+    fn text_in_other_encodings_is_read_and_data_is_refused() {
+        let text = |bytes: &[u8]| text_of(bytes.to_vec());
+        assert_eq!(text("CCO éthanol เอทานอล".as_bytes()).as_deref(), Some("CCO éthanol เอทานอล"));
+        assert_eq!(text(b"C:\\Users\\M\xfcller\\job.gjf").as_deref(), Some("C:\\Users\\M\u{fffd}ller\\job.gjf"));
+        assert_eq!(text(b"\xe0\xa1\xc5.xyz").as_deref(), Some("\u{fffd}\u{fffd}.xyz"), "Thai in code page 874");
+        let wide = "O R C A é ก 𝛼\r\n";
+        let little: Vec<u8> = wide.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let big: Vec<u8> = wide.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        assert_eq!(text(&[&[0xff, 0xfe][..], &little].concat()).as_deref(), Some(wide));
+        assert_eq!(text(&[&[0xfe, 0xff][..], &big].concat()).as_deref(), Some(wide));
+        assert_eq!(text(&[0xff, 0xfe, b'C', 0, 0x00, 0xd8, b'O']).as_deref(), Some("C\u{fffd}"), "half a letter and half a unit");
+        assert_eq!(text(b"PK\x03\x04\x14\0\x08\x08\xb5\xff"), None, "a spreadsheet, say");
+        assert_eq!(text(b"").as_deref(), Some(""));
     }
 
     // F-08 regression: special files are refused at once instead of being read without bound.

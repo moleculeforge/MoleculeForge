@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "The compute engine did not start within {seconds, plural, one {# second} other {# seconds}}.",
       "ENGINE_STOPPED": "The compute engine stopped unexpectedly. Restart MoleculeForge to continue.",
       "EXPORT_TOO_LARGE": "The export is larger than {limit, number} MB and was not saved.",
-      "FILE_NOT_TEXT": "The file is not a UTF-8 text file.",
+      "FILE_NOT_TEXT": "The file is not a text file.",
       "FILE_TOO_LARGE": "The file is {size, number} MB; files of at most {limit, number} MB can be opened.",
       "FILE_UNREADABLE": "The file could not be read: {detail}",
       "FILE_UNWRITABLE": "The file could not be saved: {detail}",

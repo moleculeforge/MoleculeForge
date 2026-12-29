@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "計算エンジンが{seconds, number}秒以内に起動しませんでした。",
       "ENGINE_STOPPED": "計算エンジンが予期せず停止しました。続けるにはMoleculeForgeを再起動してください。",
       "EXPORT_TOO_LARGE": "書き出すデータが{limit, number} MBを超えるため、保存しませんでした。",
-      "FILE_NOT_TEXT": "このファイルはUTF-8のテキストファイルではありません。",
+      "FILE_NOT_TEXT": "このファイルはテキストファイルではありません。",
       "FILE_TOO_LARGE": "このファイルは{size, number} MBです。開けるのは{limit, number} MBまでのファイルです。",
       "FILE_UNREADABLE": "ファイルを読み込めませんでした：{detail}",
       "FILE_UNWRITABLE": "ファイルを保存できませんでした：{detail}",

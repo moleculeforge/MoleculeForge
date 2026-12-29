@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "计算引擎未在 {seconds, number} 秒内启动。",
       "ENGINE_STOPPED": "计算引擎意外停止。请重新启动 MoleculeForge 以继续。",
       "EXPORT_TOO_LARGE": "导出内容超过 {limit, number} MB，未保存。",
-      "FILE_NOT_TEXT": "该文件不是 UTF-8 文本文件。",
+      "FILE_NOT_TEXT": "该文件不是文本文件。",
       "FILE_TOO_LARGE": "该文件大小为 {size, number} MB，但只能打开不超过 {limit, number} MB 的文件。",
       "FILE_UNREADABLE": "无法读取该文件：{detail}",
       "FILE_UNWRITABLE": "无法保存该文件：{detail}",

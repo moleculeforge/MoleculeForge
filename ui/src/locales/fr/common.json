@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "Le moteur de calcul n'a pas démarré en {seconds, plural, one {# seconde} many {# de secondes} other {# secondes}}.",
       "ENGINE_STOPPED": "Le moteur de calcul s'est arrêté de façon inattendue. Redémarrez MoleculeForge pour continuer.",
       "EXPORT_TOO_LARGE": "L'exportation dépasse {limit, number} Mo et n'a pas été enregistrée.",
-      "FILE_NOT_TEXT": "Ce fichier n'est pas un fichier texte UTF-8.",
+      "FILE_NOT_TEXT": "Ce fichier n'est pas un fichier texte.",
       "FILE_TOO_LARGE": "Le fichier fait {size, number} Mo ; seuls les fichiers de {limit, number} Mo au plus peuvent être ouverts.",
       "FILE_UNREADABLE": "Impossible de lire le fichier : {detail}",
       "FILE_UNWRITABLE": "Impossible d'enregistrer le fichier : {detail}",

@@ -722,6 +722,7 @@ def read_output(text: str, name: str = "output.log") -> dict[str, Any]:
 
     import cclib
 
+    text = text.replace("\r\n", "\n").replace("\r", "\n")  # as in a file opened for reading: cclib ends ORCA's tables at a line of one character
     stream = io.StringIO(text)
     stream.name = name  # cclib names the file in its messages
     try:

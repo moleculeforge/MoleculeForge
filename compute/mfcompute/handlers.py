@@ -144,7 +144,8 @@ def chem_convert_format(params: ConvertParams, ctx: JobContext) -> dict[str, Any
             raise RpcError(CHEMISTRY_ERROR, "No input data", {"code": "EMPTY_INPUT"})
         molecules = convert.parse(params.source, params.data, charge=params.charge, embed3d=params.embed3d, name=params.name)
     if params.target == "molecule":
-        return {"molecules": molecules}
+        assumed = convert.assumed(params.data, molecules[0]) if params.source == "xyz" and params.data and not params.charge else None
+        return {"molecules": molecules, **({"assumed": assumed} if assumed else {})}
     return {"data": convert.write(params.target, molecules), "format": params.target, "count": len(molecules)}
 
 

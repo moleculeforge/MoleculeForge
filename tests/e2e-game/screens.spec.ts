@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { cold, GUEST, lab, MEMBER, outOfReach, signIn, tooWide, tour } from "./support";
+import { cold, crowded, cutLetters, GUEST, lab, MEMBER, outOfReach, outranked, signIn, tooWide, tour } from "./support";
 
 test.use({ actionTimeout: 30_000 });
 
@@ -65,7 +65,7 @@ for (const [theme, handle] of LOOKS) for (const [language, locale] of [["English
   const looker = (page: Page, faults: string[]) => async (where: string) => {
     await expect(page.locator("html")).toHaveAttribute("data-game-theme", theme);
     await expect(page.locator("html")).toHaveAttribute("lang", locale);
-    for (const problem of [...(await outOfReach(page)), ...(await tooWide(page)), ...(await slips(page)), ...(await unreadable(page))]) faults.push(`${where}: ${problem}`);
+    for (const problem of [...(await outOfReach(page)), ...(await tooWide(page)), ...(await crowded(page)), ...(await cutLetters(page)), ...(await slips(page)), ...(await outranked(page)), ...(await unreadable(page))]) faults.push(`${where}: ${problem}`);
   };
 
   test(`a guest finds nothing missing and nothing unreadable, from the title to a scored molecule, in ${theme} and ${language}`, async ({ page }) => {
@@ -124,7 +124,7 @@ for (const [theme, handle] of LOOKS) for (const [language, locale] of [["English
     await page.locator('a[href*="/verify/"]').first().click();
     const proof = await opened;
     await expect(proof.getByRole("heading")).toHaveCount(2); // in Thai and in English
-    for (const problem of [...(await tooWide(proof)), ...(await slips(proof)), ...(await unreadable(proof))]) faults.push(`the certificate's page: ${problem}`);
+    for (const problem of [...(await tooWide(proof)), ...(await cutLetters(proof)), ...(await slips(proof)), ...(await unreadable(proof))]) faults.push(`the certificate's page: ${problem}`);
     await proof.close();
 
     await page.getByTestId("tab-trophies").click();

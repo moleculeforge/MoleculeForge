@@ -70,7 +70,7 @@ function Table({ rows, me, medals }: { rows: readonly BoardRow[]; me: string | n
         {rows.map((row, i) => {
           const place = medals ? row.rank : i + 1;
           const medal = medals ? medalFor(row.rank) : null;
-          const cell = cx("border-y px-3 py-2 max-md:px-2", medal ? "border-gold/50 bg-surface-1" : "border-transparent", row.handle === me && "bg-accent-soft");
+          const cell = cx("border-y px-3 py-2 max-md:px-2", medal ? "border-gold/50" : "border-transparent", row.handle === me ? "bg-accent-soft" : medal && "bg-surface-1");
           return (
             <tr key={row.handle} aria-current={row.handle === me ? "true" : undefined} data-testid={`row-${row.handle}`} data-rank={place}>
               <td className={cx(cell, "rounded-s border-s")}><span className="flex items-center gap-2"><span className="w-6 text-end font-mono tabular-nums text-ink-2">{place}</span>{medal && <Medal code={medal} width={22} stars={laureateStars(row.laureateMonths)} />}</span></td>

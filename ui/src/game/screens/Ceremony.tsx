@@ -69,13 +69,13 @@ function Pick({ onDone }: { onDone: () => void }) {
   const found = search(catalog.entries, query).slice(0, 24);
   return (
     <div className="flex min-h-0 w-full max-w-3xl flex-1 flex-col">
-      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("game:codex.search")} aria-label={t("game:codex.search")} className={cx(inputClass, "h-10")} data-testid="pick-search" />
+      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("game:codex.search")} aria-label={t("game:codex.search")} className={cx(inputClass, "!h-10")} data-testid="pick-search" />
       <ul className="mt-3 grid min-h-0 flex-1 auto-rows-min grid-cols-6 gap-1.5 overflow-y-auto max-md:grid-cols-3 low:grid-cols-6">
         {found.map((e) => (
           <li key={e.key}>
             <button type="button" aria-pressed={chosen === e.key} onClick={() => setChosen(e.key)} className="w-full rounded-lg p-2 text-center hover:bg-surface-2 aria-pressed:bg-accent-soft" data-testid={`pick-${e.key}`}>
               <LazyMolecule molecule={e.key} className="h-16 w-full" />
-              <span className="mt-1 line-clamp-2 text-xs leading-4 text-ink">{nameOf(e.key, i18n.language)}</span>
+              <span className="line-clamp-2 pt-1 text-xs leading-4 text-ink">{nameOf(e.key, i18n.language)}</span>
               <BandTag band={e.band} />
             </button>
           </li>

@@ -159,7 +159,7 @@ function Editor() {
             ) : <p className="glass rounded-full px-4 py-1.5 text-center text-sm text-ink-2">{t("game:decorate.hint")}</p>}
           </div>
         </div>
-        <aside className="glass flex min-h-0 w-80 shrink-0 flex-col overflow-hidden rounded-s-xl max-md:h-[44%] max-md:w-full max-md:rounded-none max-md:border-x-0 md:mb-20 low:mb-0 low:h-full low:w-[clamp(16rem,38vw,20rem)] low:rounded-none low:border-y-0 low:border-e-0 low:border-s" aria-label={t("game:decorate.box")}>
+        <aside className="glass flex min-h-0 w-80 shrink-0 flex-col overflow-hidden rounded-s-xl max-md:h-[44%] max-md:w-full max-md:rounded-none max-md:border-x-0 md:max-xl:mb-20 xl:rounded-none xl:border-y-0 xl:border-e-0 low:mb-0 low:h-full low:w-[clamp(16rem,38vw,20rem)] low:rounded-none low:border-y-0 low:border-e-0 low:border-s" aria-label={t("game:decorate.box")}>
           <p className="flex items-baseline justify-between px-4 pt-4"><span className="game-display text-md text-ink">{t("game:decorate.box")}</span><span className={cx("text-xs tabular-nums", full ? "text-warning" : "text-ink-3")}>{t("game:decorate.count", { count: draft.items.length, limit: LAB_LIMIT })}</span></p>
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 pt-2">
             <ul>
@@ -189,7 +189,7 @@ function Editor() {
                     <li key={e.key}>
                       <button type="button" disabled={full} onClick={() => add("TERRARIUM", e.key)} className="w-full rounded p-1.5 text-center enabled:hover:bg-surface-2" aria-label={t("game:decorate.addTerrarium", { name: nameOf(e.key, lang) })} data-testid={`terrarium-${e.key}`}>
                         <LazyMolecule molecule={e.key} className="mx-auto h-14 w-full" />
-                        <span className="line-clamp-2 text-2xs leading-[0.95rem] text-ink-2">{nameOf(e.key, lang)}</span>
+                        <span className="line-clamp-2 pt-0.5 text-2xs leading-[0.95rem] text-ink-2">{nameOf(e.key, lang)}</span>
                       </button>
                     </li>
                   ))}

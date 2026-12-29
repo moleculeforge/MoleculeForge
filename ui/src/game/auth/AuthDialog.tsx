@@ -26,7 +26,7 @@ function Input({ name, label, hint, problem, action, ...rest }: { name: FieldNam
     <div>
       <label htmlFor={id} className="mb-1.5 block text-sm text-ink">{label}</label>
       <span className="relative block">
-        <input id={id} aria-invalid={problem !== undefined} aria-describedby={note ? `${id}-note` : undefined} className={cx(inputClass, "h-11 text-md", action !== undefined && "pe-12", problem && "!shadow-[inset_0_0_0_1.5px_hsl(var(--warning))]")} data-testid={id} {...rest} />
+        <input id={id} aria-invalid={problem !== undefined} aria-describedby={note ? `${id}-note` : undefined} className={cx(inputClass, "!h-11 !text-md", action !== undefined && "pe-12", problem && "!text-ink aria-[invalid=true]:[&:not(:focus-visible)]:!ring-warning")} data-testid={id} {...rest} />
         {action && <span className="absolute inset-y-0 end-1 grid place-items-center">{action}</span>}
       </span>
       {note && <p id={`${id}-note`} className={cx("mt-1.5 text-xs leading-4", problem ? "text-warning" : "text-ink-3")} data-testid={problem ? `${id}-problem` : undefined}>{note}</p>}
@@ -145,7 +145,7 @@ function Forms({ view }: { view: AuthView }) {
     >
       {(view === "signUp" || view === "signIn") && health && health.oauth.length > 0 && (
         <div className="space-y-2">
-          {health.oauth.map((p) => <Button key={p} className="h-11 w-full" onClick={() => window.location.assign(remote()!.oauthUrl(p))} data-testid={`oauth-${p}`}>{t("game:auth.with", { provider: PROVIDERS[p] })}</Button>)}
+          {health.oauth.map((p) => <Button key={p} size="lg" className="w-full" onClick={() => window.location.assign(remote()!.oauthUrl(p))} data-testid={`oauth-${p}`}>{t("game:auth.with", { provider: PROVIDERS[p] })}</Button>)}
           <p className="pt-1 text-center text-xs text-ink-3">{t("game:auth.or")}</p>
         </div>
       )}
@@ -177,7 +177,7 @@ function Forms({ view }: { view: AuthView }) {
         </>
       )}
       <p role="alert" className="text-sm leading-5 text-warning empty:hidden" data-testid="auth-problem">{problem && problem.field === null ? problem.text : ""}</p>
-      {submit && !noMail && <Button type="submit" variant="primary" className="h-11 w-full" loading={busy} data-testid="auth-submit">{submit.label}</Button>}
+      {submit && !noMail && <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy} data-testid="auth-submit">{submit.label}</Button>}
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-2">
         {view === "signUp" && <button type="button" className={link} onClick={() => openAuth("signIn")} data-testid="to-sign-in">{t("game:auth.haveAccount")}</button>}
         {view === "signIn" && <button type="button" className={link} onClick={() => openAuth("signUp")} data-testid="to-sign-up">{t("game:auth.noAccount")}</button>}

@@ -26,7 +26,7 @@ export interface Reply<T = Record<string, unknown>> {
 export class World {
   now = START;
   readonly app: App;
-  readonly base: string;
+  base: string;
   readonly outbox: DevOutbox;
   private addresses = 0;
   private readonly clock: { now: number; live: boolean };
@@ -46,6 +46,16 @@ export class World {
   }
   close(): Promise<void> {
     return this.app.close();
+  }
+  /** Moves to the port its visitors know. A world still being built answers elsewhere, so that nobody walks into half of it. */
+  async moveTo(port: number): Promise<void> {
+    const { server } = this.app;
+    await new Promise<void>((done) => {
+      server.close(() => done());
+      server.closeAllConnections();
+    });
+    await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
+    this.base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   }
   /** From now on the clock on the wall counts. */
   live(): void {

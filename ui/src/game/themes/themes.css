@@ -224,6 +224,19 @@
     background: hsl(var(--surface-1) / 0.96);
   }
 }
+/* The design system draws its hairline with a shadow, and a real shadow on the same element replaces it. Sheets over the stage have both. */
+:root[data-game-theme] .hairline.shadow-3 {
+  box-shadow: inset 0 0 0 1px hsl(var(--line)), var(--shadow-3);
+}
+/* Thai writes above and below the line too, and a box that hides what does not fit would cut it there. One line that ends in an
+   ellipsis is cut at its sides only; it may still be narrower than its words, like any box that hides something. */
+:where(.truncate) {
+  min-width: 0;
+}
+:root[data-game-theme] .truncate {
+  overflow-x: clip;
+  overflow-y: visible;
+}
 /* On touch screens every control is at least 44 pixels tall. */
 @media (pointer: coarse) {
   .game-root button:not([role="switch"]),

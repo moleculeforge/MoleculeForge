@@ -2,7 +2,7 @@
  * A player's first visit against a real server: the tour builds water, the referee scores it,
  * the Codex remembers it, and the table says where they stand. The daily mystery gives nothing away.
  */
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { cold, lab, signIn } from "./support";
 
 const atomCount = (page: Page, n: number) => page.waitForFunction((count) => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) === count, n, { timeout: 30_000 });
@@ -91,4 +91,21 @@ test("the daily mystery keeps its answer to itself", async ({ page }) => {
   }
   const screen = (await page.getByTestId("studio").textContent()) ?? "";
   expect(screen).not.toMatch(/WL1:/);
+});
+
+test("a field with a problem is marked, and the keyboard's ring looks the same on it as on any other", async ({ page }) => {
+  await lab(page);
+  await page.getByTestId("sign-in").click();
+  await page.getByTestId("to-sign-up").click();
+  const [name, email] = [page.getByTestId("auth-handle"), page.getByTestId("auth-email")];
+  const ring = (field: Locator) => field.evaluate((el) => getComputedStyle(el).boxShadow);
+  const plain = await ring(email);
+  await page.getByTestId("auth-submit").click();
+  await expect(page.getByTestId("auth-handle-problem")).toBeVisible();
+  await expect(name).toBeFocused();
+  const focused = await ring(name);
+  await email.focus();
+  const wrong = await ring(name);
+  expect(new Set([plain, focused, wrong]).size, `${plain} | ${focused} | ${wrong}`).toBe(3);
+  expect(await ring(email), "the keyboard's ring, on a field without a problem and on the one with it").toBe(focused);
 });

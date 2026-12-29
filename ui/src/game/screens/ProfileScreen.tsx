@@ -85,7 +85,7 @@ function Trophies({ history }: { history: readonly EarnedReward[] }) {
   );
 }
 
-/** The free monthly pass: three steps of personal points. */
+/** The free monthly pass: three steps of personal points, each at the end of its own stretch of the way. */
 function Pass() {
   const { t, i18n } = useTranslation();
   const service = useGame((s) => s.service);
@@ -99,12 +99,19 @@ function Pass() {
   const n = (v: number) => formatNumber(v, i18n.language, 0);
   return (
     <Section title={t("game:pass.title")} note={t("game:pass.note", { points: n(points) })} actions={unlocked ? <Button onClick={() => setCards(true)} data-testid="open-flashcards">{t("game:flash.title")}</Button> : undefined}>
-      <div className="relative mx-2 mb-2 mt-4 h-2 rounded-full bg-surface-3" role="progressbar" aria-label={t("game:pass.title")} aria-valuemin={0} aria-valuemax={top} aria-valuenow={Math.min(points, top)} data-testid="pass" data-tier={tier}>
-        <div className="h-full rounded-full bg-gold" style={{ width: `${Math.min(100, (100 * points) / top)}%` }} />
-        {PASS_TIERS.map((p, i) => <span key={p} className={cx("absolute top-1/2 grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 text-2xs tabular-nums", tier > i ? "border-gold bg-gold text-surface-1" : "border-line-strong bg-surface-1 text-ink-2")} style={{ insetInlineStart: `${(100 * p) / top}%` }}>{i + 1}</span>)}
+      <div className="mt-4 grid grid-cols-3 gap-1.5" role="progressbar" aria-label={t("game:pass.title")} aria-valuemin={0} aria-valuemax={top} aria-valuenow={Math.min(points, top)} data-testid="pass" data-tier={tier}>
+        {PASS_TIERS.map((goal, i) => {
+          const from = i === 0 ? 0 : PASS_TIERS[i - 1]!;
+          return <span key={goal} className="h-2 overflow-hidden rounded-full bg-surface-3"><span className="block h-full rounded-full bg-gold" style={{ width: `${100 * Math.max(0, Math.min(1, (points - from) / (goal - from)))}%` }} /></span>;
+        })}
       </div>
-      <ol className="mt-5 grid gap-3 text-sm md:grid-cols-3">
-        {PASS_TIERS.map((p, i) => <li key={p} className={cx("leading-5", tier > i ? "text-ink" : "text-ink-3")}><span className="game-display text-md tabular-nums">{t("game:portal.points", { score: n(p) })}</span><span className="block">{t(`game:pass.tier.${i + 1}`)}</span></li>)}
+      <ol className="mt-3 grid gap-x-1.5 gap-y-3 text-sm leading-5 md:grid-cols-3">
+        {PASS_TIERS.map((goal, i) => (
+          <li key={goal} className="flex gap-2.5">
+            <span className={cx("grid size-6 shrink-0 place-items-center rounded-full border-2 text-2xs tabular-nums", tier > i ? "border-gold bg-gold text-surface-1" : "border-line-strong text-ink-2")}>{i + 1}</span>
+            <span className={tier > i ? "text-ink" : "text-ink-3"}><span className="game-display block text-md tabular-nums">{t("game:portal.points", { score: n(goal) })}</span>{t(`game:pass.tier.${i + 1}`)}</span>
+          </li>
+        ))}
       </ol>
       <Flashcards open={cards} onOpenChange={setCards} />
     </Section>

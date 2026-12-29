@@ -4,17 +4,19 @@
  * down, and a 640 × 360 window: a laptop at 300% zoom.
  */
 import { expect, type Page, test } from "@playwright/test";
-import { GUEST, lab, MEMBER, outOfReach, signIn, tooWide, tour } from "./support";
+import { crowded, cutLetters, GUEST, lab, MEMBER, outOfReach, outranked, signIn, tooWide, tour } from "./support";
 
 test.use({ actionTimeout: 30_000 });
 
-const LYING = { width: 740, height: 340 };
-for (const [how, locale, size] of [["in English", "en", null], ["in Thai", "th", null], ["lying down, in English", "en", LYING], ["lying down, in Thai", "th", LYING]] as const) {
+const [SMALL, LYING] = [{ width: 320, height: 568 }, { width: 740, height: 340 }];
+for (const [how, locale, size] of [
+  ["in English", "en", null], ["in Thai", "th", null], ["a small one, in English", "en", SMALL], ["a small one, in Thai", "th", SMALL], ["lying down, in English", "en", LYING], ["lying down, in Thai", "th", LYING],
+] as const) {
   test(`every place in the game fits a phone, ${how}`, async ({ page }) => {
     if (size) await page.setViewportSize(size);
     const problems: string[] = [];
     const look = async (where: string) => {
-      for (const problem of [...(await outOfReach(page)), ...(await tooWide(page))]) problems.push(`${where}: ${problem}`);
+      for (const problem of [...(await outOfReach(page)), ...(await tooWide(page)), ...(await crowded(page)), ...(await cutLetters(page)), ...(await outranked(page))]) problems.push(`${where}: ${problem}`);
     };
     await lab(page, { locale });
     await tour(page, GUEST, look);
@@ -53,7 +55,7 @@ for (const [how, size] of [["upright", null], ["lying down", LYING]] as const) {
   });
 }
 
-const SIZES = { "a Pixel 7": null, "a small phone": { width: 320, height: 568 }, "a phone lying down": LYING, "a laptop at 300% zoom": { width: 640, height: 360 } } as const;
+const SIZES = { "a Pixel 7": null, "a small phone": SMALL, "a phone lying down": LYING, "a laptop at 300% zoom": { width: 640, height: 360 } } as const;
 for (const [device, size] of Object.entries(SIZES)) {
   test(`the 3D stage is the point of the studio, so it is never squeezed to nothing on ${device}`, async ({ page }) => {
     if (size) await page.setViewportSize(size);
@@ -63,8 +65,8 @@ for (const [device, size] of Object.entries(SIZES)) {
     const height = async () => (await page.getByTestId("host-viewport").boundingBox())?.height ?? 0;
     await expect.poll(height, { message: "the 3D stage has a real height" }).toBeGreaterThanOrEqual(160);
     expect((await page.getByTestId("host-viewport").boundingBox())!.width).toBeGreaterThan(200);
-    await expect(page.getByTestId("vial-H")).toBeInViewport();
-    await expect(page.getByTestId("synthesize")).toBeInViewport();
+    // The first element, the way to all the others, and the button that makes it real.
+    for (const id of ["vial-H", "open-periodic", "synthesize"]) await expect(page.getByTestId(id)).toBeInViewport({ ratio: 0.99 });
     expect([...(await outOfReach(page)), ...(await tooWide(page))]).toEqual([]);
     // One atom, its hydrogens, and the question that follows: the way through the studio is open on this window too.
     await page.getByTestId("vial-O").click();

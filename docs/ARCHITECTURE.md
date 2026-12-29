@@ -476,12 +476,15 @@ client and the server share, so the game needs no engine and works the same ever
   UTC+7 and signs certificates; signatures are compared with `crypto.timingSafeEqual`.
 * **Tests.** `tests/game/` (catalogue, scoring, calculations, seasons), `tests/chem-precision/` (the
   15 rules), `tests/redteam/` (the server's vectors and its adapters), `tests/game-ui/` (bridge,
-  services, studio, cards, screens, themes, sound, effects, letters, and the vectors of the page) and
-  `tests/e2e-game/` (a first visit, every screen on a phone in both languages, the soundscapes as the
-  browser renders them, the vectors only a browser can answer, and a walk through the page as the
-  server hands it out: all eight screens in the three themes and both languages, with every request,
-  console message, control, label and contrast checked). `node scripts/redteam.mjs` runs the suites
-  that hold the rules and the vectors and reports V01–V35.
+  services, studio, cards, screens, themes, sound, effects, letters, the lab's room, and the vectors of
+  the page) and `tests/e2e-game/` (a first visit, every place in the game on two phones in both
+  languages, the sizes between a phone and a wide screen, the soundscapes as the browser renders them,
+  the vectors only a browser can answer, and a walk through the page as the server hands it out: all
+  eight screens in the three themes and both languages, with every request, console message, control,
+  label and contrast checked). The walks also look for what nobody sees in the source: a class that
+  loses to one written before it, letters cut off above or below their line, and controls too small
+  and too close to hit (WCAG 2.2, criterion 2.5.8). `node scripts/redteam.mjs` runs the suites that
+  hold the rules and the vectors and reports V01–V35.
 
 ## Repository layout
 

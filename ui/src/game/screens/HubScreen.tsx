@@ -83,7 +83,6 @@ export default function HubScreen() {
   }, [service]);
 
   const built = useMemo(() => codex?.cards.flatMap((c) => c.key ?? []) ?? [], [codex]);
-  const exhibits = useMemo(() => board?.museum.slice(0, 3).map(({ rank, molecule }) => ({ rank, molecule })) ?? [], [board]);
   const helped = codex?.quests.length ?? 0;
   const stickers = codex?.albums.reduce((s, a) => s + a.found, 0) ?? 0;
   const allStickers = ALBUMS.reduce((s, a) => s + a.molecules.length, 0);
@@ -106,9 +105,9 @@ export default function HubScreen() {
     <Shell
       title={profile ? t("game:hub.titleOf", { handle: profile.handle }) : t("game:hub.title")}
       scroll={phone}
-      backdrop={<LabStage layout={shownLayout(lab, built)} theme={theme} skin={skin} exhibits={exhibits} label={t("game:hub.scene")} className={cx("!absolute", shape === "low" ? "inset-y-0 start-0 w-[46%] [mask-image:linear-gradient(90deg,#000_84%,transparent)] rtl:[mask-image:linear-gradient(270deg,#000_84%,transparent)]" : "inset-0", shape === "tall" && "bottom-[45%] [mask-image:linear-gradient(#000_72%,transparent)]")} />}
+      backdrop={<LabStage layout={shownLayout(lab, built)} theme={theme} skin={skin} label={t("game:hub.scene")} className={cx("!absolute", shape === "low" ? "inset-y-0 start-0 w-[46%] [mask-image:linear-gradient(90deg,#000_84%,transparent)] rtl:[mask-image:linear-gradient(270deg,#000_84%,transparent)]" : "inset-0", shape === "tall" && "bottom-[45%] [mask-image:linear-gradient(#000_72%,transparent)]")} />}
     >
-      <div className={cx("pointer-events-none flex flex-col gap-4", shape === "wide" ? "h-full justify-between px-6 pb-20 pt-4" : shape === "tall" ? "pt-[34vh]" : "gap-3 ps-[44%]")} data-testid="hub">
+      <div className={cx("pointer-events-none flex flex-col", shape === "low" ? "gap-3 ps-[44%]" : shape === "tall" ? "gap-4 pt-[34vh]" : "h-full justify-between gap-4 px-6 pb-20 pt-4")} data-testid="hub">
         <div className="flex items-start justify-between gap-4 max-md:contents low:contents">
           <SeasonBanner className="pointer-events-auto w-72 max-md:order-2 max-md:w-full low:order-2 low:w-full" />
           {online && (

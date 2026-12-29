@@ -84,26 +84,34 @@ export interface Exhibit {
 }
 const PLATE = ["#f2b92f", "#cfd8e0", "#d08a68"];
 
-/** Three niches in the back wall with a champion's molecule in each. */
+/** Where the player stands in their lab: the camera of the hub, before it is turned. */
+export const HOME: readonly [number, number, number] = [5.4, 3.5, 7.2];
+/** How far a champion's molecule floats before the wall. */
+const FLOAT = 0.48;
+
+/** A niche in the back wall for each of last month's three best chemists, with their molecule in it. Without champions the wall is bare. */
 function museum(exhibits: readonly Exhibit[], tools: StageTools, look: (typeof LOOKS)[GameTheme]): { object: THREE.Group; turning: THREE.Object3D[] } {
   const object = new THREE.Group();
   const turning: THREE.Object3D[] = [];
   const trim = flat(look.trim, 0.6);
-  for (let i = 0; i < 3; i++) {
+  exhibits.slice(0, 3).forEach(({ molecule }, i) => {
     const x = -0.2 + i * 1.55;
     const back = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ color: "#1b2748" }));
+    back.name = "niche";
     back.position.set(x, 2.2, -LAB_EXTENT + 0.03);
     object.add(back, slab(1.36, 0.08, 0.3, trim, x, 1.56, -LAB_EXTENT + 0.12), slab(1.36, 0.08, 0.16, trim, x, 2.84, -LAB_EXTENT + 0.06), slab(0.08, 1.36, 0.16, trim, x - 0.64, 2.2, -LAB_EXTENT + 0.06), slab(0.08, 1.36, 0.16, trim, x + 0.64, 2.2, -LAB_EXTENT + 0.06));
     object.add(slab(0.34, 0.1, 0.03, new THREE.MeshStandardMaterial({ color: PLATE[i]!, metalness: 0.5, roughness: 0.35, emissive: PLATE[i]!, emissiveIntensity: 0.25 }), x, 1.56, -LAB_EXTENT + 0.29));
-    const exhibit = exhibits[i];
-    const snapshot = exhibit?.molecule ? structureOf(exhibit.molecule) : undefined;
-    if (!snapshot) continue;
+    const snapshot = molecule ? structureOf(molecule) : undefined;
+    if (!snapshot) return;
     const piece = moleculeObject(snapshot, { renderer: tools.renderer, software: tools.software });
+    piece.name = "exhibit";
     piece.scale.setScalar(0.46 / reach(snapshot));
-    piece.position.set(x, 2.2, -LAB_EXTENT + 0.48);
+    // Seen from home, what floats before a niche leaves it to one side. Half of that to the other side keeps it inside from there and from straight ahead.
+    const drift = (FLOAT * (HOME[0] - x)) / (HOME[2] + LAB_EXTENT - FLOAT);
+    piece.position.set(x + drift / 2, 2.2, -LAB_EXTENT + FLOAT);
     turning.push(piece);
     object.add(piece);
-  }
+  });
   return { object, turning };
 }
 

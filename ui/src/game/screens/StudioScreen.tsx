@@ -148,7 +148,7 @@ export default function StudioScreen() {
       )}
     />
   );
-  const coach = <Coach flow={flow} guide={guide.step} onSkipGuide={guide.skip} size={low ? 40 : small ? 48 : 76} strip={low} />;
+  const coach = <Coach flow={flow} guide={guide.step} onSkipGuide={guide.skip} size={low ? 40 : small ? 48 : 76} strip={small} />;
 
   return (
     <div className={cx("h-full", low ? "grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)_auto] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]" : "flex flex-col")} data-testid="studio" data-phase={phase} data-shape={shape}>

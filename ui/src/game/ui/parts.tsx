@@ -116,16 +116,16 @@ export function useTimeLeft(until: string | number): string {
   return d > 0 ? t("game:time.days", { d, h }) : h > 0 ? t("game:time.hours", { h, m }) : t("game:time.minutes", { m, s: String(s).padStart(2, "0") });
 }
 
-/** Orbit with a soap bubble of words. `children` are actions that follow from what it says; `strip` puts them beside the words. */
+/** Orbit with a soap bubble of words. `children` are actions that follow from what it says; `strip` puts them beside the words, as long as both have room. */
 export function OrbitSays({ text, mood = "calm", outfit = null, size = 72, children, side = "right", strip = false, live = true, className }: {
   text: ReactNode; mood?: OrbitMood; outfit?: CosmeticId | null; size?: number; children?: ReactNode; side?: "right" | "top"; strip?: boolean; live?: boolean; className?: string;
 }) {
   return (
     <div className={cx("flex gap-2", side === "top" ? "flex-col-reverse items-start" : "items-end", className)} data-testid="orbit-says">
       <Orbit mood={mood} outfit={outfit} size={size} />
-      <div className={cx("soap-bubble glass rounded-xl rounded-es-sm text-sm leading-5 text-ink shadow-2", strip ? "flex min-w-0 flex-1 items-center gap-2 py-0.5 pe-1 ps-3" : "max-w-xs px-3.5 py-2.5")} {...(live ? { role: "status", "aria-live": "polite" as const } : {})}>
-        <div className={cx(strip && "min-w-0 flex-1 py-1")}>{text}</div>
-        {children && <div className={cx("flex gap-2", strip ? "shrink-0" : "mt-2 flex-wrap")}>{children}</div>}
+      <div className={cx("soap-bubble glass rounded-xl rounded-es-sm text-sm leading-5 text-ink shadow-2", strip ? "flex min-w-0 max-w-[34rem] flex-1 flex-wrap items-center gap-x-2 py-0.5 pe-1 ps-3" : "max-w-xs px-3.5 py-2.5")} {...(live ? { role: "status", "aria-live": "polite" as const } : {})}>
+        <div className={cx(strip && "min-w-0 flex-[1_1_9rem] py-1")}>{text}</div>
+        {children && <div className={cx("flex flex-wrap gap-2", !strip && "mt-2")}>{children}</div>}
       </div>
     </div>
   );

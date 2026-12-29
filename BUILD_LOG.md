@@ -956,7 +956,7 @@ with the regression test that closes it.
 |---|---|
 | Catalogue | 167 molecules in 10 bands, 78 of them in 8 sticker albums; 16 functional groups |
 | Texts | 2297 keys × 12 locales; the game written in Thai and English, the rest falling back to English |
-| Tests added | `tests/game/` (the catalogue, scoring, submissions and the house rules), `tests/chem-precision/` (the 15 rules), `tests/game-ui/` (12 files, from the bridge to the account), `tests/redteam/server/` (the server's vectors on both adapters, its accounts and its mail), `tests/e2e-game/` (six browser suites: desktop, phone, and the built page as the server hands it out) |
+| Tests added | `tests/game/` (the catalogue, scoring, submissions and the house rules), `tests/chem-precision/` (the 15 rules), `tests/game-ui/` (13 files, from the bridge to the account), `tests/redteam/server/` (the server's vectors on both adapters, its accounts and its mail), `tests/e2e-game/` (seven browser suites: desktop, laptop, phone, and the built page as the server hands it out) |
 | Red team | 35 of 35 vectors green in one run: `node scripts/redteam.mjs`, which counts only tests that ran and passed |
 | Chemistry | every shape, identity, functional group and name descriptor checked against RDKit, GFN2-xTB, OPSIN and the workbench's library by `scripts/chem_accuracy_verifier.py`, which CI runs |
 
@@ -980,9 +980,15 @@ with the regression test that closes it.
   form under the β form's name, so a player who drew the molecule the name describes was not
   recognised. A precision rule now compares every name's R, S, E and Z with the structure.
 
-**A trap worth remembering.** In this Chromium `scrollTo`, `scrollIntoView` and `scrollBy` return a
-promise. A one-line `useEffect(() => el.scrollTo(…))` therefore returns one too, React takes it for
-a cleanup function, and the page crashes — in the monthly ceremony, on a phone.
+**Two traps worth remembering.** When two Tailwind utilities of one kind stand on an element, the
+later one in the *style sheet* wins, not the later one in the class list, so
+`cx("bg-a", mine && "bg-b")` may do nothing and still read correctly. Several places in the game had
+it, among them the player's own row in the monthly table. The browser walks now compare the classes
+on every element with the style sheet the page really has.
+
+And in this Chromium `scrollTo`, `scrollIntoView` and `scrollBy` return a promise. A one-line
+`useEffect(() => el.scrollTo(…))` therefore returns one too, React takes it for a cleanup function,
+and the page crashes — in the monthly ceremony, on a phone.
 
 **Not verified here.** Frame rates on a low-end device (the specification's 60 fps target was
 measured only in this container's software renderer, where the Auto-LOD governor is what the test

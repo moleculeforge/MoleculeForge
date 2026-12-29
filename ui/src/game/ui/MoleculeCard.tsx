@@ -33,7 +33,7 @@ export function CardFront({ name, formula, band, score, snapshot, children }: { 
         {snapshot ? <FlatMolecule snapshot={snapshot} className="size-full" /> : children}
       </div>
       <div className="shrink-0 border-t border-line px-3 py-2.5">
-        <p className="game-display line-clamp-2 text-md leading-5 text-ink">{name}</p>
+        <p className="game-display -mt-1 line-clamp-2 pt-1 text-md leading-5 text-ink">{name}</p>
         <div className="mt-1 flex items-baseline justify-between gap-2">
           <Formula value={displayFormula(formula)} className="truncate font-mono text-xs text-ink-2" />
           <BandTag band={band} />

@@ -77,7 +77,7 @@ export async function openWorld({ port = 8787, webRoot = fileURLToPath(new URL("
   const before = seasonBounds(previousSeasonCode(seasonCodeAt(last.startsAt)));
   const HOUR = 3_600_000;
 
-  const world = await World.open({ startAt: before.startsAt + HOUR, config: testConfig({ port, webRoot, secureCookies: false, publicUrl: `http://localhost:${port}` }) });
+  const world = await World.open({ startAt: before.startsAt + HOUR, config: testConfig({ port: 0, webRoot, secureCookies: false, publicUrl: `http://localhost:${port}` }) });
   const players: Visitor[] = [];
   const join = async (which: 0 | 1 | 2) => {
     for (const [i, c] of CHEMISTS.entries()) {
@@ -117,5 +117,6 @@ export async function openWorld({ port = 8787, webRoot = fileURLToPath(new URL("
   await players[1]!.post("/api/game/codex/caffeine/tip", { text: "เริ่มจากวงพิวรีน แล้วค่อยเติมหมู่เมทิลสามหมู่" });
   await players[0]!.post("/api/game/codex/caffeine/tip", { text: "Place the purine rings first, then three methyl groups: two on the six-ring, one on the five-ring." });
   world.live();
+  await world.moveTo(port);
   return world;
 }

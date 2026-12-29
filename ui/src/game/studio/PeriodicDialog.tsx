@@ -26,14 +26,14 @@ export function PeriodicDialog({ open, onOpenChange, onPick, current }: { open: 
               type="button"
               onClick={() => onPick(e.symbol)}
               aria-pressed={current === e.symbol}
-              className="flex aspect-square min-w-0 flex-col items-center justify-center rounded-sm outline-offset-2 transition-transform duration-2 hover:scale-105 aria-pressed:ring-2 aria-pressed:ring-accent md:[grid-column:var(--group)] md:[grid-row:var(--period)]"
+              className="flex aspect-square min-w-0 flex-col items-center justify-center rounded-sm shadow-[inset_0_0_0_1px_rgb(0_0_0/0.16)] outline-offset-2 transition-transform duration-2 hover:scale-105 aria-pressed:ring-2 aria-pressed:ring-accent md:[grid-column:var(--group)] md:[grid-row:var(--period)]"
               style={{ "--group": group, "--period": period, background: color, color: ink } as CSSProperties}
               title={`${t(`elements:element.${e.symbol}`)}, ${formatNumber(e.weight, i18n.language, 3)} g/mol`}
               data-testid={`element-${e.symbol}`}
             >
               <span className="self-start ps-1 text-[9px] leading-none md:max-lg:hidden">{e.z}</span>
               <span className="font-mono text-md font-semibold leading-none">{e.symbol}</span>
-              <span className="mt-0.5 max-w-full truncate px-0.5 text-[9px] leading-none md:max-lg:hidden">{t(`elements:element.${e.symbol}`)}</span>
+              <span className="max-w-full truncate text-[9px] leading-[1.6] tracking-[-0.01em] md:max-lg:hidden">{t(`elements:element.${e.symbol}`)}</span>
             </button>
           );
         })}

@@ -39,7 +39,7 @@ function Tile({ entry, card, lang }: { entry: CatalogEntry; card: CodexCard | un
   return (
     <button type="button" onClick={() => show(entry.key)} aria-label={t(card ? "game:codex.tileBuilt" : "game:codex.tileOpen", { name, best: card?.best ?? 0 })} className="group flex w-full flex-col items-center rounded-lg p-2 text-center hover:bg-surface-2" data-testid={`tile-${entry.key}`} data-built={card !== undefined}>
       <LazyMolecule molecule={entry.key} hidden={!card} className="h-24 w-full transition-transform duration-3 group-hover:scale-105" />
-      <span className={cx("mt-1.5 line-clamp-2 text-sm leading-[1.15rem]", card ? "text-ink" : "text-ink-3")}>{name}</span>
+      <span className={cx("line-clamp-2 pt-1.5 text-sm leading-[1.15rem]", card ? "text-ink" : "text-ink-3")}>{name}</span>
       <span className="mt-0.5 flex items-baseline gap-1.5 text-xs text-ink-3">
         <Formula value={displayFormula(entry.formula)} className="font-mono" />
         {card && <span className="tabular-nums text-gold">{card.best}</span>}
@@ -64,7 +64,7 @@ function Molecules() {
         <label className="relative w-80 max-md:w-full">
           <span className="sr-only">{t("game:codex.search")}</span>
           <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("game:codex.search")} className={cx(inputClass, "h-10 w-full ps-9")} data-testid="codex-search" />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("game:codex.search")} className={cx(inputClass, "!h-10 ps-9")} data-testid="codex-search" />
         </label>
         <div role="group" aria-label={t("game:codex.bands")} className="flex h-10 gap-0.5 overflow-hidden rounded max-md:w-full">
           {BANDS.map((b) => (
@@ -178,7 +178,7 @@ function AlbumPage({ album, built }: { album: Album; built: ReadonlySet<string> 
               ) : (
                 <span className="grid size-[4.5rem] place-items-center rounded-full border-2 border-dashed border-line-strong p-3"><LazyMolecule molecule={m} hidden className="size-full" /></span>
               )}
-              <span className="mt-1 line-clamp-2 text-2xs leading-[0.95rem] text-ink-2">{nameOf(m, i18n.language)}</span>
+              <span className="line-clamp-2 pt-1 text-2xs leading-[0.95rem] text-ink-2">{nameOf(m, i18n.language)}</span>
             </button>
           </li>
         ))}

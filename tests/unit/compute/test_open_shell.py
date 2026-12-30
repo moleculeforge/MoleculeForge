@@ -70,6 +70,14 @@ def test_a_large_radical_keeps_the_force_field_and_says_so() -> None:
     assert any("unpaired electron" in text for text in out["warnings"])
 
 
+@pytest.mark.parametrize("method", ["UFF", "GFN-FF"])
+def test_every_force_field_says_so(method: str) -> None:
+    """GFN-FF bends NO₂ to 111° (GFN2-xTB 134°, measured 134.1°)."""
+    out = minimised("[O]N=O", method=method)
+    assert out["forceField"] == method
+    assert [note["params"]["method"] for note in out["warningCodes"] if note["code"] == "openShell"] == [method]
+
+
 @pytest.mark.parametrize(("smiles", "which"), [(TEMPO, ["O"]), (PEROXYL, ["O"]), ("[O][Cl+][O-]", ["O"]),
                                                ("C[CH2]", []), ("[CH3]", []), ("c1ccccc1", []), ("O=O", [])])
 def test_which_atoms_no_force_field_covers(smiles: str, which: list[str]) -> None:

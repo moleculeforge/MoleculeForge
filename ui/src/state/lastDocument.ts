@@ -30,7 +30,7 @@ export const KEEP_MAX_WAIT_MS = 3_000;
 const KeptSchema = z.object({
   version: z.literal(VERSION),
   /** Null in a window's own copy when its canvas is empty or its molecule too large to keep. */
-  doc: z.object({ molecule: MoleculeSchema, layout: z.array(z.tuple([z.number(), z.number()])) }).nullable(),
+  doc: z.object({ molecule: MoleculeSchema, layout: z.array(z.tuple([z.number(), z.number()])), rough: z.boolean().optional() }).nullable(),
   dirty: z.boolean(),
 });
 
@@ -66,7 +66,8 @@ function readFrom(storage: () => Storage): Kept | null | undefined {
   try {
     const kept = KeptSchema.safeParse(JSON.parse(raw));
     if (!kept.success || !kept.data.doc) return null;
-    const doc: Doc = { molecule: kept.data.doc.molecule, layout: kept.data.doc.layout };
+    const { molecule, layout, rough } = kept.data.doc;
+    const doc: Doc = { molecule, layout, rough };
     return doc.molecule.atoms.length > 0 && intact(doc) ? { doc, dirty: kept.data.dirty } : null;
   } catch {
     return null;
@@ -102,7 +103,7 @@ function store(storage: () => Storage, texts: (string | null)[]): void {
 export function writeLastDocument(doc: Doc, dirty: boolean): void {
   // Empty, or certainly too large (without writing out a very large structure to find out).
   const keepable = doc.molecule.atoms.length > 0 && doc.molecule.atoms.length * MIN_CHARS_PER_ATOM <= MAX_KEPT_CHARS;
-  let text = keepable ? JSON.stringify({ version: VERSION, doc: { molecule: doc.molecule, layout: doc.layout }, dirty }) : null;
+  let text = keepable ? JSON.stringify({ version: VERSION, doc: { molecule: doc.molecule, layout: doc.layout, rough: doc.rough }, dirty }) : null;
   if (text !== null && text.length > MAX_KEPT_CHARS) text = null;
   store(local, [text, null]);
   // The window's own copy says so when it keeps nothing, so that reloaded it does not open another window's.

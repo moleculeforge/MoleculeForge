@@ -11,6 +11,8 @@ export interface Doc {
   molecule: Molecule;
   /** 2D sketch coordinates, index-aligned with molecule.atoms (view state, not chemistry). */
   layout: Vec2[];
+  /** Edited in 3D while the sketch was hidden: new atoms are only roughly placed in it, and it is laid out afresh when it is shown. */
+  rough?: boolean;
 }
 
 export const BOND_2D = 1.5; // sketch units per bond
@@ -113,7 +115,7 @@ export function freeDirection2D(doc: Doc, center: number): Vec2 {
 }
 
 function withAtoms(doc: Doc, atoms: Atom[], bonds: Bond[], layout: Vec2[]): Doc {
-  return { molecule: { ...doc.molecule, atoms, bonds }, layout };
+  return { ...doc, molecule: { ...doc.molecule, atoms, bonds }, layout };
 }
 
 export function addAtom(doc: Doc, el: string, at2d: Vec2, at3d?: Vec3): { doc: Doc; index: number } {
@@ -197,7 +199,7 @@ export function applyCorrected(doc: Doc, molecule: Molecule, atomMap: number[]):
       layout[i] = [base[0] + BOND_2D * Math.cos(i), base[1] + BOND_2D * Math.sin(i)];
     }
   }
-  return { molecule: { ...molecule, id: doc.molecule.id, name: doc.molecule.name || molecule.name }, layout };
+  return { ...doc, molecule: { ...molecule, id: doc.molecule.id, name: doc.molecule.name || molecule.name }, layout };
 }
 
 /**

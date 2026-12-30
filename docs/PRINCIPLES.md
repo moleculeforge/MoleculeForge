@@ -123,9 +123,10 @@ speak for the ion. The first is the length of a bond: the C–O of protonated ac
 that of the radical 1.37 Å. Where several atoms share the charge, as in methylene blue, a pyridinium ion or the
 red pigments of flowers, each of their bonds is a little longer than a double one and still shorter than in the
 radical. Where a benzene ring is joined to such a ring, as in acridinium, its bonds are long and short in turn in
-the ion alone. A carbanion is drawn towards the sulfur of an SO₂ group or the phosphorus of a P=O group beside it.
-The limits lie half way between ions and radicals, in geometries of some 750 of them calculated with GFN2-xTB, more
-than 40 also with B3LYP. The second sign is a ring that only the ion has aromatic: tropylium, cyclopentadienide,
+the ion alone. A carbanion is drawn towards the sulfur of an SO₂ group or the phosphorus of a P=O group beside it, and
+the nitrogen of a sulfonamide drug's ion (sulfadiazine) towards its sulfur.
+The limits lie half way between ions and radicals, in geometries of some 790 of them calculated with GFN2-xTB, more
+than 50 also with B3LYP. The second sign is a ring that only the ion has aromatic: tropylium, cyclopentadienide,
 tetrazolate. The third is a negative charge that two oxygens share across a dye, as in resorufin and fluorescein.
 The fourth is an acid that is mostly met as its anion: acetylacetone, phthalimide, nitrophenols. Nothing of the
 kind tells a phenolate from a phenoxyl radical, an alkoxide from an alkoxyl radical, or a benzyl cation from a

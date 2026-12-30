@@ -77,6 +77,8 @@ function step(label: string, before: Doc, after: Doc): Command {
 
 interface EditorState {
   doc: Doc;
+  /** `doc` as it was recorded last: the two differ while a drag or a relaxation shows what is not recorded yet (`preview`). */
+  recorded: Doc;
   past: Command[];
   future: Command[];
   selection: Selection;
@@ -122,8 +124,11 @@ interface EditorState {
 
 const EMPTY_SELECTION: Selection = { atoms: [], bonds: [] };
 
+const NOTHING_OPEN = emptyDoc();
+
 export const useEditor = create<EditorState>((set, get) => ({
-  doc: emptyDoc(),
+  doc: NOTHING_OPEN,
+  recorded: NOTHING_OPEN,
   past: [],
   future: [],
   selection: EMPTY_SELECTION,
@@ -139,6 +144,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     if (before === next) return;
     set((s) => ({
       doc: next,
+      recorded: next,
       past: boundHistory([...s.past, step(label, before, next)], []),
       future: [],
       selection: selection ?? clampSelection(s.selection, next),
@@ -149,8 +155,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   amend: (next) =>
     set((s) => {
       const last = s.past[s.past.length - 1];
-      if (!last) return { doc: next };
-      return { doc: next, past: boundHistory([...s.past.slice(0, -1), { ...last, after: next, bytes: stepBytes(next, last.before) }], s.future) };
+      if (!last) return { doc: next, recorded: next };
+      return { doc: next, recorded: next, past: boundHistory([...s.past.slice(0, -1), { ...last, after: next, bytes: stepBytes(next, last.before) }], s.future) };
     }),
   undo: () => {
     const { past } = get();
@@ -158,6 +164,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     if (!last) return;
     set((s) => ({
       doc: last.before,
+      recorded: last.before,
       past: s.past.slice(0, -1),
       future: [last, ...s.future],
       selection: clampSelection(s.selection, last.before),
@@ -170,6 +177,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     if (!next) return;
     set((s) => ({
       doc: next.after,
+      recorded: next.after,
       past: [...s.past, next],
       future: s.future.slice(1),
       selection: clampSelection(s.selection, next.after),
@@ -179,12 +187,13 @@ export const useEditor = create<EditorState>((set, get) => ({
   replace: (label, next) =>
     set((s) => ({
       doc: next,
+      recorded: next,
       past: boundHistory([...s.past, step(label, s.doc, next)], []),
       future: [],
       selection: EMPTY_SELECTION,
       dirty: false,
     })),
-  load: (doc, { dirty = false } = {}) => set({ doc, past: [], future: [], selection: EMPTY_SELECTION, dirty }),
+  load: (doc, { dirty = false } = {}) => set({ doc, recorded: doc, past: [], future: [], selection: EMPTY_SELECTION, dirty }),
   setSelection: (selection) => set({ selection }),
   setTool: (tool) => set({ tool }),
   setElement: (element) => set({ element, tool: "atom" }),
@@ -201,8 +210,9 @@ export const useEditor = create<EditorState>((set, get) => ({
   markSaved: (molecule, savedFrom) =>
     set((s) => {
       if (!molecule) return { dirty: false };
-      if (savedFrom && s.doc !== savedFrom) return { doc: { ...s.doc, molecule: { ...s.doc.molecule, id: molecule.id } } };
-      return { dirty: false, doc: { ...s.doc, molecule: { ...molecule } } };
+      const edited = savedFrom !== undefined && s.doc !== savedFrom;
+      const doc = { ...s.doc, molecule: edited ? { ...s.doc.molecule, id: molecule.id } : { ...molecule } };
+      return { doc, ...(s.doc === s.recorded && { recorded: doc }), ...(!edited && { dirty: false }) };
     }),
 }));
 

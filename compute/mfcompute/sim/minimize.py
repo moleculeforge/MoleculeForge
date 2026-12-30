@@ -46,7 +46,7 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
     if method in ("GFN2-xTB", "GFN-FF"):
         if not xtb.available():
             raise RpcError(ENGINE_UNAVAILABLE, "xtb is not available on this platform",
-                           {"code": "ENGINE_NOT_BUNDLED", "engine": "xtb", "program": "GFN2-xTB"})
+                           {"code": "ENGINE_NOT_BUNDLED", "engine": "xtb", "program": method})
         res = xtb.optimize(mol, ctx, gfn="ff" if method == "GFN-FF" else "2", stage="minimize")
         engine, converged = f"xtb {res.version}", res.converged
         if res.energy_hartree is not None:
@@ -72,7 +72,7 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
             notes.add("isomerLost", method=method)
         elif not converged:
             notes.add("minimizeStepLimit", steps=params.maxSteps)
-    if open_shell and method not in ("GFN2-xTB", "GFN-FF"):
+    if open_shell and method != "GFN2-xTB":
         notes.add("openShell", method=method, atom=open_shell[0])
     for atom in shapes.strayed(mol)[:1]:
         notes.add("otherShape", method=method, atom=atom)

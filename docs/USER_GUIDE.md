@@ -119,7 +119,7 @@ Build opens in the 3D builder: you build the molecule where it lives, in three d
 | Undo / redo | **Ctrl Z** / **Ctrl Y** (⌘ on macOS), back to the start of the session. On large structures the history keeps about 100 MB of steps and lets the oldest go (a 20,000-atom structure can be opened some thirty times over and each opening undone); the latest step can always be undone. Starting a new molecule, and opening one (a file, a library molecule, a calculation's structure), are steps too: the molecule they replace is one undo away, and the notice that reports them has an **Undo** button that brings it back |
 | Clean up 3D geometry | The lightning button: one force-field relaxation of the whole structure, as its own undo step |
 | Fit to view | **Shift F** (F on its own picks fluorine) |
-| 2D sketch | The layout switch at the bottom: 2D only, 2D and 3D side by side, or 3D only. The choice is remembered. Edits made in 3D while the sketch was hidden are laid out afresh when it is shown again |
+| 2D sketch | The layout switch at the bottom: 2D only, 2D and 3D side by side, or 3D only. The choice is remembered. The sketch follows what you do in 3D: turn a double bond over, and it shows the other isomer. Edits made in 3D while the sketch was hidden are laid out afresh when it is shown again |
 | Build from a SMILES | Type or paste a SMILES string in the inspector's **SMILES** field and press **Enter**: the structure is built in 3D in place of the one on the canvas, and **Undo** in the notice brings that one back. Text after the SMILES names the molecule (`c1ccccc1O phenol`). The field shows the SMILES of the structure on the canvas as you build; **Escape** puts it back after you have typed over it |
 
 **Without a mouse.** Every control of Build is reached with **Tab**. The canvas itself takes a mouse,
@@ -145,7 +145,8 @@ A molecule built from a SMILES string is placed differently: of many possible fo
 stretched and folded chains) the app keeps the lowest it finds, and always the same one. How that works,
 and what it can miss, is explained in
 [From a formula to a 3D structure](PRINCIPLES.md#from-a-formula-to-a-3d-structure). A stereoisomer that
-cannot exist is refused with that as the reason, rather than changed to one that can.
+cannot exist, or that is so strained that the force field turns it into another, is refused with that as the
+reason, rather than changed to one that can be built.
 
 Values you set by hand (a distance, angle or dihedral, a dragged molecule) are not relaxed away
 straight after you set them. Live physics relaxes the whole structure again after your next edit,
@@ -176,7 +177,10 @@ desktop app.
 
 ### Drawing in 2D
 
-The 2D sketch edits the same molecule; the 3D view follows it.
+The 2D sketch edits the same molecule; the 3D view follows it. Where a double bond has two different groups on each of
+its atoms, the structure is the isomer you draw, *cis* or *trans*: what counts is the side on which you draw each group, in
+rings of eight atoms or more as well. Drag an atom across the double bond (**V**) and the structure is turned over with it.
+The sketch does not say which hand a stereocentre has. Look at the 3D view for that, or type a SMILES with its @ signs.
 
 | Action | How |
 |---|---|
@@ -617,7 +621,7 @@ molecule off your stage by surprise. Ctrl 1 … Ctrl 7 still lead to the other p
   with simpler atoms and bonds from 100 atoms up.
 * **"No 3D structure with the stated stereochemistry could be built"**: the stereocentres or double bonds
   of the text or drawing describe an isomer that cannot exist, such as a bridge across the outside of a small
-  cage. Check the @ signs and slashes of the SMILES string.
+  cage, or one so strained that the force field turns it into another. Check the @ signs and slashes of the SMILES string.
 * **"This part of the app hit an error"**: press **Try again**. Where the open molecule is shown
   (Build, Simulate, Quantum), the panel also offers **New molecule**, for a molecule that this part
   cannot show: the molecule is put away, one **Undo** away, rather than opened again at every start.

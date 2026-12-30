@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { IconButton, Segmented, cx } from "@/design-system/primitives";
 import type { Molecule } from "@/ipc/schema";
 import { elementInk } from "@/lib/chemistry";
-import { bondSegments, bounds, labelled } from "@/lib/depict";
+import { bondSegments, bounds, labelled, neighbours } from "@/lib/depict";
 import { fragmentAttachDirection, fragmentSketch, leavingHydrogenOf } from "@/lib/build3d";
 import { joinSentences, nameInSentence } from "@/lib/i18n";
 import { hyphenated, nameParts } from "@/lib/breaks";
@@ -69,6 +69,7 @@ function FragmentDrawing({
       layout,
       stub,
       segments: bondSegments(molecule, layout, false),
+      near: neighbours(molecule),
       viewBox: `${box.minX - pad} ${box.minY - pad} ${box.maxX - box.minX + 2 * pad} ${box.maxY - box.minY + 2 * pad}`,
     };
   }, [f, attach]);
@@ -97,7 +98,7 @@ function FragmentDrawing({
       <circle cx={drawing.stub[1][0]} cy={drawing.stub[1][1]} r={0.16} className="fill-accent" />
       {drawing.molecule.atoms.map((a, i) => {
         const p = drawing.layout[i]!;
-        const label = labelled(drawing.molecule, i, false) ? (a.charge ? `${a.el}${a.charge > 0 ? "+" : "−"}` : a.el) : null;
+        const label = labelled(drawing.molecule, i, false, drawing.near) ? (a.charge ? `${a.el}${a.charge > 0 ? "+" : "−"}` : a.el) : null;
         const pickable = choosable?.has(i);
         return (
           <g key={i}>

@@ -26,7 +26,7 @@ import { MAX_ATOMS } from "@shared/submission.ts";
 import { mapNativeStateToCanonicalSnapshot, sameGraph, wedgesFor, withSnapshot } from "./snapshot";
 import { placeTemplate, type Template } from "./templates";
 
-const EDITOR_KEYS = ["doc", "past", "future", "selection", "tool", "element", "bondOrder", "fragment", "fragmentAtom", "autoH", "dirty"] as const;
+const EDITOR_KEYS = ["doc", "recorded", "past", "future", "selection", "tool", "element", "bondOrder", "fragment", "fragmentAtom", "autoH", "dirty"] as const;
 const VALIDATION_KEYS = ["status", "issues", "implicitH", "hybridization", "unpaired", "lastLatencyMs", "showCarbon", "hideCarbonH", "wedges", "relaxing"] as const;
 type Kept<T, K extends keyof T> = Pick<T, K>;
 interface Borrowed {

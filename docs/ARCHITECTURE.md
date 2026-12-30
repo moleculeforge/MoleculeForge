@@ -265,6 +265,15 @@ calls stream to the UI as they happen. Any GGUF model can be chosen in the assis
   `simulate` and `assistant`. The 3D viewer draws atoms and bonds as two instanced meshes with three
   levels of detail (≤ 300, ≤ 1,500 and more atoms) and turns off multisampling when WebGL runs on a
   CPU rasteriser.
+* **The sketch and the structure show one isomer.** A document (`Doc`) has a structure and a 2D layout, and each can say on its
+  own which isomer a double bond is. The view that was edited decides, by the rules of `src/lib/isomer.ts` for which double bonds
+  have isomers at all. After an edit in the sketch `builtAsDrawn` turns the structure about the double bond. A ring cannot be
+  turned: `ringsAsDrawn` (`canvas/sketch.ts`) sends the engine the drawing, with the structure's wedges for it, and takes the
+  structure that is built from it, in the same undo step. After an edit in 3D or a result `drawnAsBuilt` mirrors the smaller side of
+  the double bond in the sketch, and where that would put atoms on top of each other the sketch is laid out afresh. The sketch
+  follows a relaxation or a preview only once it is at rest (`recorded` in the editor's store is the document without the preview).
+  Edits made in 3D while the sketch is hidden mark the document (`rough`), and it is laid out afresh when the sketch is shown or
+  the molecule is saved.
 * `src/state/`: zustand stores. The editor store holds documents with undo and redo, bounded by the
   memory they hold: each step records what its document adds to the one before (`stepBytes`: the
   atoms, bonds and drawing positions it does not share with it, at sizes measured in Chromium), and

@@ -180,26 +180,70 @@ def make_scf(mol: Any, s: Settings) -> Any:
     return mf
 
 
-def run_scf(mf: Any, dm0: Any = None, *, stable: bool = False, log: Any = None, on_unstable: Any = None) -> Any:
-    """Converge the SCF, trying harder when DIIS stalls, then (optionally) make sure the solution is a
-    minimum rather than a saddle point of the energy among solutions of the same kind: RHF among RHF, UHF
-    among UHF (Gaussian's Stable=(Opt,Int)). ``on_unstable`` is told how far the energy fell (hartree) when an
-    instability was followed."""
+#: Cycles of DIIS over which the orbital gradient has to fall by a fifth, once the energy changes by less than a hundred times its
+#: threshold in each.
+STALLED, CREEPING = 6, 100
+#: How far above its threshold the orbital gradient may be where it no longer falls: the energy is then right to 1e-9 hartree but
+#: for the unevenness of the grid.
+UNEVEN = 10
+
+
+class _Watch:
+    """PySCF's test for the end of the SCF, which also ends it where DIIS no longer gets on. The hole of OH or of an oxygen atom can
+    turn at no cost but the integration grid's unevenness. DIIS has the energy to nine digits after ten cycles and then creeps along
+    that direction for hundreds more, its orbital gradient just above the threshold."""
+
+    def __init__(self) -> None:
+        self.gradients: list[float] = []
+        self.ended = self.stalled = False
+
+    def __call__(self, scf: dict[str, Any]) -> bool:
+        change, gradient = abs(scf["e_tot"] - scf["last_hf_e"]), float(scf["norm_gorb"])
+        energy, orbitals = change < scf["conv_tol"], gradient < scf["conv_tol_grad"]
+        if scf["scf_conv"]:  # after the last diagonalisation, for which PySCF loosens both thresholds
+            return bool(self.ended or energy or orbitals)
+        if energy and orbitals:
+            return True
+        self.gradients = [*self.gradients[-STALLED:], gradient] if change < CREEPING * scf["conv_tol"] else []
+        if len(self.gradients) > STALLED and gradient > 0.8 * self.gradients[0]:
+            self.ended, self.stalled = True, gradient > UNEVEN * scf["conv_tol_grad"]
+        return self.ended
+
+
+def _diis(mf: Any, dm0: Any) -> bool:
+    """Run the SCF by DIIS; whether it got to a solution."""
+    watch = mf.check_convergence = _Watch()
     mf.kernel(dm0=dm0)
+    mf.check_convergence = None
+    return bool(mf.converged) and not watch.stalled
+
+
+def _converge(mf: Any, dm0: Any, log: Any) -> None:
+    """DIIS, then DIIS with level shifting and damping, then the second-order SCF. Where DIIS stalls the shift would not help."""
+    if _diis(mf, dm0):
+        return
     if not mf.converged:
         if log:
             log("SCF did not converge with DIIS; retrying with level shifting and damping")
-        dm = mf.make_rdm1()
         mf.level_shift, mf.damp = 0.3, 0.3
-        mf.kernel(dm0=dm)
+        done = _diis(mf, mf.make_rdm1())
         mf.level_shift, mf.damp = 0.0, 0.0
-        if not mf.converged:
-            if log:
-                log("retrying with second-order SCF (Newton)")
-            newton = mf.newton()
-            newton.kernel(dm0=mf.make_rdm1())
-            mf.mo_coeff, mf.mo_energy, mf.mo_occ = newton.mo_coeff, newton.mo_energy, newton.mo_occ
-            mf.e_tot, mf.converged = newton.e_tot, newton.converged
+        if done:
+            return
+    if log:
+        log("finishing with second-order SCF (Newton)")
+    newton = mf.newton()
+    newton.kernel(dm0=mf.make_rdm1())
+    mf.mo_coeff, mf.mo_energy, mf.mo_occ = newton.mo_coeff, newton.mo_energy, newton.mo_occ
+    mf.e_tot, mf.converged = newton.e_tot, newton.converged
+
+
+def run_scf(mf: Any, dm0: Any = None, *, stable: bool = False, log: Any = None, on_unstable: Any = None) -> Any:
+    """Converge the SCF, trying harder when DIIS does not get there, then (optionally) make sure the solution is a
+    minimum rather than a saddle point of the energy among solutions of the same kind: RHF among RHF, UHF
+    among UHF (Gaussian's Stable=(Opt,Int)). ``on_unstable`` is told how far the energy fell (hartree) when an
+    instability was followed."""
+    _converge(mf, dm0, log)
     if stable and mf.converged:
         start, followed = float(mf.e_tot), False
         for _ in range(3):
@@ -211,7 +255,7 @@ def run_scf(mf: Any, dm0: Any = None, *, stable: bool = False, log: Any = None, 
                 break
             if log:
                 log("SCF solution was unstable; following the instability to a lower solution")
-            mf.kernel(dm0=mf.make_rdm1(mo, mf.mo_occ))
+            _converge(mf, mf.make_rdm1(mo, mf.mo_occ), log)
             followed = True
         if followed and on_unstable is not None:
             on_unstable(start - float(mf.e_tot))

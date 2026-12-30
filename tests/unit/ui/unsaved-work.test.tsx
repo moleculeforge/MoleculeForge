@@ -210,6 +210,13 @@ describe("the molecule kept for the next start", () => {
     expect(readLastDocument()).toEqual({ doc: docOf(methanol), dirty: false });
   });
 
+  it("with whether its drawing is to be laid out afresh, as after building in 3D with the sketch hidden", () => {
+    for (const rough of [true, undefined]) {
+      writeLastDocument({ ...docOf(ethanol), rough }, true);
+      expect(readLastDocument()).toEqual({ doc: { ...docOf(ethanol), rough }, dirty: true });
+    }
+  });
+
   it("an empty canvas keeps nothing, and replaces what was kept", () => {
     writeLastDocument(docOf(water), false);
     writeLastDocument(emptyDoc(), false);

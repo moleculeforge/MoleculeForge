@@ -197,7 +197,7 @@ def turn_bonds(mol: Chem.Mol, bonds: Sequence[Rotor], settle: Settle, low: float
 def lowest(mol: Chem.Mol, build: Callable[[int], bool], settle: Settle, forms: int) -> bool:
     """Give ``mol`` the lowest of so many forms and, if there are several, of as many made from the best of them by turning
     its bonds. ``build`` makes the n-th in place, False where it cannot. The result is False where there is none: it could not
-    make the first, or the forces make another isomer of each, as where the labels join two rings trans that cannot be."""
+    make the first, or the forces make another isomer of each, as where the labels join a cyclopropane trans to two more rings."""
     low, hits, skipped = math.inf, 0, 0
     bonds = rotors(mol) if forms > 1 else []
     enough = forms if bonds or folds(mol) else ENOUGH

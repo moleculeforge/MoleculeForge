@@ -455,6 +455,8 @@ describe("the workbench next door", () => {
     expect(catalog.byAnyHash(hash())?.key).toBe("water");
     bridge.close();
     expect(useEditor.getState().doc).toBe(borrowed);
+    // The workbench takes a canvas whose document is not the recorded one for one that is being dragged, and its sketch then waits.
+    expect(useEditor.getState().recorded).toBe(borrowed);
     expect(useStudio.getState().analysis).toBeNull();
     bridge.open();
   });

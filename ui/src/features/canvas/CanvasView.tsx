@@ -43,7 +43,7 @@ import { useApp } from "@/state/app";
 import { type Tool, useEditor } from "@/state/editor";
 import { issueAtoms, useValidation } from "@/state/validation";
 import { ElementPicker } from "../periodic/ElementPicker";
-import { issueText, redoEdit, relaxNow, scheduleWedges, undoEdit } from "./actions";
+import { issueText, redoEdit, RELAX_DELAY_MS, relaxNow, scheduleWedges, undoEdit } from "./actions";
 import {
   clickAtom,
   clickBond,
@@ -57,14 +57,13 @@ import {
   previewGrowth,
   setCharge,
   setGeometry,
-  setSketchShown,
-  takeSketchStale,
 } from "./build";
 import { BuildPalette } from "./BuildPalette";
 import { FRAGMENT_MIME, insertTemplate, RING_TEMPLATES } from "./fragments";
 import { fragment3D } from "./fragments3d";
-import { addHydrogens, relayout, saveToLibrary } from "./io";
+import { addHydrogens, saveToLibrary } from "./io";
 import { RepairDialog } from "./RepairDialog";
+import { followStructure, relayout, setSketchShown } from "./sketch";
 import { Sketch2D } from "./Sketch2D";
 import { SmilesField } from "./SmilesField";
 import { SymmetryPanel } from "./SymmetryPanel";
@@ -209,8 +208,15 @@ export function CanvasView() {
   // The sketch catches up with structural edits made while it was hidden (a fresh 2D layout).
   useEffect(() => {
     setSketchShown(sketchVisible);
-    if (sketchVisible && takeSketchStale()) void relayout({ amend: true });
+    if (sketchVisible) void followStructure();
   }, [sketchVisible]);
+  // And with any change of the structure once that is over: no drag, check or relaxation is running or about to.
+  const atRest = useEditor((s) => s.doc === s.recorded) && !relaxing && status !== "checking";
+  useEffect(() => {
+    if (!atRest) return;
+    const timer = window.setTimeout(() => void followStructure(), RELAX_DELAY_MS + 100);
+    return () => window.clearTimeout(timer);
+  }, [doc, atRest]);
   useEffect(() => () => setSketchShown(true), []);
   const [paletteOpen, setPaletteOpen] = useState(() => readPreference("buildPalette") !== "closed");
   const [phonePalette, setPhonePalette] = useState(false);

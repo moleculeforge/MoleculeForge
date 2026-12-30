@@ -11,10 +11,12 @@ import type { FixLog, ValidationResult } from "@/ipc/schema";
 import { errorText } from "@/lib/errors";
 import { trimHydrogens } from "@/lib/build3d";
 import { IS_LITE } from "@/lib/edition";
+import { builtAsDrawn, drawnOtherwise } from "@/lib/isomer";
 import { applyCorrected, type Doc, forgetFamily, forgetStereo, sameStructure, stereoKnown, toRdkitLayout, withCoordinates } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { type Command, useEditor } from "@/state/editor";
 import { useValidation } from "@/state/validation";
+import { ringsAsDrawn } from "./sketch";
 
 export interface Focus {
   atoms: number[];
@@ -67,29 +69,39 @@ export function setEditReviewer(next: EditReviewer | null): void {
  * Commit an edit; ``announce`` shows the success/fix toast for bond-forming edits. Geometry edits
  * (a distance, angle or dihedral set by hand, a dragged group) pass `relax: false`, so live physics
  * does not undo them. `focus` names the atoms and bonds the edit gave other neighbours, charges or orders;
- * `sameCompound`: it only wrote out what the structure had already (its hydrogens).
+ * `sameCompound`: it only wrote out what the structure had already (its hydrogens); `asDrawn`: it was made in the
+ * sketch, which the structure is to follow.
  */
-export function commit(label: string, next: Doc, focus: Focus, announce = false, { relax = true, sameCompound = false }: { relax?: boolean; sameCompound?: boolean } = {}): void {
+export function commit(label: string, next: Doc, focus: Focus, announce = false, { relax = true, sameCompound = false, asDrawn = false }: { relax?: boolean; sameCompound?: boolean; asDrawn?: boolean } = {}): void {
   // A relaxation of the structure before this edit is out of date.
   cancelRelax();
   const editor = useEditor.getState();
   const same = sameCompound || sameStructure(editor.doc.molecule, next.molecule);
   editor.execute(label, forgetStereo(same ? next : forgetFamily(next)));
   reviewer?.({ focus, bondFormed: announce });
-  void validate(focus, announce, { relax });
+  void validate(focus, announce, { relax, asDrawn });
 }
 
 /**
  * Commit an edit made in the 2D sketch. An atom that carries explicit hydrogens (from the 3D builder
  * or a relaxation) first gives up those the edit leaves it too many of, nearest its partner first
- * (`partners[k]` for `atoms[k]`), so the structure stays valid instead of being auto-corrected.
+ * (`partners[k]` for `atoms[k]`), so the structure stays valid instead of being auto-corrected. Then its double
+ * bonds are turned to the isomer that is drawn.
  */
 export function commitSketchEdit(label: string, next: Doc, atoms: number[], partners: (number | null)[], announce = false): void {
   // On loan to the game, its bridge sees the edit as it was drawn and makes room itself.
   const { doc, map } = trimHydrogens(next, reviewer ? [] : atoms, partners);
   const kept = atoms.map((i) => map[i] ?? -1).filter((i) => i >= 0);
   const bonds = doc.molecule.bonds.flatMap((b, k) => (kept.includes(b.a) && kept.includes(b.b) ? [k] : []));
-  commit(label, doc, { atoms: kept, bonds }, announce);
+  commit(label, builtAsDrawn(doc, kept), { atoms: kept, bonds }, announce, { asDrawn: true });
+}
+
+/** Commit atoms moved in the 2D sketch. The structure stays as it is, unless they were moved across a double bond: that draws the
+ * other isomer, which it is turned to. */
+export function commitSketchMove(next: Doc): void {
+  const label = i18next.t("history.moveAtoms");
+  if (drawnOtherwise(next).length) commit(label, builtAsDrawn(next), { atoms: [], bonds: [] }, false, { asDrawn: true });
+  else useEditor.getState().execute(label, next);
 }
 
 let wedgeTimer: number | undefined;
@@ -129,9 +141,10 @@ const stillOpen = (molecule: Doc["molecule"]) => sameStructure(useEditor.getStat
  * library entry already has its own 3D coordinates), and `fix: false` only reports what is wrong
  * (a structure the user went back to by undo or redo is theirs to keep). A check describes only the
  * structure it was given: if another is open by the time it answers (an undo, a new document, an
- * opened file), the answer is dropped, and that structure's own check decides.
+ * opened file), the answer is dropped, and that structure's own check decides. `asDrawn`: rings are then built
+ * as the isomer that is drawn.
  */
-export async function validate(focus: Focus, announce: boolean, { relax = true, fix = true }: { relax?: boolean; fix?: boolean } = {}): Promise<void> {
+export async function validate(focus: Focus, announce: boolean, { relax = true, fix = true, asDrawn = false }: { relax?: boolean; fix?: boolean; asDrawn?: boolean } = {}): Promise<void> {
   if (reviewer) return; // on loan to the game, the canvas shows a drawing its own rules look at
   const seq = ++validationSeq;
   const doc = useEditor.getState().doc;
@@ -170,6 +183,14 @@ export async function validate(focus: Focus, announce: boolean, { relax = true, 
     }
     const sanitized = await api.sanitize(current.molecule).catch(() => null);
     if (seq !== validationSeq || !stillOpen(current.molecule)) return;
+    if (asDrawn && result.status !== "invalid" && current.molecule.atoms.length <= LIVE_PHYSICS_MAX_ATOMS) {
+      const atoms = await ringsAsDrawn(current).catch(() => null);
+      if (seq !== validationSeq) return;
+      const open = useEditor.getState().doc;
+      if (atoms && open.molecule.atoms === current.molecule.atoms && open.molecule.bonds === current.molecule.bonds) {
+        useEditor.getState().amend({ ...open, molecule: { ...open.molecule, atoms } });
+      }
+    }
     const implicitH: number[] = [];
     const hybridization: string[] = [];
     sanitized?.atoms.forEach((a) => {
@@ -233,7 +254,10 @@ export function undoBackTo(step: Command): void {
   refreshValidation();
 }
 
-export function scheduleRelax(delay = 350): void {
+/** How long after a check live physics begins to relax the structure. */
+export const RELAX_DELAY_MS = 350;
+
+export function scheduleRelax(delay = RELAX_DELAY_MS): void {
   window.clearTimeout(relaxTimer);
   const scheduledFor = useEditor.getState().doc;
   relaxTimer = window.setTimeout(() => {

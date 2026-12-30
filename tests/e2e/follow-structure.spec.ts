@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { drawAndTurnButene } from "./structures";
 
 /**
  * Audit loop 43: what is shown for a structure is that structure's, and jobs left running while another view
@@ -60,6 +61,11 @@ test("undo shows the hydrogens of the structure it brings back", async ({ page }
   await expect(page.getByTestId("formula")).toHaveText("H3N");
   // Before loop 43 the nitrogen was drawn with the hydrogens of the structure before the undo: here none.
   await expect(sketch).toContainText("NH3");
+});
+
+test("a double bond is built as it is drawn, and drawn as it is turned in 3D", async ({ page }) => {
+  await start(page);
+  await drawAndTurnButene(page);
 });
 
 test("a simulation left running while another view is open can be followed and cancelled", async ({ page }) => {

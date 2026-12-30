@@ -464,6 +464,8 @@ client and the server share, so the game needs no engine and works the same ever
   an atom by one tap, join a selection, change an element or a charge, fill hydrogens, relax — goes
   through it, and it refuses to touch the editor when the canvas is not on loan. New atoms grow
   beside the one that was tapped as the player sees it, and hydrogens start at their VSEPR angle.
+  The flat drawing and the structure always show a double bond as the same isomer: the view that was
+  edited decides which, as in the workbench (`ui/src/lib/isomer.ts`), and settling keeps it.
   `<SimulatorHostViewport>` keeps the host box and the 3D view in step with a `ResizeObserver`, so a
   tap lands on the atom under it (0 px drift) whatever opens or closes beside the stage; a fingertip
   may miss by up to 22 px, and the view steps back when a molecule outgrows the stage.

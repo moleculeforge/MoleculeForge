@@ -116,6 +116,14 @@ describe("after an edit in the sketch", () => {
     for (const atom of [1, 2]) expect(turn(builtAsDrawn(doc, [atom]))).toBeCloseTo(180, 6);
   });
 
+  it("one that was edited can be asked to be flat, and not only on the right side", () => {
+    const doc = turned(chain(), 110);
+    expect(builtAsDrawn(doc, [1, 2])).toBe(doc);
+    expect(turn(builtAsDrawn(doc, [1, 2], 0.95))).toBeCloseTo(180, 6);
+    expect(builtAsDrawn(doc, [], 0.95), "it was not edited").toBe(doc);
+    expect(builtAsDrawn(turned(chain(), 175), [1, 2], 0.95).molecule, "flat enough").toEqual(turned(chain(), 175).molecule);
+  });
+
   it("every double bond of a chain is turned, each to its own side", () => {
     // C–C=C–C=C–C, all trans, both double bonds the wrong way round in the structure.
     const diene = drawn(Array.from({ length: 6 }, (_, k) => ["C", k * W, k % 2 ? -H : 0] as Atom2D), [[0, 1, "single"], [1, 2, "double"], [2, 3, "single"], [3, 4, "double"], [4, 5, "single"]]);
@@ -148,6 +156,8 @@ describe("after an edit in 3D", () => {
     const doc = turned(drawn(arm, bonds), 0);
     expect(drawnOtherwise(doc)).toEqual([1]);
     expect(drawnAsBuilt(doc)).toBeNull();
+    // Where there is nothing to lay it out with, the right isomer counts for more.
+    expect(drawnOtherwise(drawnAsBuilt(doc, true)!)).toEqual([]);
   });
 
   it("and where the double bond is in a ring", () => {
@@ -157,6 +167,7 @@ describe("after an edit in 3D", () => {
     const doc = moved(ring, { 0: [places[1]![0] * 2 - places[0]![0], places[1]![1] * 2 - places[0]![1] + 0.8] });
     expect(drawnOtherwise(doc)).toEqual([1]);
     expect(drawnAsBuilt(doc)).toBeNull();
+    expect(drawnAsBuilt(doc, true)).toBe(doc);
     expect(builtAsDrawn(doc, [1, 2])).toBe(doc);
   });
 });

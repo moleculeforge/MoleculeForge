@@ -24,6 +24,11 @@ interface Planar {
   centre: number;
   around: [number, number, number];
 }
+/** The atoms x–a=b–y about a flat bond, x and y on the same side of it or on opposite sides. */
+interface Torsion {
+  atoms: [number, number, number, number];
+  together: boolean;
+}
 interface Chiral {
   atoms: [number, number, number, number];
   target: number;
@@ -49,13 +54,17 @@ export function idealLength(mol: Mol, bond: number): number {
   return sum * ORDER_SHRINK[b.delocalized || b.oxo ? "1.5" : String(b.order)]!;
 }
 
-/** Electron domains around an atom and how many of them are lone pairs. */
+/**
+ * Electron domains around an atom and how many of them are lone pairs. An atom beside a double bond that lacks one more
+ * neighbour keeps the place for it: it is bent already, so that the double bond is one isomer (E or Z) from the beginning.
+ */
 export function domains(mol: Mol, atom: number): { steric: number; pairs: number } {
   const count = ligands(mol, atom).length;
   let pairs = lonePairs(mol, atom) - mol.atoms[atom]!.coordinate.length;
   if (pairs < 0) pairs = 0;
   if (lonePairDelocalized(mol, atom) && count >= 2) pairs = Math.max(0, pairs - 1);
-  return { steric: count + pairs, pairs };
+  const open = count === 2 && pairs === 0 && missingBonds(mol, atom) === 1 ? 1 : 0;
+  return { steric: count + pairs + open, pairs };
 }
 
 const square = (x: number) => x * x;
@@ -80,6 +89,7 @@ export class Relaxer {
   /** Ligands of centres with five or more domains, which spread out by repulsion alone. */
   private readonly spread: number[][] = [];
   private readonly planar: Planar[] = [];
+  private readonly torsions: Torsion[] = [];
   private readonly linear: { centre: number; a: number; b: number }[] = [];
   private readonly chiral: Chiral[] = [];
   /** Largest movement in the last step, Å. */
@@ -152,7 +162,8 @@ export class Relaxer {
       if (steric === 3 && around.length === 3) this.planar.push({ centre: c, around: around as [number, number, number] });
     });
     // Double and aromatic bonds are flat: the outer atoms keep the side they are on, except in small
-    // rings, where the side follows from the ring itself.
+    // rings, where the side follows from the ring itself. The two outer atoms of one end are on opposite
+    // sides, so a twisted bond is looked at as a whole: all its distances ask for the isomer it is nearer to.
     mol.bonds.forEach((b, i) => {
       if (b.kind !== "covalent") return;
       const amide = lonePairDelocalized(mol, b.a) || lonePairDelocalized(mol, b.b);
@@ -166,18 +177,24 @@ export class Relaxer {
       const l = idealLength(mol, i);
       const ring = rings.ringBonds.findIndex((r) => r.length <= 7 && r.includes(i));
       const inside = ring < 0 ? null : new Set(rings.rings[ring]);
-      for (const x of ligands(mol, b.a)) {
-        for (const y of ligands(mol, b.b)) {
-          if (x === b.b || y === b.a || x === y || mol.atoms[x]!.z === 78) continue;
+      const [left, right] = [ligands(mol, b.a).filter((x) => x !== b.b), ligands(mol, b.b).filter((y) => y !== b.a)];
+      const across = (from: number, outer: number[]) => (outer.length === 2 ? sub(side(from, outer[0]!), side(from, outer[1]!)) : side(from, outer[0]!));
+      // Sulfur's and phosphorus' three other neighbours cannot all lie in one plane with the bond.
+      const pairwise = left.length > 2 || right.length > 2;
+      const firstsTogether = !pairwise && left.length > 0 && right.length > 0 && dot(across(b.a, left), across(b.b, right)) > 0;
+      for (const x of left) {
+        for (const y of right) {
+          if (x === y || mol.atoms[x]!.z === 78) continue;
           const [r1, r2] = [lengthBetween(b.a, x), lengthBetween(b.b, y)];
           const [t1, t2] = [b.a, b.b].map((c, k) => {
             const id = ringAngle.get(key(k ? b.a : b.b, k ? y : x) * n + c) ?? vseprAngle(domains(mol, c).steric, domains(mol, c).pairs);
             return (id * Math.PI) / 180;
           }) as [number, number];
-          const cis = (inside ? inside.has(x) === inside.has(y) : dot(side(b.a, x), side(b.b, y)) > 0) ? 1 : -1;
+          const together = inside ? inside.has(x) === inside.has(y) : pairwise ? dot(side(b.a, x), side(b.b, y)) > 0 : (left.indexOf(x) === right.indexOf(y)) === firstsTogether;
           const along = l - r1 * Math.cos(t1) - r2 * Math.cos(t2);
-          const across = r1 * Math.sin(t1) - cis * r2 * Math.sin(t2);
-          spring(x, y, Math.hypot(along, across), 6);
+          const apart = r1 * Math.sin(t1) - (together ? 1 : -1) * r2 * Math.sin(t2);
+          spring(x, y, Math.hypot(along, apart), 6);
+          if (!pairwise) this.torsions.push({ atoms: [x, b.a, b.b, y], together });
         }
       }
     });
@@ -253,16 +270,25 @@ export class Relaxer {
         for (let j = i + 1; j < around.length; j++) pair(around[i]!, around[j]!, (d) => -18 / (d * d));
       }
     }
-    // Flat centres: the volume spanned with the three neighbours should be zero (a true gradient, so nothing starts to spin).
-    for (const { centre, around } of this.planar) {
+    // Four atoms in one plane: the volume they span should be zero (a true gradient, so nothing starts to spin).
+    const flatten = (centre: number, [i, j, l]: Planar["around"]) => {
       const c = p[centre]!;
-      const [u, v, w] = [sub(p[around[0]]!, c), sub(p[around[1]]!, c), sub(p[around[2]]!, c)];
+      const [u, v, w] = [sub(p[i]!, c), sub(p[j]!, c), sub(p[l]!, c)];
       const k = -1.6 * dot(u, cross(v, w));
       const [g1, g2, g3] = [cross(v, w), cross(w, u), cross(u, v)];
-      push(around[0], g1, k);
-      push(around[1], g2, k);
-      push(around[2], g3, k);
+      push(i, g1, k);
+      push(j, g2, k);
+      push(l, g3, k);
       push(centre, [-(g1[0] + g2[0] + g3[0]), -(g1[1] + g2[1] + g3[1]), -(g1[2] + g2[2] + g3[2])], k);
+    };
+    for (const { centre, around } of this.planar) flatten(centre, around);
+    // The distances across a double bond hardly change any more when it is nearly flat. This takes it the rest of the way, once
+    // both outer atoms are on their sides.
+    for (const { atoms: [x, a, b, y], together } of this.torsions) {
+      const axis = unit(sub(p[b]!, p[a]!));
+      const [v, w] = [sub(p[x]!, p[a]!), sub(p[y]!, p[b]!)];
+      const beside = dot(v, w) - dot(v, axis) * dot(w, axis) > 0;
+      if (beside === together) flatten(a, [x, b, y]);
     }
     // Linear centres sit half-way between their two neighbours.
     for (const { centre, a, b } of this.linear) {

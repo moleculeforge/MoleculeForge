@@ -12,6 +12,7 @@ import { type EditReviewer, redoEdit, setEditReviewer, undoEdit, validate } from
 import { checkOpenDocument } from "@/features/canvas/io";
 import type { BondOrderT, Issue } from "@/ipc/schema";
 import { deleteAtoms, deleteBonds, growAtom, isFailure, sitesOf, trimHydrogens } from "@/lib/build3d";
+import { builtAsDrawn, drawnAsBuilt } from "@/lib/isomer";
 import { addAtom, addBond, addBondedAtom, bondIndex, type Doc, emptyDoc, NEXT_ORDER, pos3, removeBonds, setBondOrder, updateAtom, type Vec3 as Point } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { type Selection, useEditor } from "@/state/editor";
@@ -101,6 +102,15 @@ function makeRoom(doc: Doc, bonds: readonly number[]): { doc: Doc; map: (atom: n
   const pairs = bonds.map((k) => doc.molecule.bonds[k]!).filter((b) => doc.molecule.atoms[b.a]!.el !== "H" && doc.molecule.atoms[b.b]!.el !== "H");
   const { doc: next, map } = trimHydrogens(doc, pairs.flatMap((b) => [b.a, b.b]), pairs.flatMap((b) => [b.b, b.a]));
   return { doc: next, map: (atom) => map[atom] ?? -1, gaveWay: doc.molecule.atoms.length - next.molecule.atoms.length };
+}
+
+/**
+ * The flat drawing and the structure show one molecule, and each shows a double bond as one isomer, E or Z. Whichever of the two
+ * was edited (`drawn`: the drawing) says which. A double bond of the `edited` atoms that is still twisted, as single bonds are,
+ * is made flat, so that no settling can take it to the other isomer; where it is neither yet, the drawing says which.
+ */
+function inStep(doc: Doc, { drawn = false, edited = [] }: { drawn?: boolean; edited?: readonly number[] } = {}): Doc {
+  return builtAsDrawn(drawn ? doc : (drawnAsBuilt(doc, true) ?? doc), edited, 0.95);
 }
 
 /** Points in every direction: 24 around the drawing, 26 around an atom in space. */
@@ -223,7 +233,7 @@ class GameSimulationBridge {
     const before = past.at(-1)?.before ?? emptyDoc();
     const read = this.reinterpret(doc, before);
     if (read) amend(read.doc);
-    this.finish(read ? read.bond : bondFormed ? (focus.bonds[0] ?? null) : null, read?.gaveWay ?? 0);
+    this.finish(read ? read.bond : bondFormed ? (focus.bonds[0] ?? null) : null, read?.gaveWay ?? 0, true);
   };
 
   /**
@@ -299,8 +309,11 @@ class GameSimulationBridge {
     return [...(room(choices[0]!) >= room(choices[1]!) ? choices[0]! : choices[1]!)];
   }
 
-  /** Complete an edit that has been recorded: ions, bond orders, room for new bonds, then tell the studio. `bond` was formed or changed. */
-  private finish(bond: number | null, made = 0): void {
+  /**
+   * Complete an edit that has been recorded: ions, bond orders, room for new bonds, the same isomer in both views, then tell
+   * the studio. `bond` was formed or changed; `drawn`: in the flat drawing.
+   */
+  private finish(bond: number | null, made = 0, drawn = false): void {
     const { doc: recorded, past, selection, amend, setSelection } = useEditor.getState();
     const before = past.at(-1)?.before ?? emptyDoc();
     const mode = this.bondMode;
@@ -324,6 +337,8 @@ class GameSimulationBridge {
         setSelection({ atoms: selection.atoms.map(room.map).filter((i) => i >= 0), bonds: selection.bonds.length ? [index] : [] });
       }
     }
+    const ends = index === null ? undefined : doc.molecule.bonds[index];
+    doc = inStep(doc, { drawn, edited: ends ? [ends.a, ends.b] : [] });
     if (doc !== recorded) amend(doc);
     const { snapshot } = useStudio.getState();
     const [atoms, bonds] = [doc.molecule.atoms.length + gaveWay - before.molecule.atoms.length, doc.molecule.bonds.length + gaveWay - before.molecule.bonds.length];
@@ -388,12 +403,12 @@ class GameSimulationBridge {
     this.frame = requestAnimationFrame(settle);
   }
 
-  /** Finish a running relaxation at once, so that what is submitted is what will be seen. */
+  /** Finish a relaxation that is running or about to start at once, so that what is submitted is what will be seen. */
   settleNow(): void {
-    clearTimeout(this.timer);
     const { analysis, relaxing } = useStudio.getState();
-    if (!relaxing || !analysis || !this.borrowed) return;
+    const due = relaxing || this.timer !== undefined;
     this.stopSettling();
+    if (!due || !analysis || !this.borrowed) return;
     const { doc } = useEditor.getState();
     this.place(new Relaxer(analyze(mapNativeStateToCanonicalSnapshot(doc.molecule))).run(600).positions, "amend");
     this.evaluate(useEditor.getState().doc);
@@ -403,13 +418,15 @@ class GameSimulationBridge {
     const { doc, preview, amend } = useEditor.getState();
     if (positions.length !== doc.molecule.atoms.length) return;
     const atoms = doc.molecule.atoms.map((a, i) => ({ ...a, x: positions[i]![0], y: positions[i]![1], z: positions[i]![2] }));
-    this.ownFrame = { ...doc, molecule: { ...doc.molecule, atoms } };
+    const next = { ...doc, molecule: { ...doc.molecule, atoms } };
+    this.ownFrame = how === "preview" ? next : inStep(next);
     (how === "preview" ? preview : amend)(this.ownFrame);
   }
 
   private stopSettling(): void {
     cancelAnimationFrame(this.frame);
     clearTimeout(this.timer);
+    this.timer = undefined;
     if (!useStudio.getState().relaxing) return;
     useStudio.setState({ relaxing: false });
     useValidation.getState().set({ relaxing: false });
@@ -460,7 +477,7 @@ class GameSimulationBridge {
   private reshape(doc: Doc, snapshot: Snapshot): void {
     if (this.locked) return;
     this.stopSettling();
-    const next = withSnapshot(doc, snapshot);
+    const next = inStep(withSnapshot(doc, snapshot));
     this.ownFrame = next;
     useEditor.getState().execute("stereo", next);
     this.evaluate(next);

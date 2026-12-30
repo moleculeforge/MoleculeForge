@@ -114,8 +114,8 @@ function drawnWay(layout: Vec2[], { a, b, c, d, besideA, besideD }: Isomeric): W
 const sub = (p: Atom, q: Atom): Vec3 => [p.x - q.x, p.y - q.y, p.z - q.z];
 const dot = (u: Vec3, v: Vec3) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
 
-/** Which isomer the structure is. */
-function builtWay(atoms: Atom[], { a, b, c, d }: Isomeric): Way {
+/** Which isomer the structure is; neither (0) with a cosine of the angle between the two groups below `between`. */
+function builtWay(atoms: Atom[], { a, b, c, d }: Isomeric, between = BETWEEN): Way {
   const axis = sub(atoms[c]!, atoms[b]!);
   const length = Math.sqrt(dot(axis, axis));
   if (length < 1e-6) return 0;
@@ -129,7 +129,7 @@ function builtWay(atoms: Atom[], { a, b, c, d }: Isomeric): Way {
   };
   const [u, v] = [across(a, b), across(d, c)];
   const cosine = u && v ? dot(u, v) : 0;
-  return Math.abs(cosine) < BETWEEN ? 0 : sign(cosine);
+  return Math.abs(cosine) < between ? 0 : sign(cosine);
 }
 
 /** The double bonds that the sketch shows as the other isomer than the structure is; with `twisted`, also as one where it is neither. */
@@ -143,16 +143,17 @@ export function drawnOtherwise({ molecule, layout }: Doc, twisted = false): numb
 /**
  * After an edit in the sketch: `doc` with its structure turned to the isomer that is drawn. New atoms go wherever there is room for
  * them in space, which says nothing of the side they were drawn on. `edited`: the atoms that the edit gave other neighbours or
- * bonds; only at a double bond of theirs is a structure turned that is neither isomer. A double bond in a ring cannot be turned
- * by itself; there the sketch is brought in line afterwards (`drawnAsBuilt`).
+ * bonds; only at a double bond of theirs is a structure turned that is neither isomer. `flat`: there it passes for one only from
+ * this cosine on. A double bond in a ring cannot be turned by itself; there the sketch is brought in line afterwards (`drawnAsBuilt`).
  */
-export function builtAsDrawn(doc: Doc, edited: readonly number[] = []): Doc {
+export function builtAsDrawn(doc: Doc, edited: readonly number[] = [], flat = BETWEEN): Doc {
   const { molecule, layout } = doc;
   if (!molecule.bonds.some((b) => b.order === "double") || layout.length !== molecule.atoms.length) return doc;
   const near = neighboursOf(molecule);
   return doubleBonds(molecule, near).reduce((next, x) => {
-    const [drawn, built] = [drawnWay(layout, x), builtWay(molecule.atoms, x)];
-    if (!drawn || drawn === built || (!built && !edited.includes(x.b) && !edited.includes(x.c))) return next;
+    const own = edited.includes(x.b) || edited.includes(x.c);
+    const [drawn, built] = [drawnWay(layout, x), builtWay(molecule.atoms, x, own ? flat : BETWEEN)];
+    if (!drawn || drawn === built || (!built && !own)) return next;
     return !isomeric(molecule, near, x) || inRing(molecule, x.b, x.c) ? next : setDihedral(next, x.a, x.b, x.c, x.d, drawn > 0 ? 0 : 180);
   }, doc);
 }
@@ -160,9 +161,10 @@ export function builtAsDrawn(doc: Doc, edited: readonly number[] = []): Doc {
 /**
  * After an edit in 3D, or a result: `doc` with its sketch turned to the isomer that the structure is, by mirroring the smaller side
  * of the double bond across it, which leaves the rest of the drawing as it was. Null where that is not possible (in a ring) or
- * would draw atoms and bonds over each other: then the sketch is to be laid out afresh.
+ * would draw atoms and bonds over each other: then the sketch is to be laid out afresh. `crowded`, for a canvas that has nothing
+ * to lay it out with: the isomer is shown all the same.
  */
-export function drawnAsBuilt(doc: Doc): Doc | null {
+export function drawnAsBuilt(doc: Doc, crowded = false): Doc | null {
   const { molecule: m } = doc;
   const wrong = drawnOtherwise(doc);
   if (!wrong.length) return doc;
@@ -170,7 +172,10 @@ export function drawnAsBuilt(doc: Doc): Doc | null {
   const moved = new Set<number>();
   for (const bond of wrong) {
     const { a: b, b: c } = m.bonds[bond]!;
-    if (inRing(m, b, c)) return null;
+    if (inRing(m, b, c)) {
+      if (crowded) continue;
+      return null;
+    }
     const [beyondB, beyondC] = [sideOf(m, b, [c]), sideOf(m, c, [b])];
     const [p, q] = [layout[b]!, layout[c]!];
     const [ux, uy] = [q[0] - p[0], q[1] - p[1]];
@@ -182,7 +187,8 @@ export function drawnAsBuilt(doc: Doc): Doc | null {
       moved.add(i);
     }
   }
-  return overlaps(m, layout, moved) ? null : { ...doc, layout };
+  if (!moved.size) return doc;
+  return !crowded && overlaps(m, layout, moved) ? null : { ...doc, layout };
 }
 
 /** Whether atoms that were moved in the sketch, or their bonds, lie on those that were not. Hydrogen atoms are not looked at. */

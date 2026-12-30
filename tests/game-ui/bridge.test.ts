@@ -1,12 +1,13 @@
 /** T04: the bridge between the simulator's documents and the game's chemistry. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { scheduleWedges, validate } from "@/features/canvas/actions";
+import { commit, commitSketchEdit, commitSketchMove, scheduleWedges, validate } from "@/features/canvas/actions";
 import { bridge, useStudio } from "@/game/bridge/adapter";
 import { docFromSnapshot, docFromStructure, mapNativeStateToCanonicalSnapshot, wedgesFor } from "@/game/bridge/snapshot";
 import { placeTemplate, templates } from "@/game/bridge/templates";
 import { catalog, structureOf, structures } from "@/game/lib/chem";
 import { api } from "@/ipc/api";
-import { emptyDoc } from "@/lib/molecule";
+import { drawnOtherwise } from "@/lib/isomer";
+import { addAtom, addBondedAtom, emptyDoc, setBondOrder, type Vec2 } from "@/lib/molecule";
 import { useEditor } from "@/state/editor";
 import { keepLastDocument, readLastDocument } from "@/state/lastDocument";
 import { useValidation } from "@/state/validation";
@@ -14,6 +15,7 @@ import { analyze, canonicalHash } from "@shared/canonical.ts";
 import { dist, dot, sub, unit, type Vec3 } from "@shared/graph.ts";
 import { fillHydrogens, screenAxes } from "@shared/physics.ts";
 import { validateMolecule } from "@shared/precision.ts";
+import { twistOf } from "../game/flat.ts";
 
 const atoms = () => useEditor.getState().doc.molecule.atoms;
 const bonds = () => useEditor.getState().doc.molecule.bonds;
@@ -163,6 +165,122 @@ describe("stereochemistry", () => {
       const after = useValidation.getState().wedges.find((w) => w.from === first.from);
       expect(after?.kind, key).toBe(first.kind === "wedge" ? "hash" : "wedge");
     }
+  });
+});
+
+describe("a double bond is one isomer, drawn and built", () => {
+  const doc = () => useEditor.getState().doc;
+  const settle = () => vi.advanceTimersByTime(5000);
+  /** The studio's sketch: a tap on empty space, a bond pulled out of an atom, a tap on a bond. */
+  const place = (at: Vec2) => commit("", addAtom(doc(), "C", at).doc, { atoms: [0], bonds: [] });
+  const pull = (from: number, at: Vec2) => {
+    const { doc: next, index } = addBondedAtom(doc(), from, "C", "single", at);
+    commitSketchEdit("", next, [from, index], [index, from], true);
+  };
+  const tapBond = (bond: number) => {
+    const { a, b } = doc().molecule.bonds[bond]!;
+    commitSketchEdit("", setBondOrder(doc(), bond, "double").doc, [a, b], [b, a], true);
+  };
+  const labels = (positions: readonly (readonly number[])[]) =>
+    [...analyze(mapNativeStateToCanonicalSnapshot({ ...doc().molecule, atoms: atoms().map((a, i) => ({ ...a, x: positions[i]![0]!, y: positions[i]![1]!, z: positions[i]![2] ?? 0 })) })).stereo.doubles.values()].join("");
+  /** What each of the two views says: read from the places on the paper, and from those in space. */
+  const views = () => ({ drawn: labels(doc().layout), built: labels(atoms().map((a) => [a.x, a.y, a.z])) });
+  const twist = () => twistOf(mapNativeStateToCanonicalSnapshot(doc().molecule));
+  const LEFT: Vec2[] = [[0, 0], [1.5, 0], [-0.75, 1.3]];
+  /** But-2-ene, and 3-methylpent-2-ene, whose first carbon has two groups: E and Z go by the ethyl group, below. */
+  const chains = {
+    "but-2-ene": { E: [2.25, -1.3], Z: [2.25, 1.3], more: [] },
+    "3-methylpent-2-ene": { E: [2.25, 1.3], Z: [2.25, -1.3], more: [[0, [-0.75, -1.3]], [4, [-2.25, -1.3]]] },
+  } satisfies Record<string, { E: Vec2; Z: Vec2; more: [number, Vec2][] }>;
+  const ways = ["the chain first", "the double bond first", "the hydrogens before the double bond"] as const;
+
+  it.each(Object.keys(chains).flatMap((name) => (["E", "Z"] as const).flatMap((isomer) => ways.flatMap((way) => [true, false].map((rests) => ({ name: name as keyof typeof chains, isomer, way, rests }))))))(
+    "$isomer-$name sketched is $isomer, $way (it settles in between: $rests)", ({ name, isomer, way, rests }) => {
+      const pause = () => {
+        if (rests) settle();
+      };
+      const chain = chains[name];
+      place(LEFT[0]!);
+      pause();
+      bridge.bondMode = way === "the double bond first" ? "double" : "single";
+      pull(0, LEFT[1]!);
+      bridge.bondMode = "single";
+      pause();
+      for (const [from, at] of [[0, LEFT[2]!], [1, chain[isomer]], ...chain.more] as [number, Vec2][]) {
+        pull(from, at);
+        pause();
+      }
+      if (way === "the hydrogens before the double bond") {
+        bridge.addHydrogens();
+        pause();
+      }
+      if (way !== "the double bond first") tapBond(0);
+      pause();
+      bridge.addHydrogens();
+      settle();
+      expect(views()).toEqual({ drawn: isomer, built: isomer });
+      expect(twist(), "flat").toBeLessThan(4);
+      expect(useStudio.getState().report.ok).toBe(true);
+    });
+
+  /** E-but-2-ene, sketched and finished. */
+  const butene = () => {
+    place(LEFT[0]!);
+    pull(0, LEFT[1]!);
+    pull(0, LEFT[2]!);
+    pull(1, chains["but-2-ene"].E);
+    tapBond(0);
+    bridge.addHydrogens();
+    settle();
+  };
+
+  it("an end that is moved across the double bond in the sketch makes the other isomer", () => {
+    butene();
+    commitSketchMove({ ...doc(), layout: doc().layout.map((p, i) => (i === 3 ? chains["but-2-ene"].Z : p)) });
+    settle();
+    expect(views().built).toBe("Z");
+    expect(drawnOtherwise(doc())).toEqual([]);
+    bridge.undoEdit();
+    expect(views()).toEqual({ drawn: "E", built: "E" });
+  });
+
+  it("turning a double bond over turns the drawing too, and the next edit in the sketch leaves it so", () => {
+    butene();
+    bridge.turnDouble(0);
+    settle();
+    expect(views()).toEqual({ drawn: "Z", built: "Z" });
+    pull(3, [3.75, 1.3]);
+    settle();
+    expect(views()).toEqual({ drawn: "Z", built: "Z" });
+  });
+
+  it("what is made on the stage is drawn as it is", () => {
+    useEditor.getState().setElement("C");
+    bridge.placeFirst();
+    for (const atom of [0, 0, 1]) {
+      bridge.clickAtom(atom);
+      settle();
+    }
+    bridge.addHydrogens();
+    settle();
+    bridge.bondMode = "double";
+    bridge.clickBond(0);
+    settle();
+    const { drawn, built } = views();
+    expect(built).toMatch(/^[EZ]$/);
+    expect(drawn).toBe(built);
+    expect(twist()).toBeLessThan(4);
+  });
+
+  it("is settled even when it is submitted at once", () => {
+    butene();
+    pull(3, [3.75, -1.3]);
+    const before = atoms();
+    bridge.settleNow();
+    expect(atoms(), "a relaxation that had not begun yet").not.toBe(before);
+    const settled = atoms();
+    settle();
+    expect(atoms(), "and is not done again").toBe(settled);
   });
 });
 

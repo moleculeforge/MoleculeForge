@@ -4,8 +4,9 @@ import { analyze } from "../../shared/src/canonical.ts";
 import { atomizationEnthalpy, bondCensus, molarMass } from "../../shared/src/calculations.ts";
 import { BOND_ENTHALPIES, ELEMENTS, elementBySymbol, enthalpyOf } from "../../shared/src/chemistryConstants.ts";
 import { type Snapshot, type Vec3, dist } from "../../shared/src/graph.ts";
-import { MAX_DT, Relaxer, bondAngle, flipDoubleBond, idealLength, invertCentre, relaxSnapshot } from "../../shared/src/physics.ts";
+import { MAX_DT, Relaxer, bondAngle, fillHydrogens, flipDoubleBond, idealLength, invertCentre, relaxSnapshot } from "../../shared/src/physics.ts";
 import { dipoleMagnitude, validateMolecule } from "../../shared/src/precision.ts";
+import { twistOf } from "../game/flat.ts";
 import { build, catalog, constitutionOf, draw, hashOf, known, mirror, shuffle, structures } from "../game/support.ts";
 
 const codes = (s: Snapshot) => validateMolecule(s).issues.map((i) => i.code);
@@ -211,6 +212,39 @@ describe("9 VSEPR relaxation finds the textbook angles", () => {
     for (const a of angles(pt, centre)) expect(Math.min(Math.abs(a - 90), Math.abs(a - 180))).toBeLessThan(6);
     const benzene = build({ atoms: "C C C C C C", bonds: "0=1 1-2 2=3 3-4 4=5 5-0" });
     for (let i = 0; i < 6; i++) for (const a of angles(benzene, i)) expect(Math.abs(a - 120)).toBeLessThan(3);
+  });
+  it.each(["retinol", "cinnamaldehyde", "indigo", "fad", "caffeine", "beta-carotene"])("double bonds and aromatic rings come to rest flat: %s", (key) => {
+    expect(twistOf(relaxSnapshot(known(key)))).toBeLessThan(4);
+  });
+
+  /** But-2-ene's skeleton with its ends `turn` degrees apart about the middle bond, and hydrogens where a single bond has them. */
+  const turned = (turn: number, hydrogens: readonly [number, number] | null): Snapshot => {
+    const beside = (x: number, away: number, degrees: number): Vec3 => [x + away * 0.5, 1.2 * Math.cos((degrees * Math.PI) / 180), 1.2 * Math.sin((degrees * Math.PI) / 180)];
+    const at: Vec3[] = [[0, 0, 0], [1.4, 0, 0], beside(0, -1, 0), beside(1.4, 1, turn)];
+    if (hydrogens) at.push(beside(0, -1, hydrogens[0]), beside(1.4, 1, turn + hydrogens[1]));
+    return draw({ atoms: hydrogens ? "C C C C H H" : "C C C C", bonds: hydrogens ? "0=1 0-2 1-3 0-4 1-5" : "0=1 0-2 1-3", at });
+  };
+  const isomerOf = (s: Snapshot) => [...analyze(s).stereo.doubles.values()].join();
+
+  it("a double bond made from a turned single bond becomes flat, one isomer or the other", () => {
+    const found = new Set<string>();
+    for (let turn = 0; turn <= 180; turn += 15) {
+      for (const hydrogens of [[120, 120], [120, -120], [-120, 120], [-120, -120]] as const) {
+        const s = relaxSnapshot(fillHydrogens(turned(turn, hydrogens)));
+        expect(twistOf(s), `${turn}°, hydrogens at ${hydrogens.join()}`).toBeLessThan(4);
+        found.add(isomerOf(s));
+        if (turn === 0) expect(isomerOf(s)).toBe("Z");
+        if (turn === 180) expect(isomerOf(s)).toBe("E");
+      }
+    }
+    expect([...found].sort()).toEqual(["E", "Z"]);
+  });
+  it("an unfinished double bond is bent, and stays the isomer it is until its hydrogens come", () => {
+    for (const [turn, label] of [[0, "Z"], [180, "E"]] as const) {
+      const skeleton = relaxSnapshot(turned(turn, null));
+      for (const [end, far] of [[2, 0, 1], [3, 1, 0]].map(([x, c, y]) => [bondAngle(positions(skeleton), x!, c!, y!), c] as const)) expect(end, `at C${far}`).toBeCloseTo(120, -1);
+      expect(isomerOf(relaxSnapshot(fillHydrogens(skeleton)))).toBe(label);
+    }
   });
 });
 

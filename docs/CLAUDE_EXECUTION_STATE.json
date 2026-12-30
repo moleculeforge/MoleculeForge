@@ -1,6 +1,6 @@
 {
   "status": "IN_PROGRESS",
-  "pass": 10,
+  "pass": 11,
   "tasks": {
     "T01": {
       "status": "DONE",

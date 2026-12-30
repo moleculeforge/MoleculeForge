@@ -37,14 +37,14 @@ export async function cold(page: Page, preferences: Record<string, string> = {})
     };
   }, { ...settled(), ...preferences });
   await page.goto("/#play");
-  await page.getByTestId("game").waitFor({ timeout: 60_000 });
+  await page.getByTestId("game").waitFor();
 }
 
 /** The same player, in their lab. */
 export async function lab(page: Page, preferences: Record<string, string> = {}): Promise<void> {
   await cold(page, preferences);
   await page.getByTestId("enter-lab").click();
-  await page.getByTestId("hub").waitFor({ timeout: 60_000 });
+  await page.getByTestId("hub").waitFor();
 }
 
 /** From the lab: one of the seeded world's chemists signs in (`world.ts`, where they all use the same password). */
@@ -54,15 +54,15 @@ export async function signIn(page: Page, handle: string): Promise<void> {
   await page.getByTestId("auth-identifier").fill(`${Buffer.from(handle).toString("hex")}@example.org`);
   await page.getByTestId("auth-password").fill("correct horse battery");
   await page.getByTestId("auth-submit").click();
-  await page.getByTestId("sign-in").waitFor({ state: "detached", timeout: 30_000 });
+  await page.getByTestId("sign-in").waitFor({ state: "detached" });
 }
 
 /** The same player, in the sandbox, with one molecule on the bench. */
 export async function studio(page: Page, molecule = "caffeine", atoms = 11): Promise<void> {
   await lab(page);
   await page.getByTestId("game-nav-studio").click();
-  await page.getByTestId("studio").waitFor({ timeout: 60_000 });
-  await page.waitForFunction(() => window.__mfViewers?.["studio-3d"] !== undefined, undefined, { timeout: 30_000 });
+  await page.getByTestId("studio").waitFor();
+  await page.waitForFunction(() => window.__mfViewers?.["studio-3d"] !== undefined);
   await bench(page, molecule, atoms);
 }
 
@@ -74,7 +74,7 @@ export async function bench(page: Page, molecule: string, atoms = 11): Promise<v
     const { structures } = (await window.__mod("/src/game/lib/chem.ts")) as { structures: Record<string, unknown> };
     bridge.start(docFromStructure(structures[key]));
   }, molecule);
-  await page.waitForFunction((least) => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) >= least, atoms, { timeout: 60_000 });
+  await page.waitForFunction((least) => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) >= least, atoms);
 }
 
 /** Controls drawn outside the window with no scrolling container that could bring them into view. */
@@ -253,7 +253,7 @@ export const MEMBER: readonly Place[] = [
 /** Go to one place after another and look at each. One that does not open fails the test: what is on the screen instead says nothing about it. */
 export async function tour(page: Page, places: readonly Place[], look: (where: string) => Promise<void>): Promise<void> {
   for (const { name, taps, opens, closes } of places) {
-    for (const id of taps) await page.getByTestId(id).click({ timeout: 15_000 });
+    for (const id of taps) await page.getByTestId(id).click();
     const there = page.getByTestId(opens).first();
     await expect(there, `${name} opens`).toBeVisible();
     await page.waitForTimeout(350); // what slides in has arrived

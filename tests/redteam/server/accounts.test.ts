@@ -1,7 +1,8 @@
 /** Sign-up, codes, passwords, limits, single sign-on, hints and the settings a server starts with. */
 import { randomUUID } from "node:crypto";
-import { createServer, type Server } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer, get, request, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -418,7 +419,47 @@ describe("settings", () => {
     expect(page.body.text).toContain('<meta name="mf-game-api" content="/api">');
     expect((await w.visitor().get("/app.js")).headers.get("content-type")).toContain("text/javascript");
     for (const path of ["/../package.json", "/%2e%2e/package.json", "/.env.local", "/%2e%2e%2fpackage.json", "/nothing"]) expect((await w.visitor().get(path)).status, path).toBe(404);
-    expect((await w.visitor().get("/%E0%A4%A")).status).toBe(400);
+    await w.close();
+  });
+  it("takes neither nonsense nor visitors who leave for faults of its own", async () => {
+    const complaint = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const path of ["/%E0%A4%A", "//", "//["]) expect((await world.visitor().get(path)).status, path).toBe(400);
+    const half = request(`${world.base}/api/auth/signup`, { method: "POST", headers: { "Content-Length": 500 } });
+    const left = once(half, "error");
+    half.write('{"handle":');
+    const [, response] = (await once(world.app.server, "request")) as [IncomingMessage, ServerResponse];
+    half.destroy(new Error("changed their mind"));
+    await Promise.all([left, once(response, "close")]);
+    expect((await world.visitor().get("/api/health")).status).toBe(200);
+    expect(complaint).not.toHaveBeenCalled();
+    complaint.mockRestore();
+  });
+  it("says how long a file is, and lets go of it when the visitor leaves halfway", async () => {
+    // Two of the page's own programs fetch the chemistry engine at the same time. Without the length, a private window
+    // of Chromium has both share one download, which then breaks off as too large for its cache: no engine.
+    const file = join(folder, "engine.wasm");
+    writeFileSync(file, "");
+    truncateSync(file, 50_000_000);
+    const w = await World.open({ config: testConfig({ webRoot: folder }) });
+    // Linux says which files a process has open, and it is where the server runs.
+    const open = (): string[] => (existsSync("/proc/self/fd") ? readdirSync("/proc/self/fd").map((fd) => `/proc/self/fd/${fd}`).filter((fd) => existsSync(fd)).map((fd) => readlinkSync(fd)) : []);
+    for (let visit = 0; visit < 5; visit++) {
+      const [response] = (await once(get(`${w.base}/engine.wasm`), "response")) as [IncomingMessage];
+      expect(response.headers["content-length"]).toBe("50000000");
+      await once(response, "data");
+      response.destroy();
+    }
+    await expect.poll(() => open().filter((path) => path === file)).toEqual([]);
+    await w.close();
+  });
+  it("outlives a file that cannot be read", async () => {
+    const complaint = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // Linux has one that is there and gives an error when it is read. Elsewhere it is missing.
+    const w = await World.open({ config: testConfig({ webRoot: "/proc/self" }) });
+    expect([404, "broken off"]).toContain(await fetch(`${w.base}/mem`).then((response) => response.status, () => "broken off"));
+    expect((await w.visitor().get("/api/health")).status).toBe(200);
+    expect(complaint.mock.calls.flat().every((words) => /mem|EIO/.test(String(words)))).toBe(true);
+    complaint.mockRestore();
     await w.close();
   });
 });

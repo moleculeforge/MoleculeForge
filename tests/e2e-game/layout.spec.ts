@@ -20,7 +20,7 @@ for (const [language, locale] of [["English", "en"], ["Thai", "th"]] as const) {
     await lab(page, { locale, "game.theme": "daylight-studio" });
     await page.getByTestId("game-nav-studio").click();
     const dock = page.getByTestId("studio-dock");
-    await dock.waitFor({ timeout: 60_000 });
+    await dock.waitFor();
     // The fullest bench there is: an element that has no vial of its own gets a tenth.
     await page.getByTestId("open-periodic").click();
     const hydrogen = await page.getByTestId("element-H").evaluate((el) => getComputedStyle(el).boxShadow);
@@ -30,7 +30,7 @@ for (const [language, locale] of [["English", "en"], ["Thai", "th"]] as const) {
     await expect(page.getByTestId("element-Br")).toBeHidden();
     for (const [width, height] of LAPTOPS) {
       await page.setViewportSize({ width, height });
-      await expect(async () => expect(await covered(dock), `at ${width} × ${height}`).toEqual([])).toPass({ timeout: 5_000 });
+      await expect(async () => expect(await covered(dock), `at ${width} × ${height}`).toEqual([])).toPass();
       const words = await page.getByTestId("open-periodic").locator("span").evaluate((el) => el.getClientRects().length);
       expect(words, "the way to all the elements is named in one line").toBe(1);
       expect((await page.getByTestId("host-viewport").boundingBox())!.height, `the stage at ${width} × ${height}`).toBeGreaterThan(height * 0.6);

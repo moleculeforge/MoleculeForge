@@ -5,7 +5,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { cold, lab, signIn } from "./support";
 
-const atomCount = (page: Page, n: number) => page.waitForFunction((count) => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) === count, n, { timeout: 30_000 });
+const atomCount = (page: Page, n: number) => page.waitForFunction((count) => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) === count, n);
 
 /** Where the first `n` atoms of the studio appear on the screen, and which of them can be seen at their own middle. */
 const seenAtoms = (page: Page, n: number) => page.evaluate((count) => Array.from({ length: count }, (_v, i) => {
@@ -18,7 +18,7 @@ const seenAtoms = (page: Page, n: number) => page.evaluate((count) => Array.from
 test("the first visit: water, drawn, scored and remembered", async ({ page }) => {
   await cold(page, { "game.intro": "" });
   await page.getByTestId("enter-lab").click();
-  await page.getByTestId("studio").waitFor({ timeout: 60_000 });
+  await page.getByTestId("studio").waitFor();
 
   // Orbit's tour: an oxygen on the stage, then a hydrogen with one tap on it, then the rest with +H.
   await page.getByTestId("vial-O").click();
@@ -44,13 +44,13 @@ test("the first visit: water, drawn, scored and remembered", async ({ page }) =>
   for (const arm of arms) expect(arm.y, "a hydrogen hangs below the oxygen").toBeGreaterThan(10);
 
   await page.getByTestId("synthesize").click();
-  await page.getByTestId("calc-panel").waitFor({ timeout: 30_000 });
+  await page.getByTestId("calc-panel").waitFor();
   await page.getByTestId("pull-O").click();
   await page.getByTestId("polar-yes").click();
   await page.getByTestId("calc-check").click();
-  await page.getByTestId("solution-panel").waitFor({ timeout: 30_000 });
+  await page.getByTestId("solution-panel").waitFor();
   await page.getByTestId("solution-next").click();
-  await page.getByTestId("victory-panel").waitFor({ timeout: 30_000 });
+  await page.getByTestId("victory-panel").waitFor();
   await expect(page.getByTestId("victory-score")).toContainText(/\d/);
 
   // The molecule is in the Codex, where it can be looked at again.
@@ -63,7 +63,7 @@ test("the first visit: water, drawn, scored and remembered", async ({ page }) =>
 test("a chemist who signs in sees their own month on the table", async ({ page }) => {
   await lab(page);
   await signIn(page, "MayFlask");
-  await expect(page.getByTestId("game")).toContainText("MayFlask's lab", { timeout: 30_000 });
+  await expect(page.getByTestId("game")).toContainText("MayFlask's lab");
 
   await expect(page.getByTestId("standing")).toContainText(/\d/); // the hub's banner knows the rank
   await page.getByTestId("game-nav-arena").click();
@@ -82,7 +82,7 @@ test("the daily mystery keeps its answer to itself", async ({ page }) => {
   });
   await lab(page);
   await page.getByTestId("mode-DAILY_MYSTERY").click();
-  await page.getByTestId("studio").waitFor({ timeout: 60_000 });
+  await page.getByTestId("studio").waitFor();
   await page.getByTestId("mystery-timer").waitFor();
 
   expect(answers.length).toBeGreaterThan(0);

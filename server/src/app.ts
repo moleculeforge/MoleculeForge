@@ -300,14 +300,16 @@ export async function createApp(options: AppOptions): Promise<App> {
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     securityHeaders(response, config.production);
     try {
-      const url = new URL(request.url ?? "/", "http://server");
+      const url = URL.parse(request.url ?? "/", "http://server");
+      if (!url) throw new ApiError(400, "BAD_REQUEST");
       if (url.pathname.startsWith("/api/")) return await api(request, response, url);
       if (request.method !== "GET" && request.method !== "HEAD") throw new ApiError(405, "METHOD_NOT_ALLOWED");
       const certificate = /^\/verify\/([^/]{1,700})$/.exec(url.pathname);
       if (certificate) return certificatePage(response, verifyCertificate(config.certSecret, decode(certificate[1]!)));
       servePage(response, config.webRoot, decode(url.pathname));
     } catch (error) {
-      if (response.headersSent) return void response.destroy();
+      // Whoever leaves while still sending gets no answer, and that is no fault of the server's.
+      if (response.headersSent || (request.destroyed && !request.complete)) return void response.destroy();
       if (error instanceof ApiError) {
         if (error.status === 429) response.setHeader("Retry-After", "60");
         return sendJson(response, error.status, { error: error.code, ...error.details });

@@ -24,6 +24,9 @@ const RULES: Readonly<Record<string, RegExp>> = {
   "text that stands in for the real one": /lorem ipsum|coming soon|เร็ว ๆ นี้|placeholder text/i,
 };
 
+const lines = (rule: RegExp, among = files): string[] =>
+  among.flatMap((file) => readFileSync(file, "utf8").split("\n").flatMap((line, i) => (rule.test(line) ? [`${relative(ROOT, file)}:${i + 1}: ${line.trim().slice(0, 120)}`] : [])));
+
 describe("the house rules", () => {
   it("are checked on the whole game", () => {
     expect(files.length).toBeGreaterThan(120);
@@ -31,7 +34,13 @@ describe("the house rules", () => {
   });
 
   it.each(Object.entries(RULES))("allow no %s", (_what, rule) => {
-    const found = files.flatMap((file) => readFileSync(file, "utf8").split("\n").flatMap((line, i) => (rule.test(line) ? [`${relative(ROOT, file)}:${i + 1}: ${line.trim().slice(0, 120)}`] : [])));
-    expect(found).toEqual([]);
+    expect(lines(rule)).toEqual([]);
+  });
+
+  // It is set in ui/playwright.game.config.ts, with room for a machine five times slower. A shorter one would measure the machine.
+  it("leave it to the configuration how long a step in the browser may take", () => {
+    const suite = files.filter((file) => relative(ROOT, file).startsWith(join("tests", "e2e-game")));
+    expect(suite.length).toBeGreaterThan(8);
+    expect(lines(/\b(timeout|\w+Timeout): ?\d|\btest\.(setTimeout|slow)\(/, suite)).toEqual([]);
   });
 });

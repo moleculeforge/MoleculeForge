@@ -1,6 +1,6 @@
 /** V34: the same concurrent season on every adapter. Real PostgreSQL and Redis join in when their test URLs are set. */
 import { Redis } from "ioredis";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type Database, PostgresDatabase, SqliteDatabase, nodePostgres, sqliteSchema } from "../../../server/src/adapters/db.ts";
 import { MemoryCounters, RedisCounters } from "../../../server/src/adapters/counters.ts";
 import { CountedTree, MemoryRanking, type RankingIndex, RedisRanking, type Standing, rankingKey } from "../../../server/src/adapters/ranking.ts";
@@ -79,6 +79,19 @@ describe("V34 adapters agree", () => {
   if (POSTGRES && REDIS) it("V34 PostgreSQL with Redis agrees with SQLite and the in-process tree", async () => {
     expect(await season(await postgres(), await redis())).toEqual(await season(new SqliteDatabase(":memory:")));
   }, 60_000);
+  if (POSTGRES) it("loses a transaction, not the server, when PostgreSQL ends the connection in the middle of it", async () => {
+    const complaint = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const db = await postgres();
+    await expect(db.tx(async (sql) => {
+      const { pid } = (await sql.get("SELECT pg_backend_pid() AS pid"))!;
+      await db.all("SELECT pg_terminate_backend($1)", [Number(pid)]);
+      await expect.poll(() => complaint.mock.calls.flat().join(" "), { message: "noticed between two questions" }).toMatch(/terminating connection/);
+      await sql.run("SELECT 1");
+    })).rejects.toThrow(/connection|terminat|not queryable/i);
+    expect(await db.get("SELECT 1 AS one"), "the next one gets a new connection").toEqual({ one: 1 });
+    complaint.mockRestore();
+    await db.close();
+  });
   it("V34 every table and column of the schema exists in both dialects", async () => {
     const [lite, pg] = [new SqliteDatabase(":memory:"), await pglite()];
     const tables = (await lite.all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).map((r) => String(r.name));

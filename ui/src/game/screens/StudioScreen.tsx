@@ -74,11 +74,14 @@ export default function StudioScreen() {
   const [warning, setWarning] = useState<string | null>(null);
   useEffect(() => {
     if (!warning) return;
-    // Going on means touching something. Alt with an arrow key and the button on the side of a mouse are Back themselves.
-    const goOn = (e: PointerEvent) => e.button === 0 && setWarning(null);
-    window.addEventListener("pointerup", goOn);
+    // Going on means touching something or pressing a key. The button on the side of a mouse, Alt or ⌘ with a key, and a key of its own are Back themselves.
+    const touched = (e: PointerEvent) => e.button === 0 && setWarning(null);
+    const pressed = (e: KeyboardEvent) => !(e.altKey || e.metaKey || /Back$/.test(e.key)) && setWarning(null);
+    window.addEventListener("pointerup", touched);
+    window.addEventListener("keydown", pressed);
     return () => {
-      window.removeEventListener("pointerup", goOn);
+      window.removeEventListener("pointerup", touched);
+      window.removeEventListener("keydown", pressed);
       useApp.getState().dismissToast(warning);
     };
   }, [warning]);

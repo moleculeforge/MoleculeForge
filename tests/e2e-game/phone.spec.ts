@@ -6,8 +6,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { crowded, cutLetters, GUEST, lab, MEMBER, outOfReach, outranked, signIn, tooWide, tour } from "./support";
 
-test.use({ actionTimeout: 30_000 });
-
 const [SMALL, LYING] = [{ width: 320, height: 568 }, { width: 740, height: 340 }];
 for (const [how, locale, size] of [
   ["in English", "en", null], ["in Thai", "th", null], ["a small one, in English", "en", SMALL], ["a small one, in Thai", "th", SMALL], ["lying down, in English", "en", LYING], ["lying down, in Thai", "th", LYING],
@@ -33,7 +31,7 @@ for (const [how, size] of [["upright", null], ["lying down", LYING]] as const) {
     await lab(page, { "game.ceremony": "" });
     await signIn(page, "MayFlask"); // the champion of last month, who has the most to be told
     const ceremony = page.getByTestId("ceremony");
-    await ceremony.waitFor({ timeout: 30_000 });
+    await ceremony.waitFor();
     for (const step of ["0", "1", "2", "3"]) {
       await expect(ceremony).toHaveAttribute("data-step", step);
       await expect(ceremony.getByRole("heading").first()).toBeInViewport();
@@ -61,7 +59,7 @@ for (const [device, size] of Object.entries(SIZES)) {
     if (size) await page.setViewportSize(size);
     await lab(page);
     await page.getByTestId("game-nav-studio").click();
-    await page.getByTestId("studio").waitFor({ timeout: 60_000 });
+    await page.getByTestId("studio").waitFor();
     const height = async () => (await page.getByTestId("host-viewport").boundingBox())?.height ?? 0;
     await expect.poll(height, { message: "the 3D stage has a real height" }).toBeGreaterThanOrEqual(160);
     expect((await page.getByTestId("host-viewport").boundingBox())!.width).toBeGreaterThan(200);
@@ -74,9 +72,9 @@ for (const [device, size] of Object.entries(SIZES)) {
     const stage = (await page.getByTestId("host-viewport").boundingBox())!;
     await page.touchscreen.tap(stage.x + stage.width / 2, stage.y + stage.height / 2);
     await page.getByTestId("studio-fill").click();
-    await page.waitForFunction(() => window.__mfViewers?.["studio-3d"]?.elements().length === 3, undefined, { timeout: 30_000 });
+    await page.waitForFunction(() => window.__mfViewers?.["studio-3d"]?.elements().length === 3);
     await page.getByTestId("synthesize").click();
-    await page.getByTestId("calc-panel").waitFor({ timeout: 30_000 });
+    await page.getByTestId("calc-panel").waitFor();
     await page.getByTestId("calc-check").scrollIntoViewIfNeeded();
     await expect(page.getByTestId("calc-check")).toBeInViewport();
     expect([...(await outOfReach(page)), ...(await tooWide(page))]).toEqual([]);
@@ -92,15 +90,15 @@ for (const [device, size] of Object.entries(SIZES)) {
 test("a phone taps its way to a scored molecule", async ({ page }) => {
   await lab(page);
   await page.getByTestId("game-nav-studio").click();
-  await page.getByTestId("studio").waitFor({ timeout: 60_000 });
+  await page.getByTestId("studio").waitFor();
   await page.getByTestId("vial-O").click();
   const stage = (await page.getByTestId("host-viewport").boundingBox())!;
   await page.touchscreen.tap(stage.x + stage.width / 2, stage.y + stage.height / 2);
-  await page.waitForFunction(() => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) === 1, undefined, { timeout: 30_000 });
+  await page.waitForFunction(() => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) === 1);
   await page.getByTestId("studio-fill").click();
-  await page.waitForFunction(() => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) === 3, undefined, { timeout: 30_000 });
+  await page.waitForFunction(() => (window.__mfViewers?.["studio-3d"]?.elements().length ?? 0) === 3);
   await page.getByTestId("synthesize").click();
-  await page.getByTestId("calc-panel").waitFor({ timeout: 30_000 });
+  await page.getByTestId("calc-panel").waitFor();
   // The sandbox asks for nothing: the panel's own skip button is what a player taps.
   await expect(page.getByTestId("calc-check")).toBeVisible();
   await expect(await outOfReach(page), "the calculation fits the phone too").toHaveLength(0);
@@ -108,7 +106,7 @@ test("a phone taps its way to a scored molecule", async ({ page }) => {
 
 test("Back closes what is open, warns before it takes a molecule away, and leads home before it leads out", async ({ page }) => {
   const at = (screen: string) => expect(page.getByTestId("game")).toHaveAttribute("data-screen", screen);
-  const [detail, atoms] = [page.getByTestId("molecule-detail"), async () => (await places(page)).length];
+  const [detail, notice, atoms] = [page.getByTestId("molecule-detail"), page.getByTestId("toast-info"), async () => (await places(page)).length];
   await lab(page); // from the empty page every tab starts with
   await page.getByTestId("game-nav-codex").click();
   await page.getByTestId("tile-water").click();
@@ -126,22 +124,27 @@ test("Back closes what is open, warns before it takes a molecule away, and leads
   await page.getByTestId("studio-fill").click();
   await expect.poll(atoms).toBe(3);
   await page.getByTestId("synthesize").click();
-  await page.getByTestId("calc-panel").waitFor({ timeout: 30_000 });
+  await page.getByTestId("calc-panel").waitFor();
   await page.goBack();
   await expect(page.getByTestId("studio")).toHaveAttribute("data-phase", "draw");
   await page.goBack();
-  await expect(page.getByTestId("toast-info")).toBeVisible();
+  await expect(notice).toBeVisible();
   await at("studio");
   expect(await atoms(), "the molecule is still there").toBe(3);
-  // A finger on the page means that the player goes on, so the next Back only warns again.
-  await page.getByTestId("vial-C").click();
-  await page.goBack();
-  await at("studio");
+  // A finger on the page or a key means that the player goes on, so the next Back only warns again.
+  for (const goOn of [() => page.getByTestId("vial-C").click(), () => page.keyboard.press("b")]) {
+    await goOn();
+    await expect(notice).toHaveCount(0);
+    await page.goBack();
+    await expect(notice).toBeVisible();
+    await at("studio");
+  }
   // On a keyboard Back is Alt with an arrow, and those keys do not mean that the player goes on.
+  await notice.getByRole("button").focus(); // with the focus in it, a notice does not go by itself
   await page.keyboard.press("Alt+ArrowLeft");
   await page.goBack();
   await at("hub");
-  await expect(page.getByTestId("toast-info"), "the notice is taken away; by itself it would stay six seconds").toHaveCount(0, { timeout: 4000 });
+  await expect(notice, "the notice goes with the molecule").toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL("about:blank");
 });

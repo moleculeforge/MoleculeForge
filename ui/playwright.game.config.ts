@@ -13,15 +13,17 @@ const world = Number(process.env.MF_GAME_WORLD_PORT ?? 8787);
 export default defineConfig({
   testDir: "../tests/e2e-game",
   testMatch: /\.spec\.ts$/,
-  // The longest test takes a minute and a half in CI, whose machines are now and then five times slower.
+  // The longest test takes a minute and a half in CI, whose machines are now and then five times slower. No test has limits of
+  // its own: they would measure the machine.
   timeout: 10 * 60 * 1000,
-  expect: { timeout: 60_000 },
+  expect: { timeout: 60_000, toPass: { timeout: 60_000 } },
   workers: 1,
   reporter: [["list"]],
   use: {
     baseURL: `http://127.0.0.1:${port}/`,
     viewport: { width: 1440, height: 900 },
     trace: "off",
+    actionTimeout: 2 * 60 * 1000,
     launchOptions: chromium ? { executablePath: chromium } : {},
   },
   projects: [

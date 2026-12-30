@@ -21,7 +21,7 @@ const written = (page: Page) => page.evaluate(() => {
 test("every atom wears the letter of its element, wherever the molecule is turned", async ({ page }) => {
   await studio(page, "caffeine", 24);
   // Caffeine lies flat to the viewer: no atom of its rings hides another.
-  await expect.poll(async () => (await written(page)).filter((a) => a.el !== "H" && a.ink > 0).length, { timeout: 30_000 }).toBe(14);
+  await expect.poll(async () => (await written(page)).filter((a) => a.el !== "H" && a.ink > 0).length).toBe(14);
   const before = await written(page);
 
   // Turned by hand, the letters go with their atoms.
@@ -30,8 +30,8 @@ test("every atom wears the letter of its element, wherever the molecule is turne
   await page.mouse.down();
   await page.mouse.move(stage.x + 130, stage.y + stage.height - 90, { steps: 6 });
   await page.mouse.up();
-  await expect.poll(async () => (await written(page)).some((a, i) => Math.hypot(a.x - before[i]!.x, a.y - before[i]!.y) > 15), { timeout: 15_000 }).toBe(true);
-  await expect.poll(async () => (await written(page)).filter((a) => a.el !== "H" && a.ink > 0).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(12);
+  await expect.poll(async () => (await written(page)).some((a, i) => Math.hypot(a.x - before[i]!.x, a.y - before[i]!.y) > 15)).toBe(true);
+  await expect.poll(async () => (await written(page)).filter((a) => a.el !== "H" && a.ink > 0).length).toBeGreaterThanOrEqual(12);
 
   // And whoever would rather see the bare model can put them away, for good.
   await page.getByTestId("game-settings").click();

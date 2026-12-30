@@ -2,6 +2,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
+import { pipeline } from "node:stream";
 import type { CertificateFacts } from "../../../shared/src/certificate.ts";
 import { type Language, text } from "../texts.ts";
 
@@ -31,7 +32,11 @@ export function servePage(response: ServerResponse, webRoot: string, path: strin
   response.setHeader("Content-Type", TYPES[extname(file)] ?? "application/octet-stream");
   // File names in assets/ contain a hash of their contents.
   response.setHeader("Cache-Control", path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
-  createReadStream(file).pipe(response);
+  response.setHeader("Content-Length", statSync(file).size);
+  // Unlike pipe(), this closes the file when the visitor leaves halfway, and a file that cannot be read ends the answer, not the server.
+  pipeline(createReadStream(file), response, (error) => {
+    if (error && error.code !== "ERR_STREAM_PREMATURE_CLOSE") console.error(`${file}:`, error.message);
+  });
 }
 
 const escape = (value: string | number) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

@@ -9,8 +9,6 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { cold, crowded, cutLetters, GUEST, lab, MEMBER, outOfReach, outranked, signIn, tooWide, tour } from "./support";
 
-test.use({ actionTimeout: 30_000 });
-
 /** Everything the player's pages ask for that does not arrive, or that is not the game server's to give, and every error they report. */
 function listen(page: Page): string[] {
   const faults: string[] = [];

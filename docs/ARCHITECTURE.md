@@ -476,7 +476,9 @@ client and the server share, so the game needs no engine and works the same ever
   process or in Redis. The client sends a drawing and an answer. The server computes the score
   itself, and takes the elapsed time, the hints and the first try from its own record of the
   single-use nonce it issued (`workspace_challenge_nonces`). It rolls the season over at midnight
-  UTC+7 and signs certificates; signatures are compared with `crypto.timingSafeEqual`.
+  UTC+7 and signs certificates; signatures are compared with `crypto.timingSafeEqual`. A visitor who
+  leaves halfway, a file that cannot be read or a lost database connection ends one request, never
+  the process.
 * **Tests.** `tests/game/` (catalogue, scoring, calculations, seasons), `tests/chem-precision/` (the
   15 rules), `tests/redteam/` (the server's vectors and its adapters), `tests/game-ui/` (bridge,
   services, studio, cards, screens, themes, sound, effects, letters, the lab's room, and the vectors of

@@ -160,39 +160,47 @@ export function nodePostgres(connectionString: string): PgDriver {
     connectionString, max: 10,
     types: { getTypeParser: (oid: number, format?: "text" | "binary") => PG_PARSERS[oid] ?? pg.types.getTypeParser(oid, format as "text") },
   });
-  // A dropped idle connection is replaced by the pool; without a listener it would end the process.
-  pool.on("error", (error) => console.error("PostgreSQL connection lost:", error.message));
+  // A dropped connection is replaced by the pool; without a listener it would end the process.
+  const lost = (error: Error) => console.error("PostgreSQL connection lost:", error.message);
+  pool.on("error", lost);
+  /** One connection for several queries. While it is out of the pool, the pool does not listen for its loss. */
+  const connected = async <T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> => {
+    const client = await pool.connect();
+    client.on("error", lost);
+    try {
+      return await work(client);
+    } finally {
+      client.off("error", lost);
+      client.release();
+    }
+  };
   const run = (client: pg.Pool | pg.PoolClient): PgDriver["query"] => async (sql, params) => {
     const r = await client.query(sql, [...params]);
     return { rows: r.rows as Row[], changed: r.rowCount ?? 0 };
   };
   return {
     query: run(pool),
-    transaction: async (fn) => {
-      const client = await pool.connect();
+    transaction: (fn) => connected(async (client) => {
       try {
         await client.query("BEGIN");
         const value = await fn(run(client));
         await client.query("COMMIT");
         return value;
       } catch (error) {
-        await client.query("ROLLBACK");
+        // PostgreSQL takes back by itself what a lost connection had begun. The first error says what happened.
+        await client.query("ROLLBACK").catch(lost);
         throw error;
-      } finally {
-        client.release();
       }
-    },
-    script: async (sql) => {
-      // Two servers starting together must not create the tables at the same time.
-      const client = await pool.connect();
+    }),
+    // Two servers starting together must not create the tables at the same time.
+    script: (sql) => connected(async (client) => {
       try {
         await client.query("SELECT pg_advisory_lock(7301)");
         await client.query(sql);
       } finally {
         await client.query("SELECT pg_advisory_unlock(7301)");
-        client.release();
       }
-    },
+    }),
     close: () => pool.end(),
   };
 }

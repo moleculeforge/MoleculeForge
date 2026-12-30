@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from mfcompute.models import Molecule
+
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -41,6 +43,14 @@ def angles_only(answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for molecule in (m for answer in answers for m in answer.get("molecules", [])):
         molecule["shapes"] = [[atom, sorted(angle[2:] for angle in angles)] for atom, angles in molecule["shapes"]]
     return answers
+
+
+def test_the_energies_are_what_the_engine_answers() -> None:
+    """At the recorded coordinates: which form of a molecule is built can differ from computer to computer."""
+    then = json.loads((ROOT / "tests" / "fixtures" / "lite-parity.json").read_text(encoding="utf-8"))["fields"]
+    now = [recorder().run_energies(Molecule.model_validate(row["molecule"])) for row in then]
+    assert len(then) > 50
+    assert not differences([row["energies"] for row in then], now), "run scripts/gen_lite_parity.py if this is meant, and the web edition's tests"
 
 
 @pytest.mark.parametrize("part", ["validation", "library", "texts"])

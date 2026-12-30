@@ -7,6 +7,7 @@ Runs the desktop sidecar's own functions (validation with auto-fix, sanitisation
 * hand-written editing scenarios (valence, aromaticity, charges, radicals, clean-up groups, ...),
 * seeded random small structures that stress the valence rules,
 * the texts of tests/fixtures/texts.json: what each is read as, and the shape around each of its atoms,
+* the molecules of tests/fixtures/mmff.json for which MMFF94 is put right: their energies with it,
 
 and writes tests/fixtures/lite-parity.json. tests/unit/lite/parity.test.ts runs the browser engine
 on the same inputs and compares. Regenerate after changing either engine:
@@ -29,6 +30,7 @@ from mfcompute.chem import convert, descriptors, geometry, shapes, uff, validate
 from mfcompute.data.categorize import categorize  # noqa: E402
 from mfcompute.models import Molecule  # noqa: E402
 from mfcompute.rpc import RpcError  # noqa: E402
+from mfcompute.sim import forcefield, mmff  # noqa: E402
 
 OUT = ROOT / "tests" / "fixtures" / "lite-parity.json"
 
@@ -225,6 +227,19 @@ def run_descriptors(mol: Molecule) -> dict[str, Any] | None:
     return out
 
 
+def run_energies(mol: Molecule) -> dict[str, float] | None:
+    """The energies (kcal/mol) at the coordinates as they are; none for a molecule MMFF94 is not used for."""
+    rd = convert.to_rdkit(mol)
+    if not forcefield.covers(rd, "MMFF94"):
+        return None
+    return {variant: round(mmff.Field(rd, variant).CalcEnergy(), 4) for variant in ("MMFF94", "MMFF94s")}
+
+
+def run_field(smiles: str) -> dict[str, Any]:
+    mol = convert.parse("smiles", smiles)[0]
+    return {"smiles": smiles, "molecule": mol.model_dump(mode="json"), "energies": run_energies(mol)}
+
+
 def run_library(molecule: dict[str, Any]) -> dict[str, Any]:
     mol = Molecule.model_validate(molecule)
     sanitized = validate.sanitize(mol)
@@ -237,25 +252,29 @@ def run_library(molecule: dict[str, Any]) -> dict[str, Any]:
         "descriptors": run_descriptors(mol),
         "category": categorize(convert.to_rdkit(mol)),
         "geometry": run_geometry(mol),
+        "energies": run_energies(mol),
     }
 
 
 def record(part: str) -> list[dict[str, Any]]:
-    """What the engine answers now for one of the three parts of the file: "validation", "library" or "texts"."""
+    """What the engine answers now for one of the four parts of the file: "validation", "library", "texts" or "fields"."""
     if part == "validation":
         return [{**case, "expected": run_validate(case)} for case in scenarios() + random_cases(400)]
     if part == "library":
         entries = json.loads((ROOT / "data" / "molecules" / "library.json").read_text(encoding="utf-8"))["molecules"]
         return [run_library(entry["molecule"]) for entry in entries]
+    if part == "fields":
+        tables = json.loads((ROOT / "tests" / "fixtures" / "mmff.json").read_text(encoding="utf-8"))
+        return [run_field(smiles) for smiles in [*(row[0] for row in tables["single"]["rows"]), *(row[1] for group in ("turned", "threes", "kinds") for row in tables[group]["rows"]), *tables["others"]["rows"]]]
     return [run_text(fmt, text) for _, fmt, text in json.loads((ROOT / "tests" / "fixtures" / "texts.json").read_text(encoding="utf-8"))["rows"]]
 
 
 def main() -> int:
-    payload = {part: record(part) for part in ("validation", "library", "texts")}
+    payload = {part: record(part) for part in ("validation", "library", "texts", "fields")}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"wrote {OUT.relative_to(ROOT)}: {len(payload['validation'])} validation cases, {len(payload['library'])} library molecules, "
-          f"{len(payload['texts'])} texts ({OUT.stat().st_size / 1e6:.2f} MB)")
+          f"{len(payload['texts'])} texts, {len(payload['fields'])} energies ({OUT.stat().st_size / 1e6:.2f} MB)")
     return 0
 
 

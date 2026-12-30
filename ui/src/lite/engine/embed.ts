@@ -514,11 +514,14 @@ export function asItself(d: Drawn, at: Vec3[], standIns: Set<number>): Vec3[] {
 }
 
 /** The coordinates `at` with the chains of double bonds that lie in rings turned to where they rest: the rings follow, while
- * bonds and angles stay near what they are and flat atoms flat. */
+ * bonds and angles stay near what they are, flat atoms flat, and atoms as far apart as they are or as they need. */
 export function ringsFollow(g: Graph, at: Vec3[], chains: Chain[], rests: number[]): Vec3[] {
   const n = g.z.length;
   const size = g.z.map((z) => vdwRadius(SYMBOLS[z]!));
-  const contact = Float64Array.from({ length: n * n }, (_, k) => size[Math.floor(k / n)]! + size[k % n]!);
+  const contact = Float64Array.from({ length: n * n }, (_, k) => {
+    const [i, j] = [Math.floor(k / n), k % n];
+    return Math.min(size[i]! + size[j]!, Math.hypot(...sub(at[i]!, at[j]!))); // across a small ring they are nearer
+  });
   const bonds: Pair[] = [];
   const angles: Angle[] = [];
   const volumes: Volume[] = [];

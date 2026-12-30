@@ -57,15 +57,15 @@ def across(mol: Chem.Mol) -> Iterator[tuple[Torsion, float]]:
                     yield (one, first, last, other), strength
 
 
-#: The step (degrees) between the bounds of ``wave``: small enough for it to be within 0.2 % of V₂ everywhere.
+#: The step (degrees) between the bounds of ``wave``: small enough for it to be within 0.3 % of its height everywhere.
 STEP = 15
 
 
-def wave(v2: float) -> list[tuple[float, float]]:
-    """V₂/2 · (1 − cos 2φ) out of what RDKit can add to a force field: parabolas that set out from a torsion of ±bound, as
-    (bound in degrees, force constant per squared degree). Their sum has the slope of the wave at every bound, times what makes
-    its height right."""
-    step = math.radians(STEP)
-    slope = [v2 * math.sin(2 * math.radians(bound)) * math.tan(step) / step for bound in range(0, 181, STEP)]
+def wave(height: float, folds: int = 2) -> list[tuple[float, float]]:
+    """height/2 · (1 − cos nφ), MMFF94's V₂ for two folds, out of what RDKit can add to a force field: parabolas that set out from
+    a torsion of ±bound, as (bound in degrees, force constant per squared degree). Their sum has the slope of the wave at every
+    bound, times what makes its height right."""
+    step, half = math.radians(STEP), math.radians(STEP) * folds / 2
+    slope = [height * folds / 2 * math.sin(folds * math.radians(bound)) * math.tan(half) / half for bound in range(0, 181, STEP)]
     curve = [0.0, *((b - a) / step for a, b in pairwise(slope))]
     return [(float(n * STEP), (after - before) / 2 * math.radians(1) ** 2) for n, (before, after) in enumerate(pairwise(curve))]

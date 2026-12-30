@@ -248,6 +248,22 @@ def test_a_form_that_cannot_be_built_does_not_end_the_search() -> None:
     assert not conformers.lowest(rd, lambda n: False, lambda turns: 0.0, 20)
 
 
+def test_a_form_that_the_forces_made_another_isomer_of_does_not_count() -> None:
+    """The first form was kept whatever became of it, so a text whose centres contradict each other gave another molecule."""
+    mol, built = Chem.AddHs(Chem.MolFromSmiles("C1CC1")), []
+
+    def build(n: int) -> bool:
+        AllChem.EmbedMolecule(mol, randomSeed=n + 1)
+        built.append(mol.GetConformer().GetPositions())
+        return True
+
+    energies = iter([math.inf, 3.0])
+    assert conformers.lowest(mol, build, lambda _: next(energies), 1)
+    assert len(built) == 2 and np.array_equal(mol.GetConformer().GetPositions(), built[1])
+    assert not conformers.lowest(mol, build, lambda _: math.inf, 1)
+    assert len(built) == 2 + conformers.ENOUGH
+
+
 def test_a_rigid_molecule_is_not_built_twenty_times() -> None:
     rd = Chem.AddHs(Chem.MolFromSmiles("c1ccccc1"))
     made = []

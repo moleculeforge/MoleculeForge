@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import itertools
 import re
-from typing import Any
+from pathlib import Path
+from typing import Any, get_args
 
 import pytest
 from conftest import RpcFailure
+
+from mfcompute.models import MinimizeParams
+
+MINIMISERS = get_args(MinimizeParams.model_fields["method"].annotation)
 
 
 def test_capabilities_report_hardware(sidecar: Any) -> None:
@@ -57,6 +63,26 @@ def test_minimize_is_fast(sidecar: Any, timer: Any) -> None:
     assert result["converged"] is True
     assert result["properties"]["potentialEnergy"]["unit"] == "kcal/mol"
     assert t.seconds < 2.0, f"MMFF minimisation took {t.seconds:.2f} s (budget 2 s)"
+
+
+@pytest.mark.parametrize("method", MINIMISERS)
+def test_every_method_of_minimise_runs(sidecar: Any, method: str) -> None:
+    """GFN-FF was on offer from 1.0.0 on and failed for every molecule."""
+    molecule = sidecar.molecule("CCO", "ethanol")
+    result = sidecar.call("sim.minimize", {"molecule": molecule, "method": method})
+    assert result["converged"] is True and result["warnings"] == [] and result["geometry"]["meta"]["inchikey"] == molecule["meta"]["inchikey"]
+    assert (result["forceField"] or result["hamiltonian"]) == ("MMFF94" if method == "auto" else method)
+    assert result["properties"]["potentialEnergy"]["unit"] == ("Eh" if method.startswith("GFN") else "kcal/mol")
+    places = [[(a["x"], a["y"], a["z"]) for a in m["atoms"]] for m in (molecule, result["geometry"])]
+    for a, b in itertools.combinations(range(3), 2):  # the carbons and the oxygen
+        before, after = (sum((p - q) ** 2 for p, q in zip(at[a], at[b], strict=True)) ** 0.5 for at in places)
+        assert after == pytest.approx(before, abs=0.05), (a, b)
+
+
+def test_the_interface_offers_these_methods() -> None:
+    source = (Path(__file__).resolve().parents[3] / "ui/src/features/simulate/SimulateView.tsx").read_text(encoding="utf-8")
+    offered = re.search(r"const METHODS = \[(.*?)\]", source)
+    assert offered and set(re.findall(r'"(.*?)"', offered[1])) == set(MINIMISERS)
 
 
 def test_md_runs_on_openmm(sidecar: Any) -> None:

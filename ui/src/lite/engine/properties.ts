@@ -27,7 +27,8 @@ const TEXT: Record<string, string> = {
   liteEngines: "MoleculeForge Lite computes descriptors, MMFF94 geometry and shape in the browser; GFN2-xTB, PM7, DFT, vibrations and molecular dynamics run in the desktop app.",
   minimizeStepLimit: "Stopped after {steps} steps before reaching the gradient tolerance.",
   minimizeStalled: "The minimiser stalled before reaching the gradient tolerance (its line search failed).",
-  isomerLost: "{method} cannot hold this isomer: its forces turn a double bond over. The structure is a newly generated 3D form of the isomer, not an energy minimum.",
+  isomerChanged: "{method} turned a double bond or a stereocentre over: the structure it ended with is another isomer than the one it started with.",
+  isomerLost: "{method} cannot hold this isomer: its forces turn a double bond or a stereocentre over. The structure shown is still this isomer, but not an energy minimum.",
 };
 
 class Notes {

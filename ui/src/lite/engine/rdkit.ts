@@ -598,6 +598,7 @@ export interface Perception {
   kekule: number[];
   /** The bonds RDKit makes coordinate ones, from their first atom to their second. */
   dative: Set<number>;
+  /** Without the triple bond of benzyne, which RDKit marks too: benzyne would be benzene. */
   aromaticBonds: Set<number>;
   rings: number[][];
   cip: Map<number, string>;
@@ -705,7 +706,7 @@ export function perceive(mol: RDMol): Perception {
     ends,
     kekule: orders.map((order) => (order === 2 || order === 3 ? order : 1)),
     dative: new Set(orders.flatMap((order, i) => (order === DATIVE ? [i] : []))),
-    aromaticBonds: new Set((ext["aromaticBonds"] as number[] | undefined) ?? []),
+    aromaticBonds: new Set(((ext["aromaticBonds"] as number[] | undefined) ?? []).filter((k) => orders[k] !== 3)),
     rings,
     cip: new Map(((ext["cipCodes"] as [number, string][] | undefined) ?? []).map(([i, c]) => [i, c])),
     cisTrans,

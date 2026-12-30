@@ -272,8 +272,13 @@ def bond_reference(el_a: str, el_b: str, order: str, *, cumulated: bool = False,
 BOND_SIGN = {"single": "–", "double": "=", "triple": "≡", "aromatic": "–"}
 
 
+def is_aromatic(bond: Chem.Bond) -> bool:
+    """RDKit marks the triple bond of benzyne too, which without its order would be benzene."""
+    return bool(bond.GetIsAromatic()) and bond.GetBondType() != Chem.BondType.TRIPLE
+
+
 def bond_order(bond: Chem.Bond) -> str:
-    return "aromatic" if bond.GetIsAromatic() else {2.0: "double", 3.0: "triple"}.get(bond.GetBondTypeAsDouble(), "single")
+    return "aromatic" if is_aromatic(bond) else {2.0: "double", 3.0: "triple"}.get(bond.GetBondTypeAsDouble(), "single")
 
 
 def _oxide(halogen: Chem.Atom, oxygen: Chem.Atom) -> BondRef | None:

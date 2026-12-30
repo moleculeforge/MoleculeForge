@@ -11,7 +11,7 @@ import { annotate, drawn, heldFlat, parse, toRDKitStrict, withExplicitHydrogens 
 import { compute } from "@/lite/engine/descriptors";
 import { shapesOf } from "@/lite/engine/embed";
 import { RpcFailure } from "@/lite/engine/errors";
-import { geometryTables } from "@/lite/engine/geometry";
+import { chooseForceField, energyOf, geometryTables } from "@/lite/engine/geometry";
 import { perceive, withMol } from "@/lite/engine/rdkit";
 import { besidePair } from "@/lite/engine/shapes";
 import { sanitize, validate } from "@/lite/engine/validate";
@@ -41,7 +41,11 @@ interface LibraryCase {
   descriptors: Record<string, unknown> | null;
   category: string;
   geometry: { bonds: unknown[][]; angles: unknown[][]; closest: number | null };
+  energies: Energies | null;
 }
+
+/** kcal/mol at the coordinates as they are. */
+type Energies = Record<"MMFF94" | "MMFF94s", number>;
 
 /** Two neighbours of an atom, the angle between them (degrees), and whether it may differ. */
 type Angle = [number, number, number, boolean];
@@ -61,7 +65,7 @@ interface TextCase {
   }[];
 }
 
-const fixtures = readJson<{ validation: ValidationCase[]; library: LibraryCase[]; texts: TextCase[] }>("tests/fixtures/lite-parity.json");
+const fixtures = readJson<{ validation: ValidationCase[]; library: LibraryCase[]; texts: TextCase[]; fields: { smiles: string; molecule: Molecule; energies: Energies | null }[] }>("tests/fixtures/lite-parity.json");
 const texts = readJson<{ rows: [name: string, format: string, text: string][] }>("tests/fixtures/texts.json").rows;
 
 beforeAll(loadEngine);
@@ -217,5 +221,26 @@ describe("Repair's geometry check gives the desktop engine's tables", () => {
       angles: found.angleTable.map((a) => [a.element, a.class, a.count, a.mean, a.ideal, ...a.range, a.withinRange]),
       closest: found.minNonBondedDistance.value,
     }).toEqual(geometry);
+  });
+});
+
+describe("MMFF94 gives the desktop engine's energies", () => {
+  const energiesOf = (m: Molecule): Energies | null => {
+    const explicit = withExplicitHydrogens(m, withMol(toRDKitStrict(m), (mol) => perceive(mol)));
+    if (!chooseForceField(explicit)) return null;
+    const at = explicit.atoms.map((a) => a.pos);
+    return { MMFF94: energyOf(explicit, at, "MMFF94"), MMFF94s: energyOf(explicit, at, "MMFF94s") };
+  };
+  // MMFF94 reckons how stiff an angle is that its tables lack from the lengths of the two bonds: here with the right lengths, on the
+  // desktop with those that RDKit has. They differ by up to an eighth, which shows where such an angle is strained.
+  const RECKONED: Record<string, number> = { "C1=CC=C=C=C1": 3.4, "[O-]S(=O)S(=O)[O-]": 0.5 };
+  it.each([...fixtures.fields.map((c) => [c.smiles, c] as const), ...fixtures.library.map((c) => [c.molecule.name, c] as const)])("%s", (name, { molecule, energies }) => {
+    const found = energiesOf(molecule);
+    // Only the desktop can correct MMFF94's angle in it (hasOwnAngle in engine/shapes.ts).
+    if (molecule.formula === "O2S") return expect(found).toBeNull();
+    expect(found === null).toBe(energies === null);
+    if (!found || !energies) return;
+    // The desktop puts a bond right by springs, which are not exactly its own a hundredth of an ångström from its rest.
+    for (const variant of ["MMFF94", "MMFF94s"] as const) expect(Math.abs(found[variant] - energies[variant]), `${variant} ${found[variant]} for ${energies[variant]}`).toBeLessThan(RECKONED[name] ?? 0.1);
   });
 });

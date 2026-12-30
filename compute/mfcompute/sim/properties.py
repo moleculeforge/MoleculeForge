@@ -177,6 +177,7 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     methods_used: list[str] = []
     ctx.progress(1, "prepare", say("prepare"), force=True)
     mol = convert.with_hydrogens(convert.to_rdkit(params.molecule))
+    before = Chem.Mol(mol)
     use_cache = "nocache" not in params.include
     key = _cache_key(params) if use_cache else ""
     cached = _cached(key) if use_cache else None
@@ -276,6 +277,8 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
         notes.add("xtbElements")
     if ff_res is not None and ff_res.isomer_lost and geometry_method == ff_name:
         notes.add("isomerLost", method=ff_name)
+    if forcefield.changed_isomer(before, mol):
+        notes.add("isomerChanged", method=geometry_method)
 
     if limits["pm7"] and mopac.available() and mopac.supports(mol) and n_atoms <= limits["pm7"]:
         try:
@@ -333,8 +336,6 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
         data["md"] = md_res["data"]
         methods_used.append(f"MD ({md_res['engine']})")
 
-    geometry_out = convert.from_rdkit(mol, mol_id=params.molecule.id, name=params.molecule.name, source=params.molecule.meta.source,
-                                      props=params.molecule.props, category=params.molecule.meta.category)
     result = {
         "jobId": ctx.job_id,
         "method": "property battery (" + params.level + ")",
@@ -343,7 +344,7 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
         "hamiltonian": "GFN2-xTB" if xtb_res else None,
         "converged": all(r.converged for r in (ff_res, xtb_res) if r is not None),
         "durationMs": int((time.perf_counter() - started) * 1000),
-        "geometry": geometry_out,
+        "geometry": convert.calculated(mol, params.molecule),
         "properties": props,
         **notes.as_result(),
         "data": {**data, "methods": methods_used, "geometryMethod": geometry_method},

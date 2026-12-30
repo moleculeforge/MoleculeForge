@@ -9,6 +9,10 @@
   they are alike: there a bond has the mean of both lengths over the Kekulé structures (within 0.02 Å of GFN2-xTB, not 0.05).
 * Where MMFF94 has no parameters for a bond, those of mmff_bonds.py take the place of RDKit's, and for an angle in SO₂, in
   nitrite or beside a fluorine on nitrogen or oxygen the measured one (``shapes.own_angle``) that of its rule for all angles.
+* Its types do not always say which kind of bond is meant: the P=C of a Wittig reagent would be as long as a single bond, the
+  middle bond of butatriene as short as an alkyne's. ``_own_length`` has the measured lengths of these.
+* It has only a rule for turning some conjugated single bonds, which is too weak: azobenzene, aryl azides and nitrosamines
+  would not be flat. mmff_torsions.py has values for them.
 * It has no term for the groups at the ends of C=C=C and the like, which are at right angles: ``torsions.across``.
 """
 
@@ -19,13 +23,13 @@ import itertools
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
-import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdForceFieldHelpers
 
 from ..chem import large, shapes, torsions
 from ..rpc import CHEMISTRY_ERROR, RpcError
 from .mmff_bonds import BONDS
+from .mmff_torsions import ANGLES, KIN, TORSIONS
 
 SHARE = "_share"  # on a bond: the share of the Kekulé structures in which it is a double one
 # MMFF94's (force constant, length) of a double bond and of a single one between unsaturated atoms, by their atomic numbers.
@@ -37,7 +41,19 @@ FLAT = 12.0  # kcal/mol; how strongly MMFF94 resists turning a C=C, for each of 
 BESIDE_THREE = 148.0
 #: The bonds in the rings of cyclopropene and 2H-azirine (Å), by the elements of the double bond and their own.
 IN_THREE = {("CC", "="): 1.296, ("CC", "CC"): 1.509, ("CN", "="): 1.260, ("CN", "CC"): 1.443, ("CN", "CN"): 1.527}
+#: Those of the ring of benzyne: the triple bond, the ones beside it and the others. The ring relaxes to 1.264, 1.390 and 1.403 with
+#: them, which are measured.
+IN_ARYNE = (1.268, 1.384, 1.362)
+#: The bond to the carbon atom of an ylide, by the other atom and how many neighbours it has: with nothing on the carbon atom that
+#: shares its charge, and with a C=O, a C≡N or a benzene ring there.
+YLIDES = {"P4": (1.673, 1.760), "S3": (1.762, 1.713), "S4": (1.643, 1.725)}
+BETWEEN_DOUBLE = 1.271  # the bond in the middle of butatriene
+THIOCYANATE = 1.643  # the C–S of the ion, however its charge is drawn; that of CS₂ has 1.553
+NITRONATE = {"C": 1.326, "O": 1.271}  # C=N and N–O of the ion of a nitroalkane, for which MMFF94 has a nitro group's
+ON_FOUR = 2.14  # iodine on cyclobutane, azetidine, oxetane: MMFF94 has 2.33, so soft that it came out at 2.80; its bicyclopentanes are right
 LARGEST_SYSTEM = 64  # atoms; counting the structures of larger ones could take long
+TURNED = {(j, k) for _, _, j, k, _ in TORSIONS}  # the types of the bonds that have a torsion of their own here
+BENT = {j for _, _, j, _ in ANGLES}  # and those of the atoms that have an angle
 
 
 def typed(mol: Chem.Mol, variant: str = "MMFF94") -> tuple[Chem.Mol, Any]:
@@ -93,6 +109,8 @@ def _shares(mol: Chem.Mol, seen: Chem.Mol) -> dict[int, float]:
         if len(system) > LARGEST_SYSTEM or all(seen.GetBondWithIdx(b).GetIsAromatic() for b in bonds):
             continue
         if any(b.GetIdx() in double and b.GetIdx() not in bonds for atom in system for b in mol.GetAtomWithIdx(atom).GetBonds()):
+            continue
+        if any(mol.GetBondWithIdx(b).GetBondType() == Chem.BondType.TRIPLE for b in bonds):
             continue
         paired = {atom for b in double & bonds.keys() for atom in bonds[b]}
         carbon = {atom for atom in system if mol.GetAtomWithIdx(atom).GetAtomicNum() == 6}
@@ -157,11 +175,59 @@ def stretch(mol: Chem.Mol, properties: Any, a: int, b: int) -> tuple[int, float,
         if kinds is not None:
             share, ((force_2, length_2), (force_1, length_1)) = bond.GetDoubleProp(SHARE), kinds
             return found[0], share * force_2 + (1 - share) * force_1, share * length_2 + (1 - share) * length_1
-    measured = _of_three(mol, bond) if bond.IsInRingSize(3) else None
-    if measured is not None:
-        return found[0], found[1], measured
-    own = BONDS.get((found[0], *_sorted(properties.GetMMFFAtomType(a), properties.GetMMFFAtomType(b))))
-    return found if own is None else (found[0], *own)
+    force, length = BONDS.get((found[0], *_sorted(properties.GetMMFFAtomType(a), properties.GetMMFFAtomType(b))), found[1:])
+    own = _own_length(mol, bond)
+    return (found[0], force, length) if own is None else (found[0], force * (length / own) ** 6, own)  # MMFF94's own rule for the force
+
+
+def _own_length(mol: Chem.Mol, bond: Chem.Bond) -> float | None:
+    """The length of a bond whose atoms have types that MMFF94 gives to those of other bonds as well."""
+    if bond.GetIsAromatic():
+        return None
+    if bond.IsInRingSize(3):
+        return _of_three(mol, bond)
+    if bond.IsInRingSize(6) and (length := _in_aryne(mol, bond)) is not None:
+        return length
+    a, b = sorted((bond.GetBeginAtom(), bond.GetEndAtom()), key=Chem.Atom.GetAtomicNum)
+    ends = [atom.GetSymbol() + str(atom.GetDegree()) for atom in (a, b)]
+    double = bond.GetBondType() == Chem.BondType.DOUBLE
+    if ends[0] == "C3" and ends[1] in YLIDES and (double or (a.GetFormalCharge(), b.GetFormalCharge()) == (-1, 1)):
+        beside = [n for n in a.GetNeighbors() if n.GetIdx() != b.GetIdx() and n.GetAtomicNum() == 6]
+        return YLIDES[ends[1]][any(further.GetBondTypeAsDouble() > 1 for n in beside for further in n.GetBonds())]
+    if ends == ["C2", "C2"] and double:
+        return BETWEEN_DOUBLE
+    if ends == ["C2", "S1"] and any(end.GetFormalCharge() < 0 and end.GetDegree() == 1 for end in a.GetNeighbors()):
+        return THIOCYANATE
+    nitrogen, other = (b, a) if b.GetAtomicNum() == 7 else (a, b)
+    if nitrogen.GetAtomicNum() == 7 and _is_nitronate(nitrogen):
+        return NITRONATE[other.GetSymbol()]
+    if ends == ["C4", "I1"] and not mol.GetRingInfo().IsAtomInRingOfSize(a.GetIdx(), 3):
+        around = [{n.GetIdx() for n in neighbour.GetNeighbors()} - {a.GetIdx()} for neighbour in a.GetNeighbors()]
+        rings_of_four = sum(len(one & other) for one, other in itertools.combinations(around, 2))
+        return ON_FOUR if rings_of_four == 1 else None
+    return None
+
+
+def _is_nitronate(nitrogen: Chem.Atom) -> bool:
+    around = sorted((b.GetOtherAtom(nitrogen).GetSymbol(), b.GetBondTypeAsDouble(), b.GetOtherAtom(nitrogen).GetFormalCharge()) for b in nitrogen.GetBonds())
+    return around == [("C", 2.0, 0), ("O", 1.0, -1), ("O", 1.0, -1)]
+
+
+def _in_aryne(mol: Chem.Mol, bond: Chem.Bond) -> float | None:
+    """The length of a C–C bond that is in a ring of benzyne and in no other: a ring of six unsaturated atoms, of which two that
+    are bound to each other have no further neighbour. It can be drawn with a triple bond or with three double bonds in a row."""
+    if mol.GetRingInfo().NumBondRings(bond.GetIdx()) > 1:
+        return None
+    for ring in mol.GetRingInfo().AtomRings():
+        ends = {bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()}
+        if len(ring) != 6 or not ends <= set(ring):
+            continue
+        bonds = [mol.GetBondBetweenAtoms(ring[k - 1], ring[k]) for k in range(6)]
+        sharp = [i for i in ring if mol.GetAtomWithIdx(i).GetAtomicNum() == 6 and mol.GetAtomWithIdx(i).GetDegree() == 2]
+        unsaturated = {i for b in bonds if b.GetBondTypeAsDouble() > 1 for i in (b.GetBeginAtomIdx(), b.GetEndAtomIdx())}
+        if len(sharp) == 2 and len(unsaturated) == 6 and mol.GetBondBetweenAtoms(*sharp) is not None and {a.GetAtomicNum() for a in (bond.GetBeginAtom(), bond.GetEndAtom())} == {6}:
+            return IN_ARYNE[2 - len(ends & set(sharp))]
+    return None
 
 
 def _of_three(mol: Chem.Mol, bond: Chem.Bond) -> float | None:
@@ -179,11 +245,16 @@ def _of_three(mol: Chem.Mol, bond: Chem.Bond) -> float | None:
 
 
 def torsion(mol: Chem.Mol, properties: Any, h: int, i: int, j: int, k: int) -> tuple[float, float, float]:
-    """MMFF94's V1, V2 and V3 (kcal/mol) for turning the bond i–j of the copy ``typed`` made. RDKit has none for some pairs of
-    types in porphyrins, and those of a single bond let the rings buckle that these bonds are in."""
+    """MMFF94's V1, V2 and V3 (kcal/mol) for turning the bond i–j of the copy ``typed`` made, or those that are here. RDKit has
+    none for some pairs of types in porphyrins, and those of a single bond let the rings buckle that these bonds are in."""
     found = properties.GetMMFFTorsionParams(mol, h, i, j, k)
-    v1, v2, v3 = found[1:] if found is not None else (0.0, 0.0, 0.0)
-    return v1, max(v2, FLAT) if mol.GetBondBetweenAtoms(i, j).HasProp(SHARE) else v2, v3
+    kind, v1, v2, v3 = found if found is not None else (0, 0.0, 0.0, 0.0)
+    if mol.GetBondBetweenAtoms(i, j).HasProp(SHARE):
+        return v1, max(v2, FLAT), v3
+    types = [properties.GetMMFFAtomType(a) for a in (h, i, j, k)]
+    first, *middle, last = types if types[1] <= types[2] else types[::-1]
+    rows = [(kind, first, *middle, last), (kind, KIN.get(first, first), *middle, 0), (kind, 0, *middle, KIN.get(last, last)), (kind, 0, *middle, 0)]
+    return next((TORSIONS[row] for row in rows if row in TORSIONS), (v1, v2, v3))
 
 
 def bend(mol: Chem.Mol, properties: Any, i: int, j: int, k: int) -> tuple[int, float, float] | None:
@@ -192,6 +263,9 @@ def bend(mol: Chem.Mol, properties: Any, i: int, j: int, k: int) -> tuple[int, f
     atom, ring = mol.GetAtomWithIdx(j), mol.GetRingInfo()
     if found is not None and (own := shapes.own_angle(atom, mol.GetAtomWithIdx(i), mol.GetAtomWithIdx(k))) is not None:
         return found[0], found[1], own
+    if found is not None and (middle := properties.GetMMFFAtomType(j)) in BENT:
+        first, last = _sorted(properties.GetMMFFAtomType(i), properties.GetMMFFAtomType(k))
+        return (found[0], *ANGLES.get((found[0], first, middle, last), found[1:]))
     if found is None or atom.GetAtomicNum() != 6 or atom.GetDegree() != 3 or atom.GetHybridization() != Chem.HybridizationType.SP2:
         return cast("tuple[int, float, float] | None", found)
     in_three = [ring.IsBondInRingOfSize(mol.GetBondBetweenAtoms(j, n).GetIdx(), 3) for n in (i, k)]
@@ -208,13 +282,17 @@ STRETCH_BEND_K = MDYNE_A_TO_KCAL / RAD_TO_DEG
 CUBIC_BEND = -0.006981317  # per degree
 LINEAR_TYPES = {4, 42, 53, 61}  # MMFFPROP "lin" flag: sp carbon, sp nitrogen, central =N=, isonitrile N
 FAR = 10.0  # Å; where the second spring of a corrected bond sets out from
+STRETCHED = 0.1  # Å; how much longer than at rest a corrected bond is where the third one sets in
+SOFTEST = 5 / 14  # of its force constant: the least that MMFF94's term for a bond has left, where it is 3/14 Å too long
 HELD = 35.0  # mdyn/Å; how strongly a stated length is held, some ten times as strongly as a bond
 
 
 class Field:
     """RDKit's MMFF94 on the molecule's own coordinates, with its calls. A bond that is in ``BONDS`` is put right by two springs
     on top of RDKit's own term, from 0 and from ``FAR`` Å: together they are a straight line and a parabola, which take off
-    RDKit's force where the bond should rest and give it its strength there."""
+    RDKit's force where the bond should rest and give it its strength there. Where RDKit has the bond much too long, that would
+    leave next to nothing against stretching it further, up to a second place to rest (P=P at 2.75 Å): a third spring, for long
+    bonds alone, holds them as MMFF94 would."""
 
     def __init__(self, mol: Chem.Mol, variant: str = "MMFF94", *, between_molecules: bool = True, reach: float = 100.0,
                  lengths: Mapping[tuple[int, int], float] | None = None) -> None:
@@ -237,7 +315,7 @@ class Field:
         if too_long and not lengths:
             self._correct_coupling(properties, too_long)
         self._correct_angles(properties, coupled=not lengths)
-        self._keep_flat(properties)
+        self._correct_torsions(properties)
         for atoms, v2 in torsions.across(self._seen):
             for bound, force in torsions.wave(v2):
                 self._ff.MMFFAddTorsionConstraint(*atoms, False, -bound, bound, force)
@@ -263,6 +341,8 @@ class Field:
             near = more - far
             self._ff.MMFFAddDistanceConstraint(i, j, False, 0.0, 0.0, near)
             self._ff.MMFFAddDistanceConstraint(i, j, False, FAR, FAR, far)
+            if (lacking := SOFTEST * MDYNE_A_TO_KCAL * (own_force - force) - more) > 0:
+                self._ff.MMFFAddDistanceConstraint(i, j, False, 0.0, own_length + STRETCHED, lacking)
             self._at_rest += energy + near * own_length**2 / 2 + far * (own_length - FAR) ** 2 / 2
             too_long[i, j] = too_long[j, i] = -off
         return too_long
@@ -289,7 +369,7 @@ class Field:
         it adds to its coupling with its two bonds is a straight line for each of them."""
         for atom in self._seen.GetAtoms():
             j = atom.GetIdx()
-            if not atom.IsInRingSize(3) and not shapes.has_own_angle(atom):
+            if not atom.IsInRingSize(3) and not shapes.has_own_angle(atom) and properties.GetMMFFAtomType(j) not in BENT:
                 continue
             for i, k in itertools.combinations(sorted(n.GetIdx() for n in atom.GetNeighbors()), 2):
                 by_rule, right = properties.GetMMFFAngleBendParams(self._seen, i, j, k), bend(self._seen, properties, i, j, k)
@@ -312,22 +392,21 @@ class Field:
                     self._ff.MMFFAddDistanceConstraint(n, j, False, FAR, FAR, -pull / FAR)
                     self._at_rest += pull * (rest[2] - FAR / 2)
 
-    def _keep_flat(self, properties: Any) -> None:
-        """What ``torsion`` adds to RDKit's own terms, as a parabola about whichever flat position is the nearer one."""
-        at = self._seen.GetConformer().GetPositions()
+    def _correct_torsions(self, properties: Any) -> None:
+        """What ``torsion`` adds to RDKit's own terms."""
         for bond in large.bonds(self._seen):
-            if not bond.HasProp(SHARE):
-                continue
             i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+            if not bond.HasProp(SHARE) and _sorted(properties.GetMMFFAtomType(i), properties.GetMMFFAtomType(j)) not in TURNED:
+                continue
             for h, k in itertools.product((n.GetIdx() for n in bond.GetBeginAtom().GetNeighbors()), [n.GetIdx() for n in bond.GetEndAtom().GetNeighbors()]):
                 if h in (j, k) or k == i:
                     continue
-                known = properties.GetMMFFTorsionParams(self._seen, h, i, j, k)
-                lacking = torsion(self._seen, properties, h, i, j, k)[1] - (known[2] if known is not None else 0.0)
-                same_side = np.cross(at[h] - at[i], at[j] - at[i]) @ np.cross(at[k] - at[j], at[j] - at[i]) > 0
-                if lacking > 0:
-                    flat = 0.0 if same_side else 180.0
-                    self._ff.MMFFAddTorsionConstraint(h, i, j, k, False, flat, flat, lacking / RAD_TO_DEG**2)
+                known = properties.GetMMFFTorsionParams(self._seen, h, i, j, k) or (0, 0.0, 0.0, 0.0)
+                v1, v2, v3 = (own - by_rule for own, by_rule in zip(torsion(self._seen, properties, h, i, j, k), known[1:], strict=True))
+                for folds, height in ((1, -v1), (2, v2), (3, -v3)):  # V₁ and V₃ are highest where the wave is at zero
+                    for bound, force in torsions.wave(height, folds) if height else ():
+                        self._ff.MMFFAddTorsionConstraint(h, i, j, k, False, -bound, bound, force)
+                self._at_rest -= v1 + v3
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._ff, name)

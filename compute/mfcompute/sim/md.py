@@ -19,7 +19,7 @@ from ..models import MdParams
 from ..progress import say
 from ..rpc import CHEMISTRY_ERROR, TOO_LARGE, RpcError
 from . import forcefield, openmm_mmff
-from .notes import single
+from .notes import Notes
 
 KB_KCAL = 0.0019872043  # kcal/(mol·K)
 R_J = 8.314462618  # J/(mol·K)
@@ -82,6 +82,7 @@ def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
     isotopes.check(params.molecule)
     started = time.perf_counter()
     mol = convert.with_hydrogens(convert.to_rdkit(params.molecule))
+    before, notes = Chem.Mol(mol), Notes()
     n = mol.GetNumAtoms()
     masses = np.array([a.GetMass() for a in mol.GetAtoms()])
     reports = max(1, params.steps // params.reportEvery)
@@ -102,8 +103,9 @@ def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
     for idx, (x, y, z) in enumerate(final_pos):
         conf.SetAtomPosition(idx, (float(x), float(y), float(z)))
     summary = _summarise(times, epot, ekin, temps, rgs, dof, params.temperatureK)
-    geometry = convert.from_rdkit(mol, mol_id=params.molecule.id, name=params.molecule.name,
-                                  source=params.molecule.meta.source, category=params.molecule.meta.category)
+    notes.add("mdGasPhase")
+    if forcefield.changed_isomer(before, mol):
+        notes.add("isomerChanged", method=ff)
     properties = {key: {"value": val["value"], "unit": val["unit"], "method": f"{ff} Langevin MD ({engine})",
                         **({"uncertainty": val["uncertainty"]} if val.get("uncertainty") is not None else {})}
                   for key, val in summary.items() if key != "timeSeries"}
@@ -116,9 +118,9 @@ def run(params: MdParams, ctx: JobContext) -> dict[str, Any]:
         "hamiltonian": None,
         "converged": True,
         "durationMs": int((time.perf_counter() - started) * 1000),
-        "geometry": geometry,
+        "geometry": convert.calculated(mol, params.molecule),
         "properties": properties,
-        **single("mdGasPhase"),
+        **notes.as_result(),
         "data": {"trajectory": frames, "timeSeries": summary["timeSeries"],
                  "settings": {"temperatureK": params.temperatureK, "timestepFs": params.timestepFs, "steps": params.steps,
                               "frictionPerPs": params.frictionPerPs, "seed": params.seed}},

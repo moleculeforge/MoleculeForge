@@ -353,18 +353,29 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
 
 * **MMFF94** is not used where an atom has five electron pairs with lone pairs among them (SF₄, PhICl₂) or
   more than four neighbours (SF₆), for the flat sulfur of SO₃ and phosphorus of PO₃⁻, which it folds into
-  pyramids, or for carbanions such as CH₃⁻, carbenes, and vinyl and acyl radicals.
+  pyramids, or for carbanions such as CH₃⁻, carbenes, and vinyl and acyl anions and radicals.
 * **Bonds missing from MMFF94's table** get the sum of two radii from RDKit: 1.41 Å for the double bonds of
   CO₂ (measured 1.16 Å) and 1.54 Å for the middle bond of a diyne (1.38 Å). Here some 200 kinds of bond have
   the lengths measured or computed for them: double and triple ones (N₂, SO₂, CS₂, cyanide, phosphazenes),
   and single ones, such as those of N-nitroso compounds, sulfonylhydrazones, haloalkynes and cyclopropyl
   heteroaromatics.
+* **Bonds that MMFF94 takes for others**, as it goes by the types of the two atoms: the P=C of a Wittig reagent for the
+  single bond to a phosphonium ion (1.80 Å, measured 1.66 Å), the C=N of a nitronate ion for the single bond of a
+  nitroalkane, the triple bond of benzyne for that of an open chain, the C–S of thiocyanate for that of CS₂. Here the
+  structure decides about these, the ylides of sulfur, the middle bond of a butatriene, the ring bonds of cyclopropenes
+  and azirines, and iodine on a ring of four atoms, which MMFF94 holds so loosely that it came out 0.65 Å too far away
+  in 3-iodoazetidine.
+* **Conjugated single bonds** that MMFF94 was not fitted for resist turning by a rule that knows the two elements and
+  their lone pairs alone. That is too little to keep crowded groups in one plane: it turned the rings of azobenzene 61°
+  out of it and folded nitrosamines like amines. Here nitrosamines, nitramines, nitroso- and nitroarenes, azo compounds,
+  aryl azides, isocyanates and isothiocyanates, N-aryl imines, hydrazones and vinyl sulfides turn as
+  M06-2X/def2-TZVP has it, within 1 kcal/mol over the whole turn, or 2 for nitrosamines and hydrazones.
 * **Aromatic rings** have five or six atoms in MMFF94. RDKit extends them to larger rings with 4n + 2 π
   electrons and to rings through a sulfone, which makes bonds of tropone, colchicine, porphyrins and
   benzisothiazole dioxides up to 0.17 Å too long. Here these rings get their single and double bonds. Around
   the rings of azulene, the tropylium ion and porphyrins the bonds are in truth alike: the desktop app gives
   each the mean of a single and a double bond over the ring's Kekulé structures, which is within 0.02 Å of
-  GFN2-xTB. In Lite, single and double bonds alternate there, 0.05 Å off.
+  GFN2-xTB. In Lite, single and double bonds alternate there, up to 0.05 Å off.
 * **Double bonds one after the other** hold the groups at their two ends: at right angles in an allene, a ketenimine
   or a carbodiimide, in one plane in a butatriene. Neither MMFF94 nor UFF has a term for this, as the atoms between
   the ends lie in a straight line. Here both have one, V₂/2 · (1 ∓ cos 2φ) for each pair of groups, as strong as
@@ -380,9 +391,9 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
 * Around a metal, UFF is used only where the angles it prefers are those of the metal's shape. It would
   fold a square or an octahedron of some metals.
 * **An unpaired electron** is outside both force fields where it sits on nitrogen, oxygen or a halogen: they
-  take a nitroxide's N–O for an amine oxide's (1.44 Å against the 1.285 Å of TEMPO's crystal structures), a
-  peroxyl radical's O–O for a peroxide's (1.47 against 1.335) and chlorine dioxide's Cl–O for a chlorite
-  ester's (1.70 against 1.470). Such a structure is minimised with GFN2-xTB, which has it within about 0.03 Å;
+  take a nitroxide's N–O for an amine oxide's (1.44 Å against the 1.285 Å of TEMPO's crystal structures; here
+  MMFF94 has it right), a peroxyl radical's O–O for a peroxide's (1.47 against 1.335) and chlorine dioxide's
+  Cl–O for a chlorite ester's (1.70 against 1.470). Such a structure is minimised with GFN2-xTB, which has it within about 0.03 Å;
   for one too large for that, the result says that the bonds at the radical are not to be trusted. A radical on
   carbon the force fields come within 0.05 Å of, and they keep it.
 * **Where neither fits** (XeF₄, cisplatin), GFN2-xTB does the minimising. While you build, live physics
@@ -394,12 +405,14 @@ bismuth, germanium, tin or lead is judged by MMFF94s as its sulfur, phosphorus o
 the heavier atom's own bond lengths and angles; and a term for the repulsion of the lone pairs on two
 joined nitrogens is added, for want of which MMFF94 opens hydrazine in the wrong form.
 
-What remains is part of the force fields. MMFF94 turns the rings of azobenzene, N-benzylideneaniline and
-thioanisole further out of the plane than they are, and its order of the forms of acetals and aminals can
-be wrong by 2 to 3 kcal/mol. It also takes an enolate, an allyl cation or a cyanine for what is drawn, a
-double bond beside a single one: 1.35 and 1.49 Å in the acetylacetonate ion, where both are 1.40 Å. Refining
-with GFN2-xTB or density-functional theory corrects the angles and the lengths; for the order of the forms,
-compare them with a quantum method.
+What remains is part of the force fields. MMFF94 turns thioanisole's methylthio group 57° and styrene's vinyl
+group 35° out of the plane of the ring, where both lie in it, though the first 30° cost them less than
+1 kcal/mol, and its order of the forms of acetals and aminals can be wrong by 2 to 3 kcal/mol. The single bonds
+between carbon and phosphorus(V) come out 0.03 to 0.07 Å too short, those of a cyclobutane or bicyclopentane to
+bromine 0.03 to 0.1 Å. It also takes an enolate, an allyl cation or a cyanine for what is drawn, a double bond
+beside a single one: 1.35 and 1.49 Å in the acetylacetonate ion, where both are 1.40 Å. Refining with GFN2-xTB or
+density-functional theory corrects the angles and the lengths; for the order of the forms, compare them with a
+quantum method.
 
 ## Finding minimum-energy structures
 

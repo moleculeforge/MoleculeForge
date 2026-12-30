@@ -82,9 +82,9 @@ entry for its version (`scripts/release_assets.py`).
   heats of fusion and vaporisation (potassium's three values were exchanged, cadmium had mercury's),
   thermal conductivities (carbon 1.59 instead of 140 W/(m·K)), 23 densities, melting and boiling points
   that were missing, crystal structures (carbon was given as diamond), oxidation states that were missing
-  (copper +1, chromium +2), about 90 misspelt or wrong discoverers and years, 15 atomic weights that IUPAC
-  has revised since, and isotopes (83 nuclides whose decay nobody has observed were called measured
-  stable ones). Values that are calculated are marked as predictions.
+  (copper +1, chromium +2), 95 misspelt or wrong discoverers and 19 years, 15 atomic weights that IUPAC has
+  revised since, and isotopes (84 nuclides whose half-life nobody has measured, such as lithium-12, were called
+  stable). Values that are calculated are marked as predictions.
 * The element card wrote units, half-lives and decay modes in English in every language, and numbers without
   the language's decimal mark. It now names the source of every value.
 * Molar masses used atomic weights that IUPAC has since revised (selenium 78.96 instead of 78.971): sulfuric
@@ -334,6 +334,8 @@ entry for its version (`scripts/release_assets.py`).
   swapped for one that can. Both editions now keep each of about 800 stereoisomers tested, and refuse an impossible
   one with that as the reason. A force field that turns an isomer over (*cis* azo compounds became *trans*) is
   reported, and the isomer kept.
+* A double bond drawn with both groups of one end on the same side, as in cages and crowded sketches, could be read as
+  its other isomer, depending on the order of the atoms in the file. (This dates from 1.0.0.)
 * The sketch hid all wedges of some molecules whose isomer is known, because atoms that are no stereocentres counted
   as centres left open: the bridgeheads of small cages (saxagliptin, rimantadine, tropane) and the phosphorus atoms
   of phosphates (ATP, NAD⁺, phospholipids). The web edition did not know the centres of the decalins or of inositol,
@@ -392,9 +394,22 @@ entry for its version (`scripts/release_assets.py`).
   or too short: diynes, haloalkynes, N-nitroso compounds, sulfonylhydrazones, sulfathiazole, cyclopropyl heteroaromatics.
   These bonds now have the lengths measured or computed for them. On the desktop such molecules also opened 5 to 25
   times slower than they needed to.
+* MMFF94 goes by the types of the two atoms of a bond, and took some bonds for others: the P=C of a Wittig reagent came
+  out at 1.77 Å (measured 1.66), the triple bond of benzyne at 1.20 (1.26), C–S in the thiocyanate ion at 1.80 (1.64),
+  S–S in dithionite at 2.08 (2.39), C=N in nitronate ions at 1.43 (1.33), and iodine on azetidine, oxetane or
+  cyclobutane up to 2.8 Å from the ring (2.15).
+  They have the right lengths now. (This dates from 1.0.0.)
+* Azobenzene, aryl azides, N-aryl imines, nitrosamines, nitroguanidines, crowded nitroarenes and hydrazones opened with
+  their groups turned too far out of the plane they share, azobenzene's rings by 60°, and methyl vinyl sulfide in its less
+  stable form: MMFF94 was not fitted for these bonds and holds them too loosely. They now turn as density-functional
+  theory has it. Hydrazones were worst in the web edition, where a slip in OpenChemLib made a pyramid of their nitrogen.
+  (This dates from 1.0.0.)
+* The carbanions of alkenes and aldehydes (vinyl and acyl anions) opened with a straight chain at the charged atom, which
+  has an angle of 110 to 125°. Benzyne written c1ccccc#1 and the naphthalynes could not be opened. (This dates from 1.0.0.)
 * With atoms in one place or all in one line, as in a file that has lost a column, Minimise, Properties, dynamics and
   live physics ended in an untranslated error, in an energy that is no number, or after minutes in GFN2-xTB, and the
-  web edition could not check or save some of these structures. Calculations now build them anew. A structure whose
+  web edition could not check or save some of these structures. Calculations now build them anew. There, the report of
+  Repair could not be shown for a molecule that is exactly straight, such as the thiocyanate ion. A structure whose
   hydrogens had lost their bonds could be torn apart by the hydrogens added to it, and was then called repaired.
 * A flat sketch of CF₄, SF₆, PF₅ and the like stayed flat in Repair, Minimise, dynamics, docking and Properties,
   and one of a twisted molecule such as biphenyl stayed flat in Minimise; live physics and **Add hydrogens** did
@@ -450,7 +465,8 @@ entry for its version (`scripts/release_assets.py`).
   the two ends of an allene are at right angles to each other and those of a butatriene lie in one plane, but the
   force fields have no term for that, so that 2,3-pentadiene came out twisted by 21° and 1,3-dichloroallene flat. Both
   editions have the term now, molecular dynamics too, and the 3D builder places the atoms accordingly. A double bond
-  grown on an atom with neighbours also takes its 120° at once, not only after the next relaxation.
+  grown on an atom with neighbours also takes its 120° at once, not only after the next relaxation. (This dates from
+  1.0.0.)
 * Large structures. A protein of 11,000 atoms took 12 s to open and could hold the engine for minutes while its
   2D sketch was laid out; a structure of 19,000 atoms took 53 s. Opening is now 1 to 4 seconds, and a structure
   of more than 500 atoms is drawn as its 3D shape looks from its widest side. Haemoglobin's descriptors take 6 s
@@ -475,7 +491,8 @@ entry for its version (`scripts/release_assets.py`).
   that the force field's bonds at the radical are not to be trusted. (This dates from 1.0.0.)
 * Docking into a receptor of more than one piece — any protein from a PDB file, with its water and ions — failed
   with a raw message from the typing library. The pieces are now typed one at a time, and the receptor's water
-  is left out, with a note saying how many molecules.
+  is left out, with a note saying how many molecules. After any docking run, a damaged file was reported as an internal
+  error instead of with its reason.
 
 ### Known limits
 

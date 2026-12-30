@@ -1,7 +1,7 @@
 {
-  "$comment": "Where RDKit's and OpenChemLib's MMFF94 is put right (compute/mfcompute/sim/mmff.py, ui/src/lite/engine/ocl.ts). Read by tests/unit/compute/test_mmff.py and tests/unit/lite/mmff.test.ts.",
+  "$comment": "Where RDKit's and OpenChemLib's MMFF94 is put right (compute/mfcompute/sim/mmff.py, ui/src/lite/engine/ocl.ts). Read by tests/unit/compute/test_mmff.py, tests/unit/lite/mmff.test.ts and scripts/gen_lite_parity.py.",
   "single": {
-    "$comment": "Single bonds MMFF94 has no parameters for: SMILES, the bond's two elements, its measured length in Å (gas phase; the ion's in crystals).",
+    "$comment": "Single bonds MMFF94 has no parameters for: SMILES, the bond's two elements, its measured length in Å (gas phase; in crystals that of ions and of TEMPO).",
     "rows": [
       ["C#CF", "C", "F", 1.279],
       ["N#CF", "C", "F", 1.262],
@@ -33,7 +33,10 @@
       ["N#CN=O", "C", "N", 1.401],
       ["C[O+](C)C", "C", "O", 1.475],
       ["[O-]C#N", "C", "O", 1.226],
-      ["[S-]c1ccccc1", "C", "S", 1.73]
+      ["[S-]c1ccccc1", "C", "S", 1.73],
+      ["CC1(C)CCCC(C)(C)N1[O]", "N", "O", 1.285],
+      ["[O-]S(=O)[O-]", "S", "O", 1.515],
+      ["[O-]S(=O)S(=O)[O-]", "S", "S", 2.39]
     ]
   },
   "rings": {
@@ -65,12 +68,36 @@
     ]
   },
   "threeRings": {
-    "$comment": "Measured lengths in such rings (microwave): name, SMILES, bonds by their atoms' places in the SMILES with their length in Å. Desktop only: OpenChemLib takes no length for a single bond.",
+    "$comment": "Measured lengths in such rings (microwave): name, SMILES, bonds by their atoms' places in the SMILES with their length in Å.",
     "rows": [
       ["cyclopropene", "C1=CC1", [[0, 1, 1.296], [1, 2, 1.509]]],
       ["1-methylcyclopropene", "CC1=CC1", [[0, 1, 1.476], [1, 2, 1.300], [2, 3, 1.510]]],
       ["3,3-dimethylcyclopropene", "C1=CC1(C)C", [[0, 1, 1.294], [0, 2, 1.520]]],
       ["2H-azirine", "C1=NC1", [[0, 1, 1.260], [1, 2, 1.527], [0, 2, 1.443]]]
+    ]
+  },
+  "kinds": {
+    "$comment": "Bonds whose atoms have types that MMFF94 gives to those of other bonds too: name, SMILES, the bonds by their atoms' places with their length in Å and how far off they may be. Benzyne: microwave (1.264, 1.390, 1.403); carbon disulfide and tetramethylbutatriene: gas phase; the ylides of triphenylphosphine (1.661, 1.727), lithium thiocyanate and diphenyl disulfone (2.193): crystals; the ylides of dimethyl sulfide and of its oxide and the ion of nitromethane: M06-2X/def2-TZVP; iodine on rings of four: GFN2-xTB.",
+    "rows": [
+      ["benzyne", "C1=CC#CC=C1", [[2, 3, 1.264], [1, 2, 1.390], [3, 4, 1.390], [0, 1, 1.403], [4, 5, 1.403]], 0.015],
+      ["benzyne with three double bonds in a row", "C1=CC=C=C=C1", [[3, 4, 1.264], [2, 3, 1.390], [4, 5, 1.390], [1, 2, 1.403], [0, 5, 1.403]], 0.015],
+      ["tetramethylbutatriene", "CC(C)=C=C=C(C)C", [[3, 4, 1.271]], 0.01],
+      ["carbon disulfide", "S=C=S", [[0, 1, 1.553], [1, 2, 1.553]], 0.01],
+      ["thiocyanate ion", "[S-]C#N", [[0, 1, 1.643]], 0.01],
+      ["thiocyanate ion with its charge on nitrogen", "[N-]=C=S", [[1, 2, 1.643]], 0.01],
+      ["methylenetriphenylphosphorane, a Wittig reagent", "C=P(c1ccccc1)(c1ccccc1)c1ccccc1", [[0, 1, 1.661]], 0.01],
+      ["the same drawn with its charges", "[CH2-][P+](c1ccccc1)(c1ccccc1)c1ccccc1", [[0, 1, 1.661]], 0.02],
+      ["a stabilised one", "O=C(C=P(c1ccccc1)(c1ccccc1)c1ccccc1)c1cccs1", [[2, 3, 1.727]], 0.01],
+      ["dimethylsulfonium methylide", "C=S(C)C", [[0, 1, 1.754]], 0.01],
+      ["dimethylsulfoxonium methylide, the Corey–Chaykovsky reagent", "C=S(C)(C)=O", [[0, 1, 1.606]], 0.01],
+      ["the same drawn with its charges", "[CH2-][S+](C)(C)=O", [[0, 1, 1.606]], 0.01],
+      ["its formyl derivative", "O=CC=S(C)(C)=O", [[2, 3, 1.667]], 0.01],
+      ["the ion of nitromethane", "C=[N+]([O-])[O-]", [[0, 1, 1.326], [1, 2, 1.271], [1, 3, 1.271]], 0.01],
+      ["the ion of 2-nitropropane", "CC(C)=[N+]([O-])[O-]", [[1, 3, 1.326], [3, 4, 1.271], [3, 5, 1.271]], 0.02],
+      ["3-iodooxetane", "IC1COC1", [[0, 1, 2.150]], 0.02],
+      ["N-Boc-3-iodoazetidine", "CC(C)(C)OC(=O)N1CC(I)C1", [[9, 10, 2.150]], 0.02],
+      ["1-iodobicyclo[1.1.1]pentane, as MMFF94 has it", "IC12CC(C1)C2", [[0, 1, 2.103]], 0.005],
+      ["diphenyl disulfone", "O=S(=O)(c1ccccc1)S(=O)(=O)c1ccccc1", [[1, 9, 2.193]], 0.06]
     ]
   },
   "chains": {
@@ -106,6 +133,48 @@
       ["1,2-cyclononadiene", "C1=C=CCCCCCC1", [79, 86, 86, 87]],
       ["1,2-cyclodecadiene", "C1=C=CCCCCCCC1", [86, 88, 89, 89]]
     ]
+  },
+  "turned": {
+    "$comment": "Single bonds between conjugated groups for which MMFF94 has only a rule (compute/mfcompute/sim/mmff_torsions.py): name, SMILES, the bond by its atoms' places there, and how far the two groups are turned out of one plane (°), by M06-2X/def2-TZVP or GFN2-xTB. By the rule alone they came out 18 to 89° off; dimethylnitramine, which is folded, 5°.",
+    "rows": [
+      ["azobenzene", "c1ccccc1/N=N/c1ccccc1", 5, 6, 0],
+      ["cis-azobenzene", "c1ccccc1/N=N\\c1ccccc1", 5, 6, 42],
+      ["N-benzylideneaniline", "c1ccccc1/C=N/c1ccccc1", 7, 8, 43],
+      ["phenyl azide", "[N-]=[N+]=Nc1ccccc1", 2, 3, 0],
+      ["nitrosobenzene", "O=Nc1ccccc1", 1, 2, 0],
+      ["N-nitrosodimethylamine", "CN(C)N=O", 1, 3, 0],
+      ["N-nitrosomorpholine", "O=NN1CCOCC1", 1, 2, 3],
+      ["dimethylnitramine", "CN(C)[N+](=O)[O-]", 1, 3, 30],
+      ["2-nitrotoluene", "Cc1ccccc1[N+](=O)[O-]", 6, 7, 30],
+      ["nitromesitylene", "Cc1cc(C)c([N+](=O)[O-])c(C)c1", 5, 6, 50],
+      ["acetaldehyde dimethylhydrazone", "C/C=N/N(C)C", 2, 3, 17],
+      ["the hydrazone in rifampicin", "CN1CCN(CC1)/N=C/c1ccccc1", 4, 7, 12],
+      ["nitroguanidine", "NC(N)=N[N+](=O)[O-]", 3, 4, 1],
+      ["the nitroguanidine in imidacloprid", "CN1CCNC1=N[N+](=O)[O-]", 6, 7, 4]
+    ]
+  },
+  "curves": {
+    "$comment": "What turning such a bond costs: name, SMILES with the four atoms of the torsion numbered 1 to 4, energies (kcal/mol) with it at 0, 30, 60, 90 (, 120, 150, 180)°, everything else relaxed with GFN2-xTB, by M06-2X/def2-TZVP, and how near MMFF94 comes to them here (kcal/mol, root mean square); by the rule alone it was 0.9 to 7.7 off.",
+    "rows": [
+      ["phenyldiazene", "[NH:4]=[N:3][c:2]1[cH:1]cccc1", [0.74, 0.0, 1.33, 3.49], 0.4],
+      ["N-phenylmethanimine", "[CH2:4]=[N:3][c:2]1[cH:1]cccc1", [1.13, 0.0, 0.17, 1.41], 0.5],
+      ["phenyl azide", "[N-]=[N+:4]=[N:3][c:2]1[cH:1]cccc1", [0.0, 1.1, 3.63, 5.18], 0.3],
+      ["phenyl isocyanate", "O=[C:4]=[N:3][c:2]1[cH:1]cccc1", [0.0, 0.29, 0.71, 0.82], 0.2],
+      ["phenyl isothiocyanate", "S=[C:4]=[N:3][c:2]1[cH:1]cccc1", [0.24, 0.38, 0.25, 0.0], 0.3],
+      ["nitrosobenzene", "[O:4]=[N:3][c:2]1[cH:1]cccc1", [0.0, 1.79, 7.01, 10.21], 0.3],
+      ["nitrobenzene", "[O-][N+:3](=[O:4])[c:2]1[cH:1]cccc1", [0.0, 0.93, 3.99, 6.2], 0.2],
+      ["2-nitrotoluene", "Cc1ccc[cH:1][c:2]1[N+:3](=[O:4])[O-]", [0.3, 0.0, 1.57, 2.85], 0.3],
+      ["dimethylnitrosamine", "[CH3:1][N:2](C)[N:3]=[O:4]", [0.0, 3.15, 12.49, 20.45], 1.7],
+      ["dimethylnitramine", "[CH3:1][N:2](C)[N+:3](=[O:4])[O-]", [0.48, 0.0, 2.87, 7.76], 0.6],
+      ["N-methyl-N-nitrosovinylamine", "[CH3:1][N:2](C=C)[N:3]=[O:4]", [0.0, 3.43, 13.34, 23.44], 0.8],
+      ["N-methyl-N-nitrovinylamine", "[CH3:1][N:2](C=C)[N+:3](=[O:4])[O-]", [0.0, 3.35, 7.84, 11.02], 1.0],
+      ["nitroguanidine", "N[C:1](N)=[N:2][N+:3](=[O:4])[O-]", [0.0, 0.98, 4.46, 8.44], 0.7],
+      ["methyl vinyl sulfide", "[CH2:1]=[CH:2][S:3][CH3:4]", [0.0, 1.96, 4.8, 4.69, 3.17, 2.2, 2.15], 0.3]
+    ]
+  },
+  "others": {
+    "$comment": "Further molecules whose MMFF94 energy both editions have alike: hydrazones, whose first nitrogen OpenChemLib takes for an amine's (ui/vite.config.ts), the other rows of mmff_torsions.py, and unsaturated rings of three.",
+    "rows": ["C/C=N/NC", "NN=C(C)C", "N/N=C/c1ccccc1", "CN(C)N=C", "C1CNN=C1", "C=CSC", "O=C=Nc1ccccc1", "S=C=Nc1ccccc1", "CN(N=O)C(N)=O", "NC(=N)NN=Cc1ccccc1", "CN(C)N=CN", "Oc1ccccc1[N+](=O)[O-]", "C1=NC1", "C=C1CC1", "O=C1CC1", "CC1(C)C=C1", "C1=CC12CC2", "C(C1CC1)=C1CC1"]
   },
   "kept": {
     "$comment": "Aromatic by the rule the app draws bonds with, not to MMFF94: name, SMILES.",

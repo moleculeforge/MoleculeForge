@@ -137,3 +137,47 @@ for (const [theme, handle] of LOOKS) for (const [language, locale] of [["English
     expect(faults, faults.join("\n")).toEqual([]);
   });
 }
+
+test.describe("on a line that fails", () => {
+  // The worker that keeps the app's files for later would answer in the line's place.
+  test.use({ serviceWorkers: "block" });
+
+  test("a screen that did not arrive is asked for again, and the workbench stays in reach", async ({ page, context }) => {
+    await cold(page, { locale: "th" });
+    await context.setOffline(true);
+    await page.getByTestId("enter-lab").click();
+    const panel = page.getByTestId("error-game-hub");
+    await expect(panel).toContainText("โหลดส่วนนี้ไม่สำเร็จ");
+    await panel.getByRole("button", { name: "ลองอีกครั้ง" }).click();
+    await expect(panel).toBeVisible();
+    await page.getByTestId("error-game-hub-recover").click();
+    await page.getByTestId("nav-play").click();
+    await expect(panel).toBeVisible();
+    await context.setOffline(false);
+    await panel.getByRole("button", { name: "ลองอีกครั้ง" }).click();
+    await page.getByTestId("hub").waitFor();
+  });
+
+  test("a screen whose file is gone, as after a new version, brings the new page", async ({ page }) => {
+    let gone = true;
+    await page.route(/\/assets\/HubScreen-[\w-]+\.js$/, (route) => (gone ? route.fulfill({ status: 404 }) : route.continue()));
+    await cold(page);
+    await page.getByTestId("enter-lab").click();
+    const again = page.getByTestId("error-game-hub").getByRole("button", { name: "Try again" });
+    await again.waitFor();
+    const anew = page.waitForEvent("load");
+    await again.click();
+    await anew;
+    gone = false;
+    await page.getByTestId("enter-lab").click();
+    await page.getByTestId("hub").waitFor();
+  });
+
+  test("the reader's language is asked for again", async ({ page }) => {
+    let asked = 0;
+    await page.route(/\/assets\/game-[\w-]+\.js$/, (route) => (asked++ ? route.continue() : route.abort("connectionreset")));
+    await cold(page, { locale: "th" });
+    await expect(page.getByTestId("enter-lab")).toHaveText("กลับไปที่แล็บของฉัน");
+    expect(asked).toBe(2);
+  });
+});

@@ -1,9 +1,10 @@
 /** The game: eight screens on one stage, with its own looks, sounds and keeper of progress. */
 import "./themes/themes.css";
 import i18next from "i18next";
-import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
+import { Suspense, useEffect, useLayoutEffect } from "react";
 import { cx } from "@/design-system/primitives";
 import { ErrorBoundary } from "@/app/ErrorBoundary";
+import { part } from "@/lib/part";
 import { useApp } from "@/state/app";
 import { AuthDialog } from "./auth/AuthDialog";
 import { MergeDialog } from "./auth/MergeDialog";
@@ -17,14 +18,15 @@ import { loadCeremony, useSeason } from "./state/season";
 import { applyGameTheme, leaveGameTheme } from "./themes/theme";
 import { Waiting } from "./ui/parts";
 
-const StudioScreen = lazy(() => import("./screens/StudioScreen"));
-const HubScreen = lazy(() => import("./screens/HubScreen"));
-const CodexScreen = lazy(() => import("./screens/CodexScreen"));
-const ArenaScreen = lazy(() => import("./screens/ArenaScreen"));
-const ProfileScreen = lazy(() => import("./screens/ProfileScreen"));
-const DecorateScreen = lazy(() => import("./screens/DecorateScreen"));
-const Ceremony = lazy(() => import("./screens/Ceremony").then((m) => ({ default: m.Ceremony })));
+const StudioScreen = part(() => import("./screens/StudioScreen"));
+const HubScreen = part(() => import("./screens/HubScreen"));
+const CodexScreen = part(() => import("./screens/CodexScreen"));
+const ArenaScreen = part(() => import("./screens/ArenaScreen"));
+const ProfileScreen = part(() => import("./screens/ProfileScreen"));
+const DecorateScreen = part(() => import("./screens/DecorateScreen"));
+const Ceremony = part(() => import("./screens/Ceremony").then((m) => ({ default: m.Ceremony })));
 const home = () => go("hub");
+const workbench = () => ({ label: i18next.t("game:nav.workbench"), run: () => useApp.getState().setView("build") });
 
 function Current({ screen }: { screen: Screen }) {
   const challenge = useGame((s) => s.challenge);
@@ -101,7 +103,7 @@ export default function GameApp() {
 
   return (
     <div className={cx("game-root")} data-testid="game" data-screen={screen} data-look={theme}>
-      <ErrorBoundary key={screen} area={`game-${screen}`}>
+      <ErrorBoundary key={screen} area={`game-${screen}`} recover={workbench}>
         <Suspense fallback={<Waiting />}>
           <Current screen={screen} />
         </Suspense>

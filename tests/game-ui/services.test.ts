@@ -240,13 +240,19 @@ describe("the service on a server", () => {
       throw new TypeError("Failed to fetch");
     });
     await expect(service.health()).rejects.toMatchObject({ code: "CONNECTION" });
+    // The line breaks in the middle of the answer: that is no fault of the server either.
+    answers.push(() => new Response(new ReadableStream({ start: (body) => { body.enqueue(new TextEncoder().encode('{"ok":')); body.error(new TypeError("network error")); } })));
+    await expect(service.health()).rejects.toMatchObject({ code: "CONNECTION" });
     expect(new ServiceError("CONNECTION").code).toBe("CONNECTION");
   });
 
-  it("gives up on a connection that died without a word", async () => {
+  it.each([
+    ["without a word", (signal: AbortSignal) => new Promise((_answer, end) => signal.addEventListener("abort", () => end(signal.reason)))],
+    ["after the head of its answer", (signal: AbortSignal) => Promise.resolve(new Response(new ReadableStream({ start: (body) => signal.addEventListener("abort", () => body.error(signal.reason)) })))],
+  ])("gives up on a connection that died %s", async (_when, dead) => {
     vi.useFakeTimers();
     try {
-      vi.stubGlobal("fetch", (_url: string, { signal }: RequestInit) => new Promise((_answer, end) => signal?.addEventListener("abort", () => end(signal.reason))));
+      vi.stubGlobal("fetch", (_url: string, { signal }: RequestInit) => dead(signal!));
       let ended: unknown = null;
       const asked = new RemoteGameService("/api").health().catch((error: unknown) => (ended = error));
       await vi.advanceTimersByTimeAsync(25_000);

@@ -42,7 +42,8 @@ const lazyCatalogues: BackendModule = {
     }
     load().then(
       (module) => callback(null, module.default),
-      (err: unknown) => callback(err instanceof Error ? err : new Error(String(err)), false),
+      // "true": i18next asks up to five more times, over eleven seconds, before the reader is left with English.
+      (err: unknown) => callback(err instanceof Error ? err : new Error(String(err)), true),
     );
   },
 };

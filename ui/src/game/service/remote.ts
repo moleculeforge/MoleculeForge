@@ -16,6 +16,13 @@ const EARLY_MS = 30_000;
 /** A connection that died without a word is given up after this long; the browser itself would wait for minutes. */
 const PATIENCE_MS = 30_000;
 
+/** An answer that has arrived as a whole. */
+interface Answer {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly text: string;
+}
+
 export class RemoteGameService implements PlayService {
   readonly online = true;
   private readonly base: string;
@@ -28,31 +35,33 @@ export class RemoteGameService implements PlayService {
     this.base = base.replace(/\/$/, "");
   }
 
-  private async send(method: Method, path: string, body?: unknown, token = this.token): Promise<Response> {
+  private async send(method: Method, path: string, body?: unknown, token = this.token): Promise<Answer> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (token) headers.Authorization = `Bearer ${token.value}`;
     const silence = new AbortController();
     const timer = setTimeout(() => silence.abort(), PATIENCE_MS);
     try {
-      return await fetch(`${this.base}${path}`, { method, headers, credentials: "same-origin", cache: "no-store", signal: silence.signal, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      const response = await fetch(`${this.base}${path}`, { method, headers, credentials: "same-origin", cache: "no-store", signal: silence.signal, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      // A connection can also die between the head of an answer and its end.
+      return { ok: response.ok, status: response.status, text: await response.text() };
     } catch {
       throw new ServiceError("CONNECTION");
     } finally {
       clearTimeout(timer);
     }
   }
-  private async read<T>(response: Response): Promise<T> {
+  private read<T>({ ok, status, text }: Answer): T {
     let data: unknown = null;
     try {
-      data = response.status === 204 ? {} : await response.json();
+      data = status === 204 ? {} : JSON.parse(text);
     } catch {
       // A proxy's error page is not JSON; the status below says enough.
     }
-    if (response.ok && data !== null) return data as T;
+    if (ok && data !== null) return data as T;
     const { error, ...details } = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
     const known = API_ERRORS.includes(error as ApiErrorCode);
-    throw new ServiceError(known ? (error as ApiErrorCode) : response.status >= 500 || response.ok ? "INTERNAL" : "BAD_REQUEST", response.status, details);
+    throw new ServiceError(known ? (error as ApiErrorCode) : status >= 500 || ok ? "INTERNAL" : "BAD_REQUEST", status, details);
   }
   private async call<T>(method: Method, path: string, body?: unknown): Promise<T> {
     if (this.token && this.token.expiresAt - EARLY_MS < Date.now()) await this.refresh();
@@ -83,7 +92,7 @@ export class RemoteGameService implements PlayService {
         this.drop();
         return null;
       }
-      return this.accept(await this.read<Session>(response));
+      return this.accept(this.read<Session>(response));
     }).finally(() => {
       this.refreshing = null;
     });

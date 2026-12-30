@@ -353,6 +353,8 @@
     },
     "retry": "Try again",
     "title": "This part of the app hit an error",
+    "notLoaded": "This part could not be loaded",
+    "notLoadedText": "Its files did not arrive. Check your connection, then try again.",
     "engine": "The compute engine reported an error",
     "unexpected": "An unexpected error occurred",
     "detail": "{message} ({detail})"

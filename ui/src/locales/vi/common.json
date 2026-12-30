@@ -353,6 +353,8 @@
     },
     "retry": "Thử lại",
     "title": "Đã xảy ra lỗi ở phần này của ứng dụng",
+    "notLoaded": "Không tải được phần này",
+    "notLoadedText": "Các tệp của phần này chưa tải về được. Hãy kiểm tra kết nối rồi thử lại.",
     "engine": "Bộ tính toán đã báo lỗi",
     "unexpected": "Đã xảy ra lỗi không mong muốn",
     "detail": "{message} ({detail})"

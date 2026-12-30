@@ -353,6 +353,8 @@
     },
     "retry": "Tentar novamente",
     "title": "Ocorreu um erro nesta parte do aplicativo",
+    "notLoaded": "Não foi possível carregar esta parte",
+    "notLoadedText": "Os arquivos dela não chegaram. Verifique a conexão e tente novamente.",
     "engine": "O mecanismo de cálculo informou um erro",
     "unexpected": "Ocorreu um erro inesperado",
     "detail": "{message} ({detail})"

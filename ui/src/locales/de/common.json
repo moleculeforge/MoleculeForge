@@ -353,6 +353,8 @@
     },
     "retry": "Erneut versuchen",
     "title": "In diesem Teil der App ist ein Fehler aufgetreten",
+    "notLoaded": "Dieser Teil konnte nicht geladen werden",
+    "notLoadedText": "Die Dateien dafür sind nicht angekommen. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
     "engine": "Die Rechen-Engine hat einen Fehler gemeldet",
     "unexpected": "Ein unerwarteter Fehler ist aufgetreten",
     "detail": "{message} ({detail})"

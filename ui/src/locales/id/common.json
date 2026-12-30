@@ -353,6 +353,8 @@
     },
     "retry": "Coba lagi",
     "title": "Terjadi kesalahan pada bagian aplikasi ini",
+    "notLoaded": "Bagian ini tidak dapat dimuat",
+    "notLoadedText": "Berkasnya tidak sampai. Periksa koneksi, lalu coba lagi.",
     "engine": "Mesin komputasi melaporkan kesalahan",
     "unexpected": "Terjadi kesalahan yang tidak terduga",
     "detail": "{message} ({detail})"

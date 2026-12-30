@@ -353,6 +353,8 @@
     },
     "retry": "Réessayer",
     "title": "Une erreur s'est produite dans cette partie de l'application",
+    "notLoaded": "Cette partie n'a pas pu être chargée",
+    "notLoadedText": "Ses fichiers ne sont pas arrivés. Vérifiez la connexion, puis réessayez.",
     "engine": "Le moteur de calcul a signalé une erreur",
     "unexpected": "Une erreur inattendue s'est produite",
     "detail": "{message} ({detail})"

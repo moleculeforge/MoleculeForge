@@ -2,7 +2,7 @@
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { motion } from "framer-motion";
 import { BookOpen, Bot, Command, FlaskConical, Gamepad2, Grid3x3, Languages, Library, Moon, PenTool, Sigma, Sun } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect } from "react";
+import { type ReactNode, Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Toaster } from "@/design-system/overlays";
 import { Badge, IconButton, Kbd, TooltipProvider, cx } from "@/design-system/primitives";
@@ -10,6 +10,7 @@ import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { changeLanguage, LOCALES } from "@/lib/i18n";
 import { composing, shortcutKey } from "@/lib/keys";
+import { part } from "@/lib/part";
 import { useApp, type View } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { AssistantPanel } from "../features/assistant/AssistantPanel";
@@ -27,9 +28,9 @@ import { Logo } from "./Logo";
 import { Onboarding } from "./Onboarding";
 
 // The manual is its own chunk: its renderer and documents load the first time it is opened.
-const ManualView = lazy(() => import("../features/manual/ManualView").then((m) => ({ default: m.ManualView })));
+const ManualView = part(() => import("../features/manual/ManualView").then((m) => ({ default: m.ManualView })));
 // So is the game: the workbench starts without it. It opens once its texts are there in the reader's language.
-const GameApp = lazy(async () => {
+const GameApp = part(async () => {
   const [game, { loadStrings }] = await Promise.all([import("../game/GameApp"), import("../game/strings")]);
   await loadStrings();
   return game;
@@ -133,7 +134,7 @@ export function App() {
   if (playing) {
     return (
       <TooltipProvider>
-        <ErrorBoundary area="play">
+        <ErrorBoundary area="play" recover={() => ({ label: t("nav.build"), run: () => setView("build") })}>
           <Suspense fallback={null}>
             <GameApp />
           </Suspense>

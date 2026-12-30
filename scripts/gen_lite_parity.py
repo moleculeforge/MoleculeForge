@@ -9,7 +9,9 @@ Runs the desktop sidecar's own functions (validation with auto-fix, sanitisation
 * the texts of tests/fixtures/texts.json: what each is read as, and the shape around each of its atoms,
 
 and writes tests/fixtures/lite-parity.json. tests/unit/lite/parity.test.ts runs the browser engine
-on the same inputs and compares. Regenerate after changing either engine:
+on the same inputs and compares. The browser engine has RDKit's own rule for how many bonds an atom
+may have, so the desktop's answers are recorded without its wider one (mfcompute.chem.valence). Both
+refuse chlorine trifluoride here. Regenerate after changing either engine:
 
     compute/.venv/bin/python scripts/gen_lite_parity.py
 """
@@ -21,11 +23,12 @@ import random
 import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "compute"))
 
-from mfcompute.chem import convert, descriptors, geometry, shapes, uff, validate  # noqa: E402
+from mfcompute.chem import convert, descriptors, geometry, shapes, uff, valence, validate  # noqa: E402
 from mfcompute.data.categorize import categorize  # noqa: E402
 from mfcompute.models import Molecule  # noqa: E402
 from mfcompute.rpc import RpcError  # noqa: E402
@@ -107,6 +110,10 @@ def scenarios() -> list[dict[str, Any]]:
         [(0, 1, "single"), (0, 2, "single"), (0, 3, "single")], [2])
     add("azide-neutral", [("C", 0, 0, 0), ("N", 1.47, 0, 0), ("N", 2.7, 0, 0), ("N", 3.8, 0, 0)],
         [(0, 1, "single"), (1, 2, "double"), (2, 3, "triple")])
+    add("bromine-three", [("Br", 0, 0, 0), ("C", 1.94, 0, 0), ("N", -1.9, 0, 0), ("O", 0, 1.9, 0)],
+        [(0, 1, "single"), (0, 2, "single"), (0, 3, "single")], [2])
+    add("hexachloroantimonate", [("Sb", 0, 0, 0, {"charge": -3})] + [("Cl", *p) for p in [(2.6, 0, 0), (-2.6, 0, 0), (0, 2.6, 0), (0, -2.6, 0), (0, 0, 2.6), (0, 0, -2.6)]],
+        [(0, i, "single") for i in range(1, 7)])
     add("phosphine-oxide", [("P", 0, 0, 0), ("O", 1.48, 0, 0), ("C", -1.0, 1.4, 0), ("C", -1.0, -1.4, 0), ("C", -1.0, 0, 1.4)],
         [(0, 1, "double"), (0, 2, "single"), (0, 3, "single"), (0, 4, "single")])
     add("thiophene", ring(["S", "C", "C", "C", "C"], 1.3), [(i, (i + 1) % 5, "aromatic") for i in range(5)])
@@ -240,7 +247,8 @@ def run_library(molecule: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def record(part: str) -> list[dict[str, Any]]:
+@patch.object(valence, "has_room", return_value=False)
+def record(part: str, _: Any = None) -> list[dict[str, Any]]:
     """What the engine answers now for one of the three parts of the file: "validation", "library" or "texts"."""
     if part == "validation":
         return [{**case, "expected": run_validate(case)} for case in scenarios() + random_cases(400)]

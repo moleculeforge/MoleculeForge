@@ -7,7 +7,7 @@
 import { type Atom, type Bond, MAX_NAME_LENGTH, type Molecule } from "@/ipc/schema";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import { gasteigerCharges } from "./charges";
-import { concerned, state, stateSmiles, type DonorGraph, type Order } from "./donors";
+import { concerned, maybeHalfDrawn, state, stateSmiles, type DonorGraph, type Order } from "./donors";
 import { get } from "./elements";
 import type { Drawn } from "./embed";
 import { generate } from "./generate";
@@ -475,12 +475,13 @@ function stateMolfile(block: string, threeD: boolean): string {
   const bonds = molfileBonds(block).map((b) => ({ a: b.a, b: b.b, order: MOL_ORDER[b.type]! }));
   const neighbours = new Uint32Array(at.length);
   for (const { a, b } of bonds) for (const i of [a, b]) neighbours[i]!++;
-  if (!at.some(({ el }, i) => concerned(atomicNumber(el) ?? 0, neighbours[i]!)) && !bonds.some((b) => b.order === "hydrogen")) return block;
+  const end = (i: number): [number, number] => [atomicNumber(at[i]!.el) ?? 0, neighbours[i]!];
+  if (!at.some((_, i) => concerned(...end(i))) && !bonds.some(({ a, b, order }) => order === "hydrogen" || maybeHalfDrawn(order!, [end(a), end(b)]))) return block;
   const raw = parseWithLog(block, JSON.stringify({ sanitize: false, removeHs: false }));
   if (!raw.ok) return block;
   const { atoms } = withMol(raw.mol, readJson);
   const stated = statedValences(block);
-  const g: DonorGraph = { atoms: atoms.map((a, i) => ({ z: a.z, charge: a.charge, hydrogens: stated[i] ? a.hs : 0 })), bonds };
+  const g: DonorGraph = { atoms: atoms.map((a, i) => ({ z: a.z, charge: a.charge, hydrogens: stated[i] ? a.hs : 0, open: a.radicals ? a.radicals === (a.z === 6 ? 2 : 1) : stated[i] && !a.hs })), bonds };
   if (atoms.length !== at.length || bonds.some((b) => !b.order) || !state(g)) return block;
   return toMolfile(ofParts(
     atoms.map((a, i) => ({
@@ -762,13 +763,13 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
 /** As in xyz.py: a charge the second line of an XYZ file states. */
 const STATED_CHARGE = /(?<![\p{L}\p{N}_.-])(?:total_)?charge\s*[=:]\s*"?[+-]?\d{1,2}(?![\d.])/iu;
 
-/** The second line of an XYZ file, as in xyz.py: the name, and the charge unless it is 0, the name says nothing of the kind and
- *  the number of electrons is even. */
+/** The second line of an XYZ file, as in xyz.py: the name, and the charge unless it is 0, the name says nothing of the kind, no
+ *  atom has one and the number of electrons is even. */
 function xyzTitle(m: Molecule): string {
   const name = singleLine(m.name || m.id);
   const charge = m.atoms.reduce((sum, a) => sum + a.charge, 0);
   const odd = (m.atoms.reduce((sum, a) => sum + get(null, a.el).Z, 0) - charge) % 2 !== 0;
-  return charge || odd || STATED_CHARGE.test(name) ? `${name} charge=${charge}` : name;
+  return odd || m.atoms.some((a) => a.charge) || STATED_CHARGE.test(name) ? `${name} charge=${charge}` : name;
 }
 
 function pdbBlock(m: Molecule): string {

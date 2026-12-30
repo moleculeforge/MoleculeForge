@@ -29,6 +29,12 @@ HALOGENS = {9, 17, 35, 53, 85}
 CHALCOGENS = {8, 16, 34, 52}
 HEAVY_CHALCOGENS = CHALCOGENS - {8}
 HEAVY_PNICTOGENS = {15, 33, 51}
+#: The outer electrons of the heavier atoms that can use lone pairs for further bonds.
+OUTER = {**dict.fromkeys((14, 32, 50, 82), 4), **dict.fromkeys((15, 33, 51, 83), 5), **dict.fromkeys((16, 34, 52, 84), 6), **dict.fromkeys((17, 35, 53, 85), 7), **dict.fromkeys((36, 54, 86), 8)}
+#: From how many neighbours on such an atom may have done so, by its outer electrons, and how many of these it has used at least.
+CENTRAL = {4: 3, 5: 4, 6: 3, 7: 2, 8: 2}
+USED = {4: 2, 5: 3, 6: 2, 7: 1, 8: 2}
+OTHER_PAIRS = 60.0  # what it costs such an atom to have another number of lone pairs than its shape shows, or than is usual
 #: Four bonds, but less at home with a charge or an unpaired electron than nitrogen or oxygen.
 TETRAVALENT = {6: 40.0, 14: 30.0, 32: 30.0}
 
@@ -102,6 +108,7 @@ class Kind(NamedTuple):
     charge: int
     places: list[Place]
     lonely: int = 0  # valences no bond can use: the fourth of a carbon with one neighbour
+    cost: float = 0.0
 
 
 class Solution(NamedTuple):
@@ -141,9 +148,13 @@ class Shape(NamedTuple):
 class Skeleton:
     """Atoms and which are bonded."""
 
-    def __init__(self, numbers: Sequence[int], near: Sequence[Sequence[int]], rings: Iterable[Collection[int]] = (), pyramids: Collection[int] = ()) -> None:
-        self.numbers, self.near, self.pyramids = numbers, near, pyramids
+    def __init__(self, numbers: Sequence[int], near: Sequence[Sequence[int]], rings: Iterable[Collection[int]] = (), pyramids: Collection[int] = (),
+                 pairs: Mapping[int, int] | None = None, *, seldom: bool = False) -> None:
+        """``pairs``: how many lone pairs the shape of an atom among halogens shows. ``seldom``: whether a heavier atom may have
+        lone pairs or an unpaired electron beside any other atoms too, as in (CH₃)₃PO⁻."""
+        self.numbers, self.near, self.pyramids, self.pairs, self.seldom = numbers, near, pyramids, pairs or {}, seldom
         self.rings = [set(ring) for ring in rings]
+        self.fixed: dict[int, int] = {}  # the charges of the atoms that can bind in one way only
 
     # -- what each atom may do ------------------------------------------------------------------------------------------
 
@@ -154,6 +165,25 @@ class Skeleton:
 
     def kinds(self, i: int) -> list[Kind] | None:
         """The ways an atom can bind, the usual one first; None for one this table does not hold."""
+        z, near = self.numbers[i], self.near[i]
+        usual, outer, count, halogens = self._usual(i), OUTER.get(z, 0), len(near), sum(self.numbers[n] in HALOGENS for n in near)
+        if not outer or count < CENTRAL[outer] or (not self.seldom and (any(map(self._asks, near)) or (i not in self.pairs and halogens < max(2, count - 1)))):
+            return usual
+        if z in {17, 35, 36, 86} and halogens + sum(self.numbers[n] in {7, 15, *CHALCOGENS} for n in near) < 2:
+            return usual
+        # TeCl₆²⁻ keeps a lone pair and TeF₆ none, ICl₂⁻ three and ICl₂⁺ two: by its charge, if the shape does not tell.
+        ways = {pairs: Kind(q, [], cost=OTHER_PAIRS) for pairs in range(4) if -4 <= (q := outer - count - 2 * pairs) <= 1 and outer - 2 * pairs >= USED[outer]
+                and not (z == 14 and pairs and count > 3)}
+        if count <= outer and z not in {17, 35, 36, 86}:  # SF₅ and SF₆⁻ have an unpaired electron
+            ways[-1] = Kind((outer - count) % 2 - 1, [], lonely=1, cost=OTHER_PAIRS)
+        if self.seldom and (outer, count) == (6, 4):  # (CH₃)₂S(=O)O⁻, a sulfone with an electron more
+            ways[-2] = Kind(0, [Place(i, 12.0, 1)], lonely=1, cost=OTHER_PAIRS)
+        shown = ways.pop(self.pairs[i], None) if i in self.pairs else None
+        if shown is None:
+            return [*(usual or []), *(way for way in ways.values() if way.lonely or way.charge not in {k.charge for k in usual or []})]
+        return [shown._replace(cost=0.0), *ways.values(), *(k._replace(cost=OTHER_PAIRS) for k in usual or [] if k.places)]
+
+    def _usual(self, i: int) -> list[Kind] | None:
         z, near = self.numbers[i], self.near[i]
         degree = len(near)
         if z == 1:
@@ -175,7 +205,7 @@ class Skeleton:
             return self._sulfur(i)
         if z in HEAVY_PNICTOGENS:
             return self._phosphorus(i)
-        if z in HALOGENS or z in {36, 54}:
+        if z in HALOGENS or z in {36, 54, 86}:
             return self._halogen(i)
         return None
 
@@ -210,8 +240,8 @@ class Skeleton:
     def _halogen(self, i: int) -> list[Kind] | None:
         """A halogen or noble gas with several neighbours has an odd or even number of bonds, up to seven or eight."""
         near, most = self.near[i], 7 if self.numbers[i] in HALOGENS else 8
-        if len(near) == 1 and most == 7:
-            return [Kind(0, [])]
+        if len(near) == 1:
+            return [Kind(0, [], lonely=most - 7)]  # XeF is a radical
         if not 1 < len(near) <= most:
             return None
         asked = min(sum(map(self._asks, near)), most - len(near))
@@ -233,7 +263,8 @@ class Skeleton:
         known = [k for k in kinds if k is not None]
         groups = self._groups(known)
         among = {i for group in groups for i in group}
-        lewis = Lewis({pair(i, j): 1 for i, near in enumerate(self.near) for j in near}, {i: k[0].charge for i, k in enumerate(known) if i not in among})
+        self.fixed = {i: k[0].charge for i, k in enumerate(known) if i not in among}
+        lewis = Lewis({pair(i, j): 1 for i, near in enumerate(self.near) for j in near}, dict(self.fixed))
         missing = None if charge is None else charge - lewis.charge
         taken = [(0.0, -1), *self._lone_pairs(known)[:missing or 0]] if missing and missing > 0 else [(0.0, -1)]
         table = [self._choices(group, known, prefer, TILTS[:1]) for group in groups]
@@ -272,7 +303,7 @@ class Skeleton:
 
     def _groups(self, kinds: list[list[Kind]]) -> list[list[int]]:
         """The atoms with places, in groups of neighbours."""
-        having = {i for i, options in enumerate(kinds) if any(k.places or k.lonely for k in options)}
+        having = {i for i, options in enumerate(kinds) if len(options) > 1 or any(k.places or k.lonely for k in options)}
         out, seen = [], set()
         for start in sorted(having):
             if start in seen:
@@ -289,7 +320,7 @@ class Skeleton:
     def _choices(self, group: list[int], kinds: list[list[Kind]], prefer: Collection[int], tilts: Iterable[float] = TILTS) -> dict[int, Choice]:
         """For each charge a group can have, its cheapest way."""
         out: dict[int, Choice] = {}
-        several = [i for i in group if len(kinds[i]) > 1][:4]
+        several = sorted((i for i in group if len(kinds[i]) > 1), key=lambda i: kinds[i][1].cost)[:4]
         for picks in product(*(range(len(kinds[i])) for i in several)):
             picked = dict(zip(several, picks, strict=True))
             way = {i: kinds[i][picked.get(i, 0)] for i in group}
@@ -331,6 +362,8 @@ class Skeleton:
     def _charges(self, solution: Solution, prefer: Collection[int], out: dict[int, Choice]) -> None:
         """The charges a solution can have: a carbon's open place is of either sign or none, an O⁻ can be O•."""
         opened = [k for k, mate in enumerate(solution.mates) if mate is None]
+        inside = {place.atom for place in solution.places} | set(solution.charges)
+        beside = sum(self.fixed.get(n, 0) for n in {n for i in inside for n in self.near[i]} - inside)  # the boron's of borane carbonyl
         free = [k for k in opened if solution.places[k].free]
         pairs = sorted((k for k in opened if solution.places[k].open_charge < 0 and not solution.places[k].free),
                        key=lambda k: (solution.places[k].atom not in prefer, self._unpaired_cost(solution.places[k].atom)))
@@ -339,7 +372,7 @@ class Skeleton:
             cost = solution.cost + sum(self._unpaired_cost(solution.places[k].atom) for k in pairs[:count])
             for sign in range(-len(spare), len(spare) + 1):
                 total = solution.charge + count + sign
-                here = cost + APART * abs(total) + OWN[(sign > 0) - (sign < 0)] * abs(sign)
+                here = cost + APART * (abs(total + beside) - abs(beside)) + OWN[(sign > 0) - (sign < 0)] * abs(sign)
                 if total not in out or here < out[total].cost - 1e-9:
                     out[total] = Choice(here, solution, tuple(pairs[:count]), tuple(spare[:abs(sign)]), sign)
 
@@ -349,6 +382,8 @@ class Skeleton:
         z, oxygens = self.numbers[beside], sum(self.numbers[n] in CHALCOGENS and len(self.near[n]) == 1 for n in self.near[beside])
         if self.numbers[i] != 8:
             return 30.0 if self.numbers[i] in CHALCOGENS and oxygens > 1 else 8.0  # of a dithiocarbamate, a thiosulfate
+        if z in OUTER and sum(self.numbers[n] in HALOGENS for n in self.near[beside]) > 3:
+            return 30.0  # of TeF₅O⁻, IF₄O⁻
         # A nitro group's oxygen is not a radical, though nitrogen dioxide's is: an atom with two terminal oxygens and a
         # neighbour besides them (a nitro or a chlorate group) keeps its charge instead.
         loose = oxygens < 2 or oxygens == len(self.near[beside])
@@ -522,7 +557,7 @@ class Skeleton:
                 weights[k] = ENOUGH - k
         mates = matching(reach, weights, first)
         met = [m if m is not None and m < len(places) else None for m in mates[:len(places)]]
-        cost = sum(p.open_cost if m is None else p.used_cost for p, m in zip(places, met, strict=True))
+        cost = sum(kind.cost for kind in way.values()) + sum(p.open_cost if m is None else p.used_cost for p, m in zip(places, met, strict=True))
         cost -= CARBENE * sum(self.numbers[i] == 6 and len(self.near[i]) == 2 and all(met[k] is None for k in ks) and any(self.numbers[n] not in {1, 6} for n in self.near[i])
                               for i, ks in of.items())
         charges = {i: kind.charge for i, kind in way.items()}

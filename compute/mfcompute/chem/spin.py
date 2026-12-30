@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 from collections import deque
+from collections.abc import Sequence
 
 from rdkit import Chem
 
@@ -245,16 +246,13 @@ def _pair_up(mol: Chem.Mol, count: list[int]) -> None:
             count[end] -= 1
 
 
-def _small(mol: Chem.Mol) -> int | None:
-    """Molecules of two atoms with the valence electrons of B₂ (6) or O₂ (12), and chains of three with those of CCO (14): two
-    electrons are left for two orbitals of the same energy."""
-    atoms = list(mol.GetAtoms())
-    if not all(a.GetAtomicNum() in MAIN_GROUP and 3 <= MAIN_GROUP[a.GetAtomicNum()] <= 7 for a in atoms) or len(Chem.GetMolFrags(mol)) > 1:
-        return None
-    if any(a.GetTotalNumHs() for a in atoms):
-        return None
-    electrons = sum(MAIN_GROUP[a.GetAtomicNum()] for a in atoms) - Chem.GetFormalCharge(mol)
-    return 2 if (len(atoms), electrons) in ((2, 6), (2, 12), (3, 14)) else None
+def _small(mol: Chem.Mol, piece: Sequence[int]) -> bool:
+    """Whether some atoms are a molecule of two with the valence electrons of B₂ (6) or O₂ (12), or a chain of three with those of
+    CCO (14): two electrons are left for two orbitals of the same energy."""
+    atoms = [mol.GetAtomWithIdx(i) for i in piece]
+    if any(a.GetTotalNumHs() or not 3 <= MAIN_GROUP.get(a.GetAtomicNum(), 0) <= 7 for a in atoms):
+        return False
+    return (len(atoms), sum(MAIN_GROUP[a.GetAtomicNum()] - a.GetFormalCharge() for a in atoms)) in ((2, 6), (2, 12), (3, 14))
 
 
 def unpaired(mol: Chem.Mol, *, f_shell: bool = True) -> int:
@@ -265,14 +263,17 @@ def unpaired(mol: Chem.Mol, *, f_shell: bool = True) -> int:
     f = sum(count[i] for i in f_electrons)
     for i in f_electrons:
         count[i] = 0
-    small = _small(mol)
-    if small is None:
-        _pair_up(written(mol), count)
-        small = sum(count)
+    _pair_up(written(mol), count)
+    for piece in Chem.GetMolFrags(mol):
+        if len(piece) in (2, 3) and _small(mol, piece):
+            for i in piece:
+                count[i] = 0
+            count[piece[0]] = 2
+    rest = sum(count)
     electrons = sum(a.GetAtomicNum() + a.GetTotalNumHs() for a in mol.GetAtoms()) - Chem.GetFormalCharge(mol)
-    if (small + f - electrons) % 2:  # a cluster's, or one with a one-electron bond
-        small += -1 if small else 1
-    return small + f if f_shell else small
+    if (rest + f - electrons) % 2:  # a cluster's, or one with a one-electron bond
+        rest += -1 if rest else 1
+    return rest + f if f_shell else rest
 
 
 def uncertain(mol: Chem.Mol) -> bool:

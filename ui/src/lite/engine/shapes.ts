@@ -162,10 +162,12 @@ export function electronsUsed(g: Graph, i: number, sites: Site[]): number {
   }, 0);
 }
 
-/** Neighbours and lone pairs of a main-group atom (an odd electron counts as no pair). */
+/** Neighbours and lone pairs of a main-group atom. An odd electron counts for nothing beside less than four pairs, and for a
+ * pair beside four or more: PF₄ is a see-saw, SF₃ a T and SF₅ a square pyramid (B3LYP). */
 export function electronPairs(g: Graph, i: number, sites = single(g, i)): number {
   const left = MAIN_GROUP.get(g.z[i]!)! - g.charge[i]! - electronsUsed(g, i, sites);
-  return sites.length + Math.max(0, Math.floor(left / 2 + 1e-9));
+  const pairs = sites.length + Math.max(0, Math.floor(left / 2 + 1e-9));
+  return pairs + (pairs > 3 && left > 0 && left % 2 === 1 ? 1 : 0);
 }
 
 /** The d electrons a transition metal keeps; null for the f elements. */
@@ -214,10 +216,11 @@ export function besidePair(g: Graph, i: number, a: number, b: number): number | 
   return (room(a) + room(b)) / 2;
 }
 
-/** A see-saw or a T (SF₄, PhICl₂): five pairs with one or two of them lone. MMFF94 takes the sulfur of SF₄ for a sulfate's. */
+/** A see-saw, a T or a square (SF₄, PhICl₂, SeCl₄²⁻): five or six pairs with some of them lone. MMFF94 knows none of them: it
+ * takes the sulfur of SF₄ for a sulfate's. */
 export function lonePairShape(g: Graph, i: number): boolean {
   const n = g.near[i]!.length;
-  return MAIN_GROUP.has(g.z[i]!) && (n === 3 || n === 4) && electronPairs(g, i) === 5;
+  return MAIN_GROUP.has(g.z[i]!) && (n === 3 || n === 4) && electronPairs(g, i) > 4;
 }
 
 /** A sulfur, phosphorus or silicon with three neighbours and no electrons left (SO₃, PO₃⁻, a silyl cation), which lies in one
@@ -251,6 +254,13 @@ export function folds(g: Graph, i: number): boolean {
   const near = g.near[i]!;
   const inThree = near.some((b) => b.order === 2 && g.z[b.atom] === 6 && g.near[b.atom]!.some((c) => near.some((d) => d.atom === c.atom)));
   return g.z[i] === 6 && inThree && near.some((b) => g.z[b.atom] !== 6 && g.z[b.atom] !== 1);
+}
+
+/** A silicon, phosphorus or sulfur atom with four neighbours in a ring of three: MMFF94, which has the angles of a chain there and
+ * couples them to the bonds, tears the ring (P–C 2.27 and 1.73 Å in a phosphirane oxide, 1.80 by B3LYP). */
+export function tears(g: Graph, i: number): boolean {
+  const near = g.near[i]!.map((b) => b.atom);
+  return [14, 15, 16].includes(g.z[i]!) && near.length === 4 && near.some((a) => g.near[a]!.some((b) => near.includes(b.atom)));
 }
 
 /** An atom with more neighbours than any MMFF94 has a type for: OpenChemLib takes silicon with five or six. */
@@ -384,7 +394,7 @@ function cornersOf(g: Graph, i: number, sites: Site[], chelation: Chelation): Ve
     if (count <= 4 && !METALS.has(z)) return trigonal(g, i) ? TRIANGLE : null; // any other is an ordinary atom
     if (count <= 4 && count > n && n > 1) return UNDER_PAIR[n]!;
     if (n === 4 && count === 6) return SQUARE;
-    return n === 6 ? OCTAHEDRON : (BY_COUNT[count]?.slice(0, n) ?? null);
+    return (n > 5 ? BY_COUNT[n] : BY_COUNT[count]?.slice(0, n)) ?? null; // BrF₆⁻ too is an octahedron
   }
   const rings = sites.filter(isRing).length;
   const n = sites.reduce((sum, site) => sum + feet(site), 0);

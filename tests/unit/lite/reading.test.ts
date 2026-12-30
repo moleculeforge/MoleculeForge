@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** MOL files with coordinates of their own: when they are taken for a structure in space, and very large cages. SMILES as they are typed. */
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { parse } from "@/lite/engine/convert";
+import { parse, write } from "@/lite/engine/convert";
 import { rdkit, withMol } from "@/lite/engine/rdkit";
 import { count } from "@/lite/engine/stereocentres";
 import { distance, type Vec3 } from "@/lite/engine/vectors";
@@ -116,4 +116,22 @@ describe("a SMILES typed on another keyboard or pasted from a page", () => {
     if (smiles === null) expect(read).toThrow("Could not parse SMILES");
     else expect(read()).toEqual([[smiles, name]]);
   });
+});
+
+describe("the title of an exported XYZ file", () => {
+  // test_exports_round_trip.py has the same table for the desktop, which reads such files
+  const { rows } = readJson<{ rows: [smiles: string, name: string, title: string][] }>("tests/fixtures/xyz-titles.json");
+  it.each(rows)("of %s called %s is: %s", (smiles, name, title) => {
+    const [m] = parse("smiles", smiles, { name });
+    expect(write("xyz", [m!]).split("\n")[1]).toBe(title);
+  });
+});
+
+describe("electrons left over at a bond", () => {
+  // test_valences.py has the same for the desktop
+  it.each([["[O][O]", 0, 1, 1.208], ["[S][S]", 0, 1, 1.889], ["[N]=[N]", 0, 1, 1.098], ["[C]=O", 0, 1, 1.128], ["CN=[C]", 1, 2, 1.166], ["[C]=NC1CCCCC1", 0, 1, 1.166]] as const)(
+    "are part of it: %s", (smiles, a, b, known) => {
+      const at = places(parse("smiles", smiles)[0]!);
+      expect(Math.abs(distance(at[a]!, at[b]!) - known)).toBeLessThan(0.02);
+    });
 });

@@ -475,6 +475,25 @@ entry for its version (`scripts/release_assets.py`).
   dioxide's Cl–O 1.70 against 1.470. A radical on nitrogen, oxygen or a halogen is now minimised with GFN2-xTB,
   within about 0.03 Å of the measured lengths, and where the structure is too large for that, the result says
   that the force field's bonds at the radical are not to be trusted. (This dates from 1.0.0.)
+* ClF₃, ClF₅, BrF₃, BrF₅, IF₇, KrF₂, Br₃⁻ and the iodides and chlorides of lead and bismuth such as PbI₆⁴⁻ could not be
+  opened, because RDKit allows their atoms fewer bonds. The desktop app opens and builds them now. (This dates from
+  1.0.0.)
+* Half of about 150 halides, adducts and organometallic ions of the heavier main-group elements tested could not be
+  opened from an XYZ file or got another charge, even where the file stated it: TeCl₄²⁻, SbCl₅²⁻, (CH₃)₂Tl⁺, the
+  complexes of iodine monochloride with amines, carbon monoxide on boron or aluminium. They open as what they are now, and
+  the shape built for them allows for their lone pairs. An exported XYZ file states the charge whenever an atom has one, so
+  that a neutral adduct such as H₃N·BF₃ comes back as it was. A file for which no usual structure exists opens with a note
+  instead of failing.
+* Triplet oxygen as ChEBI writes it, `[O][O]`, opened with the bond of a peroxide (1.47 Å for 1.21), and isocyanides, carbon
+  monoxide and nitrogen written with electrons left over (`CN=[C]`, `[C]=O`, `[N]=[N]`) with bonds up to 0.3 Å too long. They
+  are read as what they are in both editions now. (This dates from 1.0.0.)
+* InChIs of TeCl₄, SeCl₄, perchloryl fluoride, XeO₄ and Br₃⁻ were refused, and those of some other halides opened with another
+  charge. (This dates from 1.0.0.)
+* Radicals whose central atom has more than eight electrons around it, such as SF₃, SF₅ and PF₄, opened as tetrahedra or
+  bipyramids. The odd electron now takes the place of a lone pair, as in the shapes B3LYP gives.
+* Rings of three atoms with silicon, phosphorus or sulfur that has four neighbours opened torn or lopsided, with P–C bonds of
+  2.27 and 1.73 Å in a phosphirane oxide where both are 1.80 Å, because MMFF94 has no angle for them either. They are whole
+  now, and minimising a structure saved before closes its ring. (This dates from 1.0.0.)
 * **GFN-FF, one of the methods of Simulate's Minimise, failed for every molecule** with "The GFN2-xTB calculation
   failed.": the app waited for a file that xtb does not write with this force field. It works now, for metal complexes
   and every element up to radon. (This dates from 1.0.0.)
@@ -489,8 +508,9 @@ entry for its version (`scripts/release_assets.py`).
   molecules.
 * The translations into the ten new languages have not yet been reviewed by native speakers, and
   the manual is in English in every language.
-* ClF₃, ClF₅, BrF₃, BrF₅, IF₇, KrF₂ and RnF₂ cannot be opened or built, nor can carboranes and other cages of
-  boron: RDKit, which reads and checks every structure, allows these atoms fewer bonds.
+* The web edition cannot open ClF₃, ClF₅, BrF₃, BrF₅, IF₇, KrF₂, Br₃⁻ and the like, and the 3D builder does not make them:
+  RDKit allows these atoms fewer bonds. On the desktop they open from a SMILES or a file. Neither edition opens carboranes
+  and other cages of boron.
 
 ## 1.0.1
 

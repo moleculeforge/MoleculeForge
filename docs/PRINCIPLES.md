@@ -279,8 +279,11 @@ farthest from the atoms around it, which gives, for example, the staggered confo
 A transition metal's d electrons do not count as lone pairs here, so the number of ligands alone decides.
 
 RDKit, which checks every structure, allows chlorine and bromine one bond, iodine one, three or five, xenon up to six and the
-other noble gases none, unless the atom has a charge, as in perchlorate. ClF₃, BrF₅, IF₇ and KrF₂ exist all the same, but
-the app cannot build or open them. The same holds for carboranes and other cages of boron, whose atoms have five or six neighbours.
+other noble gases none, unless the atom has a charge, as in perchlorate. ClF₃, BrF₅, IF₇, KrF₂, Br₃⁻ and PbI₆⁴⁻ exist all the
+same: a heavier atom of the main groups can use its lone pairs for more bonds, two for each pair. The desktop app counts them so,
+and opens and builds such molecules from a SMILES or a file. The 3D builder keeps to RDKit's numbers, and Lite, whose RDKit
+checks them itself, refuses these molecules. Neither edition opens carboranes and other cages of boron, whose atoms have five or
+six neighbours.
 
 VSEPR gives a sound starting structure, not an optimised one. **Live physics** relaxes the structure
 with a force field after each edit; a quantum-chemistry optimisation gives an accurate one.
@@ -383,6 +386,12 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
   the rings of azulene, the tropylium ion and porphyrins the bonds are in truth alike: the desktop app gives
   each the mean of a single and a double bond over the ring's Kekulé structures, which is within 0.02 Å of
   GFN2-xTB. In Lite, single and double bonds alternate there, 0.05 Å off.
+* **Rings of three atoms.** What is bound to the double bond of a cyclopropene or a 1H-azirine lies in the ring's plane, and an
+  atom of silicon, phosphorus or sulfur with four neighbours has 118° between the ring and what is bound to it. MMFF94 has
+  neither angle and takes those of a chain, which folded the first by 60° and tore the second: the P–C bonds of a phosphirane
+  oxide were 2.27 and 1.73 Å (B3LYP/def2-SVP: both 1.80 Å). Here the desktop app has both angles, and leaves out MMFF94's
+  coupling of angles to bonds for a molecule with a ring of the second kind; its bonds are then within 0.08 Å of B3LYP's.
+  Lite builds both kinds without MMFF94 and cannot minimise them.
 * **Double bonds one after the other** hold the groups at their two ends: at right angles in an allene, a ketenimine
   or a carbodiimide, in one plane in a butatriene. Neither MMFF94 nor UFF has a term for this, as the atoms between
   the ends lie in a straight line. Here both have one, V₂/2 · (1 ∓ cos 2φ) for each pair of groups, as strong as

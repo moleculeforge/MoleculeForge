@@ -246,9 +246,11 @@ def electrons_used(atom: Chem.Atom, sites: list[Site] | None = None) -> float:
 
 
 def electron_pairs(atom: Chem.Atom, sites: list[Site] | None = None) -> int:
-    """Ligands and lone pairs of a main-group atom (an odd electron counts as no pair)."""
+    """Ligands and lone pairs of a main-group atom. An odd electron counts for nothing beside less than four pairs, and for a pair
+    beside four or more: PF₄ is a see-saw, SF₃ a T and SF₅ a square pyramid (B3LYP)."""
     left = MAIN_GROUP[atom.GetAtomicNum()] - atom.GetFormalCharge() - electrons_used(atom, sites)
-    return (int(atom.GetDegree()) if sites is None else len(sites)) + max(0, math.floor(left / 2 + 1e-9))
+    pairs = (int(atom.GetDegree()) if sites is None else len(sites)) + max(0, math.floor(left / 2 + 1e-9))
+    return pairs + int(pairs > 3 and left > 0 and left % 2 == 1)
 
 
 def d_electrons(atom: Chem.Atom, sites: list[Site] | None) -> float | None:
@@ -341,7 +343,7 @@ def _corners(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> np.nda
             return UNDER_PAIR[n]
         if n == 4 and pairs == 6:
             return SQUARE
-        return OCTAHEDRON if n == 6 else BY_COUNT[pairs][:n] if pairs in BY_COUNT else None  # BrF₆⁻ too is an octahedron
+        return BY_COUNT.get(n) if n > 5 else BY_COUNT[pairs][:n] if pairs in BY_COUNT else None  # BrF₆⁻ too is an octahedron
     rings = sum(map(is_ring, sites))
     n = sum(map(_feet, sites))
     if rings == 1:
@@ -1133,9 +1135,9 @@ def flat_peroxide(mol: Chem.Mol) -> bool:
 
 
 def lone_pair_shape(atom: Chem.Atom) -> bool:
-    """A see-saw or a T (SF₄, PhICl₂): five pairs with one or two of them lone. No force field here knows these: MMFF94
-    takes the sulfur of SF₄ for a sulfate's, UFF makes a tetrahedron of TeCl₄."""
-    return atom.GetAtomicNum() in MAIN_GROUP and atom.GetDegree() in (3, 4) and electron_pairs(atom) == 5
+    """A see-saw, a T or a square (SF₄, PhICl₂, SeCl₄²⁻): five or six pairs with some of them lone. No force field here knows
+    the first two, and MMFF94 none: it takes the sulfur of SF₄ for a sulfate's; UFF makes a tetrahedron of TeCl₄."""
+    return atom.GetAtomicNum() in MAIN_GROUP and atom.GetDegree() in (3, 4) and electron_pairs(atom) > 4
 
 
 #: The angle at a nitrogen or an oxygen between a fluorine and each of these (degrees): HOF 97.2, HNF₂ 99.8; CH₃NF₂ 104.6,

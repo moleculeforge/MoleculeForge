@@ -215,3 +215,18 @@ def test_a_drawing_of_a_molecule_the_library_has_is_a_duplicate(stores: Any) -> 
     AllChem.EmbedMolecule(aspirin := Chem.AddHs(aspirin), randomSeed=3)
     shaped = Chem.MolToMolBlock(aspirin) + "$$$$\n"
     assert source.import_data(LibraryImportParams(format="sdf", data=shaped), _Ctx())["imported"] == 1
+
+
+TITLES = json.loads((Path(__file__).parents[2] / "fixtures" / "xyz-titles.json").read_text(encoding="utf-8"))["rows"]
+
+
+@pytest.mark.parametrize(("smiles", "name", "title"), TITLES)
+def test_an_xyz_file_states_the_charge_where_positions_leave_it_open(smiles: str, name: str, title: str) -> None:
+    """reading.test.ts has the same table for the web edition, which writes such files and cannot read them."""
+    molecule = convert.parse("smiles", smiles, name=name)[0]
+    text = convert.write("xyz", [molecule])
+    assert text.splitlines()[1] == title
+    back = convert.parse("xyz", text)[0]
+    assert (back.name, back.meta.smiles) == (name, molecule.meta.smiles)
+    # Whoever opens a file of O₂ is asked to check its two unpaired electrons, as for any file that states no charge.
+    assert convert.assumed(text, back) == ({"charge": 0, "unpaired": 2} if smiles == "[O][O]" else None)

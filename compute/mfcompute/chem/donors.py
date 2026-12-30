@@ -1,10 +1,10 @@
 """Bonds in which an atom gives a metal both electrons, as ammonia's nitrogen does in cisplatin.
 
 Molecules here have no kind of bond of their own for these: it is a single bond, with + on the donor and - on the metal.
-Carbon monoxide and isocyanides are M=C=O and M=C=N-R, and a double bond that a metal holds side on, as in Zeise's salt, is
-a single one with a bond to the metal from each end. Files write all of them as they please: as dative bonds (``N->[Pt]``,
-newer MOL files), or as plain ones, which leave ammonia's nitrogen with a bond too many and make RDKit put a hydrogen on
-the phosphorus of a phosphine.
+Carbon monoxide and isocyanides are M=C=O and M=C=N-R, but donors like any other on the metals of the main groups, which have
+no d electrons to give back (H₃Al-C≡O), and a double bond that a metal holds side on, as in Zeise's salt, is a single one with
+a bond to the metal from each end. Files write all of them as they please: as dative bonds (``N->[Pt]``, newer MOL files), or
+as plain ones, which leave ammonia's nitrogen with a bond too many and make RDKit put a hydrogen on the phosphorus of a phosphine.
 
 A methyl group or a hydrogen between two metals, as in (AlMe₃)₂ and diborane, holds both with one pair of electrons. No
 structure of two-electron bonds shows that, so it keeps its bond to one of them.
@@ -13,6 +13,9 @@ A format without coordinate bonds has them as bonds of any kind (MDL's type 8). 
 
 Oxygen on chlorine, bromine, iodine or xenon with more bonds than RDKit allows these has a single bond and a charge here, as RDKit
 itself writes perchloric acid: databases have FClO₃ and XeO₄ with double bonds.
+
+Some molecules are also written with electrons left over that are part of a bond: O₂ as ``[O][O]``, N₂ as ``[N]=[N]``, carbon monoxide
+and isocyanides as carbenes, ``[C]=O`` and ``CN=[C]``. They are held as O=O, N≡N, ``[C-]#[O+]`` and ``C[N+]#[C-]``.
 """
 
 from __future__ import annotations
@@ -29,7 +32,8 @@ SINGLE, DOUBLE, TRIPLE, AROMATIC, DATIVE = (
     Chem.BondType.SINGLE, Chem.BondType.DOUBLE, Chem.BondType.TRIPLE, Chem.BondType.AROMATIC, Chem.BondType.DATIVE)
 HYDROGEN, BORON, CARBON, NITROGEN = 1, 5, 6, 7
 UNSTATED = {Chem.BondType.UNSPECIFIED, Chem.BondType.ZERO, Chem.BondType.HYDROGEN}
-OXYGEN, XENON, CROWDED = 8, 54, {17, 35, 53, 54, 85}
+OXYGEN, XENON, CROWDED, CHALCOGENS = 8, 54, {17, 35, 53, 54, 85}, {8, 16, 34, 52}
+MAIN_GROUP_METALS = {3, 4, 11, 12, 13, 19, 20, 31, 37, 38, 49, 50, 55, 56, 81, 82, 83, 87, 88}
 
 
 def is_metal(atom: Chem.Atom) -> bool:
@@ -115,6 +119,40 @@ def oxides(mol: Chem.Mol) -> None:
             atom.SetFormalCharge(atom.GetFormalCharge() + 1)
 
 
+def _open(atom: Chem.Atom) -> bool:
+    """Whether an uncharged atom at the end of a chain is written with electrons left over, two on carbon and one on others: without
+    the hydrogens it has room for, or with those electrons themselves, as in a MOL file."""
+    electrons = atom.GetNumRadicalElectrons()
+    left = electrons == (2 if atom.GetAtomicNum() == CARBON else 1) if electrons else atom.GetNoImplicit()
+    return bool(left and atom.GetDegree() == 1 and not atom.GetNumExplicitHs() and not atom.GetFormalCharge())
+
+
+def _half_drawn(bond: Chem.Bond) -> bool:
+    """Whether electrons left over at the ends of a bond are part of it (see above). As written, O₂ would get the bond of a
+    peroxide and methyl isocyanide's C≡N that of an amine, 1.46 Å for 1.17."""
+    a, b = bond.GetBeginAtom(), bond.GetEndAtom()
+    if bond.GetBondType() == SINGLE:
+        return all(atom.GetAtomicNum() in CHALCOGENS and _open(atom) for atom in (a, b))
+    if bond.GetBondType() != DOUBLE:
+        return False
+    if a.GetAtomicNum() == b.GetAtomicNum() == NITROGEN:
+        return _open(a) and _open(b)
+    carbon, other = (a, b) if a.GetAtomicNum() == CARBON else (b, a)
+    if carbon.GetAtomicNum() != CARBON or not _open(carbon) or other.GetFormalCharge():
+        return False
+    return other.GetDegree() == 1 if other.GetAtomicNum() in CHALCOGENS else (
+        other.GetAtomicNum() == NITROGEN and other.GetDegree() + other.GetNumExplicitHs() == 2 and not other.GetIsAromatic())
+
+
+def _complete(bond: Chem.Bond) -> None:
+    single, ends = bond.GetBondType() == SINGLE, (bond.GetBeginAtom(), bond.GetEndAtom())
+    bond.SetBondType(DOUBLE if single else TRIPLE)
+    for atom in ends:
+        atom.SetNumRadicalElectrons(0)
+        if CARBON in (z := [a.GetAtomicNum() for a in ends]) and len(set(z)) > 1:
+            atom.SetFormalCharge(-1 if atom.GetAtomicNum() == CARBON else 1)
+
+
 def _unstated(mol: Chem.RWMol) -> None:
     for bond in [b for b in large.bonds(mol) if b.GetBondType() in UNSTATED]:
         a, b, kind = bond.GetBeginAtom(), bond.GetEndAtom(), bond.GetBondType()
@@ -147,7 +185,8 @@ def _side_on(mol: Chem.RWMol) -> None:
 
 
 def _carbonyls(mol: Chem.RWMol) -> None:
-    """M-C≡O, however its charges are written, becomes M=C=O, M-C≡N-R becomes M=C=N-R, and M-N≡O becomes M-N=O."""
+    """M-C≡O, however its charges are written, becomes M=C=O, M-C≡N-R becomes M=C=N-R, and M-N≡O becomes M-N=O. On a metal of the
+    main groups the first two stay as they are."""
     for bond in large.bonds(mol):
         inner, outer = sorted((bond.GetBeginAtom(), bond.GetEndAtom()), key=lambda a: int(a.GetAtomicNum()))
         pair, charges = (inner.GetAtomicNum(), outer.GetAtomicNum()), (inner.GetFormalCharge(), outer.GetFormalCharge())
@@ -156,6 +195,12 @@ def _carbonyls(mol: Chem.RWMol) -> None:
             continue
         nitrosyl = pair == (7, 8)
         if charges not in ((0, 0), (0, 1) if nitrosyl else (-1, 1)):
+            continue
+        if not nitrosyl and len(bound) == 1 and (metal := bound[0].GetOtherAtom(inner)).GetAtomicNum() in MAIN_GROUP_METALS:
+            bound[0].SetBondType(SINGLE)
+            metal.SetFormalCharge(metal.GetFormalCharge() + sum(charges) - 1)
+            inner.SetFormalCharge(0)
+            outer.SetFormalCharge(1)
             continue
         bond.SetBondType(DOUBLE)
         for held in bound:
@@ -170,9 +215,12 @@ def state(mol: Chem.Mol) -> Chem.Mol:
     """The molecule with its bonds to metals, and of oxygen to halogens and xenon, as molecules here hold them (see above). It
     need not be sanitised."""
     if not (any(is_metal(a) or a.GetAtomicNum() == BORON or _overfull(a) for a in mol.GetAtoms())
-            or any(b.GetBondType() == Chem.BondType.HYDROGEN for b in large.bonds(mol))):
+            or any(b.GetBondType() == Chem.BondType.HYDROGEN or _half_drawn(b) for b in large.bonds(mol))):
         return mol
     rw = Chem.RWMol(mol)
+    for bond in large.bonds(rw):
+        if _half_drawn(bond):
+            _complete(bond)
     oxides(rw)
     _unstated(rw)
     _side_on(rw)

@@ -37,7 +37,21 @@ from ..models import (
     single_line,
 )
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import conformers, donors, large, lookalikes, packing, pdb, pka, shapes, spin, stereocentres, xyz
+from . import (
+    conformers,
+    donors,
+    large,
+    lookalikes,
+    packing,
+    pdb,
+    pka,
+    shapes,
+    spin,
+    stereocentres,
+    valence,
+    xyz,
+)
+from .lewis import HALOGENS
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -131,7 +145,7 @@ def _clear_lone_pair_rings(mol: Chem.Mol, labels: list[Chem.ChiralType]) -> None
 def sanitise(mol: Chem.Mol) -> None:
     """RDKit's own check and perception, but for the rings that it takes for aromatic and that are not."""
     labels = [atom.GetChiralTag() for atom in mol.GetAtoms()]
-    Chem.SanitizeMol(mol)
+    valence.perceive(mol)
     _clear_lone_pair_rings(mol, labels)
 
 
@@ -526,7 +540,8 @@ class _Embedding:
         self.params = AllChem.ETKDGv3()
         if bounds is not None:
             self.params.SetBoundsMat(bounds)
-            self.params.embedFragmentsSeparately = not together
+        # RDKit checks each of several pieces on its own, by its rules for valences alone, which know no ClF₃.
+        self.params.embedFragmentsSeparately = not together and len(Chem.GetMolFrags(mol)) > 1
         self.straight = not any(map(shapes.bent, mol.GetAtoms()))
         # (random start, what is known of organic molecules); the last way does without that, as M=C=O fits none of it
         self.ways = [(mol.GetNumAtoms() > 200, True), (True, True), (True, False)]
@@ -726,6 +741,48 @@ def _finish(mol: Chem.Mol, name: str, embed3d: bool, records: int = 1) -> Molecu
     return molecule.model_copy(update={"meta": molecule.meta.model_copy(update={"stereo": origin})})
 
 
+def _inchi_charge(inchi: str) -> int:
+    """The total charge an InChI states: "/q;;-1", "/q2*+1;-2" and the protons of "/p-1"."""
+    layers = {layer[:1]: layer[1:] for layer in reversed(inchi.split("/")[2:])}
+    own = [re.fullmatch(r"(?:(\d+)\*)?([+-]\d+)?", part) for part in layers.get("q", "").split(";")]
+    protons = re.fullmatch(r"[+-]\d+", layers.get("p", ""))
+    return sum(int(m[1] or 1) * int(m[2] or 0) for m in own if m) + (int(protons[0]) if protons else 0)
+
+
+def _from_inchi(inchi: str) -> Chem.Mol | None:
+    """The structure of an InChI. From that of an atom with more bonds than usual, or fewer, the InChI library makes another:
+    TeCl₄ comes with a triple bond to one of its chlorines, SeCl₄²⁻ without its charge, CF₃⁺ with the charge on a fluorine.
+    RDKit refuses ClF₃ and Br₃⁻ for their valences."""
+    mol: Chem.Mol | None = Chem.MolFromInchi(inchi, sanitize=True, removeHs=True)
+    if mol is not None and Chem.GetFormalCharge(mol) == _inchi_charge(inchi) and not _multiply_bound_halogens(mol):
+        return mol
+    whole = Chem.MolFromInchi(inchi, sanitize=False, removeHs=False)
+    if whole is None:
+        return mol
+    changed = set()
+    for i, bond in _multiply_bound_halogens(whole):
+        halogen, other = whole.GetAtomWithIdx(i), bond.GetOtherAtom(whole.GetAtomWithIdx(i))
+        bond.SetBondType(Chem.BondType.SINGLE)
+        other.SetFormalCharge(other.GetFormalCharge() + halogen.GetFormalCharge())
+        halogen.SetFormalCharge(0)
+        changed.add(other.GetIdx())
+    crowded = changed or {a.GetIdx() for a in whole.GetAtoms() if a.GetDegree() > 1 and all(n.GetAtomicNum() in HALOGENS for n in a.GetNeighbors())}
+    if missing := _inchi_charge(inchi) - Chem.GetFormalCharge(whole):
+        if len(crowded) != 1:
+            return mol
+        atom = whole.GetAtomWithIdx(*crowded)
+        atom.SetFormalCharge(atom.GetFormalCharge() + missing)
+    try:
+        return without_hydrogens(donors.state(whole))
+    except ValueError:
+        return mol
+
+
+def _multiply_bound_halogens(mol: Chem.Mol) -> list[tuple[int, Chem.Bond]]:
+    return [(atom.GetIdx(), bond) for atom in mol.GetAtoms() if atom.GetAtomicNum() in HALOGENS and atom.GetDegree() == 1
+            for bond in atom.GetBonds() if bond.GetBondTypeAsDouble() > 1]
+
+
 def _sanitized(mol: Chem.Mol | None, what: str) -> Chem.Mol:
     if mol is None:
         raise RpcError(CHEMISTRY_ERROR, f"Could not parse {what}", {"code": "PARSE_FAILED", "format": what.lower()})
@@ -835,7 +892,7 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
         lines = _limited(_lines(text), fmt)
         for line in lines:
             try:
-                mol = Chem.MolFromInchi(line.split()[0], sanitize=True, removeHs=True)
+                mol = _from_inchi(line.split()[0])
             except RuntimeError:  # an element that is none: the Zz with which a polymer's ends are written
                 mol = None
             if mol is None:
@@ -914,7 +971,7 @@ def write(fmt: str, molecules: list[Molecule]) -> str:
             rows = [f"{a.el:<3}{a.x:15.8f}{a.y:15.8f}{a.z:15.8f}" for a in m.atoms]
             charge = sum(a.charge for a in m.atoms)
             odd = (sum(PT.GetAtomicNumber(a.el) for a in m.atoms) - charge) % 2 == 1
-            title = xyz.title_line(single_line(m.name or m.id), charge, odd=odd)
+            title = xyz.title_line(single_line(m.name or m.id), charge, unsure=odd or any(a.charge for a in m.atoms))
             chunks.append(f"{len(m.atoms)}\n{title}\n" + "\n".join(rows) + "\n")
         return "".join(chunks)
     if fmt == "pdb":

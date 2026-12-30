@@ -194,6 +194,44 @@ function liteAssets(): Plugin {
   };
 }
 
+/**
+ * What is changed in OpenChemLib's MMFF94, by the exact text of its code. Its version is fixed in package.json; another one, in
+ * which the names differ, does not build before this is looked at again.
+ */
+const CHANGES: { text: string; becomes: string }[] = [
+  // It takes the first nitrogen of N–N=C for an amine's, and hydrazones came out with a pyramid there, turned out of the plane they
+  // lie in. MMFF94 has a type for it where the carbon bears no other N, O or S, and OpenChemLib counts the =N– itself as one: the
+  // loop over the carbon's neighbours leaves out the wrong atom.
+  { text: "H8=t.j[P1][z0],H8!=e&&(t.D[H8]==7?++i:", becomes: "H8=t.j[P1][z0],H8!=lt&&(t.D[H8]==7?++i:" },
+  // The rest angle of three atoms and the rest length of two, by their indices: the engine sets those that MMFF94 has wrong
+  // (setRests in src/lite/engine/ocl.ts).
+  { text: "function VF(t,e,A,n,P){var r;", becomes: "function VF(t,e,A,n,P){var r=RESTS.angles.get(A+','+n+','+P);if(r)return r;" },
+  { text: "function d2(t,e,A,n){var P,", becomes: "function d2(t,e,A,n){var own=RESTS.bonds.get(A+','+n);if(own)return own;var P," },
+  // And how strongly such a bond is held, which MMFF94's rule has go with the sixth power of its length.
+  { text: "s>=0?H0(t.b[s][3]):(", becomes: "s>=0?H0(t.b[s][3])*stiffer(H0(t.b[s][4]),A,n):(" },
+  // Rounding can put the cosine of a straight angle beyond -1, where it has no arccosine and the molecule no energy.
+  { text: "function ab(t,e){return w.Math.acos(", becomes: "function ab(t,e){return arccos(" },
+];
+const ADDED = `
+var RESTS={bonds:new Map,angles:new Map};
+export function setRests(bonds,angles){RESTS={bonds,angles}}
+function stiffer(length,A,n){var own=RESTS.bonds.get(A+','+n);return own?Math.pow(length/own,6):1}
+function arccos(cosine){return Math.acos(Math.max(-1,Math.min(1,cosine)))}
+`;
+function openChemLib(): Plugin {
+  return {
+    name: "moleculeforge-openchemlib",
+    transform(code, id) {
+      if (!/[\\/]openchemlib[\\/]dist[\\/]openchemlib\.js/.test(id)) return null;
+      const changed = CHANGES.reduce((now, { text, becomes }) => {
+        if (now.split(text).length !== 2) this.error(`OpenChemLib has changed: "${text}" is no longer in it once (vite.config.ts)`);
+        return now.replace(text, becomes);
+      }, code);
+      return { code: changed + ADDED, map: null };
+    },
+  };
+}
+
 // The UI is always served from the bundle: no CDN, no remote assets (spec P3/X3).
 export default defineConfig(({ mode, command }) => {
   const lite = mode === "lite";
@@ -202,6 +240,7 @@ export default defineConfig(({ mode, command }) => {
     base: lite && command === "build" ? "./" : "/",
     plugins: [
       react(),
+      openChemLib(),
       contentSecurityPolicy(lite ? "lite" : "desktop", !lite && (mode !== "production" || process.env.VITE_ENABLE_BRIDGE === "1")),
       ...(lite ? [liteAssets()] : []),
     ],
@@ -221,7 +260,7 @@ export default defineConfig(({ mode, command }) => {
     // pre-bundled copy would look in .vite/deps, where the file is not, so the dev server serves it as is.
     optimizeDeps: { entries: ["index.html", ...(lite ? ["src/lite/worker.ts"] : [])], exclude: ["openchemlib"] },
     server: { host: "127.0.0.1", port: lite ? 5174 : 5173, strictPort: true },
-    worker: { format: "es" },
+    worker: { format: "es", plugins: () => [openChemLib()] }, // the engine's worker is a build of its own
     build: {
       target: "es2022",
       outDir: lite ? "dist-lite" : "dist",
@@ -240,8 +279,9 @@ export default defineConfig(({ mode, command }) => {
     test: {
       // Test files live in ../tests/unit/ui (repository layout); resolve their bare imports from here.
       alias: { three: here("./node_modules/three"), zod: here("./node_modules/zod") },
-      // Transform (rather than externalise) the ICU stack so Node's CommonJS interop matches the app bundle.
-      server: { deps: { inline: ["i18next-icu", "intl-messageformat"] } },
+      // Transform (rather than externalise) the ICU stack so Node's CommonJS interop matches the app bundle, and OpenChemLib
+      // so that it is corrected as in the build.
+      server: { deps: { inline: ["i18next-icu", "intl-messageformat", "openchemlib"] } },
       environment: "jsdom",
       setupFiles: ["./vitest.setup.ts"],
       include: ["src/**/*.test.{ts,tsx}", "../tests/unit/ui/**/*.test.{ts,tsx}", "../tests/unit/lite/**/*.test.ts", "../tests/baseline/**/*.test.ts", "../tests/game-ui/**/*.test.{ts,tsx}"],

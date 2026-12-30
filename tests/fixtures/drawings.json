@@ -253,6 +253,13 @@
     ["cis-cyclodecene", "C1CCCC/C=C\\CCC1", "UCIYGNATMHQYCT-UPHRSURJSA-N"],
     ["[16]annulene", "C\\1=C/C=C\\C=C\\C=C/C=C/C=C\\C=C\\C=C1", "RDEIDWDSOWVJQA-BHRJBCITSA-N"]
   ],
+  "arynes": [
+    ["benzyne", "C1=CC#CC=C1", "c1ccccc#1", "C6H4"],
+    ["4-methylbenzyne", "Cc1ccc#cc1", "Cc1cc#ccc1", "C7H6"],
+    ["1,2-naphthalyne", "c1ccc2c(c1)C=CC#C2", "c1ccc2ccccc2c#1", "C10H6"],
+    ["2,3-naphthalyne", "C1=CC2=CC#CC=C2C=C1", "c1cc2ccccc2cc#1", "C10H6"],
+    ["3,4-pyridyne", "C1=CN=CC#C1", "c1ccncc#1", "C5H3N"]
+  ],
   "aromatic": [
     ["white phosphorus", "P12P3P1P23", "P12P3P1P23", 0],
     ["the same, written as aromatic", "p12p3p1p23", "P12P3P1P23", 0],

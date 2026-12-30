@@ -1191,10 +1191,10 @@ def open_shell(atom: Chem.Atom) -> bool:
 
 
 def open_carbon(atom: Chem.Atom) -> bool:
-    """A carbon with an open valence that is bent (a carbene, a vinyl or an acyl radical) or a pyramid (CH₃⁻). MMFF94 takes
-    any carbon with two neighbours for an alkyne's and any with three for an alkene's."""
+    """A carbon with an open valence that is bent (a carbene, a vinyl or an acyl radical or anion) or a pyramid (CH₃⁻). MMFF94
+    takes any carbon with two neighbours for an alkyne's and any with three for an alkene's."""
     if atom.GetAtomicNum() != 6 or atom.GetIsAromatic() or atom.GetFormalCharge() > 0:
         return False
     if atom.GetDegree() == 3:
         return pyramid(atom)
-    return bool(atom.GetDegree() == 2 and sum(b.GetBondTypeAsDouble() for b in atom.GetBonds()) - atom.GetFormalCharge() < 4)
+    return bool(atom.GetDegree() == 2 and sum(b.GetBondTypeAsDouble() for b in atom.GetBonds()) + atom.GetFormalCharge() < 4)

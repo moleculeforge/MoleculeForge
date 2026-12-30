@@ -76,6 +76,7 @@ DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {
     "steps": lambda p: f"converged within {_count(p['count'], 'step')}" if p["converged"] else f"not converged after {_count(p['count'], 'step')}",
     "cycles": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}",
     "heldFlat": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}; the C=O groups on either side of {p['bond']} were held in one plane, because GFN2-xTB alone twists such groups too easily",
+    "isomerLost": lambda p: "not used: its forces turn a double bond or a stereocentre over",
     "otherShape": lambda p: f"not used: it gives {p['atom']} a shape other than the one VSEPR predicts",
     "stretched": lambda p: f"not used: it makes the bond {p['bond']} {p['length']:.2f} Å long, where {p['usual']:.2f} Å is usual",
     "failed": lambda p: "not used: the calculation failed; the geometry from before it was kept",
@@ -405,7 +406,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         methods.append(_method("minimize", name="classicalForceField", details=("skippedForceField", {})))
 
     start_coords = rd_h.GetConformer().GetPositions().copy()
-    embedded = tidied = False
+    embedded = tidied = candidate_optimal = False
     ff_result = None
 
     def rebuild() -> None:
@@ -419,11 +420,12 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         methods.append(_method("embed", name="etkdg", details=("lowestForm", {"count": forms, "seed": convert.EMBED_SEED}) if forms > 1 else ("seed", {"seed": convert.EMBED_SEED})))
 
     def by_force_field() -> None:
-        nonlocal ff_result
+        nonlocal ff_result, candidate_optimal
         if ff_name is None:
             return
         ff_result = forcefield.minimize(rd_h, ff_name, ctx, max_steps=5000, stage="minimize", percent_from=25, percent_to=70)
-        methods.append(_method("minimize", method=ff_name, details=(
+        candidate_optimal = candidate_optimal and not ff_result.isomer_lost
+        methods.append(_method("minimize", method=ff_name, details=("isomerLost", {}) if ff_result.isomer_lost else (
             "steps", {"count": int(ff_result.iterations), "converged": bool(ff_result.converged)})))
 
     if not (usable and not added) and (not usable or not rd_h.GetConformer().Is3D()):
@@ -458,11 +460,13 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
             if ff_result is None:
                 by_force_field()
             methods.append(_method("refine", name="xtbOpt", details=("failed", {})))
-        elif (strayed := shapes.strayed(rd_h)) or xtb.stretched(rd_h):
+        elif (strayed := shapes.strayed(rd_h)) or xtb.stretched(rd_h) or forcefield.changed_isomer(before, rd_h):
             if strayed:
                 methods.append(_method("refine", name="xtbOpt", details=("otherShape", {"atom": strayed[0]})))
             elif long := xtb.stretched(rd_h):
                 methods.append(_method("refine", name="xtbOpt", details=("stretched", {"bond": long.bond, "length": long.length, "usual": long.usual})))
+            else:
+                methods.append(_method("refine", name="xtbOpt", details=("isomerLost", {})))
             rd_h, xtb_result, final_method = before, None, without_xtb
             if ff_name is None:
                 tidied = uff.tidy(rd_h, shapes.shapes(rd_h)) is not None
@@ -506,8 +510,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         final_molecule = molecule
         rd_report = convert.to_rdkit(molecule)
     else:
-        final_molecule = convert.from_rdkit(rd_h, mol_id=molecule.id, name=molecule.name, source=molecule.meta.source,
-                                            props=molecule.props, category=molecule.meta.category)
+        final_molecule = convert.calculated(rd_h, molecule)
         # Re-embedding keeps the input's stereocentres; a connectivity fix may not, so it resets the origin.
         kept = molecule.meta.stereo if not fix["fixes"] else ""
         final_molecule = final_molecule.model_copy(update={"meta": final_molecule.meta.model_copy(update={"stereo": kept})})
@@ -608,6 +611,4 @@ def quick_relax(molecule: Molecule, ctx: JobContext, max_steps: int = 300, add_h
         atoms = [a.model_copy(update={"x": round(float(p[0]), 6), "y": round(float(p[1]), 6), "z": round(float(p[2]), 6)})
                  for a, p in zip(molecule.atoms, relaxed, strict=True)]
         return molecule.model_copy(update={"atoms": atoms})
-    convert.assign_stereo(rd_h)
-    return convert.from_rdkit(rd_h, mol_id=molecule.id, name=molecule.name, source=molecule.meta.source,
-                              props=molecule.props, category=molecule.meta.category)
+    return convert.calculated(rd_h, molecule)

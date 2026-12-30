@@ -30,7 +30,18 @@ from rdkit.Geometry import Point3D
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "compute"))
 from mfcompute.chem import reference, shapes  # noqa: E402
+from mfcompute.sim.mmff import (  # noqa: E402
+    BESIDE_THREE,
+    BETWEEN_DOUBLE,
+    IN_ARYNE,
+    IN_THREE,
+    NITRONATE,
+    ON_FOUR,
+    THIOCYANATE,
+    YLIDES,
+)
 from mfcompute.sim.mmff_bonds import BONDS  # noqa: E402
+from mfcompute.sim.mmff_torsions import ANGLES, TORSIONS  # noqa: E402
 
 OUT = ROOT / "ui" / "src" / "lite" / "engine" / "tables.generated.ts"
 
@@ -132,6 +143,22 @@ def render() -> str:
         "/** Bonds MMFF94's table lacks: its type (1 a single one between unsaturated atoms), the atoms' types, force constant (mdyn/Å) and length (Å). "
         "From compute/mfcompute/sim/mmff_bonds.py. */",
         f"export const MMFF_BONDS: [number, number, number, number, number][] = {json.dumps([[*types, *bond] for types, bond in sorted(BONDS.items())])};",
+        "/** Torsions and angles that are better than MMFF94's: type, the atoms' types (0 for any), then V₁, V₂ and V₃ (kcal/mol), or force constant "
+        "(mdyn·Å/rad²) and angle at rest (°). From compute/mfcompute/sim/mmff_torsions.py. */",
+        f"export const MMFF_TORSIONS: number[][] = {json.dumps([[*types, *heights] for types, heights in sorted(TORSIONS.items())])};",
+        f"export const MMFF_ANGLES: number[][] = {json.dumps([[*types, *angle] for types, angle in sorted(ANGLES.items())])};",
+        "/** The angle (°) between a ring of three and what is bound to an unsaturated carbon atom of it, and the lengths (Å) in the rings of "
+        "cyclopropene and 2H-azirine, by the elements of the double bond and their own (\"=\" for the double one). From compute/mfcompute/sim/mmff.py. */",
+        f"export const BESIDE_THREE = {BESIDE_THREE};",
+        f"export const IN_THREE: Record<string, number> = {json.dumps({'|'.join(k): length for k, length in IN_THREE.items()})};",
+        "/** Lengths (Å) of bonds whose atoms have types that MMFF94 gives to those of other bonds too: the ring of benzyne (the triple bond, those "
+        "beside it, the others), ylides (without and with a group that shares the charge), the middle of butatriene, the C–S of thiocyanate. */",
+        f"export const IN_ARYNE: [sharp: number, beside: number, other: number] = {json.dumps(IN_ARYNE)};",
+        f"export const YLIDES: Record<string, [alone: number, shared: number]> = {json.dumps(YLIDES)};",
+        f"export const BETWEEN_DOUBLE = {BETWEEN_DOUBLE};",
+        f"export const THIOCYANATE = {THIOCYANATE};",
+        f"export const NITRONATE = {json.dumps(NITRONATE)};",
+        f"export const ON_FOUR = {ON_FOUR};",
         "/** Typical, shortest and longest usual length (Å) of a bond, by elements and order; then of the double bonds of an atom with two. "
         "From compute/mfcompute/chem/reference.py, as are the angles. */",
         f"export const BOND_REFERENCES: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.BOND_REFS.items()})};",

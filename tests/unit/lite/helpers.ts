@@ -106,6 +106,7 @@ export const FORMS = readJson<{
   cis: Rows<[name: string, smiles: string]>;
   isomers: Rows<[name: string, smiles: string]>;
   impossible: Rows<[name: string, smiles: string]>;
+  unheld: Rows<[name: string, smiles: string, molfile: string]>;
   separate: Rows<[smiles: string, closest: number, furthest: number]>;
   old: Rows<[name: string, atoms: [el: string, x: number, y: number, z: number][], el: string, expected: number[]]>;
 }>("tests/fixtures/forms.json");
@@ -117,5 +118,5 @@ export const nameOf = (m: Molecule) => annotate(m).meta.smiles;
 export const canonical = (smiles: string) => withMol(rdkit().get_mol(smiles, JSON.stringify({ removeHs: false }))!, canonicalSmiles);
 /** What live physics and Minimise make of a molecule. */
 export const relaxed = (m: Molecule) => quickRelax(m, job(), 300, true);
-export const minimised = async (m: Molecule) =>
-  (await minimizeJob({ molecule: m, method: "auto", maxSteps: 5000, streamFrames: false }, job())) as { geometry: Molecule; converged: boolean; properties: Record<string, { value: number }>; warningCodes: { code: string }[]; warnings: string[] };
+export const minimised = async (m: Molecule, method = "auto") =>
+  (await minimizeJob({ molecule: m, method, maxSteps: 5000, streamFrames: false }, job())) as { geometry: Molecule; converged: boolean; properties: Record<string, { value: number }>; warningCodes: { code: string }[]; warnings: string[] };

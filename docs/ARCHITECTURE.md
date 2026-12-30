@@ -208,8 +208,10 @@ runs the chemistry and simulation work.
 * `data/molecules/`: the prebuilt library built by `scripts/build_library.py` from `catalog.json`.
   The build checks CIP labels and InChIKeys, rejects any stereo the 3D embedding would have
   invented, requires zero-correction validation and idempotent repair, and generates skeletal 2D
-  layouts and stereo wedges. In the app the library lives in SQLite with FTS5
-  (`mfcompute/data/library.py`). Prebuilt rows are re-synchronised whenever the bundled file's
+  layouts and stereo wedges. In the app the library lives in SQLite
+  (`mfcompute/data/library.py`), in the web edition in the browser's storage. Both search it by the same rule
+  (`words`): without case and accents, by the beginning of a word, and in scripts written without spaces anywhere in a
+  name. Prebuilt rows are re-synchronised whenever the bundled file's
   content hash changes, and favourites are kept. The library is opened with SQLite's quick check
   (`open_store`): a file SQLite cannot read as a database is set aside as
   `library-damaged-<time>.sqlite`, never deleted, and a new library is started with the saved
@@ -399,8 +401,22 @@ that import to a stub, so none of it is in the installers.
   a step count. Its angle energy takes the arccosine of an unclamped cosine, NaN for an exactly
   linear angle in some orientations, so atoms are moved by about 0.001 Å before minimising, and
   whether MMFF covers a structure is decided by atom typing alone.
+* **MMFF94 put right.** What MMFF94 lacks or has wrong (docs/PRINCIPLES.md, "Where they do not apply") is
+  stated once, in the sidecar: `mfcompute/sim/mmff.py`, `mmff_bonds.py` and `mmff_torsions.py`. There
+  `mmff.Field` adds springs to RDKit's field, whose own terms cannot be taken out, and OpenMM gets the
+  right parameters themselves. `scripts/gen_lite_tables.py` writes the same numbers to
+  `tables.generated.ts`: rows by atom type go into OpenChemLib's tables before it reads them
+  (`ocl.ts`), and for the bonds and angles that only the structure tells apart, a plugin in
+  `ui/vite.config.ts` lets the engine state length and angle at rest (`setRests`). The plugin changes
+  six short passages of OpenChemLib's code by their exact text, for builds and tests alike, and stops the
+  build if one is not there exactly once; so the library's version is pinned. One of them is a slip in its
+  atom typing (hydrazones), and one keeps the cosine of a straight angle from rounding past −1, where the
+  molecule had no energy. `tests/e2e-lite` minimises a hydrazone in the built site to show that the
+  browser's copy is the changed one. One difference is left: how stiff an angle is that MMFF94's tables
+  lack follows from the lengths of its bonds, and the desktop's comes from those RDKit has. It shows in
+  the energy of strained angles beside a corrected bond (3 kcal/mol in benzyne drawn as a cumulene).
 * **Parity.** `scripts/gen_lite_parity.py` runs the sidecar's own functions on 38 scenarios, 400
-  random structures, 406 texts (`tests/fixtures/texts.json`: SMILES, MOL and SDF) and the 187
+  random structures, 409 texts (`tests/fixtures/texts.json`: SMILES, MOL and SDF) and the 187
   library molecules and stores the results; `tests/unit/lite/` checks the browser engine against
   them field by field (messages, fixes, atom maps, formulas, SMILES, InChIKeys, categories, every
   descriptor, the shape each atom is given in 3D and the tables of Repair's geometry check).

@@ -82,6 +82,7 @@
     "rows": [
       ["cis-azobenzene", "c1ccccc1/N=N\\c1ccccc1"],
       ["cis-azo-tert-butane", "CC(C)(C)/N=N\\C(C)(C)C"],
+      ["cis-di-tert-butyldiphosphene", "CC(C)(C)/P=P\\C(C)(C)C"],
       ["tert-butyl phenyl diazene", "CC(C)(C)/N=N\\c1ccccc1"],
       ["cis-stilbene", "c1ccccc1/C=C\\c1ccccc1"],
       ["cis-di-tert-butylethene", "CC(C)(C)/C=C\\C(C)(C)C"],
@@ -111,11 +112,18 @@
     ]
   },
   "impossible": {
-    "$comment": "Stereoisomers that cannot exist, which must be refused and not replaced by one that can.",
+    "$comment": "Stereoisomers that cannot exist, or that MMFF94 turns into another: they must be refused and not replaced by one that can.",
     "rows": [
       ["norbornane with a bridge across its outside", "C1C[C@H]2C[C@H]1CC2"],
       ["camphor with a bridge across its outside", "CC1(C)[C@H]2CC[C@@]1(C)C(=O)C2"],
-      ["a small tricycle, one of whose centres would be flat", "C1C[C@@H]2C[C@H]3CC[C@]23C1"]
+      ["a small tricycle, one of whose centres would be flat", "C1C[C@@H]2C[C@H]3CC[C@]23C1"],
+      ["a cyclopropane that joins the rings of a hydrindane trans", "C1C[C@H]2CCC[C@@]23C[C@@H]3C1"]
+    ]
+  },
+  "unheld": {
+    "$comment": "A structure at rest by GFN2-xTB, 66 kcal/mol above its diastereomer, that MMFF94 turns into another isomer.",
+    "rows": [
+      ["a cyclopropane that joins the rings of a hydrindane trans", "C1C[C@H]2CCC[C@@]23C[C@@H]3C1", "\n  GFN2-xTB          3D\n\n 26 28  0  0  0  0  0  0  0  0999 V2000\n    0.4947    2.9477   -0.5212 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.4617    2.3799    0.5896 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.3464    0.8568    0.5684 C   0  0  1  0  0  0  0  0  0  0  0  0\n   -0.8523   -0.2525    1.4755 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.2475   -1.4729    0.7151 C   0  0  0  0  0  0  0  0  0  0  0  0\n    0.2464   -0.9758   -0.6846 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.6037    0.2821   -0.8221 C   0  0  1  0  0  0  0  0  0  0  0  0\n   -1.6160    0.1825   -1.9500 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.7888    1.4241   -1.8027 C   0  0  2  0  0  0  0  0  0  0  0  0\n    0.4261    2.2862   -1.9550 C   0  0  0  0  0  0  0  0  0  0  0  0\n    0.2788    4.0128   -0.6188 H   0  0  0  0  0  0  0  0  0  0  0  0\n    1.5160    2.8578   -0.1486 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.1036    2.7604    1.5491 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.4831    2.7429    0.4679 H   0  0  0  0  0  0  0  0  0  0  0  0\n    0.7481    0.7505    0.6521 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.4868   -0.1910    2.5003 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.9415   -0.2992    1.4943 H   0  0  0  0  0  0  0  0  0  0  0  0\n    0.5777   -1.9070    1.2792 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.0026   -2.2470    0.5836 H   0  0  0  0  0  0  0  0  0  0  0  0\n    1.3214   -0.7788   -0.6656 H   0  0  0  0  0  0  0  0  0  0  0  0\n    0.0583   -1.7287   -1.4481 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.3664   -0.5937   -2.6619 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.6823    0.3296   -1.8404 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.5185    2.1122   -1.3650 H   0  0  0  0  0  0  0  0  0  0  0  0\n    0.3268    3.0604   -2.7182 H   0  0  0  0  0  0  0  0  0  0  0  0\n    1.3265    1.7079   -2.1610 H   0  0  0  0  0  0  0  0  0  0  0  0\n  1  2  1  0\n  2  3  1  0\n  3  4  1  0\n  4  5  1  0\n  5  6  1  0\n  7  6  1  6\n  7  8  1  0\n  8  9  1  0\n  9 10  1  0\n 10  1  1  0\n  7  3  1  0\n  9  7  1  0\n  1 11  1  0\n  1 12  1  0\n  2 13  1  0\n  2 14  1  0\n  3 15  1  1\n  4 16  1  0\n  4 17  1  0\n  5 18  1  0\n  5 19  1  0\n  6 20  1  0\n  6 21  1  0\n  8 22  1  0\n  8 23  1  0\n  9 24  1  1\n 10 25  1  0\n 10 26  1  0\nM  END\n"]
     ]
   },
   "separate": {

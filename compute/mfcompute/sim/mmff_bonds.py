@@ -22,7 +22,7 @@ BONDS: dict[tuple[int, int, int], tuple[float, float]] = {
     (0, 4, 32): (16.19, 1.160),  # CO₂
     (0, 4, 60): (12.49, 1.240),  # acetylide ion
     (0, 4, 61): (17.44, 1.150),  # nitrile oxides, nitrilium ions
-    (0, 4, 72): (6.24, 1.590),  # CS₂ (1.553), but thiocyanate's C–S⁻ (1.65)
+    (0, 4, 72): (7.17, 1.553),  # CS₂
     (0, 4, 75): (5.59, 1.630),  # phosphaallenes
     (0, 7, 8): (8.27, 1.260),  # NO⁻
     (0, 7, 18): (10.76, 1.450),  # sulfoxonium ylides
@@ -33,7 +33,7 @@ BONDS: dict[tuple[int, int, int], tuple[float, float]] = {
     (0, 8, 74): (7.84, 1.480),  # thionitrite ion
     (0, 15, 42): (8.86, 1.450),  # NSF, NSCl
     (0, 15, 62): (5.30, 1.580),  # sulfur diimides (1.53), but S–N⁻ (1.62)
-    (0, 17, 32): (10.32, 1.460),  # SO₃ (1.418), but sulfite ion (1.52)
+    (0, 17, 32): (8.27, 1.515),  # sulfite ion
     (0, 17, 62): (4.73, 1.610),  # sulfilimines (1.58 with N–H, 1.63 with N–SO₂R)
     (0, 17, 72): (4.23, 1.880),  # thiosulfoxides
     (0, 18, 42): (10.22, 1.416),  # NSF₃
@@ -84,6 +84,7 @@ BONDS: dict[tuple[int, int, int], tuple[float, float]] = {
     (0, 6, 14): (1.91, 1.991),  # hypoiodites
     (0, 6, 62): (5.64, 1.343),  # sydnones drawn with [n−]
     (0, 6, 77): (4.89, 1.651),  # perchloric acid
+    (0, 8, 35): (7.65, 1.277),  # nitroxide radicals (TEMPO)
     (0, 11, 11): (8.14, 1.412),  # F₂
     (0, 11, 14): (6.48, 1.910),  # IF
     (0, 11, 18): (6.87, 1.551),  # sulfonyl fluorides
@@ -103,7 +104,9 @@ BONDS: dict[tuple[int, int, int], tuple[float, float]] = {
     (0, 15, 46): (2.71, 1.767),  # S-nitrosothiols
     (0, 15, 78): (3.39, 1.760),  # 4-(methylthio)imidazolium
     (0, 15, 80): (3.50, 1.751),  # 2-(methylthio)imidazolium
+    (0, 18, 18): (6.00, 2.120),  # disulfones (2.19) and dithionate (2.14), whose charges would tear a weaker bond to 2.5 Å
     (0, 22, 61): (5.53, 1.393),  # cyclopropyl isocyanides
+    (0, 35, 40): (7.26, 1.288),  # cupferron
     (0, 35, 55): (7.81, 1.272),  # nitronyl nitroxides drawn as ions
     (0, 35, 61): (10.14, 1.218),  # nitrile oxides
     (0, 37, 51): (7.26, 1.326),  # pyrylium, flavylium
@@ -113,6 +116,7 @@ BONDS: dict[tuple[int, int, int], tuple[float, float]] = {
     (0, 54, 62): (5.81, 1.290),  # sydnones drawn with [n−]
     (0, 57, 72): (3.51, 1.750),  # thioureas drawn as ions
     (0, 72, 80): (4.12, 1.704),  # imidazole-2-thiones drawn as ions
+    (0, 73, 73): (1.10, 2.351),  # dithionite ion
     (1, 4, 4): (6.57, 1.380),  # diynes, cyanogen
     # The same to those by B3LYP/def2-SVP, which are within 0.01 Å of measured ones between C, N and O.
     (0, 1, 30): (4.18, 1.488),  # alkylcyclobutenes

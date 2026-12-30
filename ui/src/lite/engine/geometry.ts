@@ -46,6 +46,7 @@ export const DETAILS: Record<string, (p: DetailParams) => string> = {
   seed: (p) => `random seed ${p["seed"]}`,
   lowestForm: (p) => `lowest in energy of up to ${countOf(Number(p["count"]), "structure")}, random seed ${p["seed"]}`,
   convergence: (p) => (p["converged"] ? "converged" : "not converged"),
+  isomerLost: () => "not used: its forces turn a double bond or a stereocentre over",
   desktopOnly: () => "skipped: available in the MoleculeForge desktop app",
 };
 /** Why a repair could not run, by key (common.json repair.reason.<key>). */
@@ -343,7 +344,7 @@ export interface MinimizationResult {
   durationMs: number;
   frames: number;
   coords: Vec3[];
-  /** The force field turned a double bond over, twice: the structure is a generated one, not minimised. */
+  /** The forces turn a double bond or a stereocentre over: the structure is a generated one, or the one that came in, not minimised. */
   isomerLost: boolean;
 }
 
@@ -383,7 +384,8 @@ const CHAIR_FAVOUR = 5;
  *
  * As on the desktop, the result is the isomer of `m`, the structure whose atoms and hydrogens `explicit`
  * holds: where the forces turned a double bond or a stereocentre over, it starts over from a generated
- * 3D form. A saturated six-membered ring that came in flat is made a chair unless a boat is much lower.
+ * 3D form. If they turn it over again, the result is that form as generated, or what came in where there is
+ * none (`isomerLost`). A saturated six-membered ring that came in flat is made a chair unless a boat is much lower.
  */
 export async function minimize(
   m: Molecule,
@@ -405,9 +407,8 @@ export async function minimize(
   let frames = 0;
   /** From a structure to the minimum below it; how the last run ended. */
   const downhill = async (start: Vec3[]): Promise<number> => {
-    // OpenChemLib takes the arccosine of every bond angle's cosine without clamping it, so an exactly
-    // linear angle (CO2, an alkyne or nitrile built straight) can round past -1 and make the energy NaN,
-    // which stalls the minimiser. Moving each atom by about 0.001 Å bends such an angle by ~0.1°.
+    // An exactly straight angle that should be bent has no side to bend to. Moving each atom by about
+    // 0.001 Å bends it by some 0.1°.
     setPositions(built, breakSymmetry(start, 1e-3));
     const ff = new ForceField(built, variant);
     energy = ff.energy();
@@ -440,13 +441,13 @@ export async function minimize(
   let stopCode = await downhill(coords);
   const e0 = Number.isFinite(input) ? input : energy;
   let isomerLost = false;
-  const made = sketch && another() ? generate(sketch.drawing, sketch.partial, EMBED_SEED) : null;
-  if (made) {
-    const fresh = laidOn(made, coords);
-    stopCode = await downhill(fresh);
+  if (sketch && another()) {
+    const made = generate(sketch.drawing, sketch.partial, EMBED_SEED);
+    const right = made ? laidOn(made, coords) : coords;
+    if (made) stopCode = await downhill(right);
     isomerLost = another();
     if (isomerLost) {
-      setPositions(built, fresh);
+      setPositions(built, right);
       energy = new ForceField(built, variant).energy();
     }
   }
@@ -535,11 +536,11 @@ export async function repair(molecule: Molecule, refine: string, forceField: str
   const candidateOptimal = chemicallyClean && usable && !added.length && !embedded;
   const ffResult = await minimize(fixed, explicit, coords, ffName, ctx, { maxSteps: 5000, stage: "minimize", percentFrom: 25, percentTo: 70 });
   coords = ffResult.coords;
-  methods.push(methodEntry("minimize", { method: ffName }, ["convergence", { converged: ffResult.converged }]));
+  methods.push(methodEntry("minimize", { method: ffName }, ffResult.isomerLost ? ["isomerLost", {}] : ["convergence", { converged: ffResult.converged }]));
   const common = Math.min(startCoords.length, coords.length);
   const rmsd = embedded ? null : kabschRmsd(startCoords.slice(0, common), coords.slice(0, common));
   const energyChange = Math.abs(ffResult.energyFinal - ffResult.energyInitial);
-  const alreadyOptimal = candidateOptimal && rmsd !== null && (rmsd < OPTIMAL_RMSD || energyChange < OPTIMAL_DE);
+  const alreadyOptimal = candidateOptimal && !ffResult.isomerLost && rmsd !== null && (rmsd < OPTIMAL_RMSD || energyChange < OPTIMAL_DE);
   let finalMolecule: Molecule;
   let reportMolecule: Molecule;
   let reportCoords: Vec3[];

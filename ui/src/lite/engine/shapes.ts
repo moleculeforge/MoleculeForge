@@ -237,20 +237,12 @@ export function pyramid(g: Graph, i: number): boolean {
   return left === 2 && !shared && near.every((b) => HALOGENS.has(g.z[b.atom]!) || [1, 6, 7, 8].includes(g.z[b.atom]!));
 }
 
-/** A carbon with an open valence that is bent (a carbene, a vinyl or an acyl radical) or a pyramid (CH₃⁻). MMFF94 takes any
- * carbon with two neighbours for an alkyne's and any with three for an alkene's. */
+/** A carbon with an open valence that is bent (a carbene, a vinyl or an acyl radical or anion) or a pyramid (CH₃⁻). MMFF94
+ * takes any carbon with two neighbours for an alkyne's and any with three for an alkene's. */
 export function openCarbon(g: Graph, i: number): boolean {
   const near = g.near[i]!;
   if (g.z[i] !== 6 || g.charge[i]! > 0) return false;
-  return near.length === 3 ? pyramid(g, i) : near.length === 2 && near.reduce((sum, b) => sum + b.order, 0) - g.charge[i]! < 4;
-}
-
-/** A carbon atom of the C=C in a ring of three with a heteroatom: MMFF94, which has the angles of a chain there, folds what is
- * bound to it out of the ring's plane by 60° (fluorocyclopropene, 1H-azirine). */
-export function folds(g: Graph, i: number): boolean {
-  const near = g.near[i]!;
-  const inThree = near.some((b) => b.order === 2 && g.z[b.atom] === 6 && g.near[b.atom]!.some((c) => near.some((d) => d.atom === c.atom)));
-  return g.z[i] === 6 && inThree && near.some((b) => g.z[b.atom] !== 6 && g.z[b.atom] !== 1);
+  return near.length === 3 ? pyramid(g, i) : near.length === 2 && near.reduce((sum, b) => sum + b.order, 0) + g.charge[i]! < 4;
 }
 
 /** An atom with more neighbours than any MMFF94 has a type for: OpenChemLib takes silicon with five or six. */

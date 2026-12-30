@@ -15,6 +15,7 @@ import { fragmentAttachDirection, fragmentSketch, leavingHydrogenOf } from "@/li
 import { joinSentences, nameInSentence } from "@/lib/i18n";
 import { hyphenated, nameParts } from "@/lib/breaks";
 import type { Vec2 } from "@/lib/molecule";
+import { searchable } from "@/lib/search";
 import { useEditor } from "@/state/editor";
 import { fragmentName } from "./build";
 import { attachableAtoms, FRAGMENT_CATEGORIES, FRAGMENTS_3D, type FragmentCategory, fragment3D, type LibraryFragment } from "./fragments3d";
@@ -154,12 +155,12 @@ export function BuildPalette({ className, onClose, onChosen }: { className?: str
   const fragmentAtom = useEditor((s) => s.fragmentAtom);
   const [category, setCategory] = useState<FragmentCategory>("rings");
   const [query, setQuery] = useState("");
-  const q = query.trim().toLocaleLowerCase();
+  const q = searchable(query);
   // Search matches the name in the interface language, or the English key.
   const list = useMemo(
     () =>
       q
-        ? FRAGMENTS_3D.filter((f) => t(`build.fragment.${f.key}`).toLocaleLowerCase().includes(q) || f.key.toLowerCase().includes(q))
+        ? FRAGMENTS_3D.filter((f) => searchable(t(`build.fragment.${f.key}`)).includes(q) || searchable(f.key).includes(q))
         : FRAGMENTS_3D.filter((f) => f.category === category),
     [q, category, t],
   );

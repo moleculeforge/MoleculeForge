@@ -22,8 +22,11 @@ from mfcompute.handlers import chem_convert_format
 from mfcompute.jobs import JobContext
 from mfcompute.models import ConvertParams, Molecule
 
+_CALCULATED = json.loads((Path(__file__).parents[2] / "fixtures" / "odd_electrons.json").read_text(encoding="utf-8"))
 #: The atoms of radicals and ions, by the way each is to be drawn.
-ROWS: dict[str, str] = dict(json.loads((Path(__file__).parents[2] / "fixtures" / "odd_electrons.json").read_text(encoding="utf-8"))["rows"])
+ROWS: dict[str, str] = dict(_CALCULATED["rows"])
+#: The same by B3LYP, most of whose bonds are longer: acridinium's C–N measures 1.381 Å, 1.363 Å by GFN2-xTB.
+B3LYP: dict[str, str] = dict(_CALCULATED["b3lyp"])
 
 #: Ions of which positions alone say nothing: they are read as radicals.
 SEEM_RADICALS = ["[O-]c1ccccc1", "C[O-]", "C[S-]", "[CH2-]c1ccccc1", "[CH2+]c1ccccc1", "C[C+](C)C", "C=C(C)[O-]", "[CH2-]S(C)=O", "F[C+](F)F"]
@@ -57,7 +60,7 @@ def drawn(molecule: Molecule) -> str:
     """Where its charges, unpaired electrons and multiple bonds are."""
     mol = Chem.MolFromSmiles(molecule.meta.smiles)
     Chem.RemoveStereochemistry(mol)
-    return Chem.MolToSmiles(mol)
+    return Chem.CanonSmiles(Chem.MolToSmiles(mol))
 
 
 def expected(smiles: str) -> tuple[int, int]:
@@ -89,6 +92,31 @@ def test_the_charge_a_file_states_is_always_met(smiles: str) -> None:
     assert (state(molecule), len(molecule.atoms)) == ((charge, unpaired), ROWS[smiles].count(";") + 1)
     assert drawn(molecule) == Chem.CanonSmiles(smiles)
     assert convert.assumed(text, molecule) is None
+
+
+@pytest.mark.parametrize("smiles", B3LYP)
+def test_the_limits_hold_for_geometries_of_another_method(smiles: str) -> None:
+    charge, unpaired = expected(smiles)
+    stated = read(file(B3LYP[smiles], f"charge={charge}"))
+    assert (state(stated), drawn(stated)) == ((charge, unpaired), Chem.CanonSmiles(smiles))
+    if smiles not in {*SEEM_RADICALS, *SEEM_IONS}:
+        molecules = [read(file(B3LYP[smiles], turn=turn)) for turn in range(3)]
+        assert {(state(molecule), drawn(molecule)) for molecule in molecules} == {((charge, unpaired), Chem.CanonSmiles(smiles))}
+
+
+@pytest.mark.parametrize("smiles", [
+    "Nc1ccc(S(N)(=O)=O)cc1[N+](=O)[O-]", "Nc1ccc(S(=O)(=O)c2ccc([N+](=O)[O-])cc2)cc1", "CN1c2ccccc2S(=O)(=O)c2cc([N+](=O)[O-])ccc21",
+    "CN(C)c1ccc(S(=O)(=O)C=[N+]=[N-])cc1", "[C-]#[N+]CS(=O)(=O)c1ccc(C)cc1", "Nc1c([N+](=O)[O-])cc(P(C)(C)=O)cc1[N+](=O)[O-]",
+    "Nc1ccc(S(=O)(=O)[O-])cc1", "Nc1ccc(S(=O)(=O)NCC(=O)[O-])cc1", "CS(=O)(=O)[CH-]S(C)(=O)=O",
+])  # fmt: skip
+def test_a_molecule_that_lacks_no_electron_loses_none(smiles: str) -> None:
+    """The rule for a carbanion beside an SO₂ group made radical cations of neutral molecules with a nitro group, in some orders of their atoms."""
+    mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    assert AllChem.EmbedMolecule(mol, randomSeed=4) == 0
+    AllChem.UFFOptimizeMolecule(mol)
+    rows = "; ".join(f"{atom.GetSymbol()} {x:.4f} {y:.4f} {z:.4f}" for atom, (x, y, z) in zip(mol.GetAtoms(), mol.GetConformer().GetPositions(), strict=True))
+    molecules = [read(file(rows, turn=turn)) for turn in range(12)]
+    assert {(state(molecule), drawn(molecule)) for molecule in molecules} == {(expected(smiles), Chem.CanonSmiles(smiles))}
 
 
 def test_a_radical_beside_another_stays_one() -> None:

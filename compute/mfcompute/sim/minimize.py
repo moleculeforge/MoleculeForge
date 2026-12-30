@@ -24,6 +24,7 @@ XTB_OPEN_SHELL_MAX_ATOMS = 300  # as geometry.AUTO_XTB_MAX_ATOMS: where a radica
 def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
     started = time.perf_counter()
     mol = convert.with_hydrogens(convert.to_rdkit(params.molecule))
+    before = Chem.Mol(mol)
     method: str = params.method
     open_shell = [f"{a.GetSymbol()}{a.GetIdx() + 1}" for a in mol.GetAtoms() if shapes.open_shell(a)]
     if method == "auto":
@@ -75,9 +76,9 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
         notes.add("openShell", method=method, atom=open_shell[0])
     for atom in shapes.strayed(mol)[:1]:
         notes.add("otherShape", method=method, atom=atom)
-    geometry = convert.from_rdkit(mol, mol_id=params.molecule.id, name=params.molecule.name,
-                                  source=params.molecule.meta.source, props=params.molecule.props,
-                                  category=params.molecule.meta.category)
+    if forcefield.changed_isomer(before, mol):
+        notes.add("isomerChanged", method=method)
+    geometry = convert.calculated(mol, params.molecule)
     ctx.progress(100, "done", say("minimizeDone"), force=True)
     return {
         "jobId": ctx.job_id,

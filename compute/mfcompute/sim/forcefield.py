@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -150,6 +150,11 @@ def turned_over(before: Chem.Mol, after: Chem.Mol) -> tuple[list[Turn], bool]:
     return bonds, centres
 
 
+def changed_isomer(before: Chem.Mol, after: Chem.Mol) -> bool:
+    """Whether a double bond or a stereocentre is the other way round in ``after``, by the coordinates of both."""
+    return any(turned_over(_as_placed(before), after))
+
+
 @dataclass(frozen=True)
 class Heavy:
     """What sets the heavier atoms of a molecule apart from those that stand in for them in MMFF94: the lengths of their bonds
@@ -177,19 +182,24 @@ def descend(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = (), *
     return float(ff.CalcEnergy())
 
 
-def polish(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = (), heavy: Heavy | None = None) -> float:
-    """A short minimisation of a generated structure, in place; the energy, or infinity where a stereocentre turned over. MMFF94
-    turns the N=N of crowded cis azo compounds over (its barrier is 12 kcal/mol): such a double bond is held flat."""
+def _same_isomer(mol: Chem.Mol, relax: Callable[[Sequence[conformers.Turn]], float | None], turns: Sequence[conformers.Turn]) -> float | None:
+    """``relax`` a generated structure in place, these torsion angles held; the energy, or infinity where a stereocentre turned
+    over. MMFF94 has too weak a hold on the P=P of a crowded cis diphosphene: such a double bond is held flat."""
     before = _as_placed(mol)
-    energy = descend(mol, method, turns, heavy=heavy, between_molecules=False)
+    energy = relax(turns)
     bonds, centres = turned_over(before, mol)
     if bonds:
         conf = mol.GetConformer()
         conf.SetPositions(before.GetConformer().GetPositions())
         flat = [(turn, 0.0 if abs(rdMolTransforms.GetDihedralDeg(conf, *turn)) < 90 else 180.0) for turn in bonds]
-        energy = descend(mol, method, [*turns, *flat], heavy=heavy, between_molecules=False)
+        energy = relax([*turns, *flat])
         centres = turned_over(before, mol)[1]
     return math.inf if centres else energy
+
+
+def polish(mol: Chem.Mol, method: str, turns: Sequence[conformers.Turn] = (), heavy: Heavy | None = None) -> float:
+    """A short minimisation of a generated structure, in place (``_same_isomer``)."""
+    return cast(float, _same_isomer(mol, lambda held: descend(mol, method, held, heavy=heavy, between_molecules=False), turns))
 
 
 def shaper(mol: Chem.Mol, special: list[shapes.Shape]) -> conformers.Settle:
@@ -203,7 +213,10 @@ def shaper(mol: Chem.Mol, special: list[shapes.Shape]) -> conformers.Settle:
     charges = uff.coulomb(mol) if known != "MMFF94s" else None
 
     def settle(turns: Sequence[conformers.Turn]) -> float | None:
-        energy = uff.tidy(mol, special, turns) if special else polish(mol, known, turns) if known else None
+        if special:
+            energy = _same_isomer(mol, lambda held: uff.tidy(mol, special, held), turns)
+        else:
+            energy = polish(mol, known, turns) if known else None
         if energy is None:
             return None
         return energy + conformers.lone_pairs(mol) + (charges(mol.GetConformer().GetPositions()) if charges else 0.0)
@@ -282,8 +295,9 @@ def minimize(
     Up to ``LARGE_SYSTEM`` atoms the result is the isomer that came in, and at a minimum: where the forces turned a double
     bond or a stereocentre over (the rings of a flat cis-azobenzene push each other through N=N), it starts over from a
     generated 3D form, as it does where UFF ends in a false minimum (a nearly flat TiCl₄, 70 kcal/mol above the tetrahedron),
-    and past a saddle point it goes on. A saturated six-membered ring that came in flat, as in a drawing, would become a chair
-    or a boat by chance: it is made a chair unless a boat is much lower."""
+    and past a saddle point it goes on. If they turn it over again, the result is that form as generated, or what came in where
+    there is none (``isomer_lost``). A saturated six-membered ring that came in flat, as in a drawing, would become a chair or
+    a boat by chance: it is made a chair unless a boat is much lower."""
     started = time.perf_counter()
     small = mol.GetNumAtoms() <= LARGE_SYSTEM
     before = start if start is not None else _as_placed(mol) if small else mol
@@ -327,11 +341,13 @@ def minimize(
             mol.GetConformer().SetPositions(placed)
             ff = build_force_field(mol, method)
     isomer_lost = False
-    if another_isomer() and _start_over(mol, before):
-        generated = Chem.Mol(mol)
-        converged = downhill()
+    if another_isomer():
+        right = placed
+        if _start_over(mol, before):
+            right = mol.GetConformer().GetPositions()
+            converged = downhill()
         if another_isomer():
-            mol.GetConformer().SetPositions(generated.GetConformer().GetPositions())
+            mol.GetConformer().SetPositions(right)
             ff, converged, isomer_lost = build_force_field(mol, method), False, True
     if small and method == "UFF" and shapes.furthest_off(mol) > shapes.STRAYED:
         folded, energy_folded = mol.GetConformer().GetPositions(), float(ff.CalcEnergy())

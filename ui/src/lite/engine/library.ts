@@ -3,6 +3,7 @@
  * (IndexedDB). A port of compute/mfcompute/data/library.py, with the same search, sorting,
  * recognition of what is saved already and auto-categorisation.
  */
+import { words } from "@/lib/search";
 import { z } from "@/lib/zod";
 import { BondSchema, type Molecule } from "@/ipc/schema";
 import { CATEGORIES, CATEGORY_IDS, categorize } from "./categorize";
@@ -100,11 +101,6 @@ function isUserRecord(v: unknown): v is LibraryRecord {
     (r.descriptors === null || (typeof r.descriptors === "object" && !Array.isArray(r.descriptors))) &&
     typeof molecule === "object" && molecule !== null && Array.isArray(molecule.atoms) && Array.isArray(molecule.bonds)
   );
-}
-
-/** Tokens as SQLite FTS5's unicode61 tokenizer sees them (letters and digits, case-folded). */
-function tokens(text: string): string[] {
-  return (text.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).map((t) => t.normalize("NFKD").replace(/\p{M}/gu, (m) => (/[฀-๿]/.test(m) ? m : "")));
 }
 
 /** SQLite's COLLATE NOCASE: ASCII letters fold, everything else compares by code point. */
@@ -250,6 +246,8 @@ export function importedEntries(data: string): ImportedEntry[] {
 export class Library {
   private prebuilt: LibraryRecord[] = [];
   private favourites = new Set<string>();
+  /** The words an entry is found by, for each text they were made from. */
+  private readonly foundBy = new Map<string, string>();
 
   constructor(private readonly store: Store) {}
 
@@ -286,10 +284,13 @@ export class Library {
     let rows = await this.all();
     const query = (params.query ?? "").trim();
     if (query) {
-      const terms = query.split(/\s+/).map((t) => tokens(t.replace(/"/g, "")).join("")).filter(Boolean);
-      rows = rows.filter((r) => {
-        const fields = tokens([r.name, r.formula, r.smiles ?? "", r.tags.join(" "), r.category].join(" "));
-        return terms.every((term) => fields.some((tok) => tok.startsWith(term)));
+      // Each word typed begins a word of the name, the formula, the SMILES, a tag or the family. Signs alone are in none.
+      const asked = query.split(/\s+/).map(words).filter(Boolean);
+      rows = asked.length === 0 ? [] : rows.filter((r) => {
+        const text = [r.name, r.formula, r.smiles ?? "", ...r.tags, r.category].join("\n");
+        const found = this.foundBy.get(text) ?? text.split("\n").map(words).join("\n");
+        this.foundBy.set(text, found);
+        return asked.every((term) => found.includes(term));
       });
     }
     if (params.category) rows = rows.filter((r) => r.category === params.category);

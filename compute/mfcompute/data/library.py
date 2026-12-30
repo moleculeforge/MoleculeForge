@@ -1,4 +1,4 @@
-"""Persistent molecule library (SQLite + FTS5): bundled prebuilt molecules and user molecules."""
+"""Persistent molecule library (SQLite): bundled prebuilt molecules and user molecules."""
 
 from __future__ import annotations
 
@@ -56,6 +56,32 @@ def name_words(name: str) -> list[str]:
     return [word for word in re.findall(r"\w+", NAME_FORM.sub("", comparable(name))) if word not in _KIND]
 
 
+#: Letters that take accents (Latin and Cyrillic), and those of scripts written without spaces between words (Thai to Khmer, Chinese,
+#: Japanese; Korean, whose names of substances run together). Ranges as in ui/src/lib/search.ts.
+_ACCENTED = re.compile("[\u00c0-\u024f\u1e00-\u1eff\u0400-\u04ff]")
+_UNSPACED = re.compile("[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\U00020000-\U0003ffff]")
+
+
+def words(text: str) -> str:
+    """The words of a text as the library's search compares them, a space before each; ``words`` in ui/src/lib/search.ts for the web
+    edition. Lower case, no accents on Latin and Cyrillic letters, wide and other forms of a character as the plain one. A letter of a
+    script without spaces is a word of its own, so what is typed is found wherever it stands in a name: "酸" in "水杨酸"."""
+    def plain(letter: re.Match[str]) -> str:
+        parts = unicodedata.normalize("NFD", letter[0])
+        return "d" if parts == "đ" else "".join(c for c in parts if unicodedata.category(c)[0] != "M")
+
+    out, before = [], ""
+    for ch in _ACCENTED.sub(plain, "".join(c.lower() for c in unicodedata.normalize("NFKC", text))):
+        kind = unicodedata.category(ch)[0]
+        if kind == "M":  # stays with its letter
+            out += [ch] if before else []
+            continue
+        kind = "" if kind not in "LN" else "alone" if _UNSPACED.match(ch) else "spaced"
+        out += [ch] if kind == before == "spaced" else [" ", ch] if kind else []
+        before = kind
+    return "".join(out)
+
+
 Entries = list[dict[str, Any]]
 #: By InChIKey: each entry that has it (id, name and source), the elements of its atoms and where they are.
 Places = dict[str, list[tuple[dict[str, Any], list[str], np.ndarray]]]
@@ -100,7 +126,7 @@ CREATE TABLE IF NOT EXISTS molecules (
 );
 CREATE INDEX IF NOT EXISTS idx_molecules_inchikey ON molecules(inchikey);
 CREATE INDEX IF NOT EXISTS idx_molecules_category ON molecules(category);
-CREATE VIRTUAL TABLE IF NOT EXISTS molecules_fts USING fts5(id UNINDEXED, name, formula, smiles, tags, category, tokenize='unicode61');
+CREATE TABLE IF NOT EXISTS molecule_words (id TEXT PRIMARY KEY, updated REAL NOT NULL, words TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
@@ -263,6 +289,7 @@ class LibraryStore:
                 self._conn.execute("DELETE FROM meta WHERE key='prebuiltVersion'")
             self._bundle_path = bundle_path
             self._sync_prebuilt()
+            self._sync_words()
         except BaseException:
             self._conn.close()  # a file still open here could not be set aside on Windows
             raise
@@ -285,7 +312,6 @@ class LibraryStore:
             return
         with self._lock, self._conn:
             favourites = {r["id"] for r in self._conn.execute("SELECT id FROM molecules WHERE source='prebuilt' AND favorite=1")}
-            self._conn.execute("DELETE FROM molecules_fts WHERE id IN (SELECT id FROM molecules WHERE source='prebuilt')")
             self._conn.execute("DELETE FROM molecules WHERE source='prebuilt'")
             for entry in bundle["molecules"]:
                 mol = entry["molecule"]
@@ -293,23 +319,38 @@ class LibraryStore:
                              favorite=mol["id"] in favourites, wedges=entry.get("wedges"))
             self._conn.execute("INSERT OR REPLACE INTO meta VALUES ('prebuiltVersion', ?)", (version,))
 
+    def _sync_words(self) -> None:
+        """Make the words of every entry agree with it: versions before 2.0.0 keep none (and fill an index that nothing reads here,
+        molecules_fts)."""
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM molecule_words WHERE id NOT IN (SELECT id FROM molecules)")
+            for row in self._conn.execute("SELECT m.id, m.updated, m.name, m.formula, m.smiles, m.tags, m.category FROM molecules m"
+                                          " LEFT JOIN molecule_words w ON w.id = m.id AND w.updated = m.updated WHERE w.id IS NULL").fetchall():
+                try:
+                    tags = [str(tag) for tag in json.loads(row["tags"])]
+                except (TypeError, ValueError):
+                    tags = []  # not written by this app
+                self._index(row["id"], row["updated"], row["name"], row["formula"], row["smiles"], tags, row["category"])
+
+    def _index(self, mol_id: str, updated: float, name: str, formula: str, smiles: str | None, tags: list[str], category: str) -> None:
+        found_by = "\n".join(words(str(text)) for text in (name, formula, smiles or "", *tags, category))
+        self._conn.execute("INSERT OR REPLACE INTO molecule_words VALUES (?,?,?)", (mol_id, updated, found_by))
+
     def _insert(self, mol: dict[str, Any], *, layout: Any, tags: list[str], descriptors: Any, favorite: bool,
                 wedges: Any = None, updated: float | None = None) -> None:
         meta = mol.get("meta", {})
         layout = layout if _valid_layout(layout, len(mol.get("atoms", []))) else None
         wedges = wedges if layout is not None and isinstance(wedges, list) else None
+        updated = updated or time.time()
         self._conn.execute(
             "INSERT OR REPLACE INTO molecules (id, name, formula, inchikey, smiles, category, source, created, updated, favorite,"
             " tags, molecule, layout2d, descriptors, wedges) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (mol["id"], mol.get("name", ""), mol.get("formula", ""), meta.get("inchikey"), meta.get("smiles"),
-             meta.get("category") or "other", meta.get("source", "user"), meta.get("created", ""), updated or time.time(),
+             meta.get("category") or "other", meta.get("source", "user"), meta.get("created", ""), updated,
              int(favorite), json.dumps(tags), json.dumps(mol), json.dumps(layout) if layout else None,
              json.dumps(descriptors) if descriptors else None, json.dumps(wedges) if wedges else None),
         )
-        self._conn.execute("DELETE FROM molecules_fts WHERE id = ?", (mol["id"],))
-        self._conn.execute("INSERT INTO molecules_fts VALUES (?,?,?,?,?,?)",
-                           (mol["id"], mol.get("name", ""), mol.get("formula", ""), meta.get("smiles", ""), " ".join(tags),
-                            meta.get("category", "")))
+        self._index(mol["id"], updated, mol.get("name", ""), mol.get("formula", ""), meta.get("smiles"), tags, meta.get("category") or "other")
 
     # -- queries -------------------------------------------------------------------------------
     @staticmethod
@@ -323,9 +364,11 @@ class LibraryStore:
     def list(self, params: LibraryListParams) -> dict[str, Any]:
         clauses, args = [], []
         if params.query.strip():
-            terms = " ".join(f'"{t.replace(chr(34), "")}"*' for t in params.query.split())
-            clauses.append("m.id IN (SELECT id FROM molecules_fts WHERE molecules_fts MATCH ?)")
-            args.append(terms)
+            # Each word typed begins a word of the name, the formula, the SMILES, a tag or the family. Signs alone are in none.
+            asked = [found for found in map(words, params.query.split()) if found]
+            clauses.append("m.id IN (SELECT id FROM molecule_words WHERE NOT EXISTS"
+                           " (SELECT 1 FROM json_each(?) WHERE instr(words, value) = 0))" if asked else "0")
+            args += [json.dumps(asked)] if asked else []
         if params.category:
             clauses.append("m.category = ?")
             args.append(params.category)
@@ -478,7 +521,7 @@ class LibraryStore:
             if row["source"] == "prebuilt":
                 raise RpcError(CONFLICT, "Prebuilt molecules are read-only", {"code": "LIBRARY_READ_ONLY", "id": mol_id})
             self._conn.execute("DELETE FROM molecules WHERE id = ?", (mol_id,))
-            self._conn.execute("DELETE FROM molecules_fts WHERE id = ?", (mol_id,))
+            self._conn.execute("DELETE FROM molecule_words WHERE id = ?", (mol_id,))
         return {"deleted": True, "id": mol_id}
 
     @_guarded

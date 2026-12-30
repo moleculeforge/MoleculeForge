@@ -37,7 +37,20 @@ from ..models import (
     single_line,
 )
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import conformers, donors, large, lookalikes, packing, pdb, pka, shapes, spin, stereocentres, xyz
+from . import (
+    conformers,
+    donors,
+    large,
+    lookalikes,
+    packing,
+    pdb,
+    pka,
+    reference,
+    shapes,
+    spin,
+    stereocentres,
+    xyz,
+)
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -389,12 +402,7 @@ def _bond_stereo(bond: Chem.Bond, drawn: bool) -> str:
 
 
 def _bond_order(bond: Chem.Bond) -> str:
-    if bond.GetIsAromatic() or bond.GetBondType() == Chem.BondType.AROMATIC:
-        return "aromatic"
-    return {
-        Chem.BondType.DOUBLE: "double",
-        Chem.BondType.TRIPLE: "triple",
-    }.get(bond.GetBondType(), "single")
+    return "aromatic" if bond.GetBondType() == Chem.BondType.AROMATIC else reference.bond_order(bond)
 
 
 def _stated_hydrogens(atom: Chem.Atom) -> int | None:
@@ -453,6 +461,12 @@ def from_rdkit(
         meta=MoleculeMeta(source=source, category=category),
     )
     return annotate(molecule, mol)
+
+
+def calculated(mol: Chem.Mol, molecule: Molecule) -> Molecule:
+    """``molecule`` as a calculation left it in ``mol``, named by where its atoms are now: forces can make another isomer of it."""
+    label_as_built(mol, arrangements(mol))
+    return from_rdkit(mol, mol_id=molecule.id, name=molecule.name, source=molecule.meta.source, props=molecule.props, category=molecule.meta.category)
 
 
 def inchikey_block(mol: Chem.Mol) -> str:

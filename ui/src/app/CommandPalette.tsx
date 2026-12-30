@@ -1,6 +1,6 @@
 /** Command palette (Ctrl+K): every major action reachable from the keyboard. */
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { Command } from "cmdk";
+import { Command, defaultFilter } from "cmdk";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Formula } from "@/design-system/formula";
@@ -8,10 +8,23 @@ import { Kbd } from "@/design-system/primitives";
 import { api, type LibraryItem } from "@/ipc/api";
 import { changeLanguage, LOCALES } from "@/lib/i18n";
 import { keepOpenWhileComposing } from "@/lib/keys";
+import { searchable } from "@/lib/search";
 import { useApp } from "@/state/app";
 import { openHelp } from "../features/manual/help";
 import { redoEdit, undoEdit } from "../features/canvas/actions";
 import { addHydrogens, exportMolecule, newDocument, openFromLibrary, openMoleculeFile, relayout, saveToLibrary } from "../features/canvas/io";
+
+/**
+ * How well an entry matches what is typed; 0 hides it. Each word typed must be in its `keywords`, where it has some (its `value` then
+ * only tells it from others), else in its text. cmdk's own filter also takes letters far apart ("ether" in "Help for this screen"),
+ * and since it does not sort the groups, Enter would have run such a command before it opened the molecule.
+ */
+function matching(value: string, typed: string, keywords?: string[]): number {
+  const texts = (keywords?.length ? keywords : [value]).map(searchable);
+  const wanted = searchable(typed);
+  if (!wanted.split(" ").every((word) => texts.some((text) => text.includes(word)))) return 0;
+  return Math.max(0.01, ...texts.map((text) => defaultFilter(text, wanted)));
+}
 
 export function CommandPalette() {
   const { t } = useTranslation();
@@ -37,7 +50,7 @@ export function CommandPalette() {
           onEscapeKeyDown={keepOpenWhileComposing}
         >
           <RadixDialog.Title className="sr-only">{t("palette.title")}</RadixDialog.Title>
-          <Command label={t("palette.title")} loop>
+          <Command label={t("palette.title")} loop filter={matching}>
             <Command.Input placeholder={t("palette.placeholder")} className="h-12 w-full border-b border-line bg-transparent px-4 text-md text-ink placeholder:text-ink-3 focus:outline-none" data-testid="palette-input" />
             <Command.List className="max-h-[56vh] overflow-y-auto p-1">
               <Command.Empty className="px-4 py-6 text-center text-sm text-ink-3">{t("palette.empty")}</Command.Empty>
@@ -46,7 +59,7 @@ export function CommandPalette() {
                 <Command.Item className={item} onSelect={() => run(() => void openMoleculeFile())}>{t("palette.open")}<Kbd>Ctrl O</Kbd></Command.Item>
                 <Command.Item className={item} onSelect={() => run(() => void saveToLibrary())}>{t("palette.save")}</Command.Item>
                 {(["sdf", "mol", "smiles", "inchi", "xyz", "pdb"] as const).map((f) => (
-                  <Command.Item key={f} className={item} value={`export ${f}`} onSelect={() => run(() => void exportMolecule(f))}>
+                  <Command.Item key={f} className={item} value={`export ${f}`} keywords={[t("palette.export", { format: f.toUpperCase() }), `export ${f}`]} onSelect={() => run(() => void exportMolecule(f))}>
                     {t("palette.export", { format: f.toUpperCase() })}
                   </Command.Item>
                 ))}
@@ -70,14 +83,14 @@ export function CommandPalette() {
               <Command.Group heading={t("palette.preferences")} className={group}>
                 <Command.Item className={item} onSelect={() => run(() => useApp.getState().setTheme(useApp.getState().theme === "dark" ? "light" : "dark"))}>{t("palette.toggleTheme")}</Command.Item>
                 {LOCALES.map((loc) => (
-                  <Command.Item key={loc.code} className={item} value={`language ${loc.label}`} onSelect={() => run(() => void changeLanguage(loc.code))}>
+                  <Command.Item key={loc.code} className={item} value={`language ${loc.code}`} keywords={[t("palette.language", { language: loc.label }), "language"]} onSelect={() => run(() => void changeLanguage(loc.code))}>
                     {t("palette.language", { language: loc.label })}
                   </Command.Item>
                 ))}
               </Command.Group>
               <Command.Group heading={t("palette.library")} className={group}>
                 {library.map((m) => (
-                  <Command.Item key={m.id} className={item} value={`${m.name} ${m.formula} ${m.smiles ?? ""}`} onSelect={() => run(() => void openFromLibrary(m.id, false))}>
+                  <Command.Item key={m.id} className={item} value={m.id} keywords={[m.name, m.formula, m.smiles ?? ""]} onSelect={() => run(() => void openFromLibrary(m.id, false))}>
                     <span>{m.name}</span>
                     <Formula value={m.formula} className="text-xs text-ink-3" />
                   </Command.Item>

@@ -6,7 +6,8 @@ aromatic, and rings that go through a sulfone too, and gave their bonds lengths 
 MMFF94's table lacks got the sum of two radii: 1.54 Å for the 1.38 Å in the middle of a diyne.
 
 Audit loop 59: nothing held the ends of an allene, a carbodiimide or a butatriene (``chem/torsions.py``). 1,3-Dichloroallene
-came out flat, 2,3-pentadiene twisted by 21° instead of 90°.
+came out flat, 2,3-pentadiene twisted by 21° instead of 90°. And MMFF94 turned conjugated groups out of the plane they share
+where it has no parameters for the bond between them but a rule: azobenzene's rings by 60° (``sim/mmff_torsions.py``).
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from typing import Any
 import numpy as np
 import pytest
 from rdkit import Chem
-from rdkit.Chem import AllChem, rdForceFieldHelpers
+from rdkit.Chem import AllChem, rdForceFieldHelpers, rdMolTransforms
 from test_conformers import sketch, turn
 from test_shapes import ROOT, job, places, read
 
@@ -27,6 +28,7 @@ from mfcompute.chem import convert, geometry, torsions
 from mfcompute.models import MdParams, MinimizeParams, Molecule
 from mfcompute.sim import forcefield, md, minimize, mmff, openmm_mmff
 from mfcompute.sim.mmff_bonds import BONDS
+from mfcompute.sim.mmff_torsions import ANGLES, TORSIONS
 
 TABLES: dict[str, dict[str, list[list[Any]]]] = json.loads((ROOT / "tests" / "fixtures" / "mmff.json").read_text(encoding="utf-8"))
 AZULENE, TROPYLIUM, PORPHIN = "c1ccc2cccc2cc1", "C1=CC=C[CH+]C=C1", "c1cc2cc3ccc([nH]3)cc3ccc(n3)cc3ccc(cc1n2)[nH]3"
@@ -230,7 +232,60 @@ def test_single_bonds_mmff94_lacks(smiles: str, a: str, b: str, measured: float)
 def test_the_rows_make_sense() -> None:
     for (kind, low, high), (force, rest) in BONDS.items():
         assert kind in (0, 1) and 1 <= low <= high <= 82, (kind, low, high)
-        assert 0.7 < force < 20 and 1.05 < rest < 2.3, (kind, low, high)
+        assert 0.7 < force < 20 and 1.05 < rest < 2.4, (kind, low, high)
+
+
+# ---------------------------------------------------------------------------
+# Bonds that MMFF94 has the types of others for
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("name", "smiles", "expected", "within"), TABLES["kinds"]["rows"])
+def test_bonds_whose_order_their_types_do_not_tell(name: str, smiles: str, expected: list[list[float]], within: float) -> None:
+    molecule = minimised(read(smiles))
+    for i, j, measured in expected:
+        assert length(molecule, int(i), int(j)) == pytest.approx(measured, abs=within), (i, j)
+
+
+@pytest.mark.parametrize(("smiles", "i", "j"), [
+    ("C#CC", 0, 1), ("C1CCC#CCCC1", 3, 4), ("CSC#N", 1, 2), ("C=C=C", 0, 1), ("CN=C=S", 2, 3),
+    ("CP(C)C", 0, 1), ("CP(C)(C)=O", 0, 1), ("C[P+](C)(C)C", 0, 1), ("C=CP(C)(C)=O", 1, 2), ("C[S+](C)C", 0, 1), ("CS(C)=O", 0, 1), ("CS(C)(=O)=O", 0, 1),
+    ("C1CC=C=C=C1", 0, 1), ("C1=CC=CC=C1", 0, 1),
+])
+def test_other_bonds_of_these_elements_are_mmff94s(smiles: str, i: int, j: int) -> None:
+    seen, properties = mmff.typed(Chem.AddHs(Chem.MolFromSmiles(smiles)))
+    given = properties.GetMMFFBondStretchParams(seen, i, j)
+    kind = (given[0], *sorted((properties.GetMMFFAtomType(i), properties.GetMMFFAtomType(j))))
+    assert mmff.stretch(seen, properties, i, j) == (given if kind not in BONDS else (given[0], *BONDS[kind]))
+
+
+def test_such_a_bond_is_as_much_stiffer_as_it_is_shorter() -> None:
+    seen, properties = mmff.typed(Chem.AddHs(Chem.MolFromSmiles("C=P(C)(C)C")))
+    found, given = mmff.stretch(seen, properties, 0, 1), properties.GetMMFFBondStretchParams(seen, 0, 1)
+    assert found is not None
+    assert found[1] == pytest.approx(given[1] * (given[2] / found[2]) ** 6)
+    assert 4.5 < found[1] < 5.5  # 5.1 mdyn/Å go with some 1000 cm⁻¹
+
+
+@pytest.mark.parametrize(("smiles", "i", "j"), [("CP=PC", 1, 2), ("IC1COC1", 1, 0), ("S=C=S", 1, 2), ("C#CC#C", 1, 2), ("[O-]S(=O)S(=O)[O-]", 1, 3)])
+def test_such_a_bond_has_one_place_to_rest(smiles: str, i: int, j: int) -> None:
+    """What takes off RDKit's force where the bond should rest pulls it further apart where it is longer: diphosphenes had a second
+    place to rest at 2.80 Å, and 3-iodooxetane one at 3.20 Å, lower than the first."""
+    mol = convert.to_rdkit(read(smiles))
+    field = mmff.Field(mol)
+    field.Minimize(maxIts=5000)
+    conformer = mol.GetConformer()
+    rest, energy = rdMolTransforms.GetBondLength(conformer, i, j), field.CalcEnergy()
+    for longer in (0.6, 0.8, 1.0):
+        rdMolTransforms.SetBondLength(conformer, i, j, rest + longer)
+        assert field.CalcEnergy() > energy + 1
+        field.Minimize(maxIts=5000)
+        assert rdMolTransforms.GetBondLength(conformer, i, j) == pytest.approx(rest, abs=0.005)
+
+
+def test_charges_do_not_tear_dithionate_apart() -> None:
+    """2.14 Å in crystals; it came out at 2.50."""
+    assert length(minimised(read("[O-]S(=O)(=O)S(=O)(=O)[O-]")), 1, 4) == pytest.approx(2.19, abs=0.06)
 
 
 @pytest.mark.parametrize("smiles", ["CCO", "c1ccccc1", "CC(=O)NC", "C#C", "C[N+](=O)[O-]", "CS(C)(=O)=O", "c1ccc2[nH]ccc2c1"])
@@ -333,10 +388,87 @@ def test_an_allene_in_motion() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Conjugated bonds MMFF94 has only a rule for
+# ---------------------------------------------------------------------------
+
+
+def turned(molecule: Molecule, i: int, j: int) -> float:
+    """How far the groups on both sides of a bond are turned out of one plane: 0 (in it) … 90°."""
+    at = places(molecule)
+    ends = [[b.b if b.a == k else b.a for b in molecule.bonds if k in (b.a, b.b) and other not in (b.a, b.b)] for k, other in ((i, j), (j, i))]
+    turns = [abs(turn(at, h, i, j, k)) for h, k in itertools.product(*ends)]
+    return float(np.mean([min(t, 180 - t) for t in turns]))
+
+
+@pytest.mark.parametrize(("name", "smiles", "i", "j", "expected"), TABLES["turned"]["rows"])
+def test_conjugated_groups_share_a_plane(name: str, smiles: str, i: int, j: int, expected: float) -> None:
+    opened = read(smiles)
+    flat = geometry.quick_relax(sketch(smiles), job(), add_hydrogens=True)
+    for molecule in (opened, minimised(opened), minimised(opened, "MMFF94s"), flat, minimised(flat)):
+        assert turned(molecule, i, j) == pytest.approx(expected, abs=12)
+
+
+def test_a_vinyl_sulfide_has_its_double_bond_beside_the_methyl_group() -> None:
+    """Methyl vinyl sulfide is lowest with C=C–S–C at 0° (microwave spectroscopy, M06-2X); the rule had it at 180°."""
+    for smiles in ("C=CSC", "C=CSCC"):
+        for molecule in (read(smiles), minimised(read(smiles)), minimised(read(smiles), "MMFF94s")):
+            assert abs(turn(places(molecule), 0, 1, 2, 3)) < 12
+
+
+def test_cis_azobenzene_stays_itself() -> None:
+    """MMFF94 holds N=N with one torsion where it has four about C=C, too weak against rings that would lie in one plane."""
+    for molecule in (read("c1ccccc1/N=N\\c1ccccc1"), minimised(read("c1ccccc1/N=N\\c1ccccc1"))):
+        assert abs(turn(places(molecule), 5, 6, 7, 8)) < 15
+
+
+@pytest.mark.parametrize(("name", "smiles", "energies", "within"), TABLES["curves"]["rows"])
+@pytest.mark.parametrize("variant", ["MMFF94", "MMFF94s"])
+def test_what_turning_costs(variant: str, name: str, smiles: str, energies: list[float], within: float) -> None:
+    drawn = Chem.MolFromSmiles(smiles)
+    marked = {a.GetAtomMapNum(): a.GetIdx() for a in drawn.GetAtoms()}
+    mol = Chem.AddHs(drawn)
+    AllChem.EmbedMolecule(mol, randomSeed=7)
+    mmff.Field(mol, variant).Minimize(maxIts=2000)
+    found = []
+    for step in range(len(energies)):
+        atoms, angle = [marked[k] for k in (1, 2, 3, 4)], 30.0 * step
+        rdMolTransforms.SetDihedralDeg(mol.GetConformer(), *atoms, angle)
+        field = mmff.Field(mol, variant)
+        field.MMFFAddTorsionConstraint(*atoms, False, angle, angle, 10.0)
+        field.Minimize(maxIts=5000)
+        found.append(mmff.Field(mol, variant).CalcEnergy())
+    off = np.array(found) - energies
+    assert math.sqrt(np.mean((off - off.mean()) ** 2)) < within
+
+
+def test_the_rows_stand_in_for_a_rule_only() -> None:
+    """MMFF94's fitted values stay: those of the bonds to benzene in styrene and thioanisole, of an amide's and a nitroalkene's."""
+    for smiles, (i, j) in {"C=Cc1ccccc1": (1, 2), "CSc1ccccc1": (1, 2), "CC(=O)N": (1, 3), "C=C[N+](=O)[O-]": (1, 2), "C=CC=C": (1, 2)}.items():
+        mol = convert.embed_3d(Chem.MolFromSmiles(smiles), most=1)
+        seen, properties = mmff.typed(mol)
+        for h, k in itertools.product(mol.GetAtomWithIdx(i).GetNeighbors(), mol.GetAtomWithIdx(j).GetNeighbors()):
+            if h.GetIdx() != j and k.GetIdx() != i:
+                atoms = h.GetIdx(), i, j, k.GetIdx()
+                assert mmff.torsion(seen, properties, *atoms) == properties.GetMMFFTorsionParams(seen, *atoms)[1:]
+    assert all(kind in (0, 1) and j <= k for kind, _, j, k, _ in TORSIONS)
+    assert all(i <= k for _, i, _, k in ANGLES)
+
+
+@pytest.mark.parametrize("folds", [1, 2, 3])
+@pytest.mark.parametrize("height", [5.0, -2.4])
+def test_a_wave_of_any_folds(folds: int, height: float) -> None:
+    parts = torsions.wave(height, folds)
+    for degrees in range(-180, 181, 5):
+        found = sum(force * max(0.0, abs(degrees) - bound) ** 2 for bound, force in parts)
+        assert found == pytest.approx(height / 2 * (1 - math.cos(folds * math.radians(degrees))), abs=0.003 * abs(height))
+
+
+# ---------------------------------------------------------------------------
 # The corrected field
 # ---------------------------------------------------------------------------
 
-CORRECTED = ["CC=C=CC", "CN=C=NC", "CC=C=C=CC", "C1=C=CCCCCCC1", "O=C=O", "C#CC#C", "CN(N=O)C(N)=O", "CC=NNS(C)(=O)=O", "CS(=O)(=O)Nc1nccs1", "CS(C)(=O)=NC#N", "c1cc[o+]cc1", AZULENE, TROPYLIUM, PORPHIN, "FC1=C(F)C1(F)F", "CC1=CC1", "O=C1C=C1", "C=C1CC1"]
+CORRECTED = ["CC=C=CC", "CN=C=NC", "CC=C=C=CC", "C1=C=CCCCCCC1", "O=C=O", "C#CC#C", "CN(N=O)C(N)=O", "CC=NNS(C)(=O)=O", "CS(=O)(=O)Nc1nccs1", "CS(C)(=O)=NC#N", "c1cc[o+]cc1", AZULENE, TROPYLIUM, PORPHIN, "FC1=C(F)C1(F)F", "CC1=CC1", "O=C1C=C1", "C=C1CC1",
+             "c1ccccc1/N=N/c1ccccc1", "CN(C)N=O", "CN(C)[N+](=O)[O-]", "C=CSC", "C/C=N/N(C)C", "Cc1ccccc1[N+](=O)[O-]", "[N-]=[N+]=Nc1ccccc1", "O=C=Nc1ccccc1"]
 
 
 @pytest.mark.parametrize("smiles", CORRECTED)
@@ -354,7 +486,7 @@ def test_it_is_mmff94_with_those_bonds(smiles: str) -> None:
     assert mol.GetConformer().GetPositions() - at == pytest.approx(0, abs=0.05)
 
 
-@pytest.mark.parametrize("smiles", ["C#CC#C", "CN(N=O)C(N)=O", AZULENE, "COC1=CC1", "CC=C=CC", "CC=C=C=CC"])
+@pytest.mark.parametrize("smiles", ["C#CC#C", "CN(N=O)C(N)=O", AZULENE, "COC1=CC1", "CC=C=CC", "CC=C=C=CC", "C=CSC", "CN(C)N=O", "C/C=N/N(C)C"])
 def test_its_gradient_is_that_of_its_energy(smiles: str) -> None:
     mol = convert.embed_3d(Chem.MolFromSmiles(smiles), most=1)
     at = mol.GetConformer().GetPositions() + np.random.default_rng(2).normal(scale=0.03, size=(mol.GetNumAtoms(), 3))

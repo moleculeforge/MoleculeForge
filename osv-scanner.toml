@@ -34,9 +34,7 @@ No release has the fix yet. Resolved by the first Pillow release after 13.0.0.""
 [[IgnoredVulns]]
 id = "GHSA-p9q2-3w37-w9wr"
 ignoreUntil = 2027-01-08
-reason = """minimatch 11.0.10 (CVE-2026-162207): compiling a crafted glob pattern blocks the process for seconds. It is used
-only by typescript-eslint's parser (a development tool, never shipped), only for typed linting
-(parserOptions.projectService), which ui/eslint.config.js does not enable, and then with patterns written in that
-file. The fixed 11.0.25 (2026-12-25) is held back by the 7-day minimumReleaseAge in pnpm-workspace.yaml until
-2027-01-01 21:29 UTC; the lockfile moves to it then. This entry expires on 2027-01-08, so CI fails again if that
-has not happened."""
+reason = """minimatch 11.0.10 (CVE-2026-162207): a crafted file pattern takes seconds to compile. A development tool,
+not shipped: typescript-eslint's parser compiles patterns with it for allowDefaultProject alone, an option of typed
+linting that ui/eslint.config.js does not set. Resolved by 11.0.25 (2026-12-25), which is a week old
+(pnpm-workspace.yaml: minimumReleaseAge) on 2027-01-01 at 21:29 UTC."""

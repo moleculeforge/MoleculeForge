@@ -196,18 +196,23 @@ def turn_bonds(mol: Chem.Mol, bonds: Sequence[Rotor], settle: Settle, low: float
 
 def lowest(mol: Chem.Mol, build: Callable[[int], bool], settle: Settle, forms: int) -> bool:
     """Give ``mol`` the lowest of so many forms and, if there are several, of as many made from the best of them by turning
-    its bonds. ``build`` makes the n-th in place, False where it cannot; the result is False where it could not make the first."""
+    its bonds. ``build`` makes the n-th in place, False where it cannot. The result is False where there is none: it could not
+    make the first, or the forces make another isomer of each, as where the labels join two rings trans that cannot be."""
     low, hits, skipped = math.inf, 0, 0
     bonds = rotors(mol) if forms > 1 else []
     enough = forms if bonds or folds(mol) else ENOUGH
     kept: Chem.Conformer | None = None
-    for n in range(forms):
+    for n in range(max(forms, ENOUGH)):
+        if n >= forms and kept is not None:
+            break
         if not build(n):
             skipped += 1
             if kept is None or skipped == SKIPPED:
                 break
             continue
         energy = settle(())
+        if energy == math.inf:
+            continue
         if kept is None or (energy is not None and energy < low - SAME):
             low, hits, kept = math.inf if energy is None else energy, 1, Chem.Conformer(mol.GetConformer())
         elif energy is not None and energy < low + SAME:
@@ -218,7 +223,7 @@ def lowest(mol: Chem.Mol, build: Callable[[int], bool], settle: Settle, forms: i
         return False
     mol.RemoveAllConformers()  # there is none after a form that could not be built
     mol.AddConformer(kept, assignId=True)
-    if low < math.inf and mol.GetNumAtoms() <= RINGS_UP_TO:
+    if low < math.inf and mol.GetNumAtoms() <= RINGS_UP_TO:  # some force field describes it
         low = to_chairs(mol, saturated_rings(mol), settle, low)
         turn_bonds(mol, bonds, settle, low, forms)
     return True

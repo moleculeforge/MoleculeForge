@@ -106,6 +106,18 @@ test("the trial journey runs on the in-browser engine", async ({ page }) => {
   expect(foreign).toEqual([]);
 });
 
+test("the engine in the build has the desktop app's MMFF94", async ({ page }) => {
+  // The build corrects OpenChemLib's type for the first nitrogen of a hydrazone (ui/vite.config.ts), and the engine's worker is
+  // bundled apart from the page. Acetone hydrazone: 35.613 kcal/mol at its minimum, as the desktop app has it.
+  await start(page);
+  await openFile(page, { name: "hydrazone.smi", mimeType: "text/plain", buffer: Buffer.from("NN=C(C)C acetone hydrazone\n") });
+  await expect(page.getByTestId("formula")).toHaveText("C3H8N2", { timeout: 60_000 });
+  await page.keyboard.press("Control+4");
+  await page.getByRole("radio", { name: "Minimise" }).click();
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.getByTestId("prop-potentialEnergy")).toContainText(/35\.6[01]/, { timeout: 120_000 });
+});
+
 test("the molecule's name is one undoable step and stays within what the engines keep", async ({ page }) => {
   await start(page);
   await drawWater(page);

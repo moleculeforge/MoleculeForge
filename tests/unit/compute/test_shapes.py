@@ -88,7 +88,8 @@ def test_angles_around_an_atom(smiles: str, element: str, expected: list[float],
 
 @pytest.mark.parametrize(("smiles", "middle", "low", "high"), rows("middles"))
 def test_which_middle_atoms_are_bent(smiles: str, middle: str, low: float, high: float) -> None:
-    """Carbenes, vinyl and acyl radicals were drawn straight, sulfur diimides had no structure at all; CO₂ and nitriles are straight."""
+    """Carbenes, vinyl and acyl radicals and (until audit loop 59) anions were drawn straight, sulfur diimides had no structure at
+    all; CO₂, nitriles and the cations are straight."""
     molecule = read(smiles)
     p = places(molecule)
     two = [i for i, a in enumerate(molecule.atoms) if a.el == middle and len(neighbours(molecule, i)) == (3 if smiles == "C[CH2]" else 2)]
@@ -507,6 +508,7 @@ def test_a_structure_with_ligands_on_each_other_is_made_again() -> None:
     ("O=S(=O)=O", True, False, False), ("O=P(=O)[O-]", True, False, False), ("C[Si+](C)C", True, False, False), ("CS(C)=O", False, False, False), ("CP(C)C", False, True, False),
     ("N", False, True, False), ("NC=O", False, False, False), ("NB", False, False, False), ("[CH3-]", False, True, True), ("[CH3+]", False, False, False), ("[CH3]", False, False, False),
     ("C=[CH]", False, False, True), ("CN1C=CN(C)[C]1", False, False, True), ("CC#N", False, False, False),
+    ("C=[CH-]", False, False, True), ("C[C-]=O", False, False, True), ("C=[CH+]", False, False, False), ("C[C+]=O", False, False, False), ("CC#[C-]", False, False, False), ("c1cccc[c-]1", False, False, False),
 ])
 def test_what_kind_of_centre_an_atom_is(smiles: str, planar: bool, pyramid: bool, open_: bool) -> None:
     rd = Chem.AddHs(Chem.MolFromSmiles(smiles))

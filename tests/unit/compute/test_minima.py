@@ -31,9 +31,9 @@ from test_shapes import (
 )
 
 from mfcompute.chem import convert, geometry, shapes, validate
-from mfcompute.models import Atom, Bond, MinimizeParams, Molecule, PropertiesParams
+from mfcompute.models import Atom, Bond, MdParams, MinimizeParams, Molecule, PropertiesParams
 from mfcompute.rpc import CHEMISTRY_ERROR, INTERNAL_ERROR, RpcError
-from mfcompute.sim import forcefield, minimize, properties, xtb
+from mfcompute.sim import forcefield, md, minimize, properties, xtb
 
 
 def name_of(molecule: Molecule) -> str:
@@ -140,14 +140,31 @@ def test_what_cannot_be_built_at_all_is_not_blamed_on_its_labels(monkeypatch: py
 
 
 def test_an_isomer_the_force_field_cannot_hold_is_reported() -> None:
-    """cis-Azo-tert-butane has no minimum in MMFF94 at all: a generated structure of it is given, and the result says so."""
-    molecule = read(CROWDED["cis-azo-tert-butane"])
+    """MMFF94 has one weak torsion about P=P, and no minimum for this diphosphene: a generated structure of it is given, and the
+    result says so."""
+    molecule = read(CROWDED["cis-di-tert-butyldiphosphene"])
     result = minimize.run(MinimizeParams(molecule=molecule), job())
     assert [note["code"] for note in result["warningCodes"]] == ["isomerLost"] and not result["converged"]
     assert result["warnings"][0].startswith("MMFF94 cannot hold this isomer")
     assert not [i.code for i in validate.geometry_issues(result["geometry"])]
     ordinary = minimize.run(MinimizeParams(molecule=read(CROWDED["cis-stilbene"])), job())
     assert ordinary["warningCodes"] == [] and ordinary["converged"]
+
+
+def test_an_isomer_that_cannot_be_generated_stays_as_it_came() -> None:
+    """MMFF94 turns a centre of this molecule over, and no form of it can be generated to start over from. The other isomer was
+    given for it: Minimise said that it had converged, and Repair that all was well."""
+    [[_, smiles, block]] = table("unheld")
+    molecule = convert.parse("mol", block)[0]
+    assert name_of(molecule) == Chem.CanonSmiles(smiles)
+    result = minimize.run(MinimizeParams(molecule=molecule), job())
+    assert [note["code"] for note in result["warningCodes"]] == ["isomerLost"] and not result["converged"]
+    assert places(result["geometry"]) == pytest.approx(places(molecule), abs=1e-4)
+    report = geometry.repair(molecule, refine="fast", force_field="auto", ctx=job())
+    assert report["status"] == "repaired"  # not "already optimal"
+    assert [m["detailsKey"] for m in report["methods"] if m["stage"] == "minimize"] == ["isomerLost"]
+    for kept in (report["molecule"], geometry.quick_relax(molecule, job(), add_hydrogens=True)):
+        assert name_of(kept) == name_of(molecule)
 
 
 def drawn_with_wedges(smiles: str) -> Molecule:
@@ -619,6 +636,56 @@ def test_a_structure_on_a_saddle_point_is_not_optimal(monkeypatch: pytest.Monkey
 # ---------------------------------------------------------------------------
 # Two C=O groups side by side, which GFN2-xTB twists too easily
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Results that are another isomer
+# ---------------------------------------------------------------------------
+
+
+def as_mirror_image(mol: Chem.Mol, *_: Any, **__: Any) -> xtb.XtbResult:
+    """Instead of xtb: every stereocentre turns over."""
+    result = xtb.XtbResult(method="GFN2-xTB", version="6.8.0", converged=True, cycles=4, energy_hartree=-20.0)
+    result.coordinates = (mol.GetConformer().GetPositions() * [1, 1, -1]).tolist()
+    return result
+
+
+def test_a_result_is_named_as_what_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GFN2-xTB turned a cyclopropane over that joins two rings trans. The result said "converged" and kept the name of what had
+    gone in."""
+    monkeypatch.setattr(xtb, "available", lambda: True)
+    monkeypatch.setattr(xtb, "run", as_mirror_image)
+    alanine = read("C[C@H](N)C(=O)O")
+    said = {"code": "isomerChanged", "params": {"method": "GFN2-xTB"}}
+    for result in (minimize.run(MinimizeParams(molecule=alanine, method="GFN2-xTB"), job()),
+                   properties.run(PropertiesParams(molecule=alanine, level="fast", include=["nocache"]), job())):
+        assert result["geometry"].meta.smiles == name_of(result["geometry"]) == "C[C@@H](N)C(=O)O"
+        assert result["geometry"].meta.inchikey != alanine.meta.inchikey and said in result["warningCodes"]
+
+
+def test_repair_leaves_the_isomer_to_the_force_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(xtb, "available", lambda: True)
+    monkeypatch.setattr(xtb, "run", as_mirror_image)
+    alanine = read("C[C@H](N)C(=O)O")
+    report = geometry.repair(alanine, refine="gfn2-xtb", force_field="auto", ctx=job())
+    assert name_of(report["molecule"]) == alanine.meta.smiles and report["convergence"]["xtb"] is None
+    assert [m.get("detailsKey") for m in report["methods"]][-2:] == ["isomerLost", "steps"]
+    assert report["residualEnergy"]["kind"] == "potential"  # the force field's
+
+
+def test_dynamics_name_their_last_structure() -> None:
+    """MMFF94 has no minimum for this isomer (test_an_isomer_that_cannot_be_generated_stays_as_it_came): a run leaves it at once."""
+    [(_, smiles, block)] = table("unheld")
+    molecule = convert.parse("mol", block)[0]
+    result = md.run(MdParams(molecule=molecule, steps=500), job())
+    assert molecule.meta.smiles == smiles != result["geometry"].meta.smiles == name_of(result["geometry"])
+    assert {"code": "isomerChanged", "params": {"method": "MMFF94"}} in result["warningCodes"]
+
+
+def test_a_result_that_is_the_same_isomer_says_nothing() -> None:
+    molecule = read("C[C@H](N)C(=O)O")
+    result = md.run(MdParams(molecule=molecule, steps=500), job())
+    assert result["geometry"].meta.smiles == molecule.meta.smiles and [w["code"] for w in result["warningCodes"]] == ["mdGasPhase"]
 
 
 class Diones:

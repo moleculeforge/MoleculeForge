@@ -31,7 +31,7 @@ from rdkit import Chem
 from ..data import elements
 from ..models import Atom, Bond, BondOrder, Issue, Molecule
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import convert, donors, large, spin
+from . import convert, donors, large, reference, spin
 from .issues import describe_fix, display_params, make_issue
 from .shapes import MAIN_GROUP
 
@@ -702,7 +702,7 @@ def sanitize(molecule: Molecule) -> dict[str, Any]:
     if rd is not None:
         perceived_bonds = []
         for bond, rd_bond in zip(molecule.bonds, large.bonds(rd), strict=True):
-            order = "aromatic" if rd_bond.GetIsAromatic() else bond.order if bond.order != "aromatic" else "single"
+            order = "aromatic" if reference.is_aromatic(rd_bond) else bond.order if bond.order != "aromatic" else "single"
             perceived_bonds.append(Bond(a=bond.a, b=bond.b, order=order, stereo=bond.stereo))
         sanitized = convert.annotate(molecule.model_copy(update={"bonds": perceived_bonds}))
     implicit = []

@@ -8,6 +8,7 @@ import type { Element } from "@/ipc/api";
 import { formatNumber } from "@/lib/i18n";
 import { composing } from "@/lib/keys";
 import { FAMILY_CLASS } from "@/lib/chemistry";
+import { searchable } from "@/lib/search";
 import { useApp } from "@/state/app";
 import { ElementDetail } from "./ElementDetail";
 import { HEAT_PROPERTIES, type HeatProperty, heatValue, type EnergyUnit, type TemperatureUnit } from "./layout";
@@ -26,7 +27,7 @@ export function PeriodicTableView() {
   const [energyUnit, setEnergyUnit] = useState<EnergyUnit>("kJ/mol");
 
   const highlight = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = searchable(query);
     if (!q) return null;
     return new Set(
       elements
@@ -34,8 +35,8 @@ export function PeriodicTableView() {
           (el) =>
             el.symbol.toLowerCase() === q ||
             String(el.Z) === q ||
-            el.nameEn.toLowerCase().includes(q) ||
-            t(`elements:element.${el.symbol}`).toLowerCase().includes(q),
+            searchable(el.nameEn).includes(q) ||
+            searchable(t(`elements:element.${el.symbol}`)).includes(q),
         )
         .map((el) => el.Z),
     );

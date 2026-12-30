@@ -121,14 +121,15 @@ on acetone's oxygen by one electron and no atom. Where a molecule would have one
 speak for the ion. The first is the length of a bond: the C–O of protonated acetone measures 1.28 Å and is double,
 that of the radical 1.37 Å. Where several atoms share the charge, as in methylene blue, a pyridinium ion or the
 red pigments of flowers, each of their bonds is a little longer than a double one and still shorter than in the
-radical. A carbanion is drawn towards the sulfur of an SO₂ group or the phosphorus of a P=O group beside it. The
-limits lie half way between ions and radicals, in geometries of some 700 of them calculated with GFN2-xTB, 36 also
-with B3LYP. The second sign is a ring that only the ion has aromatic: tropylium, cyclopentadienide, tetrazolate.
-The third is a negative charge that two oxygens share across a dye, as in resorufin and fluorescein. The fourth is
-an acid that is mostly met as its anion: acetylacetone, phthalimide, nitrophenols. Nothing of the kind tells a
-phenolate from a phenoxyl radical, an alkoxide from an alkoxyl radical, or a benzyl cation from a benzyl radical.
-These are read as radicals. Whatever was assumed is said when the file opens, and the charge on the file's second
-line settles it.
+radical. Where a benzene ring is joined to such a ring, as in acridinium, its bonds are long and short in turn in
+the ion alone. A carbanion is drawn towards the sulfur of an SO₂ group or the phosphorus of a P=O group beside it.
+The limits lie half way between ions and radicals, in geometries of some 750 of them calculated with GFN2-xTB, more
+than 40 also with B3LYP. The second sign is a ring that only the ion has aromatic: tropylium, cyclopentadienide,
+tetrazolate. The third is a negative charge that two oxygens share across a dye, as in resorufin and fluorescein.
+The fourth is an acid that is mostly met as its anion: acetylacetone, phthalimide, nitrophenols. Nothing of the
+kind tells a phenolate from a phenoxyl radical, an alkoxide from an alkoxyl radical, or a benzyl cation from a
+benzyl radical. These are read as radicals. Whatever was assumed is said when the file opens, and the charge on the
+file's second line settles it.
 
 **Salts and metal complexes** need more than octets. Sodium, calcium and their like are ions beside whatever
 they touch; only lithium and magnesium have bonds of their own, to carbon and to a hydride (butyllithium, a

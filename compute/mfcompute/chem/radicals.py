@@ -7,7 +7,9 @@ a diphenylaminyl are radicals. What it cannot see, the rest of the molecule tell
   acetone with a proton on it has its C–O at 1.28 Å, the radical with a hydrogen on it at 1.37 Å. An acylium or a diazonium ion has
   a triple bond. Where several atoms share the charge, as the nitrogens of methylene blue do, or where it is in a ring that the
   cation alone has aromatic (pyridinium, the flavylium of plant dyes), each of those bonds is longer, but still shorter than in the
-  radical. A carbanion is nearer to the phosphorus or sulfur of a P=O or SO₂ group beside it than a radical is.
+  radical. Beside a benzene ring that the ring shares two atoms with (acridinium, xanthylium) this depends on who calculated the
+  geometry; there the bonds of the benzene ring tell, which are long and short in turn in the cation alone. A carbanion is nearer to
+  the phosphorus or sulfur of a P=O or SO₂ group beside it than a radical is.
 * **A ring that only the ion has aromatic,** where there is no such bond: tropylium, cyclopentadienide, tetrazolate.
 * **Dyes** whose negative charge two oxygens share over a nitrogen or a carbon between their rings: resorufin, fluorescein.
 * **Acids** that are mostly met as their anions: with their hydrogen between two C=O, C≡N, SO₂ or NO₂ groups (acetylacetone,
@@ -31,7 +33,8 @@ if TYPE_CHECKING:
 #: Å, half way between a bond in the radical and in the cation, by its two elements and its order in the cation.
 HALFWAY = {(6, 7, 2): 1.325, (6, 8, 2): 1.31, (6, 16, 2): 1.65, (7, 7, 2): 1.325, (6, 7, 3): 1.2, (7, 7, 3): 1.125, (6, 8, 3): 1.145}
 SHARED = {7: 1.365, 16: 1.71}  # the same for a double bond where like atoms share the charge: on one carbon, or a dye's nitrogens
-AROMATIC = {7: 1.37, 8: 1.35, 16: 1.74}  # for such an atom's bonds, on average, in a ring that only the cation has aromatic
+AROMATIC = {7: 1.37, 8: 1.355, 16: 1.74}  # for such an atom's bonds, on average, in a ring that only the cation has aromatic
+IN_TURN = 0.015  # Å, by how much the bonds of a benzene ring at such a ring are longer and shorter in turn; twice as much if there is one at each side
 ON_RING = 1.35  # and where the carbon is in a flat ring that the nitrogen is not part of: the bond in a benzyl radical's amino group
 DRAWN = {15: 1.745, 16: 1.735}  # and for a carbanion's bond to the phosphorus of a P=O or the sulfur of an SO₂ group: 1.70 Å, a radical's 1.77
 EQUAL = 0.04  # Å, by how much the bonds of a ring of carbon atoms differ at most in its aromatic ion
@@ -50,7 +53,8 @@ def settled(reader: Reader, lewis: Lewis, atoms: list[int]) -> Lewis:
         lone = _lone(radical) if radical else None
         if radical and lone is not None and _cation(reader, lewis, radical, lone, atoms) is False:
             return radical
-    elif not lewis.radical and min(lewis.charges.values(), default=0) < 0 and any(reader.numbers[i] == 16 and reader.oxides(i) == 2 for i in atoms):
+    elif not lewis.radical and lewis.charge < 0 and any(q < 0 and reader.numbers[i] == 6 for i, q in lewis.charges.items()) and any(
+            reader.numbers[i] == 16 and reader.oxides(i) == 2 for i in atoms):
         radical = reader.solve(atoms, lewis.charge + 1)
         lone = _lone(radical) if radical else None
         if radical and lone is not None and _drawn(reader, radical, lone) and not _anion(reader, lewis, radical, lone, atoms):
@@ -112,6 +116,9 @@ def _cation(reader: Reader, ion: Lewis, radical: Lewis, at: int, atoms: list[int
                 halfway = SHARED.get(kind, halfway)
             elif aromatic and _together(reader, x, y):
                 ends = [n for n in near[x] if n in came]
+                turns = _in_turn(reader, x, ends)
+                if turns is not None:
+                    return turns
                 halfway, lengths = AROMATIC.get(kind, halfway), [sum(_length(reader, x, n) for n in ends) / len(ends)]
             elif _quinoid(reader, x, y):
                 halfway = ON_RING
@@ -132,6 +139,23 @@ def _sharing(reader: Reader, ion: Lewis, atoms: list[int]) -> dict[int, int]:
                 if end in came:
                     shared[i] = _passed(came, end)[-1]
     return shared
+
+
+def _in_turn(reader: Reader, x: int, ends: list[int]) -> bool | None:
+    """Whether the benzene rings that share a bond with the ring of ``x`` and hold one of its neighbours ``ends`` have longer and
+    shorter bonds in turn, as in naphthalene and anthracene. They do in a cation that has that ring aromatic too, and hardly in the
+    radical. None if there is no such ring but one that is part of a larger system."""
+    beside, turns = 0, []
+    for ring in reader.rings:
+        shared = {i for other in reader.rings if x in other and any(n in ring for n in ends if n in other) for i in other if i in ring}
+        if len(shared) != 2 or len(ring) != 6 or not all(reader.numbers[i] == 6 and len(reader.near[i]) == 3 for i in ring):
+            continue
+        beside += 1
+        if sum(len({*ring} & {*other}) == 2 for other in reader.rings) == 1:
+            first = next(k for k, i in enumerate(ring) if {i, ring[k - 1]} == shared)
+            _, a, b, c, d, e = (_length(reader, ring[(first + k) % 6], ring[(first + k - 1) % 6]) for k in range(6))
+            turns.append((a + c + e) / 3 - (b + d) / 2)
+    return min(turns) > IN_TURN * beside if turns else None
 
 
 def _quinoid(reader: Reader, x: int, y: int) -> bool:

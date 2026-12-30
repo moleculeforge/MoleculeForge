@@ -6,7 +6,7 @@
  */
 import * as OCL from "openchemlib";
 import { ringsFollow } from "./embed";
-import { crowded, folds, hasOwnAngle, lonePairShape, openCarbon, toGraph, trigonal, type Graph } from "./shapes";
+import { crowded, folds, hasOwnAngle, lonePairShape, openCarbon, tears, toGraph, trigonal, type Graph } from "./shapes";
 import { MMFF_BONDS } from "./tables.generated";
 import { chainsOf, restOf, turnedTo, twistEnergy, type Chain } from "./torsions";
 import { add, cross, norm, perpendicular, scale, sub, unit, type Vec3 } from "./vectors";
@@ -103,7 +103,7 @@ export function build(atoms: OclAtom[], bonds: OclBond[]): OclBuild {
   }
   closeValences(mol);
   const graph = toGraph(atoms, bonds);
-  const odd = [crowded, lonePairShape, trigonal, folds, hasOwnAngle];
+  const odd = [crowded, lonePairShape, trigonal, folds, tears, hasOwnAngle];
   const shaped = atoms.every((_, i) => !odd.some((isOdd) => isOdd(graph, i)) && (mol.isAromaticAtom(toOcl[i]!) || !openCarbon(graph, i)));
   hideLargeRings(mol);
   return { mol, toOcl, shaped, graph, chains: chainsOf(graph) };

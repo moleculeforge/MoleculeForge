@@ -4,6 +4,7 @@
  * engine/ocl.ts). The desktop's counterpart, with the same molecules, is test_mmff.py.
  *
  * Audit loop 59: nothing held the ends of an allene, a carbodiimide or a butatriene (engine/torsions.ts).
+ * Audit loop 60: rings of three with silicon, phosphorus or sulfur atoms that have four neighbours were torn or lopsided.
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Molecule } from "@/ipc/schema";
@@ -24,6 +25,7 @@ const TABLES = readJson<{
   rings: { rows: [name: string, smiles: string, bonds: [i: number, j: number, length: number][]][] };
   kept: { rows: [name: string, smiles: string][] };
   threes: { rows: [name: string, smiles: string][] };
+  heavyThrees: { rows: [name: string, smiles: string, bonds: [i: number, j: number, length: number][]][] };
   chains: { rows: [name: string, smiles: string, turn: number][] };
   chainsBesideOthers: { rows: [name: string, smiles: string, turn: number][] };
   chainsInRings: { rows: [name: string, smiles: string, turns: number[]][] };
@@ -117,6 +119,21 @@ describe("rings of three with a double bond", () => {
   it("those that MMFF94 folds are not given to it", async () => {
     for (const smiles of ["FC1=CC1", "COC1=CC1", "CN1C=C1"]) await expect(minimised(open(smiles)), smiles).rejects.toMatchObject({ data: { code: "DESKTOP_ONLY" } });
     for (const smiles of ["CC1=CC1", "OC(=O)C1=CC1", "C1=CCC1", "FC1CC1"]) expect((await minimised(open(smiles))).converged, smiles).toBe(true);
+  });
+});
+
+describe("rings of three with a crowded silicon, phosphorus or sulfur atom", () => {
+  it.each(TABLES.heavyThrees.rows)("that of %s stays whole", async (_, smiles, expected) => {
+    // Opened, and relaxed from a drawing: MMFF94 had P–C bonds of 2.27 and 1.73 Å.
+    for (const m of [open(smiles), await relaxed(sketch(smiles))]) {
+      const found = expected.map(([i, j]) => between(m, i, j));
+      found.forEach((length, k) => expect(Math.abs(length - expected[k]![2]), `${length} Å for ${expected[k]![2]}`).toBeLessThan(0.14));
+      found.forEach((one, k) => found.forEach((two, l) => expected[k]![2] === expected[l]![2] && expect(Math.abs(one - two)).toBeLessThan(0.01)));
+    }
+  });
+  it("and is not given to MMFF94", async () => {
+    for (const smiles of ["CP1(=O)CC1", "C[Si]1(C)CC1", "O=S1(=O)CC1"]) await expect(minimised(open(smiles)), smiles).rejects.toMatchObject({ data: { code: "DESKTOP_ONLY" } });
+    for (const smiles of ["CP1CC1", "C1CS1", "O=S1CC1", "CP1(=O)CCC1", "C[Si](C)(C)C1CC1"]) expect((await minimised(open(smiles))).converged, smiles).toBe(true);
   });
 });
 

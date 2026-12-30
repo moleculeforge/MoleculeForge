@@ -9,6 +9,7 @@ if the two scripts stop agreeing on where it is.
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -46,3 +47,17 @@ def test_engines_left_as_published_add_nothing(tmp_path: Path) -> None:
     (tmp_path / "engines" / "linux-x64" / "xtb" / "share" / "licenses").mkdir(parents=True)
     assert collect_licenses.modification_notes(tmp_path / "engines", tmp_path / "LICENSES") == []
     assert not (tmp_path / "LICENSES").exists()
+
+
+def test_adapted_code_and_data_point_at_their_licence_texts() -> None:
+    """Code and data that MoleculeForge's own sources took from other projects (D3 tables, the NMR code,
+    basis sets) name the folder of their licence texts, which must be the one collect_licenses.py writes
+    and must be in the repository's snapshot."""
+    folders = {f"LICENSES/adapted/{collect_licenses.safe(name)}-{collect_licenses.safe(version)}"
+               for name, version, *_ in collect_licenses.ADAPTED}
+    sources = [*(ROOT / "compute" / "mfcompute").rglob("*.py"), ROOT / "scripts" / "build_d3_data.py"]
+    cited = {match.rstrip(".") for path in sources
+             for match in re.findall(r"LICENSES/adapted/[A-Za-z0-9._+-]+", path.read_text(encoding="utf-8"))}
+    assert cited == folders, (cited, folders)
+    for folder in folders:
+        assert any((ROOT / folder).iterdir()), folder

@@ -8,7 +8,7 @@ name: Web trial (GitHub Pages)
 on:
   push:
     branches: [main]
-    paths: ["ui/**", "data/**", "tests/e2e-lite/**", "pnpm-lock.yaml", ".github/workflows/pages.yml"]
+    paths: ["ui/**", "shared/**", "data/**", "docs/**", "LICENSES/lite/**", "tests/e2e-lite/**", "pnpm-lock.yaml", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

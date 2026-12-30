@@ -1,5 +1,7 @@
 packages:
   - ui
+  - shared
+  - server
 
 # Supply-chain hardening for future dependency updates (security review F-22). Installs use the
 # lockfile (--frozen-lockfile), so these only apply when versions are resolved again.

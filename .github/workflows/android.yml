@@ -14,10 +14,10 @@ name: Android app
 # secrets each build is signed with a key made for that build alone.
 on:
   pull_request:
-    paths: ["android/**", "ui/**", "data/**", "scripts/check_signing_cert.py", ".github/workflows/android.yml"]
+    paths: ["android/**", "ui/**", "shared/**", "data/**", "docs/**", "LICENSES/lite/**", "scripts/check_signing_cert.py", ".github/workflows/android.yml"]
   push:
     branches: [main]
-    paths: ["android/**", "ui/**", "data/**", "scripts/check_signing_cert.py", ".github/workflows/android.yml"]
+    paths: ["android/**", "ui/**", "shared/**", "data/**", "docs/**", "LICENSES/lite/**", "scripts/check_signing_cert.py", ".github/workflows/android.yml"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -100,6 +100,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Launch on an emulator (instrumented test, then a screenshot of the release build)
+        timeout-minutes: 30 # it takes three; a step that hangs has to fail, or nothing would report why
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -107,7 +108,8 @@ jobs:
           target: google_apis
           profile: pixel_7
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # Not the usual swiftshader_indirect: with that renderer the emulator goes down while the game is on screen.
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
           working-directory: android
           script: bash ci/emulator-test.sh
 

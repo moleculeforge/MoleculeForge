@@ -6,7 +6,9 @@ import { useTranslation } from "react-i18next";
 import { Segmented, cx, inputClass } from "@/design-system/primitives";
 import type { Element } from "@/ipc/api";
 import { formatNumber } from "@/lib/i18n";
+import { composing } from "@/lib/keys";
 import { FAMILY_CLASS } from "@/lib/chemistry";
+import { searchable } from "@/lib/search";
 import { useApp } from "@/state/app";
 import { ElementDetail } from "./ElementDetail";
 import { HEAT_PROPERTIES, type HeatProperty, heatValue, type EnergyUnit, type TemperatureUnit } from "./layout";
@@ -25,7 +27,7 @@ export function PeriodicTableView() {
   const [energyUnit, setEnergyUnit] = useState<EnergyUnit>("kJ/mol");
 
   const highlight = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = searchable(query);
     if (!q) return null;
     return new Set(
       elements
@@ -33,8 +35,8 @@ export function PeriodicTableView() {
           (el) =>
             el.symbol.toLowerCase() === q ||
             String(el.Z) === q ||
-            el.nameEn.toLowerCase().includes(q) ||
-            t(`elements:element.${el.symbol}`).toLowerCase().includes(q),
+            searchable(el.nameEn).includes(q) ||
+            searchable(t(`elements:element.${el.symbol}`)).includes(q),
         )
         .map((el) => el.Z),
     );
@@ -47,7 +49,8 @@ export function PeriodicTableView() {
   }, [mode, prop, elements]);
 
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && highlight && highlight.size > 0) {
+    // Not the Enter that chooses an input method's conversion (Japanese, Chinese, Korean…).
+    if (e.key === "Enter" && !composing(e) && highlight && highlight.size > 0) {
       const first = elements.find((el) => highlight.has(el.Z));
       if (first) setSelected(first);
     }

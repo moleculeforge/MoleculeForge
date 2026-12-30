@@ -6,13 +6,19 @@
  */
 import type { Atom, Bond, Issue, Molecule } from "@/ipc/schema";
 import { annotate } from "./convert";
+import { beyondValence } from "./donors";
 import * as elements from "./elements";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import { describeFix, displayParams, makeIssue, type Params } from "./issues";
 import { atomicNumber, captureLog, defaultValence, implicitHydrogens, isThreeD, parseWithLog, perceive, pyRound, rdkit, roundHalfEven, toMolfile, valenceInfo, type Perception, type RDMol } from "./rdkit";
+import { MAIN_GROUP } from "./shapes";
+import { unpaired, unpairedByAtom } from "./spin";
 import { KNOWN_ISOTOPES, OUTER_ELECTRONS, VALENCE_LISTS } from "./tables.generated";
+import { closePairs } from "./vectors";
 
 export const CLASH_LIMIT = 0.7;
+/** The same for two neighbours of one atom, as a share of a bond between them. */
+export const NEIGHBOUR_LIMIT = 0.9;
 export const OVERLAP_LIMIT = 0.2;
 export const BOND_TOLERANCE = 0.3;
 
@@ -349,7 +355,12 @@ function nonRingAromaticAtom(m: Molecule): number | null {
   return offenders.length ? offenders[0]! : null;
 }
 
-export function chemistryIssues(m: Molecule): ChemistryResult {
+/**
+ * RDKit-level issues. An atom with a fixed hydrogen count and a valence left open has unpaired electrons, or a lone pair as in
+ * a carbene. That is what its source says of the atoms in `stated` (all of them, by default); on the others an edit has left the
+ * count out of date.
+ */
+export function chemistryIssues(m: Molecule, stated?: Set<number>): ChemistryResult {
   const issues: Issue[] = [];
   const weights: Record<string, number> = { single: 1, double: 2, triple: 3, aromatic: 1.5 };
   const valenceSum = new Array<number>(m.atoms.length).fill(0);
@@ -382,7 +393,6 @@ export function chemistryIssues(m: Molecule): ChemistryResult {
   if (issues.length) return { issues, mol: null, perception: null };
   const parsed = parseForChemistry(m);
   if (!parsed.ok) {
-    const index = bondIndex(m);
     for (const line of parsed.errors) {
       const kek = /Can't kekulize mol\.\s+Unkekulized atoms:\s*([\d\s]+)/.exec(line);
       const nonRing = /non-ring atom (\d+) marked aromatic/.exec(line);
@@ -390,25 +400,29 @@ export function chemistryIssues(m: Molecule): ChemistryResult {
       if (kek || nonRing) {
         const atoms = kek ? kek[1]!.trim().split(/\s+/).map(Number) : [Number(nonRing![1])];
         if (issues.some((i) => i.code === "AROMATIC_INVALID" && i.atoms.join() === atoms.join())) continue;
-        void index;
         issues.push(aromaticIssue(m, atoms));
       } else if (valence && !issues.some((i) => i.code === "VALENCE_EXCEEDED")) {
         issues.push(valenceIssue(Number(valence[1])));
       }
     }
     if (!issues.length) {
-      throw new RpcFailure(CHEMISTRY_ERROR, `Structure could not be sanitized: ${parsed.errors.at(-1) ?? "unknown error"}`, { code: "SANITIZE_FAILED" });
+      const detail = parsed.errors.at(-1) ?? "unknown error";
+      throw new RpcFailure(CHEMISTRY_ERROR, `Structure could not be sanitized: ${detail}`, { code: "SANITIZE_FAILED", detail });
     }
     return { issues, mol: null, perception: null };
   }
   const perception = perceive(parsed.mol);
+  const leftOpen = perception.atoms.map((rd) => rd.radicals > 0 && MAIN_GROUP.has(rd.z));
+  const radicals = leftOpen.some(Boolean) ? unpairedByAtom(perception) : [];
   perception.atoms.forEach((rd, idx) => {
     const atom = m.atoms[idx]!;
-    if (rd.radicals) {
-      if (atom.hCount !== null && atom.hCount !== undefined && rd.z > 1) {
+    if (leftOpen[idx]) {
+      if (stated && !stated.has(idx) && atom.hCount !== null && atom.hCount !== undefined && rd.z > 1) {
         issues.push(makeIssue("UNDERSATURATED", { atoms: [idx] }, { element: atom.el, atom: idx }));
+      } else if (radicals[idx]) {
+        issues.push(makeIssue("RADICAL", { atoms: [idx] }, { element: atom.el, atom: idx, radicals: radicals[idx]! }));
       } else {
-        issues.push(makeIssue("RADICAL", { atoms: [idx] }, { element: atom.el, atom: idx, radicals: rd.radicals }));
+        issues.push(makeIssue("LONE_PAIR", { atoms: [idx] }, { element: atom.el, atom: idx }));
       }
     }
     const dv = defaultValence(rd.z);
@@ -425,32 +439,6 @@ export function chemistryIssues(m: Molecule): ChemistryResult {
 }
 
 const dist = (p: Atom, q: Atom) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
-
-/** Pairs of atoms closer than `cutoff`, via a uniform grid (the desktop uses a k-d tree). */
-export function closePairs(points: [number, number, number][], cutoff: number): [number, number][] {
-  const cell = (v: number) => Math.floor(v / cutoff);
-  const grid = new Map<string, number[]>();
-  points.forEach(([x, y, z], i) => {
-    const key = `${cell(x)},${cell(y)},${cell(z)}`;
-    const bucket = grid.get(key);
-    if (bucket) bucket.push(i);
-    else grid.set(key, [i]);
-  });
-  const pairs: [number, number][] = [];
-  points.forEach(([x, y, z], i) => {
-    const cx = cell(x), cy = cell(y), cz = cell(z);
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dy = -1; dy <= 1; dy++)
-        for (let dz = -1; dz <= 1; dz++) {
-          for (const j of grid.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? []) {
-            if (j <= i) continue;
-            const [px, py, pz] = points[j]!;
-            if (Math.hypot(px - x, py - y, pz - z) <= cutoff) pairs.push([i, j]);
-          }
-        }
-  });
-  return pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
-}
 
 const round3 = (x: number) => pyRound(x, 3);
 
@@ -478,14 +466,29 @@ export function geometryIssues(m: Molecule): Issue[] {
       issues.push(makeIssue("BOND_TOO_SHORT", { atoms: [bond.a, bond.b], bonds: [idx] }, { a: bond.a, b: bond.b, length: round3(length), expected: round3(expected) }));
     }
   });
+  // Two neighbours of one atom lie closer than a bond between them would be only where they overlap; the force field's
+  // angle term can hold them there.
+  const overlapping = new Map<string, { i: number; j: number; distance: number; limit: number }>();
+  for (const near of neighbours) {
+    const at = [...near].sort((x, y) => x - y);
+    at.forEach((i, k) => {
+      for (const j of at.slice(k + 1)) {
+        const [a, b] = [m.atoms[i]!, m.atoms[j]!];
+        const [distance, limit] = [dist(a, b), NEIGHBOUR_LIMIT * elements.expectedBondLength(a.el, b.el, "single")];
+        if (distance < limit && !neighbours[i]!.has(j) && !elements.isMetal(a.el) && !elements.isMetal(b.el)) overlapping.set(`${i} ${j}`, { i, j, distance, limit });
+      }
+    });
+  }
   if (m.atoms.length <= 4000) {
     const points = m.atoms.map((a) => [a.x, a.y, a.z] as [number, number, number]);
     for (const [i, j] of closePairs(points, CLASH_LIMIT)) {
-      if (neighbours[i]!.has(j) || [...neighbours[i]!].some((n) => neighbours[j]!.has(n))) continue;
-      const distance = dist(m.atoms[i]!, m.atoms[j]!);
-      const code = distance < OVERLAP_LIMIT ? "ATOMS_OVERLAP" : "CLASH";
-      issues.push(makeIssue(code, { atoms: [i, j] }, { a: i, b: j, distance: round3(distance), limit: CLASH_LIMIT }));
+      if (neighbours[i]!.has(j) || [...neighbours[i]!].some((n) => neighbours[j]!.has(n))) continue; // checked above
+      overlapping.set(`${i} ${j}`, { i, j, distance: dist(m.atoms[i]!, m.atoms[j]!), limit: CLASH_LIMIT });
     }
+  }
+  for (const { i, j, distance, limit } of [...overlapping.values()].sort((p, q) => p.i - q.i || p.j - q.j)) {
+    const code = distance < OVERLAP_LIMIT ? "ATOMS_OVERLAP" : "CLASH";
+    issues.push(makeIssue(code, { atoms: [i, j] }, { a: i, b: j, distance: round3(distance), limit: pyRound(limit, 2) }));
   }
   return issues;
 }
@@ -497,12 +500,12 @@ export interface Detection {
 }
 
 /** All issues; the caller owns (and must delete) the returned RDKit molecule. */
-export function detect(m: Molecule, geometry = true): Detection {
+export function detect(m: Molecule, geometry = true, stated?: Set<number>): Detection {
   const issues = graphIssues(m);
   let mol: RDMol | null = null;
   let perception: Perception | null = null;
   if (!issues.some((i) => ["SELF_BOND", "DUPLICATE_BOND", "UNKNOWN_ELEMENT"].includes(i.code))) {
-    const chem = chemistryIssues(m);
+    const chem = chemistryIssues(m, stated);
     issues.push(...chem.issues);
     mol = chem.mol;
     perception = chem.perception;
@@ -511,21 +514,60 @@ export function detect(m: Molecule, geometry = true): Detection {
   return { issues, mol, perception };
 }
 
-function detectIssues(m: Molecule, geometry = true): Issue[] {
-  const d = detect(m, geometry);
-  d.mol?.delete();
-  return d.issues;
-}
-
 // ---------------------------------------------------------------------------
 // Auto-correction
 // ---------------------------------------------------------------------------
 
-interface FixState {
+/** Each atom's charge, stated hydrogens and bonds, the atoms called by `names`. */
+function surroundings(m: Molecule, names: number[]): Map<number, string> {
+  const bonds = m.atoms.map(() => [] as string[]);
+  for (const b of m.bonds) {
+    bonds[b.a]!.push(`${names[b.b]} ${b.order}`);
+    bonds[b.b]!.push(`${names[b.a]} ${b.order}`);
+  }
+  return new Map(m.atoms.map((a, i) => [names[i]!, `${a.charge} ${a.hCount ?? ""} ${bonds[i]!.sort().join()}`]));
+}
+
+class FixState {
   molecule: Molecule;
+  /** Given index -> current index (-1 = removed). */
   atomMap: number[];
-  log: Record<string, unknown>[];
-  ops: Record<string, unknown>[];
+  readonly log: Record<string, unknown>[] = [];
+  readonly ops: Record<string, unknown>[] = [];
+  private readonly given: Map<number, string>;
+
+  /** `focus`: atoms of the molecule given that the user has just edited. */
+  constructor(molecule: Molecule, private readonly focus: Set<number>) {
+    this.molecule = molecule;
+    this.atomMap = molecule.atoms.map((_, i) => i);
+    this.given = surroundings(molecule, this.atomMap);
+  }
+
+  /** The issues of the structure as it stands, or as `candidate` would leave it (`mapping`: current index -> its index there).
+   * An unpaired electron counts as stated on atoms neither the user nor a fix has touched. */
+  detect(geometry = false, candidate = this.molecule, mapping?: number[]): Detection {
+    const names: number[] = [];
+    this.atomMap.forEach((now, old) => {
+      const at = now < 0 || !mapping ? now : mapping[now]!;
+      if (at >= 0) names[at] = old;
+    });
+    const now = surroundings(candidate, names);
+    return detect(candidate, geometry, new Set(names.flatMap((old, i) => (!this.focus.has(old) && now.get(old) === this.given.get(old) ? [i] : []))));
+  }
+
+  issues(geometry = false, candidate = this.molecule, mapping?: number[]): Issue[] {
+    const d = this.detect(geometry, candidate, mapping);
+    d.mol?.delete();
+    return d.issues;
+  }
+
+  errorCount(candidate = this.molecule): number {
+    return this.issues(false, candidate).filter((i) => i.severity === "error").length;
+  }
+
+  atomErrors(candidate: Molecule, idx: number, mapping?: number[]): boolean {
+    return this.issues(false, candidate, mapping).some((i) => i.severity === "error" && i.atoms.includes(idx));
+  }
 }
 
 function snapshotAtom(m: Molecule, idx: number): Record<string, unknown> {
@@ -556,14 +598,6 @@ function removeAtom(m: Molecule, idx: number): [Molecule, number[]] {
   const atoms = m.atoms.filter((a) => a.i !== idx).map((a) => ({ ...a, i: mapping[a.i]! }));
   const bonds = m.bonds.filter((b) => b.a !== idx && b.b !== idx).map((b) => ({ ...b, a: mapping[b.a]!, b: mapping[b.b]! }));
   return [{ ...m, atoms, bonds }, mapping];
-}
-
-function errorCount(m: Molecule): number {
-  return detectIssues(m, false).filter((i) => i.severity === "error").length;
-}
-
-function atomErrors(m: Molecule, idx: number): boolean {
-  return detectIssues(m, false).some((i) => i.severity === "error" && i.atoms.includes(idx));
 }
 
 function record(
@@ -607,6 +641,10 @@ function fixValence(state: FixState, issue: Issue, focusBonds: Set<number>): boo
   const incident = m.bonds.map((b, i) => [b, i] as const).filter(([b]) => b.a === idx || b.b === idx).map(([, i]) => i);
   const focus = incident.filter((i) => focusBonds.has(i));
 
+  // 0. Ammonia on platinum, a chloride between two metals: a bond to a metal that the valence has no room for is one the atom
+  //    gives a lone pair for, written with + on the atom and - on the metal.
+  if (atom.el !== "C" && atom.el !== "H" && giveLonePairs(state, issue, focus)) return true;
+
   // 1. Free a valence by removing a terminal explicit hydrogen.
   if (atom.el !== "H") {
     const hBonds = incident.filter((i) => {
@@ -619,7 +657,7 @@ function fixValence(state: FixState, issue: Issue, focusBonds: Set<number>): boo
       if (m.bonds.filter((b) => b.a === hIdx || b.b === hIdx).length !== 1) continue;
       const [candidate, mapping] = removeAtom(m, hIdx);
       const newIdx = mapping[idx]!;
-      if (!atomErrors(candidate, newIdx)) {
+      if (!state.atomErrors(candidate, newIdx, mapping)) {
         state.molecule = candidate;
         state.atomMap = state.atomMap.map((i) => (i >= 0 ? mapping[i]! : -1));
         record(state, issue, { op: "removeAtom", atom: hIdx }, before, candidate, ["atom", newIdx], { atom: hIdx });
@@ -632,7 +670,7 @@ function fixValence(state: FixState, issue: Issue, focusBonds: Set<number>): boo
   // 2. Reduce an explicitly specified hydrogen count.
   if (atom.hCount) {
     const candidate = setAtom(m, idx, { hCount: atom.hCount - 1 });
-    if (!atomErrors(candidate, idx)) {
+    if (!state.atomErrors(candidate, idx)) {
       state.molecule = candidate;
       record(state, issue, { op: "setHCount", atom: idx, hCount: atom.hCount - 1 }, before, candidate, ["atom", idx],
         { element: atom.el, atom: idx, hCount: atom.hCount - 1 });
@@ -647,7 +685,7 @@ function fixValence(state: FixState, issue: Issue, focusBonds: Set<number>): boo
     while (STEP_DOWN[order]) {
       order = STEP_DOWN[order]!;
       const candidate = setBondOrder(m, bondIdx, order);
-      if (!atomErrors(candidate, idx)) {
+      if (!state.atomErrors(candidate, idx)) {
         state.molecule = candidate;
         record(state, issue, { op: "setBondOrder", bond: bondIdx, order }, snapshotBond(m, bondIdx), candidate, ["bond", bondIdx],
           { a: bond.a, b: bond.b, from: bond.order, to: order });
@@ -661,7 +699,7 @@ function fixValence(state: FixState, issue: Issue, focusBonds: Set<number>): boo
   for (const charge of charges) {
     if (atom.charge !== 0) break;
     const candidate = setAtom(m, idx, { charge });
-    if (!atomErrors(candidate, idx)) {
+    if (!state.atomErrors(candidate, idx)) {
       state.molecule = candidate;
       record(state, issue, { op: "setCharge", atom: idx, charge }, before, candidate, ["atom", idx], { element: atom.el, atom: idx, charge });
       return true;
@@ -675,7 +713,7 @@ function fixValence(state: FixState, issue: Issue, focusBonds: Set<number>): boo
     const order = STEP_DOWN[bond.order];
     if (!order) continue;
     const candidate = setBondOrder(m, bondIdx, order);
-    if (errorCount(candidate) < errorCount(m)) {
+    if (state.errorCount(candidate) < state.errorCount()) {
       state.molecule = candidate;
       record(state, issue, { op: "setBondOrder", bond: bondIdx, order }, snapshotBond(m, bondIdx), candidate, ["bond", bondIdx],
         { a: bond.a, b: bond.b, from: bond.order, to: order });
@@ -688,13 +726,35 @@ function fixValence(state: FixState, issue: Issue, focusBonds: Set<number>): boo
   for (const bondIdx of removal) {
     const bond = m.bonds[bondIdx]!;
     const candidate = removeBond(m, bondIdx);
-    if (errorCount(candidate) < errorCount(m)) {
+    if (state.errorCount(candidate) < state.errorCount()) {
       state.molecule = candidate;
       record(state, issue, { op: "removeBond", bond: bondIdx }, snapshotBond(m, bondIdx), candidate, ["removed", bondIdx], { a: bond.a, b: bond.b });
       return true;
     }
   }
   return false;
+}
+
+function giveLonePairs(state: FixState, issue: Issue, focus: number[]): boolean {
+  const m = state.molecule;
+  const idx = issue.atoms[0]!;
+  const { count, bonds } = beyondValence({
+    atoms: m.atoms.map((a) => ({ z: atomicNumber(a.el) ?? 0, charge: a.charge, hydrogens: a.hCount ?? 0 })),
+    bonds: m.bonds.map(({ a, b, order }) => ({ a, b, order })),
+  }, idx);
+  if (!count) return false;
+  const last = (i: number) => (focus.includes(i) ? 0 : 1);
+  const chosen = [...bonds].sort((p, q) => last(p) - last(q) || p - q).slice(0, count);
+  const metals = chosen.map((i) => (m.bonds[i]!.a === idx ? m.bonds[i]!.b : m.bonds[i]!.a));
+  let candidate = setAtom(m, idx, { charge: m.atoms[idx]!.charge + count });
+  for (const metal of metals) candidate = setAtom(candidate, metal, { charge: candidate.atoms[metal]!.charge - 1 });
+  if (state.atomErrors(candidate, idx)) return false;
+  state.molecule = candidate;
+  for (const i of new Set([idx, ...metals])) {
+    const { el, charge } = candidate.atoms[i]!;
+    record(state, issue, { op: "setCharge", atom: i, charge }, snapshotAtom(m, i), candidate, ["atom", i], { element: el, atom: i, charge });
+  }
+  return true;
 }
 
 /** Single/double orders for the given aromatic bonds giving every atom at most one double bond, maximising doubles. */
@@ -730,7 +790,7 @@ function fixAromatic(state: FixState, issue: Issue): boolean {
       const degree = m.bonds.filter((b) => b.a === idx || b.b === idx).length;
       if (degree === 2) {
         const candidate = setAtom(m, idx, { hCount: 1 });
-        if (errorCount(candidate) < errorCount(m)) {
+        if (state.errorCount(candidate) < state.errorCount()) {
           state.molecule = candidate;
           record(state, issue, { op: "setHCount", atom: idx, hCount: 1 }, snapshotAtom(m, idx), candidate, ["atom", idx], { element: "N", atom: idx, hCount: 1 });
           return true;
@@ -744,7 +804,7 @@ function fixAromatic(state: FixState, issue: Issue): boolean {
   if (!assignment) return false;
   let candidate = m;
   for (const [bondIdx, order] of assignment) candidate = setBondOrder(candidate, bondIdx, order);
-  if (errorCount(candidate) < errorCount(m)) {
+  if (state.errorCount(candidate) < state.errorCount()) {
     const before = { bonds: aromaticBonds.map((i) => snapshotBond(m, i)) };
     state.molecule = candidate;
     const op = { op: "kekulize", bonds: Object.fromEntries([...assignment].map(([k, v]) => [String(k), v])) };
@@ -858,14 +918,15 @@ export function validate(molecule: Molecule, focusAtoms: number[], focusBonds: n
       issues: [makeIssue("EMPTY")], fixes: [], ops: [], molecule, atomMap: [], durationMs: 0,
     };
   }
-  const issues = detectIssues(molecule);
   const focusB = new Set(focusBonds);
-  const state: FixState = { molecule, atomMap: molecule.atoms.map((_, i) => i), log: [], ops: [] };
+  const ends = focusBonds.flatMap((i) => (i < molecule.bonds.length ? [molecule.bonds[i]!.a, molecule.bonds[i]!.b] : []));
+  const state = new FixState(molecule, new Set([...focusAtoms, ...ends]));
+  const issues = state.issues(true);
   const errors = issues.filter((i) => i.severity === "error");
   const unfixable = new Set<string>();
   if (autoFix && errors.length) {
     for (let n = 0; n < 24; n++) {
-      const current = detectIssues(state.molecule, false);
+      const current = state.issues();
       const fixable = current.filter((i) => i.severity === "error" && FIXABLE.has(i.code) && !unfixable.has(issueKey(i)));
       if (!fixable.length) break;
       const focused = (i: Issue) => i.bonds.some((b) => focusB.has(b)) || i.atoms.some((a) => focusAtoms.includes(a));
@@ -875,7 +936,7 @@ export function validate(molecule: Molecule, focusAtoms: number[], focusBonds: n
     }
   }
   if (autoFix) snapFocusGeometry(state, [...focusB].filter((b) => b < state.molecule.bonds.length));
-  const final = detect(state.molecule);
+  const final = state.detect(true);
   const finalErrors = final.issues.filter((i) => i.severity === "error");
   let status: "valid" | "fixed" | "invalid";
   let key: string;
@@ -884,11 +945,8 @@ export function validate(molecule: Molecule, focusAtoms: number[], focusBonds: n
   else if (finalErrors.length) [status, key, message] = ["invalid", "validation.invalid", finalErrors[0]!.message];
   else [status, key, message] = ["valid", "validation.valid", "Bond connected correctly."];
   const results = entityResults(molecule, issues, focusAtoms, focusBonds);
-  let resultMolecule = state.molecule;
-  if (final.mol) {
-    resultMolecule = annotate(state.molecule, final.mol);
-    final.mol.delete();
-  }
+  final.mol?.delete();
+  const resultMolecule = final.mol ? annotate(state.molecule) : state.molecule; // with its stereochemistry
   return {
     status, messageKey: key, message, results, issues: final.issues, initialIssues: issues, fixes: state.log, ops: state.ops,
     molecule: resultMolecule, atomMap: state.atomMap, durationMs: Math.round(performance.now() - started),
@@ -897,21 +955,24 @@ export function validate(molecule: Molecule, focusAtoms: number[], focusBonds: n
 
 const HYBRID_LABEL: Record<string, string> = { s: "S", sp: "SP", sp2: "SP2", sp3: "SP3", sp3d: "SP3D", sp3d2: "SP3D2", "": "UNSPECIFIED" };
 
-/** Report every issue and return the sanitised molecule (aromaticity perceived, metadata filled). */
+/** Report every issue and return the sanitised molecule (aromaticity perceived, metadata filled), and how many unpaired
+ * electrons it has in its ground state (null if it is no valid structure). */
 export function sanitize(molecule: Molecule) {
   const d = detect(molecule);
   const valid = !d.issues.some((i) => i.severity === "error");
   let sanitized = molecule;
   let atoms: { atom: number; implicitH: number; hybridization: string }[] = [];
+  let radicals: number | null = null;
   if (d.mol && d.perception) {
     const perception = d.perception;
     const bonds = molecule.bonds.map((bond, i) => ({
       ...bond,
       order: perception.aromaticBonds.has(i) ? ("aromatic" as const) : bond.order !== "aromatic" ? bond.order : ("single" as const),
     }));
-    sanitized = annotate({ ...molecule, bonds }, d.mol);
+    sanitized = annotate({ ...molecule, bonds });
+    radicals = unpaired(perception);
     atoms = perception.atoms.map((a, i) => ({ atom: i, implicitH: molecule.atoms[i]!.hCount === null || molecule.atoms[i]!.hCount === undefined ? a.hs : 0, hybridization: HYBRID_LABEL[a.hybridization] ?? "UNSPECIFIED" }));
     d.mol.delete();
   }
-  return { valid, issues: d.issues, molecule: sanitized, atoms };
+  return { valid, issues: d.issues, molecule: sanitized, atoms, unpaired: radicals };
 }

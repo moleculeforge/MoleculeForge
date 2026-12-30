@@ -1,7 +1,7 @@
 import { memo } from "react";
 import type { Molecule, Wedge } from "@/ipc/schema";
 import { elementInk } from "@/lib/chemistry";
-import { bondSegments, bounds, chargeLabel, labelled, wedgeShape } from "@/lib/depict";
+import { bondSegments, bounds, chargeLabel, labelled, neighbours, wedgeShape } from "@/lib/depict";
 import type { Vec2 } from "@/lib/molecule";
 
 /**
@@ -21,13 +21,12 @@ export const MoleculeThumbnail = memo(function MoleculeThumbnail({
   wedges?: Wedge[];
 }) {
   const heavy = molecule.atoms.some((a) => a.el !== "H");
+  const all = neighbours(molecule);
   const hiddenH = new Array<number>(molecule.atoms.length).fill(0);
   const keep = molecule.atoms.map((a, i) => {
     if (a.el !== "H" || !heavy) return true;
-    const nbrs = molecule.bonds.filter((b) => b.a === i || b.b === i);
-    if (nbrs.length !== 1) return true;
-    const other = nbrs[0]!.a === i ? nbrs[0]!.b : nbrs[0]!.a;
-    if (molecule.atoms[other]?.el === "H") return true;
+    const [other, more] = all[i]!;
+    if (other === undefined || more !== undefined || molecule.atoms[other]?.el === "H") return true;
     hiddenH[other] = (hiddenH[other] ?? 0) + 1;
     return false;
   });
@@ -50,6 +49,7 @@ export const MoleculeThumbnail = memo(function MoleculeThumbnail({
   const x0 = (b.minX + b.maxX) / 2 - w / 2;
   const y0 = (b.minY + b.maxY) / 2 - h / 2;
   const segs = bondSegments(m, pts, false);
+  const near = neighbours(m);
   return (
     <svg viewBox={`${x0} ${y0} ${w} ${h}`} className="absolute inset-0 size-full p-3" role="img" aria-label={label} preserveAspectRatio="xMidYMid meet">
       {segs.map((s, i) => {
@@ -71,10 +71,10 @@ export const MoleculeThumbnail = memo(function MoleculeThumbnail({
       })}
       {atoms.map((a, i) => {
         const p = pts[i];
-        if (!p || !(labelled(m, i, false) || (a.el === "C" && hCounts[i]! > 0 && bonds.every((bd) => bd.a !== i && bd.b !== i)))) return null;
+        if (!p || !labelled(m, i, false, near)) return null;
         const nH = hCounts[i]!;
         // Bonds pointing right → write the hydrogens on the left ("HO–"), as in print.
-        const nbrX = bonds.filter((bd) => bd.a === i || bd.b === i).map((bd) => pts[bd.a === i ? bd.b : bd.a]![0] - p[0]);
+        const nbrX = near[i]!.map((n) => pts[n]![0] - p[0]);
         const left = nH > 0 && nbrX.length > 0 && nbrX.reduce((s, x) => s + x, 0) / nbrX.length > 0.2;
         const hWidth = nH > 0 ? (nH > 1 ? 0.62 : 0.4) : 0;
         return (

@@ -1,15 +1,19 @@
 """Kohn–Sham DFT with PySCF in an isolated worker process.
 
 * Single points (B3LYP/def2-SVPD): dipole, orbitals, Mulliken charges, finite-field polarisability.
-* Geometry optimisation (B3LYP/def2-SVP with density fitting, PyBerny optimiser) for hydrides
-  of a single heavy atom (H2O, NH3, CH4, H2S, HF, ...), where GFN2-xTB angles are not accurate
-  enough (it opens water to 107.2° and ammonia to 107.7°; B3LYP gives 103.1° and 105.1°, the
-  experimental values being 104.5° and 106.7°) and B3LYP is affordable (about 5–7 s). Larger
+* Geometry optimisation (B3LYP/def2-TZVPD with density fitting, PyBerny optimiser) for hydrides of a
+  single heavy atom (H2O, NH3, CH4, H2S, HF, ...), where GFN2-xTB angles are not accurate enough
+  (it opens water to 107.2° and ammonia to 107.7°; B3LYP gives 105.1° and 107.2°, the experimental
+  values being 104.5° and 106.7°) and B3LYP is affordable (about 2–10 s), and for H2O2, which
+  GFN2-xTB makes flat (as it does CH3OOH, where B3LYP takes a minute; B3LYP turns the two O–H of H2O2
+  by 112.4° about the O–O bond, experiment says 111.5 to 113°). The triple-zeta set halves the error of
+  the bond lengths (0.007 Å on average for twelve hydrides, 0.013 with def2-SVPD), and its diffuse
+  functions matter for anions: NH2- is 102.1° with them and 100.4° without (experiment 102°). Larger
   molecules keep GFN2-xTB, which meets the reference tolerances there at a fraction of the cost.
 
 Running PySCF in a spawned process gives hard cancellation (the process is terminated) and
-keeps a numerical failure from taking down the sidecar. PySCF is not published for Windows; there
-``available()`` is false and every DFT step reports itself as unavailable on this platform.
+keeps a numerical failure from taking down the sidecar. Where PySCF cannot be imported,
+``available()`` is false and every DFT step reports itself as unavailable.
 """
 
 from __future__ import annotations
@@ -23,18 +27,20 @@ from typing import Any
 
 from rdkit import Chem
 
-from ..jobs import JobContext
+from ..chem import spin
+from ..jobs import JobContext, exit_with_parent, terminate_process
+from ..progress import Param, ProgressCode, relayed, say
+from ..qc.engine import failure
 from ..rpc import ENGINE_UNAVAILABLE, RpcError
 
 FUNCTIONAL = "b3lyp"
-BASIS = "def2-svpd"
-METHOD = "B3LYP/def2-SVPD (PySCF)"
+BASIS, OPT_BASIS = "def2-svpd", "def2-tzvpd"
+LEVEL, OPT_LEVEL = "B3LYP/def2-SVPD", "B3LYP/def2-TZVPD"
+METHOD = f"{LEVEL} (PySCF)"
 HARTREE_TO_EV = 27.211386245988
 AU_POL_TO_A3 = 0.148184711
 FIELD = 0.002  # au, finite-field step
-OPT_BASIS = "def2-svp"
-OPT_METHOD = "B3LYP/def2-SVP (PySCF, density fitting; PyBerny optimiser)"
-MAX_OPT_HEAVY_ATOMS = 1
+OPT_METHOD = f"{OPT_LEVEL} (PySCF, density fitting; PyBerny optimiser)"
 MAX_OPT_ATOMS = 8
 HARTREE_TO_KCAL = 627.509474
 
@@ -56,11 +62,10 @@ def supported(mol: Chem.Mol) -> bool:
 
 
 def tiny_hydride(mol: Chem.Mol) -> bool:
-    """One heavy atom, at most eight atoms, closed shell, H–Kr: where a B3LYP geometry is wanted."""
-    heavy = sum(1 for a in mol.GetAtoms() if a.GetAtomicNum() > 1)
-    return (1 < mol.GetNumAtoms() <= MAX_OPT_ATOMS and heavy <= MAX_OPT_HEAVY_ATOMS
-            and all(a.GetAtomicNum() <= 36 for a in mol.GetAtoms())
-            and sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms()) == 0)
+    """One heavy atom with its hydrogens, or hydrogen peroxide: at most eight atoms, H–Kr, where a B3LYP geometry is wanted."""
+    heavy = sorted(a.GetAtomicNum() for a in mol.GetAtoms() if a.GetAtomicNum() > 1)
+    return (1 < mol.GetNumAtoms() <= MAX_OPT_ATOMS and (len(heavy) <= 1 or (heavy == [8, 8] and mol.GetNumAtoms() == 4))
+            and all(z <= 36 for z in heavy))
 
 
 def can_optimize(mol: Chem.Mol) -> bool:
@@ -69,6 +74,7 @@ def can_optimize(mol: Chem.Mol) -> bool:
 
 
 def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - runs in a child process
+    exit_with_parent()
     try:
         import numpy as np
         from pyscf import dft, gto, lib
@@ -84,27 +90,24 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
         mf.xc = FUNCTIONAL
         mf.conv_tol = 1e-9
         mf.max_cycle = 150
-        out.put(("progress", 10, "SCF"))
+        _report(out, 10, "methodScf")
         energy = mf.kernel()
         if not mf.converged:
             mf = mf.newton()
             energy = mf.kernel()
         dip = mf.dip_moment(unit="Debye", verbose=0)
-        mo_e = np.asarray(mf.mo_energy)
-        mo_occ = np.asarray(mf.mo_occ)
-        if mo_e.ndim == 2:  # unrestricted
-            occ_e = np.concatenate([mo_e[s][mo_occ[s] > 0] for s in range(2)])
-            vir_e = np.concatenate([mo_e[s][mo_occ[s] == 0] for s in range(2)])
-        else:
-            occ_e, vir_e = mo_e[mo_occ > 0], mo_e[mo_occ == 0]
-        homo = float(occ_e.max()) * HARTREE_TO_EV
-        lumo = float(vir_e.min()) * HARTREE_TO_EV if vir_e.size else None
+        # One set of orbitals, or one for each spin (alpha, beta) of an open shell.
+        mo_e = np.atleast_2d(np.asarray(mf.mo_energy))
+        mo_occ = np.atleast_2d(np.asarray(mf.mo_occ))
+        orbitals = [_level_set(e, o) for e, o in zip(mo_e, mo_occ, strict=True)]
+        homo = max(s["energiesEv"][s["homo"]] for s in orbitals if s["homo"] is not None)
+        empty = [e for s in orbitals for e, o in zip(s["energiesEv"], s["occupations"], strict=True) if o == 0]
+        lumo = min(empty) if empty else None
         charges = mf.mulliken_pop(verbose=0)[1].tolist()
         result: dict[str, Any] = {
             "energy": float(energy), "converged": bool(mf.converged), "dipole": [float(x) for x in dip],
             "homo": homo, "lumo": lumo, "mulliken": charges,
-            "orbitals": (mo_e if mo_e.ndim == 1 else mo_e[0]).tolist(),
-            "occupations": (mo_occ if mo_occ.ndim == 1 else mo_occ[0]).tolist(),
+            "orbitals": orbitals,
             "nao": mol.nao,
         }
         if payload["polarizability"]:
@@ -115,7 +118,8 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
             for axis in range(3):
                 dips = []
                 for sign in (+1, -1):
-                    out.put(("progress", 40 + 25 * axis + (0 if sign > 0 else 12), f"finite field {'xyz'[axis]}{'+' if sign > 0 else '-'}"))
+                    _report(out, 40 + 25 * axis + (0 if sign > 0 else 12), "methodFiniteField",
+                            axis="xyz"[axis], sign="+" if sign > 0 else "\u2212")
                     mf_f = dft.RKS(mol) if payload["spin"] == 0 else dft.UKS(mol)
                     mf_f.xc = FUNCTIONAL
                     mf_f.conv_tol = 1e-10
@@ -131,7 +135,20 @@ def _worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - ru
         out.put(("error", f"{type(exc).__name__}: {exc}"))
 
 
+def _level_set(energies: Any, occupations: Any) -> dict[str, Any]:
+    """One spin's orbitals (both spins' of a closed shell): energies in eV, occupations and the HOMO's index."""
+    occupied = [i for i, o in enumerate(occupations) if o > 0]
+    return {"energiesEv": [float(e) * HARTREE_TO_EV for e in energies], "occupations": [float(o) for o in occupations],
+            "homo": max(occupied) if occupied else None}
+
+
+def _report(out: Any, percent: float, code: ProgressCode, **params: Param) -> None:
+    """Progress from a DFT worker (percent of its own span); the relay adds the method's name."""
+    out.put(("progress", percent, code, params))
+
+
 def _opt_worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover - runs in a child process
+    exit_with_parent()
     try:
         import os
 
@@ -144,10 +161,10 @@ def _opt_worker(payload: dict[str, Any], out: Any) -> None:  # pragma: no cover 
 
         lib.num_threads(payload["threads"])
         mol = gto.M(atom=[(el, (x, y, z)) for el, x, y, z in payload["atoms"]], unit="Angstrom",
-                    charge=payload["charge"], spin=0, basis=OPT_BASIS, verbose=0)
+                    charge=payload["charge"], spin=payload["spin"], basis=OPT_BASIS, verbose=0)
 
         def method(m: Any) -> Any:
-            mf = dft.RKS(m).density_fit()
+            mf = (dft.UKS(m) if m.spin else dft.RKS(m)).density_fit()
             mf.xc = FUNCTIONAL
             mf.conv_tol = 1e-10
             mf.max_cycle = 150
@@ -185,41 +202,41 @@ def _run(target: Any, payload: dict[str, Any], ctx: JobContext, percent_from: fl
                 ctx.check()
             if time.monotonic() > deadline:
                 proc.terminate()
-                raise RpcError(ENGINE_UNAVAILABLE, "DFT calculation timed out", {"engine": "pyscf"})
+                raise failure(ENGINE_UNAVAILABLE, "QC_TIMEOUT", {"engine": "pyscf"})
             try:
                 kind, *rest = channel.get(timeout=0.25)
             except queue.Empty:
+                ctx.check()  # a cancelled job's worker may have been ended for it (stop_workers): cancelled
                 if not proc.is_alive():
-                    raise RpcError(ENGINE_UNAVAILABLE, "DFT worker exited unexpectedly", {"engine": "pyscf", "exitCode": proc.exitcode}) from None
+                    raise failure(ENGINE_UNAVAILABLE, "QC_PROCESS_STOPPED", {"engine": "pyscf", "exitCode": proc.exitcode}) from None
                 continue
             if kind == "progress":
-                pct, what = rest
-                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage, f"{label}: {what}")
+                pct, code, params = rest
+                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage,
+                             relayed(code, {"method": label, **params}), force=True)
             elif kind == "frame":
                 coords, energy, step = rest
                 pct = min(95.0, 100.0 * step / max(1, payload.get("maxSteps", 60)) * 3)
-                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage, f"{label}: step {step}",
+                ctx.progress(percent_from + (percent_to - percent_from) * pct / 100.0, stage, say("methodStep", method=label, step=step),
                              {"frame": [[round(v, 5) for v in xyz] for xyz in coords], "energy": round(energy, 8), "unit": "Eh",
                               "method": label, "step": step})
             elif kind == "error":
-                raise RpcError(ENGINE_UNAVAILABLE, f"DFT failed: {rest[0]}", {"engine": "pyscf"})
+                raise failure(ENGINE_UNAVAILABLE, "QC_INTERNAL", {"engine": "pyscf"}, reason=str(rest[0]))
             else:
                 return dict(rest[0])
     finally:
-        if proc.is_alive():
-            proc.terminate()
-        proc.join(timeout=5)
+        terminate_process(proc)
 
 
 def optimize(mol: Chem.Mol, ctx: JobContext, *, threads: int, percent_from: float, percent_to: float,
              stage: str = "refine", max_steps: int = 60, timeout: float = 1800.0) -> dict[str, Any]:
-    """B3LYP/def2-SVP geometry optimisation from the current conformer; coordinates in Å."""
+    """Geometry optimisation from the current conformer; coordinates in Å."""
     if not can_optimize(mol):
-        raise RpcError(ENGINE_UNAVAILABLE, "DFT optimisation is limited to small closed-shell H–Kr molecules", {"engine": "pyscf"})
+        raise RpcError(ENGINE_UNAVAILABLE, "DFT optimisation is limited to small H–Kr molecules", {"engine": "pyscf"})
     conf = mol.GetConformer()
     payload = {"atoms": [(a.GetSymbol(), *map(float, conf.GetAtomPosition(a.GetIdx()))) for a in mol.GetAtoms()],
-               "charge": Chem.GetFormalCharge(mol), "threads": threads, "maxSteps": max_steps}
-    return _run(_opt_worker, payload, ctx, percent_from, percent_to, stage, timeout, "B3LYP/def2-SVP optimisation")
+               "charge": Chem.GetFormalCharge(mol), "spin": spin.unpaired(mol), "threads": threads, "maxSteps": max_steps}
+    return _run(_opt_worker, payload, ctx, percent_from, percent_to, stage, timeout, OPT_LEVEL)
 
 
 def single_point(mol: Chem.Mol, ctx: JobContext, *, polarizability: bool, threads: int,
@@ -228,7 +245,6 @@ def single_point(mol: Chem.Mol, ctx: JobContext, *, polarizability: bool, thread
         raise RpcError(ENGINE_UNAVAILABLE, "def2 basis sets cover H–Rn", {"engine": "pyscf"})
     conf = mol.GetConformer()
     atoms = [(a.GetSymbol(), *map(float, conf.GetAtomPosition(a.GetIdx()))) for a in mol.GetAtoms()]
-    spin = sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms())
-    payload = {"atoms": atoms, "charge": Chem.GetFormalCharge(mol), "spin": spin, "threads": threads,
+    payload = {"atoms": atoms, "charge": Chem.GetFormalCharge(mol), "spin": spin.unpaired(mol), "threads": threads,
                "polarizability": polarizability}
     return _run(_worker, payload, ctx, percent_from, percent_to, "dft", timeout, METHOD)

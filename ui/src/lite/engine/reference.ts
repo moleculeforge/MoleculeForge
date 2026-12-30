@@ -1,8 +1,10 @@
 /**
- * Reference geometry for repair reports: a port of compute/mfcompute/chem/reference.py (Allen et al.
- * 1987 / CRC Handbook bond lengths; Gillespie & Hargittai VSEPR angles).
+ * Reference geometry for repair reports: a port of compute/mfcompute/chem/reference.py, whose tables
+ * (Allen et al. 1987 / CRC Handbook bond lengths; Gillespie & Hargittai VSEPR angles) are generated.
  */
-import { expectedBondLength } from "./elements";
+import { expectedBondLength, isMetal, record } from "./elements";
+import { pyRound } from "./rdkit";
+import { BOND_REFERENCES, CUMULATED_BONDS, FOUR_ON_BORON, OXIDES, SHARED_BONDS, VSEPR_ANGLES } from "./tables.generated";
 
 export interface BondRef {
   typical: number;
@@ -11,88 +13,140 @@ export interface BondRef {
   source: string;
 }
 
-const ALLEN = "Allen et al. 1987 / CRC Handbook";
-const ref = (typical: number, low: number, high: number, source = ALLEN): BondRef => ({ typical, low, high, source });
+/** How far outside its range (as a share of it) a bond may lie, and an angle (degrees), before the report marks it. */
+export const BOND_MARGIN = 0.05;
+export const ANGLE_MARGIN = 2;
+const FIRST_ROW = new Set(["B", "C", "N", "O", "F"]);
 
-const BOND_REFS: Record<string, BondRef> = {
-  "C|H|single": ref(1.09, 1.05, 1.12),
-  "C|C|single": ref(1.53, 1.45, 1.58),
-  "C|C|double": ref(1.33, 1.3, 1.36),
-  "C|C|triple": ref(1.2, 1.17, 1.22),
-  "C|C|aromatic": ref(1.39, 1.36, 1.42),
-  "C|N|single": ref(1.47, 1.33, 1.5),
-  "C|N|double": ref(1.28, 1.25, 1.31),
-  "C|N|triple": ref(1.15, 1.13, 1.17),
-  "C|N|aromatic": ref(1.34, 1.31, 1.39),
-  "C|O|single": ref(1.43, 1.3, 1.47),
-  "C|O|double": ref(1.21, 1.15, 1.25),
-  "C|O|aromatic": ref(1.36, 1.33, 1.39),
-  "C|S|single": ref(1.82, 1.74, 1.86),
-  "C|S|double": ref(1.67, 1.59, 1.71),
-  "C|S|aromatic": ref(1.71, 1.68, 1.75),
-  "C|F|single": ref(1.36, 1.32, 1.4),
-  "C|Cl|single": ref(1.76, 1.71, 1.8),
-  "Br|C|single": ref(1.94, 1.88, 1.98),
-  "C|I|single": ref(2.14, 2.08, 2.18),
-  "H|N|single": ref(1.01, 0.98, 1.04),
-  "H|O|single": ref(0.96, 0.93, 0.99),
-  "H|S|single": ref(1.34, 1.32, 1.37),
-  "H|P|single": ref(1.42, 1.38, 1.45),
-  "H|Si|single": ref(1.48, 1.46, 1.5),
-  "B|H|single": ref(1.19, 1.15, 1.22),
-  "H|H|single": ref(0.74, 0.72, 0.76),
-  "N|N|single": ref(1.43, 1.38, 1.47),
-  "N|N|double": ref(1.24, 1.21, 1.27),
-  "N|N|triple": ref(1.1, 1.08, 1.12),
-  "N|N|aromatic": ref(1.34, 1.3, 1.38),
-  "N|O|single": ref(1.4, 1.36, 1.45),
-  "N|O|double": ref(1.21, 1.18, 1.25),
-  "N|O|aromatic": ref(1.38, 1.34, 1.42),
-  "O|O|single": ref(1.47, 1.44, 1.5),
-  "O|O|double": ref(1.21, 1.2, 1.23),
-  "O|P|single": ref(1.6, 1.55, 1.65),
-  "O|P|double": ref(1.48, 1.44, 1.52),
-  "O|S|single": ref(1.58, 1.52, 1.64),
-  "O|S|double": ref(1.44, 1.41, 1.48),
-  "S|S|single": ref(2.05, 2.01, 2.09),
-  "C|P|single": ref(1.84, 1.79, 1.88),
-  "C|Si|single": ref(1.87, 1.84, 1.9),
-  "N|S|single": ref(1.65, 1.6, 1.7),
-  "C|C|single-ring3": ref(1.51, 1.48, 1.53),
-};
-
-export const CUMULATED_CO = ref(1.16, 1.15, 1.18, "CRC Handbook (CO2 gas phase 1.160 Å)");
-
-export const VSEPR_ANGLES: Record<string, [number, number, number]> = {
-  AX2: [180.0, 175.0, 180.0],
-  AX2E: [117.0, 105.0, 125.0],
-  AX2E2: [104.5, 100.0, 109.5],
-  AX2E3: [180.0, 175.0, 180.0],
-  AX3: [120.0, 110.0, 125.0],
-  AX3E: [107.0, 100.0, 110.0],
-  AX3E2: [87.5, 80.0, 95.0],
-  AX4: [109.47, 104.0, 115.0],
-  AX4E: [102.0, 85.0, 120.0],
-  AX4E2: [90.0, 85.0, 95.0],
-  AX5: [90.0, 85.0, 120.0],
-  AX6: [90.0, 85.0, 95.0],
-};
+const ref = ([typical, low, high]: [number, number, number], source = "Allen et al. 1987 / CRC Handbook"): BondRef => ({ typical, low, high, source });
+const r3 = (x: number) => pyRound(x, 3);
+const radii = (typical: number, low: number, high: number) => ref([r3(typical), r3(typical * low), r3(typical * high)], "Pyykkö covalent radii");
 
 /** Python's sorted() order for element symbols (code-point order, as the desktop sorts them). */
 export function sortedPair(a: string, b: string): [string, string] {
   return a < b ? [a, b] : [b, a];
 }
 
-export function bondReference(elA: string, elB: string, order: string, cumulated = false): BondRef {
+/** Whether double bonds of these elements have their own lengths at an atom with two (CO₂, a carbodiimide, an azide). */
+const cumulates = (elA: string, elB: string) => sortedPair(elA, elB).join("|") in CUMULATED_BONDS;
+
+/**
+ * The expected length of a bond. `anion`: a bond drawn single to an anion whose charge is shared, as in a carboxylate, a
+ * nitro group or perchlorate; it lies between a double and a single one. `four`: a bond of a boron with four neighbours.
+ */
+export function bondReference(elA: string, elB: string, order: string, { cumulated = false, anion = false, four = false } = {}): BondRef {
   const [a, b] = sortedPair(elA, elB);
-  if (cumulated && a === "C" && b === "O" && order === "double") return CUMULATED_CO;
-  const known = BOND_REFS[`${a}|${b}|${order}`];
-  if (known) return known;
+  const special = four ? FOUR_ON_BORON[`${a}|${b}`] : cumulated && order === "double" ? CUMULATED_BONDS[`${a}|${b}`] : undefined;
+  if (special) return ref(special);
+  if (anion) {
+    const [double, single] = [bondReference(a, b, "double"), bondReference(a, b, "single")];
+    return { typical: r3((double.typical + single.typical) / 2), low: double.low, high: single.high, source: single.source };
+  }
+  const known = BOND_REFERENCES[`${a}|${b}|${order}`];
+  if (known) return ref(known);
   const expected = expectedBondLength(elA, elB, order);
-  const r3 = (x: number) => Math.round(x * 1000) / 1000;
-  return { typical: r3(expected), low: r3(expected * 0.9), high: r3(expected * 1.1), source: "Pyykkö covalent radii ±10%" };
+  if (isMetal(a) || isMetal(b)) return radii(expected, 0.85, 1.15);
+  // Schomaker and Stevenson (1941): the more polar a bond, the shorter (Si–F 1.55 Å, where the radii add up to 1.80);
+  // hydrogen's radius is fitted to such bonds already.
+  const [x, y] = [a, b].map((el) => record(el)?.electronegativityPauling.value ?? null);
+  const polar = order === "single" && a !== "H" && b !== "H" && x != null && y != null ? 0.09 * Math.abs(x - y) : 0;
+  return radii(expected - polar, 0.95, 1.05);
+}
+
+const BOND_SIGN: Record<string, string> = { single: "–", double: "=", triple: "≡", aromatic: "–" };
+export type Neighbour = { atom: number; order: string };
+/** `hs`: hydrogens that are no atoms of their own here. */
+export type Bonded = { el: string; charge: number; hs?: number };
+const ORDER: Record<string, number> = { double: 2, triple: 3, aromatic: 1.5 };
+
+/**
+ * The length of the bond of a halogen or xenon (`x`) to an oxygen (`o`). Those that hold nothing else, or only a metal, share
+ * the ion's charge: by a bond of order 1¾ each in ClO₄⁻, 1⅔ in ClO₃⁻. An unpaired electron counts half (ClO₂ 1.47, IO 1.87).
+ */
+function oxide(atoms: Bonded[], around: Neighbour[][], x: number, o: number): BondRef | null {
+  const lengths = OXIDES[atoms[x]!.el];
+  if (atoms[o]!.el !== "O" || !lengths) return null;
+  const [double, single, loose] = lengths;
+  const { charge } = atoms[x]!;
+  const share = new Map<number, number>();
+  for (const { atom, order } of around[x]!) {
+    const others = around[atom]!.filter((n) => n.atom !== x);
+    if (atoms[atom]!.el !== "O" || atoms[atom]!.hs || !others.every((n) => isMetal(atoms[n.atom]!.el))) continue;
+    share.set(atom, order === "double" ? 0 : others.length || atoms[atom]!.charge ? 1 : 0.5);
+  }
+  const unshared = charge + around[x]!.reduce((sum, n) => sum + (ORDER[n.order] ?? 1), 0) < 4; // of its 7 electrons 4 or more
+  const shares = [...share.values()];
+  let length = around[x]!.length === 1 ? loose : single;
+  if (share.has(o)) {
+    let missing = Math.min(1, Math.max(0, (shares.reduce((sum, s) => sum + s, 0) - charge) / share.size));
+    if (unshared && !shares.includes(0.5)) missing = Math.max(0.5, missing);
+    length = double + missing * ((unshared ? loose : single) - double);
+  }
+  return ref([r3(length), r3(length * 0.96), r3(length * 1.06)], "NIST CCCBDB");
+}
+
+/**
+ * The length of a bond in an ion whose charge is on several atoms of one element that the atom `x` alone holds, or shares with
+ * a metal: the same for all of them, whichever is drawn with the double bond or the charge.
+ */
+function sharedLength(atoms: Bonded[], around: Neighbour[][], x: number, end: number): BondRef | null {
+  const lengths = SHARED_BONDS[`${atoms[x]!.el}|${atoms[end]!.el}`];
+  if (!lengths) return null;
+  const { charge } = atoms[x]!;
+  const missing = new Map<number, number>(); // from a double bond
+  for (const { atom, order } of around[x]!) {
+    const rest = around[atom]!.filter((n) => n.atom !== x);
+    if (atoms[atom]!.el !== atoms[end]!.el || atoms[atom]!.hs || !rest.every((n) => isMetal(atoms[n.atom]!.el))) continue;
+    if (order === "double" || rest.length || atoms[atom]!.charge < 0) missing.set(atom, 2 - (ORDER[order] ?? 1));
+  }
+  const all = [...missing.values()];
+  if (!missing.has(end) || all.length < 2 || Math.max(...all) < 1 || (Math.min(...all) > 0 && charge <= 0)) return null;
+  const [double, single] = lengths;
+  const length = double + Math.min(1, Math.max(0, (all.reduce((sum, m) => sum + m, 0) - charge) / all.length)) * (single - double);
+  return ref([r3(length), r3(double * 0.96), r3(single * 1.06)]);
+}
+
+/** An atom's neighbours are both doubly bonded to it, as at the middle of X=C=Y. */
+export const twoDoubles = (nbrs: Neighbour[]) => nbrs.length === 2 && nbrs.every((n) => n.order === "double");
+
+/**
+ * How a report names the bond between two atoms, and its expected length. A double bond of an atom with two shows that
+ * (`=C=O`); one drawn single to an anion whose charge is shared shows the charge (`N–O⁻` in a nitro group). `alike`: it is
+ * as long as others of its atom because they share a charge.
+ */
+export function typeOfBond(atoms: Bonded[], around: Neighbour[][], [i, j]: [number, number], order: string): { type: string; aromatic: boolean; reference: BondRef; alike: boolean } {
+  // By symbol, in the bond's own order where both are the same element (Python's stable sort).
+  const ends = atoms[i]!.el > atoms[j]!.el ? [j, i] : [i, j];
+  const [a, b] = ends.map((k) => atoms[k]!.el) as [string, string];
+  const other = (k: number) => ends[k === ends[0] ? 1 : 0]!;
+  const middle = ends.find((k) => (atoms[k]!.el === "C" || atoms[k]!.el === "N") && twoDoubles(around[k]!));
+  if (order === "double" && middle !== undefined && cumulates(a, b)) {
+    return { type: `=${atoms[middle]!.el}=${atoms[other(middle)]!.el}`, aromatic: false, reference: bondReference(a, b, order, { cumulated: true }), alike: false };
+  }
+  const shared = oxide(atoms, around, i, j) ?? oxide(atoms, around, j, i) ?? sharedLength(atoms, around, i, j) ?? sharedLength(atoms, around, j, i);
+  const anions = ends.filter((k) => atoms[k]!.charge < 0 && around[k]!.length === 1);
+  if (order === "single" && anions.length === 1) {
+    const centre = other(anions[0]!);
+    if (atoms[centre]!.charge > 0 || around[centre]!.some((n) => n.order !== "single")) {
+      return { type: `${atoms[centre]!.el}–${atoms[anions[0]!]!.el}⁻`, aromatic: false, reference: shared ?? bondReference(a, b, order, { anion: true }), alike: shared !== null };
+    }
+  }
+  const four = order === "single" && ends.some((k) => atoms[k]!.el === "B" && around[k]!.length === 4);
+  return { type: `${a}${BOND_SIGN[order]}${b}`, aromatic: order === "aromatic", reference: shared ?? bondReference(a, b, order, { four }), alike: shared !== null };
 }
 
 export function vseprClass(stericBonds: number, lonePairs: number): string {
   return `AX${stericBonds}${lonePairs === 1 ? "E" : lonePairs > 1 ? `E${lonePairs}` : ""}`;
+}
+
+/**
+ * Ideal angle and range at an atom, or null for a class with several ideal angles. `soft`: an oxygen at a heavier atom (a
+ * siloxane's) or the nitrogen of an isocyanate, which bend anywhere up to straight.
+ */
+export function angleReference(element: string, vsepr: string, soft: boolean): [ideal: number, low: number, high: number] | null {
+  const known = VSEPR_ANGLES[vsepr];
+  if (!known) return null;
+  const [ideal, light, heavy] = known;
+  const [low, high] = FIRST_ROW.has(element) ? light : heavy;
+  return [ideal, low, soft ? 180 : high];
 }

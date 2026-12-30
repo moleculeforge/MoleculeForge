@@ -3,6 +3,8 @@
 # screenshot of the release build. The device log is saved whatever happens, so the workflow can
 # report why a run failed (scripts/android_ci_report.py turns it into annotations).
 set -u
+# An emulator that has gone down answers nothing, and adb would wait for it until the job's time is up.
+adb() { timeout "${ADB_LIMIT:-120}" adb "$@"; }
 # A fresh emulator can sit behind its lock screen, fall asleep, or show a system dialog.
 adb shell input keyevent KEYCODE_WAKEUP || true
 adb shell wm dismiss-keyguard || true

@@ -42,12 +42,14 @@ describe.each([
     expect(contrast(t["ink-3"]!, t.bg!)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("keeps status colours readable on surfaces", () => {
-    for (const key of ["accent", "danger", "success", "info"]) expect(contrast(t[key]!, t["surface-1"]!)).toBeGreaterThanOrEqual(3);
-  });
-
-  it("keeps small status text readable on its soft background (badges, active navigation)", () => {
-    for (const key of ["accent", "success"]) expect(contrast(t[key]!, t[`${key}-soft`]!)).toBeGreaterThanOrEqual(4.5);
+  // Status colours are used as small text (12 px notes, badges, active navigation) on every surface
+  // and on their own soft colour (badges, notes), so each pair must meet AA for small text.
+  it.each(["accent", "success", "warning", "danger", "info"])("keeps small %s text readable on every surface and on its soft colour", (key) => {
+    const below = ["bg", "surface-1", "surface-2", "surface-3", `${key}-soft`]
+      .map((back) => [back, contrast(t[key]!, t[back]!)] as const)
+      .filter(([, ratio]) => ratio < 4.5)
+      .map(([back, ratio]) => `${back} ${ratio.toFixed(2)}:1`);
+    expect(below).toEqual([]);
   });
 });
 

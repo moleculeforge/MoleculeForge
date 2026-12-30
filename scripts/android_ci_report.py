@@ -56,8 +56,12 @@ def main() -> int:
     if used == 0:
         annotate("No instrumented test results", f"nothing under {opts.results}: the test did not run to completion")
         used += 1
-    if opts.logcat.exists():
-        lines = [line for line in opts.logcat.read_text(encoding="utf-8", errors="replace").splitlines()
+    log: Path = opts.logcat
+    if not log.exists() or log.stat().st_size == 0:
+        # The device did not survive the tests. Gradle has kept what it logged during each of them.
+        log = max(opts.results.rglob("logcat-*.txt"), key=lambda kept: kept.stat().st_mtime, default=log)
+    if log.exists():
+        lines = [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
                  if RELEVANT.search(line) and not NOISE.search(line)]
         # The start of the run (launch, page load) and its end (failure, focus) explain most failures.
         picked = lines if len(lines) <= 240 else [*lines[:120], "[...]", *lines[-120:]]
@@ -73,7 +77,7 @@ def main() -> int:
         if len(chunks) > keep:
             chunks = [*chunks[: keep // 2], *chunks[-(keep - keep // 2):]]
         for index, chunk in enumerate(chunks):
-            annotate(f"Device log ({index + 1})", chunk)
+            annotate(f"{'Device log' if log == opts.logcat else 'Log until the device stopped answering'} ({index + 1})", chunk)
     else:
         annotate("No device log", f"{opts.logcat} was not written")
     return 0

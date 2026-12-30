@@ -1,9 +1,10 @@
 //! MoleculeForge desktop shell (Tauri 2).
 //!
 //! Responsibilities: host the bundled UI, run the compute sidecar over stdio, relay validated
-//! JSON-RPC between them, and mediate file dialogs. The web view gets exactly four commands
-//! (see capabilities/main.json) and no filesystem, shell or network access of its own, and it
-//! can only show the bundled app: navigation anywhere else is cancelled (navigation.rs).
+//! JSON-RPC between them, and mediate file dialogs. The web view gets exactly four commands and
+//! the one Tauri permission page zoom needs (see capabilities/main.json), with no filesystem, shell
+//! or network access of its own, and it can only show the bundled app: navigation anywhere else is
+//! cancelled (navigation.rs).
 
 mod files;
 mod navigation;
@@ -19,8 +20,10 @@ use tauri::{Manager, RunEvent, State};
 static STARTED: OnceLock<Instant> = OnceLock::new();
 static INTERACTIVE: AtomicBool = AtomicBool::new(false);
 
+/// Relays one request to the sidecar. A request the shell refuses is a fault of the web view, never of the
+/// person, so it is reported as plain text (shown as an unexpected error); see files::ShellError.
 #[tauri::command]
-fn rpc_send(line: String, state: State<'_, SidecarState>, picked: State<'_, files::PickedModel>) -> Result<(), String> {
+fn rpc_send(line: String, state: State<'_, SidecarState>, picked: State<'_, files::PickedModel>) -> Result<(), files::ShellError> {
     sidecar::validate_request(&line)?;
     {
         let chosen = picked.0.lock().map_err(|_| "model state poisoned")?;

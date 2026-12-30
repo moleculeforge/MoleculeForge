@@ -1,0 +1,65 @@
+ Entering Gaussian System, Link 0=g16
+ Input=nmr.gjf
+ This file is written in Gaussian 16's layout for MoleculeForge's tests; no Gaussian run produced it.
+ ******************************************
+ Gaussian 16:  ES64L-G16RevC.01  3-Jul-2019
+                18-Dec-2026 
+ ******************************************
+ Copyright (c) 1988-2019, Gaussian, Inc.  All Rights Reserved.
+ -----------------------
+ #P HF/STO-3G NMR Polar
+ -----------------------
+ water shieldings
+ ----------------
+ Symbolic Z-matrix:
+ Charge =  0 Multiplicity = 1
+ O                 0.0000    0.0000    0.1173 
+ H                 0.0000    0.7572   -0.4692 
+ H                 0.0000   -0.7572   -0.4692 
+ 
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.117300
+      2          1           0        0.000000    0.757200   -0.469200
+      3          1           0        0.000000   -0.757200   -0.469200
+ ---------------------------------------------------------------------
+ Standard basis: STO-3G (5D, 7F)
+     7 basis functions,    21 primitive gaussians,     7 cartesian basis functions
+     5 alpha electrons        5 beta electrons
+ SCF Done:  E(RHF) =  -74.9629466565     A.U. after    6 cycles
+ Calculating GIAO nuclear magnetic shielding tensors.
+ SCF GIAO Magnetic shielding tensor (ppm):
+      1  O    Isotropic =   357.8234   Anisotropy =    44.1207
+   XX=   370.5713   YX=     0.0000   ZX=     0.0000
+   XY=     0.0000   YY=   316.4291   ZY=     0.0000
+   XZ=     0.0000   YZ=     0.0000   ZZ=   386.4698
+   Eigenvalues:   316.4291   370.5713   386.4698
+      2  H    Isotropic =    31.9105   Anisotropy =    17.5022
+   XX=    26.6745   YX=     0.0000   ZX=     0.0000
+   XY=     0.0000   YY=    35.7311   ZY=    -6.4330
+   XZ=     0.0000   YZ=    -4.0128   ZZ=    33.3259
+   Eigenvalues:    26.6745    26.4800    43.5770
+      3  H    Isotropic =    31.9105   Anisotropy =    17.5022
+   XX=    26.6745   YX=     0.0000   ZX=     0.0000
+   XY=     0.0000   YY=    35.7311   ZY=     6.4330
+   XZ=     0.0000   YZ=     4.0128   ZZ=    33.3259
+   Eigenvalues:    26.6745    26.4800    43.5770
+ End of Minotr F.D. properties file   721 does not exist.
+ SCF Polarizability for W=    0.000000:
+                1             2             3 
+      1  0.120335D+01
+      2  0.000000D+00  0.705215D+01
+      3  0.000000D+00  0.000000D+00  0.393618D+01
+ Isotropic polarizability for W=    0.000000        4.06 Bohr**3.
+ Rotational constants (GHZ):    825.0120391    434.4011231    284.5677013
+   Eigenvalues:     1.00000     2.00000     3.00000
+ 1\1\GINC-TESTHOST\SP\RHF\STO-3G\H2O1\TESTER\18-Dec-2026\0\\#P HF/STO-3
+ G NMR Polar\\water shieldings\\0,1\O,0,0,0.1173\H,0,0.7572,-0.4692\H,0
+ ,-0.7572,-0.4692\\Version=ES64L-G16RevC.01\State=1-A1\HF=-74.9629467\R
+ MSD=3.1e-09\PG=C02V [C2(O1),SGV(H2)]\\@
+
+ Job cpu time:       0 days  0 hours  0 minutes  1.2 seconds.
+ Normal termination of Gaussian 16 at Fri Dec 18 10:00:00 2026.

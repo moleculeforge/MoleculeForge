@@ -21,27 +21,36 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_sub
 
 # pydantic's optional mypy plugins import mypy (installed for development), and RDKit's MolDb loaders
 # import SQLAlchemy (installed for the element-data scripts); the sidecar uses neither.
-EXCLUDED_MODULES = ["tkinter", "matplotlib", "IPython", "pytest", "PyQt5", "PySide6", "notebook", "mendeleev",
-                    "pandas", "mypy", "pydantic.mypy", "pydantic.v1.mypy", "sqlalchemy"]
+# Nothing imports the interpreter's Berkeley DB (dbm) or crypt modules; leaving them out, with
+# tkinter, keeps Tcl/Tk, Berkeley DB and libcrypt out of the installers, which scripts/collect_licenses.py
+# checks (it stops if the frozen sidecar holds one of their binaries).
+EXCLUDED_MODULES = ["tkinter", "dbm", "crypt", "matplotlib", "IPython", "pytest", "PyQt5", "PySide6", "notebook",
+                    "mendeleev", "pandas", "mypy", "pydantic.mypy", "pydantic.v1.mypy", "sqlalchemy"]
 if sys.platform == "win32":
     # zoneinfo brings the tzdata package (600 files) on Windows; the sidecar never uses time zones.
     EXCLUDED_MODULES.append("tzdata")
 # RDKit's Contrib scripts and the fonts of its old sping drawing code, which the sidecar never runs.
 UNUSED_DATA = {("rdkit", "Contrib"), ("rdkit", "sping")}
-# Their modules work from the archive. PySCF, PyBerny and molsym keep their sources as files too, as
-# before (they are not built for Windows), and Meeko ships as source on purpose (see above).
+# Their modules work from the archive. PySCF, PyBerny, geomeTRIC, cclib and molsym keep their sources as
+# files (they load data files and plug-ins relative to them), and Meeko ships as source on purpose (see above).
 MODULES_ONLY = {"rdkit", "openmm", "gemmi", "uharfbuzz"}
 
 site = Path(sysconfig.get_paths()["purelib"])
 datas, binaries, hiddenimports = [], [], []
-for package in ("rdkit", "openmm", "pyscf", "meeko", "gemmi", "uharfbuzz", "berny", "molsym"):
-    if importlib.util.find_spec(package) is None:  # PySCF and PyBerny are not published for Windows
+# geomeTRIC reads its log.ini next to its modules; cclib picks its parsers by name; periodictable loads
+# its element tables from data files.
+for package in ("rdkit", "openmm", "pyscf", "meeko", "gemmi", "uharfbuzz", "berny", "molsym", "geometric", "cclib",
+                "networkx", "periodictable"):
+    if importlib.util.find_spec(package) is None:  # an optional engine missing from this build
         continue
     d, b, h = collect_all(package, include_py_files=package not in MODULES_ONLY)
     datas += [entry for entry in d if tuple(Path(entry[1]).parts[:2]) not in UNUSED_DATA]
     binaries += b
     hiddenimports += h
 datas += collect_data_files("reportlab")
+# MoleculeForge's own data files: the D3 dispersion tables (mfcompute/qc/data/d3.npz), read relative to
+# the modules. Without them every calculation with empirical dispersion would fail in the frozen app.
+datas += collect_data_files("mfcompute")
 # Meeko is analysed like any other package (so its dependencies are collected) but its own modules
 # are taken out of the archive below and shipped as source instead.
 datas += collect_data_files("meeko", include_py_files=True)

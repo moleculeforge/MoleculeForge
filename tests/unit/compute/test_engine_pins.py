@@ -44,7 +44,10 @@ def test_every_shipped_download_is_pinned() -> None:
         assert HEX64.match(lock["micromamba"]["sha256"][subdir]), subdir
         assert HEX64.match(lock["micromamba"]["binary_sha256"][subdir]), subdir
     assert re.fullmatch(r"[0-9a-f]{40}", lock["llama_cpp"]["commit"])
-    assert HEX64.match(lock["model"]["sha256"]) and HEX64.match(lock["fonts"]["sha256"])
+    assert HEX64.match(lock["model"]["sha256"])
+    assert {f["name"] for f in lock["fonts"]} >= {"IBM Plex Sans", "IBM Plex Sans Thai"}
+    for font in lock["fonts"]:
+        assert HEX64.match(font["sha256"]) and font["tarball"].startswith("https://registry.npmjs.org/@ibm/"), font["name"]
 
 
 @pytest.mark.parametrize("name", ["xtb", "mopac"])

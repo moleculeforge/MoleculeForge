@@ -1,11 +1,12 @@
 /** MoleculeForge Lite: the trial banner and the notices that stand in for desktop-only features. */
-import { Download, Info, Monitor, Sparkles, X } from "lucide-react";
+import { Download, Info, Monitor, Sparkles, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "@/design-system/overlays";
 import { Button, IconButton, cx } from "@/design-system/primitives";
 import { DOWNLOAD_URL, IS_LITE, type DesktopFeature } from "@/lib/edition";
 import { readPreference, writePreference } from "@/lib/preferences";
+import { fromGameServer, useApp } from "@/state/app";
 
 /** A link to the desktop download (the repository's latest release). Hidden when none is configured. */
 export function DownloadLink({ className, compact = false }: { className?: string; compact?: boolean }) {
@@ -56,6 +57,49 @@ export function TrialBanner() {
   );
 }
 
+/** Whether the browser is refusing storage, so that the library lasts only as long as the tab (lite/engine/storage.ts). */
+export function useTemporaryStorage(): boolean {
+  return useApp((s) => s.capabilities?.storage?.persistent === false);
+}
+
+/** What a browser that refuses storage means for the reader's molecules, and how to keep them. */
+function StorageMessage() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+      <p className="min-w-0 flex-1 text-xs leading-5 text-ink-2">
+        <span className="font-semibold text-ink">{t("lite.storage.title")}</span> {t("lite.storage.body")}
+      </p>
+    </>
+  );
+}
+
+/** The same, as a box inside a view (the library). */
+export function StorageNotice({ className }: { className?: string }) {
+  return (
+    <div role="note" className={cx("flex gap-2 rounded bg-warning-soft/60 p-3 hairline", className)} data-testid="storage-temporary">
+      <StorageMessage />
+    </div>
+  );
+}
+
+/** Across the top of the web edition while the browser refuses storage, until hidden for this visit. */
+export function StorageBanner() {
+  const { t } = useTranslation();
+  const temporary = useTemporaryStorage();
+  const [hidden, setHidden] = useState(false);
+  if (!IS_LITE || !temporary || hidden) return null;
+  return (
+    <div role="note" className="flex items-start gap-2 border-b border-line bg-warning-soft/50 px-4 py-1.5" data-testid="storage-banner">
+      <StorageMessage />
+      <IconButton label={t("action.dismiss")} onClick={() => setHidden(true)} data-testid="storage-banner-dismiss">
+        <X className="size-4" />
+      </IconButton>
+    </div>
+  );
+}
+
 /** Stands in for a feature that needs the desktop engines (OpenMM, Vina, xtb, PySCF, the local LLM). */
 export function DesktopOnly({ feature, className }: { feature: DesktopFeature; className?: string }) {
   const { t } = useTranslation();
@@ -99,6 +143,7 @@ export function AboutLite() {
       >
         <div className="space-y-3 text-sm leading-6 text-ink-2" data-testid="about-lite-dialog">
           <p>{t("lite.about.body")}</p>
+          {fromGameServer() && <p>{t("lite.about.served")}</p>}
           <p>{t("lite.banner.body")}</p>
           <p className="text-xs text-ink-3">{t("lite.about.engines")}</p>
           {showLicences ? (

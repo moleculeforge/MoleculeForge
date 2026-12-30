@@ -1,0 +1,100 @@
+ Entering Gaussian System, Link 0=g16
+ Input=mp2opt.gjf
+ This file is written in Gaussian 16's layout for MoleculeForge's tests; no Gaussian run produced it.
+ ******************************************
+ Gaussian 16:  ES64L-G16RevC.01  3-Jul-2019
+                18-Dec-2026 
+ ******************************************
+ Copyright (c) 1988-2019, Gaussian, Inc.  All Rights Reserved.
+ ------------------
+ #P MP2/STO-3G Opt
+ ------------------
+ water MP2 optimisation
+ ----------------------
+ Symbolic Z-matrix:
+ Charge =  0 Multiplicity = 1
+ O                 0.0000    0.0000    0.1173 
+ H                 0.0000    0.7572   -0.4692 
+ H                 0.0000   -0.7572   -0.4692 
+ 
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.117300
+      2          1           0        0.000000    0.757200   -0.469200
+      3          1           0        0.000000   -0.757200   -0.469200
+ ---------------------------------------------------------------------
+ Standard basis: STO-3G (5D, 7F)
+     7 basis functions,    21 primitive gaussians,     7 cartesian basis functions
+     5 alpha electrons        5 beta electrons
+ SCF Done:  E(RHF) =  -74.9629466565     A.U. after    7 cycles
+ E2 =    -0.3795334350D-01 EUMP2 =    -0.75000900000000D+02
+ Berny optimization.
+ Search for a local minimum.
+ Step number   1 out of a maximum of   20
+         Item               Value     Threshold  Converged?
+ Maximum Force            0.001230     0.000450     NO 
+ RMS     Force            0.000750     0.000300     NO 
+ Maximum Displacement     0.002340     0.001800     NO 
+ RMS     Displacement     0.001570     0.001200     NO 
+ Predicted change in Energy=-1.134567D-08
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.124100
+      2          1           0        0.000000    0.779500   -0.496400
+      3          1           0        0.000000   -0.779500   -0.496400
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -74.9642103300     A.U. after    7 cycles
+ E2 =    -0.3776678020D-01 EUMP2 =    -0.75001977110200D+02
+ Berny optimization.
+ Search for a local minimum.
+ Step number   2 out of a maximum of   20
+         Item               Value     Threshold  Converged?
+ Maximum Force            0.000615     0.000450     NO 
+ RMS     Force            0.000375     0.000300     NO 
+ Maximum Displacement     0.001170     0.001800     NO 
+ RMS     Displacement     0.000785     0.001200     NO 
+ Predicted change in Energy=-1.234567D-09
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.126200
+      2          1           0        0.000000    0.780100   -0.504800
+      3          1           0        0.000000   -0.780100   -0.504800
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -74.9643287914     A.U. after    7 cycles
+ E2 =    -0.3795333610D-01 EUMP2 =    -0.75002282127500D+02
+ Berny optimization.
+ Search for a local minimum.
+ Step number   3 out of a maximum of   20
+         Item               Value     Threshold  Converged?
+ Maximum Force            0.000012     0.000450     YES
+ RMS     Force            0.000007     0.000300     YES
+ Maximum Displacement     0.000023     0.001800     YES
+ RMS     Displacement     0.000016     0.001200     YES
+ Predicted change in Energy=-1.334567D-010
+ Optimization completed.
+    -- Stationary point found.
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.126200
+      2          1           0        0.000000    0.780100   -0.504800
+      3          1           0        0.000000   -0.780100   -0.504800
+ ---------------------------------------------------------------------
+ 1\1\GINC-TESTHOST\FOpt\RMP2-FC\STO-3G\H2O1\TESTER\18-Dec-2026\0\\#P MP
+ 2/STO-3G Opt\\water MP2 optimisation\\0,1\O,0,0,0.1262\H,0,0.7801,-0.5
+ 048\H,0,-0.7801,-0.5048\\Version=ES64L-G16RevC.01\State=1-A1\HF=-74.96
+ 43288\MP2=-75.0022821\RMSD=3.1e-09\PG=C02V [C2(O1),SGV(H2)]\\@
+
+ Job cpu time:       0 days  0 hours  0 minutes  1.2 seconds.
+ Normal termination of Gaussian 16 at Fri Dec 18 10:00:00 2026.

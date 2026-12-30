@@ -7,6 +7,8 @@
  * shows only a link that opens MoleculeForge in its own tab. The desktop and Android apps are
  * never framed, so they are unaffected.
  */
+import { type EarlyText, earlyText } from "./early-text";
+
 export function isFramed(win: Pick<Window, "self" | "top"> = window): boolean {
   try {
     return win.self !== win.top;
@@ -15,19 +17,18 @@ export function isFramed(win: Pick<Window, "self" | "top"> = window): boolean {
   }
 }
 
-export const FRAMED_MESSAGE = "MoleculeForge cannot run inside another page.";
-export const FRAMED_LINK = "Open MoleculeForge in its own tab";
-
-export function renderFramedNotice(doc: Document, href: string): void {
+/** The notice, in the person's language (lib/early-text.ts: in a frame the app, and with it its translations, never starts). */
+export function renderFramedNotice(doc: Document, href: string, text: EarlyText & { lang: string } = earlyText()): void {
   const main = doc.createElement("main");
+  main.lang = text.lang;
   main.style.cssText = "font: 16px/1.5 system-ui, sans-serif; padding: 24px; max-width: 40rem;";
   const message = doc.createElement("p");
-  message.textContent = FRAMED_MESSAGE;
+  message.textContent = text.framed;
   const link = doc.createElement("a");
   link.href = href;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  link.textContent = FRAMED_LINK;
+  link.textContent = text.openInTab;
   main.append(message, link);
   doc.body.replaceChildren(main);
 }

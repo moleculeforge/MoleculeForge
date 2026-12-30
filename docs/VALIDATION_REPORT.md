@@ -9,65 +9,150 @@ makes: SMILES → `chem.convertFormat` → `chem.repairGeometry` (one-click repa
 
 | Molecule | Quantity | Reference | MoleculeForge | Tolerance | Method | |
 |---|---|---|---|---|---|---|
-| **Water** | Molecular weight | 18.015 g/mol | 18.015 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
-| | Bond H–O (single) | 0.958 Å | 0.9690 Å | ±0.03 Å | MMFF94s input geometry; B3LYP/def2-SVP: already optimal | ✅ |
-| | Angle H–O–H | 104.50° | 103.98° | ±2.0° | MMFF94s input geometry; B3LYP/def2-SVP: already optimal | ✅ |
-| | Dipole moment | 1.85 D | 1.848 D | ±0.3 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Methane** | Molecular weight | 16.043 g/mol | 16.043 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
-| | Bond C–H (single) | 1.087 Å | 1.0993 Å | ±0.03 Å | B3LYP/def2-SVP geometry | ✅ |
-| | Angle H–C–H | 109.47° | 109.47° | ±2.0° | B3LYP/def2-SVP geometry | ✅ |
+| **Water** | Molecular weight | 18.015 g/mol | 18.015 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
+| | Bond H–O (single) | 0.958 Å | 0.9690 Å | ±0.03 Å | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
+| | Angle H–O–H | 104.50° | 103.98° | ±2.0° | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
+| | Dipole moment | 1.85 D | 1.849 D | ±0.3 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
+| **Methane** | Molecular weight | 16.043 g/mol | 16.043 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
+| | Bond C–H (single) | 1.087 Å | 1.0922 Å | ±0.03 Å | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
+| | Angle H–C–H | 109.47° | 109.47° | ±2.0° | MMFF94s input geometry; B3LYP/def2-TZVPD: already optimal | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Ammonia** | Molecular weight | 17.031 g/mol | 17.031 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
-| | Bond H–N (single) | 1.012 Å | 1.0190 Å | ±0.03 Å | MMFF94s input geometry; B3LYP/def2-SVP: already optimal | ✅ |
-| | Angle H–N–H | 106.70° | 106.00° | ±2.0° | MMFF94s input geometry; B3LYP/def2-SVP: already optimal | ✅ |
+| **Ammonia** | Molecular weight | 17.031 g/mol | 17.031 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
+| | Bond H–N (single) | 1.012 Å | 1.0141 Å | ±0.03 Å | B3LYP/def2-TZVPD geometry | ✅ |
+| | Angle H–N–H | 106.70° | 107.15° | ±2.0° | B3LYP/def2-TZVPD geometry | ✅ |
 | | Dipole moment | 1.47 D | 1.506 D | ±0.3 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Benzene** | Molecular weight | 78.110 g/mol | 78.114 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Benzene** | Molecular weight | 78.110 g/mol | 78.114 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond C–C (aromatic) | 1.390 Å | 1.3846 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Bond C–H (single) | 1.090 Å | 1.0805 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Angle C–C–C | 120.00° | 120.00° | ±2.0° | GFN2-xTB geometry | ✅ |
 | | Angle C–C–H | 120.00° | 120.00° | ±2.0° | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Carbon dioxide** | Molecular weight | 44.009 g/mol | 44.009 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
-| | Bond C–O (double) | 1.160 Å | 1.1438 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
+| **Carbon dioxide** | Molecular weight | 44.009 g/mol | 44.009 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
+| | Bond C–O (double) | 1.160 Å | 1.1436 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Angle O–C–O | 180.00° | 180.00° | ±2.0° | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Ethene** | Molecular weight | 28.054 g/mol | 28.054 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Ethene** | Molecular weight | 28.054 g/mol | 28.054 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond C–C (double) | 1.330 Å | 1.3164 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Ethyne** | Molecular weight | 26.038 g/mol | 26.038 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Ethyne** | Molecular weight | 26.038 g/mol | 26.038 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond C–C (triple) | 1.200 Å | 1.1937 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Angle C–C–H | 180.00° | 180.00° | ±2.0° | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Ethane** | Molecular weight | 30.070 g/mol | 30.070 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Ethane** | Molecular weight | 30.070 g/mol | 30.070 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | Bond C–C (single) | 1.540 Å | 1.5214 Å | ±0.03 Å | GFN2-xTB geometry | ✅ |
 | | Dipole moment | 0 (symmetric) | 0.000 D | < 0.05 D | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Methanol** | Molecular weight | 32.042 g/mol | 32.042 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Methanol** | Molecular weight | 32.042 g/mol | 32.042 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | H-bond donors / acceptors | 1 / 1 | 1 / 1 | exact | RDKit Lipinski.NumHDonors | ✅ |
 | | Dipole moment (polar) | > 1 D (exp. 1.70 D) | 1.677 D | polar | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
-| **Ethanol** | Molecular weight | 46.069 g/mol | 46.069 g/mol | exact to 0.01 | IUPAC standard atomic weights (RDKit MolWt) | ✅ |
+| **Ethanol** | Molecular weight | 46.069 g/mol | 46.069 g/mol | exact to 0.01 | IUPAC standard atomic weights (CIAAW 2024) | ✅ |
 | | H-bond donors / acceptors | 1 / 1 | 1 / 1 | exact | RDKit Lipinski.NumHDonors | ✅ |
-| | Dipole moment (polar) | > 1 D (exp. 1.69 D) | 1.732 D | polar | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
+| | Dipole moment (polar) | > 1 D (exp. 1.69 D) | 1.588 D | polar | B3LYP/def2-SVPD (PySCF) at GFN2-xTB geometry | ✅ |
 | | logP | ≈ −0.14 | -0.001 | ±0.3 | Wildman–Crippen atomic contributions (RDKit) | ✅ |
 | **Caffeine** | Lipinski rule of five | passes | passes (0 violations) | — | RDKit descriptors | ✅ |
 | **Deca-alanine** | Lipinski rule of five | fails | fails (3 violations) | — | RDKit descriptors | ✅ |
 | **Benzene** (Kekulé input) | Aromaticity perceived | 6 aromatic bonds | 6 aromatic bonds | exact | RDKit aromaticity model | ✅ |
 
+## Quantum chemistry against Gaussian 16
+
+Total energies from the Quantum workspace (`qc.run`, single points at the reference geometries) against
+the Gaussian 16 values that NIST CCCBDB lists for the same molecule, geometry, method and basis
+(Release 22). Each case pins down one of the Gaussian conventions the engine follows; the tolerance is
+2 × 10⁻⁶ Eh where Gaussian defines the method and basis identically, a little more where its integration
+grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level (`docs/QUANTUM.md`,
+*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 42 s for all 28 cases.
+
+| Molecule | Level | What it checks | Gaussian 16 (Eh) | MoleculeForge (Eh) | Difference | Tolerance | |
+|---|---|---|---|---|---|---|---|
+| H₂O | HF/6-31G(d) | Cartesian 6D d functions of the 6-31G family | -76.010747 | -76.0107465 | +5.0e-07 | 2e-06 | ✅ |
+| H₂O | B3LYP/6-31G(d) | B3LYP with VWN functional III on the UltraFine grid | -76.408954 | -76.4089538 | +1.9e-07 | 2e-06 | ✅ |
+| CH₄ | MP2/6-31G(d) | frozen-core MP2 | -40.332552 | -40.3325525 | -5.0e-07 | 2e-06 | ✅ |
+| C₂H₂ | CISD/6-31G(d) | frozen-core CISD | -77.063479 | -77.0634786 | +4.0e-07 | 2e-06 | ✅ |
+| BH₃ | CCSD(T)/cc-pVTZ | CCSD(T) with spherical (5D 7F) functions | -26.537723 | -26.5377236 | -6.4e-07 | 2e-06 | ✅ |
+| C₂H₂ | PBEPBE/6-31G(d) | PBE with the paper's printed constants | -77.214564 | -77.2145652 | -1.2e-06 | 5e-06 | ✅ |
+| C₂H₂ | PBE1PBE/6-31G(d) | PBE0 with the paper's printed constants | -77.221258 | -77.2212602 | -2.2e-06 | 5e-06 | ✅ |
+| BF₃ | B2PLYP/6-31G(d) | B2PLYP double hybrid, all-electron MP2 part | -324.309105 | -324.3091042 | +7.7e-07 | 2e-06 | ✅ |
+| C₂H₄ | wB97XD/6-31G(d) | range-separated hybrid with Chai–Head-Gordon dispersion | -78.555873 | -78.5558728 | +2.2e-07 | 1e-05 | ✅ |
+| C₂H₄ | M062X/6-31G(d) | Minnesota meta-GGA hybrid (grid-sensitive) | -78.536839 | -78.5368474 | -8.4e-06 | 3e-05 | ✅ |
+| AsH₃ | MP2/6-31G(d) | Binning–Curtiss 6-31G(d) for As; FreezeG2 core (3d frozen) | -2233.806338 | -2233.8063380 | -1.9e-09 | 2e-06 | ✅ |
+| BrH | CCSD(T)/cc-pVTZ | FreezeNobleGasCore with cc-pVTZ (Br 3d correlated) | -2573.308350 | -2573.3083497 | +2.8e-07 | 2e-06 | ✅ |
+| CaCl₂ | MP2/cc-pVTZ | FreezeNobleGasCore freezes Ca 3s3p with cc-pVTZ | -1596.410523 | -1596.4105234 | -3.7e-07 | 2e-06 | ✅ |
+| KCl | HF/6-31G(d) | Gaussian's K 6-31G(d) d exponent (0.235) | -1058.681248 | -1058.6812486 | -5.9e-07 | 2e-06 | ✅ |
+| CaCl₂ | HF/6-31G(d) | Gaussian's Ca 6-31G(d) d exponent (0.216) | -1595.859590 | -1595.8595902 | -1.5e-07 | 2e-06 | ✅ |
+| GaCl₃ | HF/3-21G* | Gaussian's 3-21G* d shell on Ga | -3286.412682 | -3286.4126804 | +1.6e-06 | 5e-06 | ✅ |
+| Kr | HF/6-31+G(d,p) | Binning–Curtiss basis with Gaussian's diffuse sp shell on Kr | -2749.258315 | -2749.2583138 | +1.2e-06 | 3e-06 | ✅ |
+| H₂O | B3LYP/6-311+G(3df,2p) | spherical 6-311+G(3df,2p) | -76.463327 | -76.4633267 | +2.6e-07 | 2e-06 | ✅ |
+| H₂O | B3LYP/aug-cc-pVTZ | augmented correlation-consistent basis | -76.466198 | -76.4661983 | -3.0e-07 | 2e-06 | ✅ |
+| H₂O | HF/6-31+G(d,p) | diffuse and polarised 6-31+G(d,p) | -76.031231 | -76.0312305 | +4.6e-07 | 2e-06 | ✅ |
+| H₂O | LSDA/6-31G(d) | SVWN with VWN functional III | -76.040301 | -76.0403015 | -4.5e-07 | 5e-06 | ✅ |
+| H₂O | BLYP/6-31G(d) | GGA | -76.388544 | -76.3885443 | -3.3e-07 | 5e-06 | ✅ |
+| H₂O | B3PW91/6-31G(d) | hybrid with PW91 correlation | -76.381613 | -76.3816153 | -2.3e-06 | 5e-06 | ✅ |
+| H₂O | mPW1PW91/6-31G(d) | modified PW91 exchange hybrid | -76.388242 | -76.3882436 | -1.6e-06 | 1e-05 | ✅ |
+| H₂O | B1B95/6-31G(d) | meta-GGA hybrid | -76.378605 | -76.3786049 | +8.4e-08 | 1e-05 | ✅ |
+| H₂O | TPSSh/6-31G(d) | meta-GGA hybrid (grid-sensitive) | -76.403429 | -76.4034328 | -3.8e-06 | 2e-05 | ✅ |
+| H₂O | B97D3/6-31G(d) | B97-D with D3(BJ) dispersion | -76.369350 | -76.3693549 | -4.9e-06 | 2e-05 | ✅ |
+| H₂O | MP2/cc-pVTZ | frozen-core MP2, spherical basis | -76.318658 | -76.3186577 | +2.7e-07 | 2e-06 | ✅ |
+
+## Isotopes against the Teller–Redlich product rule
+
+An atom labelled with an isotope has that isotope's mass in the frequencies, thermochemistry and reaction paths.
+Two molecules that differ only in isotopes share one energy surface, so the product of their harmonic frequency
+ratios is fixed by masses and geometry alone (Teller–Redlich): Π ν'/ν = [Π (m/m')³ · (M'/M)³ · I'a I'b I'c / Ia Ib Ic]^½.
+The relative difference is shown; Simulate optimises the two molecules separately, so its tolerance is wider.
+
+| Pair | Engine | Frequencies (cm⁻¹) | Symmetry | Π ν'/ν | Teller–Redlich | Difference | Tolerance | |
+|---|---|---|---|---|---|---|---|---|
+| D₂O / H₂O | Quantum, HF/STO-3G at its minimum | 1584.8 / 2990.8 / 3211.2 (H₂O: 2170.0 / 4140.0 / 4391.1) | C2v, σ = 2 | 0.385834865 | 0.385834861 | +1.1e-08 | 1e-06 | ✅ |
+| HDO / H₂O | Quantum, HF/STO-3G at its minimum | 1900.9 / 3090.2 / 4276.3 (H₂O: 2170.0 / 4140.0 / 4391.1) | Cs, σ = 1 | 0.636748946 | 0.636748944 | +3.7e-09 | 1e-06 | ✅ |
+| D₂O / H₂O | Simulate, GFN2-xTB | 1128.0 / 2623.4 / 2678.0 (H₂O: 1539.7 / 3642.4 / 3650.5) | σ = 2 | 0.387080917 | 0.387109415 | -7.4e-05 | 2e-03 | ✅ |
+
+## Thermochemistry against Gaussian 16
+
+The structure, the 54 harmonic frequencies and the energy of a real Gaussian 16 frequency job
+(B3LYP/STO-3G trans-divinylbenzene, from cclib's regression data; `tests/fixtures/gaussian-thermo-dvb.json`
+holds the numbers only), through the workspace's own thermochemistry (`qc/vib.py`), against every value
+Gaussian printed for it: hartree values to the 6 decimals it printed, its E, Cv and S table to its 3 (the
+workspace keeps the table in kJ/mol and J/(mol K) and shows it, as here, in Gaussian's kcal and cal). Point group
+and rotational symmetry number: C2h, σ = 2 (Gaussian: C2h, σ = 2) ✅.
+
+| Quantity | Gaussian 16 | MoleculeForge | Difference | Tolerance | |
+|---|---|---|---|---|---|
+| Zero-point correction (Eh) | 0.177132 | 0.1771319 | -8.8e-08 | 1e-06 | ✅ |
+| Thermal correction to energy (Eh) | 0.186016 | 0.1860155 | -4.7e-07 | 1e-06 | ✅ |
+| Thermal correction to enthalpy (Eh) | 0.186960 | 0.1869597 | -2.9e-07 | 1e-06 | ✅ |
+| Thermal correction to Gibbs energy (Eh) | 0.143352 | 0.1433515 | -4.6e-07 | 1e-06 | ✅ |
+| Electronic + zero-point energy (Eh) | -382.131135 | -382.1311347 | +3.1e-07 | 1e-06 | ✅ |
+| Electronic + thermal energy (Eh) | -382.122251 | -382.1222511 | -7.6e-08 | 1e-06 | ✅ |
+| Enthalpy (Eh) | -382.121307 | -382.1213069 | +1.1e-07 | 1e-06 | ✅ |
+| Gibbs energy (Eh) | -382.164915 | -382.1649151 | -5.7e-08 | 1e-06 | ✅ |
+| E (thermal), total (kcal/mol) | 116.727 | 116.7265 | -5.0e-04 | 1e-03 | ✅ |
+| E (thermal), translational (kcal/mol) | 0.889 | 0.8887 | -2.7e-04 | 1e-03 | ✅ |
+| E (thermal), rotational (kcal/mol) | 0.889 | 0.8887 | -2.7e-04 | 1e-03 | ✅ |
+| E (thermal), vibrational (kcal/mol) | 114.949 | 114.9491 | +5.0e-05 | 1e-03 | ✅ |
+| Cv, total (cal/(mol K)) | 33.556 | 33.5557 | -3.3e-04 | 1e-03 | ✅ |
+| Cv, translational (cal/(mol K)) | 2.981 | 2.9808 | -1.9e-04 | 1e-03 | ✅ |
+| Cv, rotational (cal/(mol K)) | 2.981 | 2.9808 | -1.9e-04 | 1e-03 | ✅ |
+| Cv, vibrational (cal/(mol K)) | 27.594 | 27.5941 | +5.4e-05 | 1e-03 | ✅ |
+| S, total (cal/(mol K)) | 91.781 | 91.7811 | +1.1e-04 | 1e-03 | ✅ |
+| S, translational (cal/(mol K)) | 40.502 | 40.5019 | -1.5e-04 | 1e-03 | ✅ |
+| S, rotational (cal/(mol K)) | 28.143 | 28.1433 | +3.1e-04 | 1e-03 | ✅ |
+| S, vibrational (cal/(mol K)) | 23.136 | 23.1359 | -5.8e-05 | 1e-03 | ✅ |
+
 ## Methods
 
-* **Geometry.** Repair embeds with RDKit ETKDGv3 (seed 0x5EED) when needed, minimises with MMFF94, then refines:
-  hydrides of a single heavy atom (H₂O, NH₃, CH₄) with B3LYP/def2-SVP (PySCF, PyBerny optimiser), larger
-  molecules with GFN2-xTB (xtb 6.8.0, tight convergence). A structure already within 0.005 Å RMSD or
-  0.05 kcal/mol of the refined minimum is reported as already optimal and returned unchanged; SMILES input
-  arrives with an ETKDGv3 + MMFF94s geometry, and the table says where that geometry was kept.
+* **Geometry.** SMILES input arrives in the lowest of up to 40 forms (RDKit ETKDGv3, seed 0x5EED, and MMFF94s).
+  Repair minimises it with MMFF94, then refines it: hydrides of a single heavy atom (H₂O, NH₃, CH₄) with
+  B3LYP/def2-TZVPD (PySCF, PyBerny optimiser), larger molecules with GFN2-xTB (xtb 6.8.0, tight convergence).
+  A structure already within 0.005 Å RMSD or 0.05 kcal/mol of the refined minimum is reported as already
+  optimal and returned unchanged; the table says where the force field's geometry was kept.
 * **Dipole moments.** B3LYP/def2-SVPD single point (PySCF) at the GFN2-xTB geometry of the property battery.
-* **Windows.** PySCF is not published for Windows. There the three hydrides keep their force-field
-  geometry and dipole moments come from GFN2-xTB, so the ±0.3 D dipole check does not apply (assumption 9 in
-  `BUILD_LOG.md`). The chemistry tests run on every platform; on Windows they check the geometries, and that
-  each dipole names GFN2-xTB and warns that DFT was skipped.
-* **Molecular weight, H-bond donors/acceptors, logP, Lipinski.** RDKit (IUPAC standard atomic weights,
-  Lipinski definitions, Wildman–Crippen logP).
+* **Builds without PySCF.** PySCF 2.15 is published for Windows, macOS and Linux and every installer
+  carries it. Should a build lack it, the three hydrides keep their force-field geometry and dipole moments
+  come from GFN2-xTB, so the ±0.3 D dipole check does not apply; the tests then check the geometries, and
+  that each dipole names GFN2-xTB and warns that DFT was skipped.
+* **Molecular weight.** The sum of IUPAC's standard atomic weights (CIAAW 2024), as the periodic table has them.
+* **H-bond donors/acceptors, logP, Lipinski.** RDKit (Lipinski definitions, Wildman–Crippen logP).
 
 ## Environment
 
-* MoleculeForge compute 1.0.0 on Linux x86_64, 4 physical cores; engines: xtb 6.8.0, MOPAC 23.2.5, AutoDock Vina 1.2.7; PySCF 2.15.0; OpenMM 8.6.1; RDKit 2026.09.2
-* Wall time per molecule (repair + standard properties): Water 11.0 s, Methane 15.1 s, Ammonia 12.6 s, Benzene 13.3 s, Carbon dioxide 10.8 s, Ethene 14.1 s, Ethyne 10.2 s, Ethane 22.7 s, Methanol 15.7 s, Ethanol 40.7 s
+* MoleculeForge compute 2.0.0 on Linux x86_64, 4 physical cores; engines: xtb 6.8.0, MOPAC 23.2.5, AutoDock Vina 1.2.7; PySCF 2.15.0; OpenMM 8.6.1; RDKit 2026.09.2
+* Wall time per molecule (repair + standard properties): Water 5.7 s, Methane 9.4 s, Ammonia 7.1 s, Benzene 8.8 s, Carbon dioxide 5.0 s, Ethene 7.9 s, Ethyne 4.3 s, Ethane 11.7 s, Methanol 8.0 s, Ethanol 19.6 s

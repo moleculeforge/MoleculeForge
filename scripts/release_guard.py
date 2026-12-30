@@ -70,6 +70,8 @@ VERSION_FILES: dict[str, Callable[[str], list[str]]] = {
     "compute/mfcompute/__init__.py": _matches(r'^__version__ = "([^"]*)"'),  # reports and the About box
     "package.json": _json_version,
     "ui/package.json": _json_version,
+    "server/package.json": _json_version,  # the game's server and the rules it shares with the app
+    "shared/package.json": _json_version,
     "ui/src/lite/engine/properties.ts": _matches(r'^export const LITE_VERSION = "([^"]*)-lite";'),  # web trial, Android
     "docs/USER_GUIDE.md": _matches(r"MoleculeForge_([0-9][^_\s]*)_"),  # the installers it names
 }

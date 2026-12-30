@@ -1,0 +1,61 @@
+ Entering Gaussian System, Link 0=g16
+ Input=ccsdt.gjf
+ This file is written in Gaussian 16's layout for MoleculeForge's tests; no Gaussian run produced it.
+ ******************************************
+ Gaussian 16:  ES64L-G16RevC.01  3-Jul-2019
+                18-Dec-2026 
+ ******************************************
+ Copyright (c) 1988-2019, Gaussian, Inc.  All Rights Reserved.
+ ------------------
+ #P CCSD(T)/STO-3G
+ ------------------
+ water CCSD(T)
+ -------------
+ Symbolic Z-matrix:
+ Charge =  0 Multiplicity = 1
+ O                 0.0000    0.0000    0.1173 
+ H                 0.0000    0.7572   -0.4692 
+ H                 0.0000   -0.7572   -0.4692 
+ 
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.117300
+      2          1           0        0.000000    0.757200   -0.469200
+      3          1           0        0.000000   -0.757200   -0.469200
+ ---------------------------------------------------------------------
+ Standard basis: STO-3G (5D, 7F)
+     7 basis functions,    21 primitive gaussians,     7 cartesian basis functions
+     5 alpha electrons        5 beta electrons
+ SCF Done:  E(RHF) =  -74.9629466565     A.U. after    6 cycles
+ **********************************************************************
+ ExpMin= 1.69D-01 ExpMax= 1.31D+02 ExpMxC= 1.31D+02 IAcc=3 IRadAn=         4 AccDes= 0.00D+00
+ E2 =    -0.3795334350D-01 EUMP2 =    -0.75000900000000D+02
+ Using DD3R+UMP44R for 1st iteration.
+ E3=       -0.10518803D-01        EUMP3=      -0.75011418803D+02
+ E4(DQ)=   -0.31002160D-02        UMP4(DQ)=   -0.75014519019D+02
+ E4(SDQ)=  -0.32127250D-02        UMP4(SDQ)=  -0.75014631528D+02
+ Iteration Nr.   1
+ DE(Corr)= -0.52586877E-01 E(CORR)=     -75.015533505     Delta=-4.42D-03
+ Iteration Nr.   2
+ DE(Corr)= -0.53354848E-01 E(CORR)=     -75.016301505     Delta=-3.61D-08
+ T1 Diagnostic =  0.00630
+ T5(CCSD)=  0.12081412D-04
+ CCSD(T)= -0.75016378288D+02
+ Mulliken charges:
+               1
+     1  O   -0.366120
+     2  H    0.183060
+     3  H    0.183060
+ Sum of Mulliken charges =   0.00000
+ 1\1\GINC-TESTHOST\SP\RCCSD(T)-FC\STO-3G\H2O1\TESTER\18-Dec-2026\0\\#P 
+ CCSD(T)/STO-3G\\water CCSD(T)\\0,1\O,0,0,0.1173\H,0,0.7572,-0.4692\H,0
+ ,-0.7572,-0.4692\\Version=ES64L-G16RevC.01\State=1-A1\HF=-74.9629467\M
+ P2=-75.0009000\MP3=-75.0114188\MP4D=-75.0148190\MP4DQ=-75.0145190\MP4S
+ DQ=-75.0146315\CCSD=-75.0163015\CCSD(T)=-75.0163783\RMSD=3.1e-09\PG=C0
+ 2V [C2(O1),SGV(H2)]\\@
+
+ Job cpu time:       0 days  0 hours  0 minutes  1.2 seconds.
+ Normal termination of Gaussian 16 at Fri Dec 18 10:00:00 2026.

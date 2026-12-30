@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const fs=require('fs'); if(fs.existsSync('docs/CLAUDE_EXECUTION_STATE.json')){const s=JSON.parse(fs.readFileSync('docs/CLAUDE_EXECUTION_STATE.json','utf8')); if(s.status!=='CONVERGED_ZERO_DEFECTS'){console.error('BLOCKED: Self-healing loop has not reached CONVERGED_ZERO_DEFECTS yet. Continue executing remaining tasks and fixing DEFECT_LEDGER!'); process.exit(2);}}\""
+          }
+        ]
+      }
+    ]
+  }
+}

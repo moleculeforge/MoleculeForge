@@ -1,0 +1,28 @@
+{
+  "$comment": "SMILES as people type and paste them: what each is read as (null: refused) and the molecule's name. The tests of both editions read them (tests/unit/compute/test_lookalikes.py, tests/unit/lite/reading.test.ts).",
+  "rows": [
+    ["ethanol with a Cyrillic O", "CC\u041e", "CCO", ""],
+    ["ethanol on a Russian keyboard", "\u0421\u0421\u041e", "CCO", ""],
+    ["ethanol with a Greek O", "CC\u039f", "CCO", ""],
+    ["phenyl acetate with a Cyrillic c", "CC(=O)O\u04411ccccc1", "CC(=O)Oc1ccccc1", ""],
+    ["bromomethane with a Cyrillic B", "C\u0412r", "CBr", ""],
+    ["acetic acid with a sign of full width", "CC(\uff1dO)O", "CC(=O)O", ""],
+    ["ethanol in full width", "\uff23\uff23\uff2f", "CCO", ""],
+    ["table salt with a minus sign", "[Na+].[Cl\u2212]", "[Cl-].[Na+]", ""],
+    ["table salt with raised signs", "[Na\u207a].[Cl\u207b]", "[Cl-].[Na+]", ""],
+    ["ethanol with a dash", "CC\u2013O", "CCO", ""],
+    ["ethanol with a soft hyphen", "CC\u00adO", "CCO", ""],
+    ["ethanol with a space of no width", "\u200bCC\u200bO\u200b", "CCO", ""],
+    ["ethanol with a byte-order mark inside", "CC\ufeffO", "CCO", ""],
+    ["ethanol in quotation marks", "\u201cCCO\u201d", "CCO", ""],
+    ["ethanol and its name in Thai", "CCO \u0e40\u0e2d\u0e17\u0e32\u0e19\u0e2d\u0e25", "CCO", "\u0e40\u0e2d\u0e17\u0e32\u0e19\u0e2d\u0e25"],
+    ["ethanol and its name in Russian", "CCO \u0441\u043f\u0438\u0440\u0442", "CCO", "\u0441\u043f\u0438\u0440\u0442"],
+    ["ethanol and its name after a wide space", "CCO\u3000ethanol", "CCO", "ethanol"],
+    ["a letter that looks like none", "CC\u0416", null, ""],
+    ["a letter with an accent", "CC\u00e9", null, ""],
+    ["a raised number, which opens a ring", "CC\u00b2", null, ""],
+    ["an arrow", "CC\u2192O", null, ""],
+    ["a control character", "CC\u0001O", null, ""],
+    ["nothing that shows", "\u200b", null, ""]
+  ]
+}

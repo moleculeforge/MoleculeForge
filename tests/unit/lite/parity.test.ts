@@ -4,20 +4,18 @@
  * holds the desktop sidecar's results (scripts/gen_lite_parity.py); this suite runs the browser
  * engine on the same inputs and compares field by field.
  */
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Molecule } from "@/ipc/schema";
 import { categorize } from "@/lite/engine/categorize";
-import { annotate, toRDKitStrict } from "@/lite/engine/convert";
+import { annotate, drawn, heldFlat, parse, toRDKitStrict, withExplicitHydrogens } from "@/lite/engine/convert";
 import { compute } from "@/lite/engine/descriptors";
-import { setElements, type ElementsPayload } from "@/lite/engine/elements";
+import { shapesOf } from "@/lite/engine/embed";
 import { RpcFailure } from "@/lite/engine/errors";
-import { loadOCL } from "@/lite/engine/ocl";
-import { loadRDKit, withMol } from "@/lite/engine/rdkit";
+import { chooseForceField, energyOf, geometryTables } from "@/lite/engine/geometry";
+import { perceive, withMol } from "@/lite/engine/rdkit";
+import { besidePair } from "@/lite/engine/shapes";
 import { sanitize, validate } from "@/lite/engine/validate";
-
-const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+import { loadEngine, readJson } from "./helpers";
 
 interface ValidationCase {
   name: string;
@@ -42,15 +40,35 @@ interface LibraryCase {
   sanitize: { valid: boolean; codes: string[]; smiles: string; inchikey: string; formula: string; hybridization: string[] };
   descriptors: Record<string, unknown> | null;
   category: string;
+  geometry: { bonds: unknown[][]; angles: unknown[][]; closest: number | null };
+  energies: Energies | null;
 }
 
-const fixtures = JSON.parse(readFileSync(`${ROOT}tests/fixtures/lite-parity.json`, "utf8")) as { validation: ValidationCase[]; library: LibraryCase[] };
+/** kcal/mol at the coordinates as they are. */
+type Energies = Record<"MMFF94" | "MMFF94s", number>;
 
-beforeAll(async () => {
-  await loadRDKit();
-  await loadOCL();
-  setElements(JSON.parse(readFileSync(`${ROOT}data/elements.json`, "utf8")) as ElementsPayload);
-});
+/** Two neighbours of an atom, the angle between them (degrees), and whether it may differ. */
+type Angle = [number, number, number, boolean];
+
+interface TextCase {
+  error?: string;
+  molecules?: {
+    name: string;
+    formula: string;
+    smiles: string;
+    inchikey: string;
+    atoms: unknown[][];
+    bonds: unknown[][];
+    drawing: boolean;
+    shapes: [number, Angle[]][];
+    besidePair: [number, number, number, number][];
+  }[];
+}
+
+const fixtures = readJson<{ validation: ValidationCase[]; library: LibraryCase[]; texts: TextCase[]; fields: { smiles: string; molecule: Molecule; energies: Energies | null }[] }>("tests/fixtures/lite-parity.json");
+const texts = readJson<{ rows: [name: string, format: string, text: string][] }>("tests/fixtures/texts.json").rows;
+
+beforeAll(loadEngine);
 
 function runValidate(c: ValidationCase) {
   try {
@@ -124,13 +142,9 @@ describe("library molecules: sanitisation, category and descriptors match the de
       if (!c.descriptors) return;
       const d = compute(c.molecule);
       const want = c.descriptors;
-      for (const key of ["formula", "atomCount", "heavyAtomCount", "netCharge", "radicalElectrons", "hBondDonors", "hBondAcceptors", "rotatableBonds", "ringCount", "aromaticRingCount"]) {
+      for (const key of ["formula", "atomCount", "heavyAtomCount", "netCharge", "radicalElectrons", "hBondDonors", "hBondAcceptors", "rotatableBonds", "ringCount", "aromaticRingCount", "stereocenters"]) {
         expect([key, d[key]!.value]).toEqual([key, want[key]]);
       }
-      // Stereocentre counts come from RDKit's descriptor (legacy perception) in the WebAssembly build
-      // and from FindMolChiralCenters' newer perception on the desktop; they differ only for cage
-      // bridgeheads such as adamantane's, which are not stereogenic.
-      if (c.molecule.name !== "Adamantane") expect(["stereocenters", d["stereocenters"]!.value]).toEqual(["stereocenters", want["stereocenters"]]);
       for (const [key, tol] of [["molecularWeight", 1e-4], ["exactMass", 1e-6], ["logP", 1e-3], ["molarRefractivity", 1e-3], ["tpsa", 1e-2], ["fractionCsp3", 1e-4]] as const) {
         expect([key, close(d[key]!.value as number, want[key] as number, tol)]).toEqual([key, true]);
       }
@@ -143,4 +157,90 @@ describe("library molecules: sanitisation, category and descriptors match the de
       expect((d["pKaEstimates"]!.value as { groupId: string; site: number }[]).map((s) => [s.groupId, s.site])).toEqual(want["pKa"]);
     });
   }
+});
+
+const byNumber = (p: unknown[], q: unknown[]) => (p[0] as number) - (q[0] as number) || (p[1] as number) - (q[1] as number);
+
+/** The angles that the shape of each atom sets between its neighbours, the angles beside a lone pair, and whether the coordinates
+ * are a drawing's. */
+function shapesIn(m: Molecule) {
+  const perception = withMol(toRDKitStrict(m), (mol) => perceive(mol));
+  const { drawing: d } = withMol(toRDKitStrict(m), (mol) => {
+    mol.add_hs_in_place();
+    return drawn(mol);
+  });
+  const shapes = shapesOf(d).map((s): [number, Angle[]] => [s.atom, s.angles.flatMap(({ a, b, degrees, loose }): Angle[] => {
+    const ends = [...s.groups[a]!.atoms, ...s.groups[b]!.atoms];
+    if (ends.length > 2 || ends.some((i) => s.sideOn.has(i))) return [];
+    return [[Math.min(...ends), Math.max(...ends), Math.round(degrees * 10) / 10, loose]];
+  })]);
+  const beside = d.near.flatMap((near, i) => {
+    const ends = near.map((b) => b.atom).sort((p, q) => p - q);
+    return ends.flatMap((a, k) => ends.slice(k + 1).flatMap((b) => {
+      const angle = d.rings.some((ring) => [i, a, b].every((x) => ring.includes(x))) ? null : besidePair(d, i, a, b); // a ring sets its own
+      return angle === null ? [] : [[i, a, b, angle]];
+    }));
+  });
+  return { drawing: heldFlat(m, withExplicitHydrogens(m, perception), perception), shapes, besidePair: beside };
+}
+
+/** Which corner each of its neighbours takes is each engine's own choice, where a text does not say. */
+const cornersAside = (shapes: [number, Angle[]][]) => shapes.map(([atom, angles]) => [atom, angles.map(([, , degrees, loose]) => `${degrees} ${loose}`).sort()]);
+
+describe("texts are read as the desktop engine reads them", () => {
+  it.each(texts.map(([name, format, text], k) => [name, format, text, fixtures.texts[k]!] as const))("%s", (_, format, text, want) => {
+    let found: Molecule[];
+    try {
+      found = parse(format, text, { embed3d: false });
+    } catch (err) {
+      if (!(err instanceof RpcFailure)) throw err;
+      expect((err.data as { code: string }).code).toBe(want.error);
+      return;
+    }
+    expect(want.error).toBeUndefined();
+    expect(found).toHaveLength(want.molecules!.length);
+    found.forEach((m, k) => {
+      const { shapes, ...expected } = want.molecules![k]!;
+      const { shapes: own, ...rest } = shapesIn(m);
+      expect({
+        name: m.name, formula: m.formula, smiles: m.meta.smiles, inchikey: m.meta.inchikey,
+        atoms: m.atoms.map((a) => [a.el, a.charge, a.isotope, a.hCount]),
+        bonds: m.bonds.map((b) => [Math.min(b.a, b.b), Math.max(b.a, b.b), b.order, b.stereo === "cis" || b.stereo === "trans" ? b.stereo : "none"]).sort(byNumber),
+        ...rest,
+      }).toEqual(expected);
+      expect(cornersAside(own)).toEqual(cornersAside(shapes));
+    });
+  });
+});
+
+describe("Repair's geometry check gives the desktop engine's tables", () => {
+  it.each(fixtures.library.map((c) => [c.molecule.name, c] as const))("%s", (_, { molecule, geometry }) => {
+    const found = geometryTables(molecule, withMol(toRDKitStrict(molecule), (mol) => perceive(mol)));
+    expect({
+      bonds: found.bondTable.map((b) => [b.type, b.aromatic, b.count, b.mean, b.reference.typical, b.reference.low, b.reference.high, b.withinRange]),
+      angles: found.angleTable.map((a) => [a.element, a.class, a.count, a.mean, a.ideal, ...a.range, a.withinRange]),
+      closest: found.minNonBondedDistance.value,
+    }).toEqual(geometry);
+  });
+});
+
+describe("MMFF94 gives the desktop engine's energies", () => {
+  const energiesOf = (m: Molecule): Energies | null => {
+    const explicit = withExplicitHydrogens(m, withMol(toRDKitStrict(m), (mol) => perceive(mol)));
+    if (!chooseForceField(explicit)) return null;
+    const at = explicit.atoms.map((a) => a.pos);
+    return { MMFF94: energyOf(explicit, at, "MMFF94"), MMFF94s: energyOf(explicit, at, "MMFF94s") };
+  };
+  // MMFF94 reckons how stiff an angle is that its tables lack from the lengths of the two bonds: here with the right lengths, on the
+  // desktop with those that RDKit has. They differ by up to an eighth, which shows where such an angle is strained.
+  const RECKONED: Record<string, number> = { "C1=CC=C=C=C1": 3.4, "[O-]S(=O)S(=O)[O-]": 0.5 };
+  it.each([...fixtures.fields.map((c) => [c.smiles, c] as const), ...fixtures.library.map((c) => [c.molecule.name, c] as const)])("%s", (name, { molecule, energies }) => {
+    const found = energiesOf(molecule);
+    // Only the desktop can correct MMFF94's angle in it (hasOwnAngle in engine/shapes.ts).
+    if (molecule.formula === "O2S") return expect(found).toBeNull();
+    expect(found === null).toBe(energies === null);
+    if (!found || !energies) return;
+    // The desktop puts a bond right by springs, which are not exactly its own a hundredth of an ångström from its rest.
+    for (const variant of ["MMFF94", "MMFF94s"] as const) expect(Math.abs(found[variant] - energies[variant]), `${variant} ${found[variant]} for ${energies[variant]}`).toBeLessThan(RECKONED[name] ?? 0.1);
+  });
 });

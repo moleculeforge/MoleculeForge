@@ -9,6 +9,8 @@ legitimate use still works.
 
 from __future__ import annotations
 
+import io
+import json
 import os
 import stat
 import time
@@ -20,7 +22,7 @@ import pytest
 from mfcompute import paths
 from mfcompute.ai import llm
 from mfcompute.chem import convert
-from mfcompute.rpc import RpcError
+from mfcompute.rpc import INVALID_PARAMS, RpcError
 
 POSIX = os.name == "posix"
 
@@ -112,3 +114,137 @@ def test_files_within_the_limit_are_read() -> None:
     assert [m.name for m in molecules] == ["methane", "ethane", "propane"]
     record = "methane\n  test\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\nM  END\n$$$$\n"
     assert len(convert.parse("sdf", record * 3, embed3d=False)) == 3
+
+
+def test_library_files_are_checked_before_anything_is_stored() -> None:
+    """A library JSON file is refused whole, with the reason as a code (as the web edition does), before
+    any of its molecules is saved: not as an internal error, and never half-imported."""
+    from mfcompute.data import library
+
+    good = convert.parse("smiles", "CCO", embed3d=False)[0].model_dump(mode="json")
+    cases: list[tuple[str, dict[str, object]]] = [
+        ("{molecules: [", {"code": "IMPORT_NOT_JSON"}),
+        ("[" * 100_000 + "]" * 100_000, {"code": "IMPORT_NOT_JSON"}),
+        (json.dumps({"molecules": 5}), {"code": "IMPORT_NO_MOLECULES"}),
+        (json.dumps(["not a molecule"]), {"code": "IMPORT_INVALID_MOLECULE", "position": 1}),
+        (json.dumps([good, {**good, "bonds": [{"a": 0, "b": 99}]}]), {"code": "IMPORT_INVALID_MOLECULE", "position": 2}),
+        (json.dumps([{**good, "bonds": [{"a": 1, "b": 1}]}]), {"code": "IMPORT_INVALID_MOLECULE", "position": 1}),
+        (json.dumps([{**good, "name": ["not", "text"]}]), {"code": "IMPORT_INVALID_MOLECULE", "position": 1}),
+    ]
+    for data, expected in cases:
+        with pytest.raises(RpcError) as err:
+            library.imported_molecules(data)
+        assert err.value.code == INVALID_PARAMS
+        assert expected.items() <= err.value.data.items(), data[:40]
+        if expected["code"] == "IMPORT_INVALID_MOLECULE":
+            assert isinstance(err.value.data["detail"], str) and err.value.data["detail"]
+    with pytest.raises(RpcError) as many:
+        library.imported_molecules(json.dumps([{}] * (convert.MAX_RECORDS + 1)))
+    assert many.value.data == {"code": "TOO_MANY_RECORDS", "format": "json", "limit": convert.MAX_RECORDS}
+    exported = json.dumps({"molecules": [{"molecule": good}]})
+    assert [m.id for m in library.imported_molecules(exported)] == [good["id"]]
+    # A long name is cut short rather than refused, as a file's title line is (models.molecule_name).
+    (long,) = library.imported_molecules(json.dumps([{**good, "name": "x" * 300}]))
+    assert long.name == "x" * 255 + "…"
+
+
+def test_gaussian_export_refuses_what_a_run_refuses() -> None:
+    """qc.exportInput takes the structures qc.run takes: at most QC_MAX_ATOMS atoms, and frozen or
+    scanned coordinates only between atoms that exist (an export once skipped both checks)."""
+    from pydantic import ValidationError
+
+    from mfcompute import handlers
+    from mfcompute.models import QC_MAX_ATOMS, QcExportParams, QcRunParams
+
+    # Flat and piled on one point as well: the size is checked first, before the overlap check compares every pair.
+    many = {"id": "many", "atoms": [{"i": i, "el": "He", "x": 0.0, "y": 0.0, "z": 0.0} for i in range(QC_MAX_ATOMS + 1)]}
+    water = {"id": "water", "atoms": [{"i": 0, "el": "O", "x": 0.0, "y": 0.0, "z": 0.1173},
+                                      {"i": 1, "el": "H", "x": 0.0, "y": 0.7572, "z": -0.4692},
+                                      {"i": 2, "el": "H", "x": 0.0, "y": -0.7572, "z": -0.4692}]}
+    frozen = {"type": "opt", "optimization": {"frozen": [{"type": "distance", "atoms": [1, 9]}]}}
+    scan = {"type": "scan", "scan": {"coordinate": {"type": "angle", "atoms": [2, 1, 7]}, "start": 90, "stop": 120}}
+    for model in (QcRunParams, QcExportParams):
+        with pytest.raises(RpcError) as err:
+            handlers._qc_request(model.model_validate({"molecule": many}))
+        assert (err.value.code, err.value.data) == (INVALID_PARAMS, {"code": "QC_TOO_MANY_ATOMS", "limit": QC_MAX_ATOMS, "atomCount": QC_MAX_ATOMS + 1})
+        assert str(err.value) == f"quantum calculations take at most {QC_MAX_ATOMS} atoms; this structure has {QC_MAX_ATOMS + 1}"
+        with pytest.raises(ValidationError, match="atom 9 does not exist"):
+            model.model_validate({"molecule": water, "task": frozen})
+        with pytest.raises(ValidationError, match="atom 7 does not exist"):
+            model.model_validate({"molecule": water, "task": scan})
+        with pytest.raises(ValidationError, match="no atoms"):
+            model.model_validate({"molecule": {"id": "empty"}})
+        assert len(model.model_validate({"molecule": water}).molecule.atoms) == 3
+
+
+def _crafted_psi3_output(marker: Path) -> str:
+    """A "Psi3 output" whose contraction scheme is code: cclib's Psi3 parser replaces s, p, d and spaces
+    in that line and passes it to eval(), and eval(chr(..)+chr(..)+...) contains none of them."""
+    code = f"__import__('pathlib').Path({str(marker)!r}).write_text('ran')"
+    payload = "eval(" + "+".join(f"chr({ord(c)})" for c in code) + ")"
+    assert not set(payload) & set("spd ")
+    return "\n".join([
+        "    PSI3: An Open-Source Ab Initio Electronic Structure Package", "", "-Contraction Scheme:",
+        "  Atom  Type  All Primitives // Shells:", "  ----  ----  --------------    ------",
+        f"   1     O     1s // {payload}", "", "",
+    ])
+
+
+def test_output_files_cannot_run_code(tmp_path: Path) -> None:
+    """qc.importOutput once ran code from a crafted output file (through cclib's Psi3 parser). Files for a
+    parser outside READABLE_PROGRAMS are refused before any parser reads them."""
+    from mfcompute.qc import gaussian_io
+
+    marker = tmp_path / "ran"
+    from mfcompute.qc.errors import QcError
+
+    with pytest.raises(QcError, match="does not read Psi3 files") as err:
+        gaussian_io.read_output(_crafted_psi3_output(marker), "crafted.out")
+    assert err.value.data() == {"code": "QC_IMPORT_PROGRAM", "program": "Psi3"}
+    assert not marker.exists()
+
+
+def test_readable_output_parsers_never_evaluate_text() -> None:
+    """No module of cclib's parser package but Psi3's calls eval or exec, so every parser in
+    READABLE_PROGRAMS reads files as data. A cclib upgrade that changes this fails here."""
+    import re
+
+    import cclib.io.ccio
+    import cclib.parser
+    from cclib import parser as parsers
+
+    from mfcompute.qc.gaussian_io import READABLE_PROGRAMS
+
+    calls = re.compile(r"\b(?:eval|exec)\s*\(")
+    package = Path(cclib.parser.__file__).parent
+    evaluating = {f.name for f in [*package.glob("*.py"), Path(cclib.io.ccio.__file__)]
+                  if calls.search(f.read_text(encoding="utf-8"))}
+    assert evaluating == {"psi3parser.py"}, evaluating
+    assert all(getattr(parsers, name).__module__ != "cclib.parser.psi3parser" for name in READABLE_PROGRAMS)
+
+
+@pytest.mark.parametrize("line", ["{", "1" * 5000, "[" * 200_000, '{"jsonrpc":"2.0","id":1,"method":"system.ping","params":{"x":' + "[" * 50_000 + "]" * 50_000 + "}}"],
+                         ids=["cut off", "a number of 5,000 digits", "200,000 brackets", "nested too deeply"])
+def test_a_request_that_cannot_be_read_does_not_end_the_engine(line: str) -> None:
+    """json.loads raises a plain ValueError and a RecursionError for some of them, which ended the request loop."""
+    from mfcompute import handlers, server  # noqa: F401 - registers the methods
+
+    out = io.StringIO()
+    engine = server.Server(out)
+    engine.handle_line(line)
+    engine.handle_line('{"jsonrpc":"2.0","id":2,"method":"system.ping"}')
+    first, second = (json.loads(reply) for reply in out.getvalue().splitlines())
+    assert first["error"]["code"] == -32700
+    assert second["id"] == 2 and "result" in second
+
+
+@pytest.mark.parametrize("arguments", ["1" * 5000, '{"smiles": ' + "1" * 5000 + "}", "[" * 200_000, '{"smiles": "C"'], ids=["digits", "digits inside", "brackets", "cut off"])
+def test_tool_arguments_that_cannot_be_read_are_the_models_error(arguments: str) -> None:
+    """A small model at times writes the same character without end."""
+    from mfcompute.ai import assistant, tools
+    from mfcompute.jobs import JobContext
+
+    ok, result, _ = tools.execute("descriptors", arguments, tools.ToolContext(None, JobContext("test", lambda *_: None)))
+    assert not ok and result["error"].startswith("Invalid arguments")
+    assert assistant._arguments(arguments) == "{}"
+    assert assistant._written_call(arguments) is None

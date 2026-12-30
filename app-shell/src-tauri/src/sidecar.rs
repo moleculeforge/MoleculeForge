@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Largest request accepted from the web view (a molecule with tens of thousands of atoms).
@@ -34,6 +34,7 @@ pub const ALLOWED_METHODS: &[&str] = &[
     "chem.relax",
     "chem.repairGeometry",
     "chem.sanitize",
+    "chem.symmetrize",
     "chem.validateBonds",
     "chem.wedges",
     "elements.all",
@@ -47,6 +48,11 @@ pub const ALLOWED_METHODS: &[&str] = &[
     "library.list",
     "library.load",
     "library.save",
+    "qc.catalog",
+    "qc.exportInput",
+    "qc.importOutput",
+    "qc.run",
+    "qc.volume",
     "report.export",
     "sim.dock",
     "sim.md",
@@ -245,14 +251,17 @@ pub fn check_model_path(line: &str, picked: Option<&str>) -> Result<(), String> 
     }
 }
 
-pub fn send(state: &SidecarState, line: &str) -> Result<(), String> {
-    let mut guard = state.stdin.lock().map_err(|_| "sidecar lock poisoned")?;
-    let stdin = guard.as_mut().ok_or("compute engine is not running")?;
+/// Writes one request to the sidecar. A sidecar that never started or has stopped is reported as
+/// ENGINE_NOT_RUNNING (see files::ShellError), with the system's reason as the detail.
+pub fn send(state: &SidecarState, line: &str) -> Result<(), Value> {
+    let not_running = |detail: String| json!({"code": "ENGINE_NOT_RUNNING", "detail": detail});
+    let mut guard = state.stdin.lock().map_err(|_| Value::from("sidecar lock poisoned"))?;
+    let stdin = guard.as_mut().ok_or_else(|| not_running("the compute engine is not running".into()))?;
     stdin
         .write_all(line.as_bytes())
         .and_then(|_| stdin.write_all(b"\n"))
         .and_then(|_| stdin.flush())
-        .map_err(|e| format!("compute engine unavailable: {e}"))
+        .map_err(|e| not_running(e.to_string()))
 }
 
 /// Ask the sidecar to stop, then make sure it has (it also exits when stdin closes).
@@ -291,7 +300,7 @@ pub fn shutdown(state: &SidecarState) {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_model_path, create_private_dir, validate_request};
+    use super::{check_model_path, create_private_dir, send, validate_request, SidecarState};
 
     // F-09 regression: the data folder is private to the user, also when it already existed.
     #[cfg(unix)]
@@ -322,6 +331,14 @@ mod tests {
         assert!(check_model_path(reset, None).is_ok());
         let other = r#"{"jsonrpc":"2.0","id":1,"method":"chem.sanitize","params":{"modelPath":"/x"}}"#;
         assert!(check_model_path(other, None).is_ok());
+    }
+
+    // Audit loop 47: an engine that is not running is named by a code the web view translates.
+    #[test]
+    fn a_stopped_engine_is_reported_by_code() {
+        let err = send(&SidecarState::default(), r#"{"jsonrpc":"2.0","id":1,"method":"system.ping"}"#).unwrap_err();
+        assert_eq!(err["code"], "ENGINE_NOT_RUNNING");
+        assert!(err["detail"].as_str().is_some_and(|d| !d.is_empty()));
     }
 
     #[test]

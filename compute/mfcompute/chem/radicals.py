@@ -9,7 +9,7 @@ a diphenylaminyl are radicals. What it cannot see, the rest of the molecule tell
   cation alone has aromatic (pyridinium, the flavylium of plant dyes), each of those bonds is longer, but still shorter than in the
   radical. Beside a benzene ring that the ring shares two atoms with (acridinium, xanthylium) this depends on who calculated the
   geometry; there the bonds of the benzene ring tell, which are long and short in turn in the cation alone. A carbanion is nearer to
-  the phosphorus or sulfur of a P=O or SO₂ group beside it than a radical is.
+  the phosphorus or sulfur of a P=O or SO₂ group beside it than a radical is, and so is the nitrogen of a sulfonamide's ion.
 * **A ring that only the ion has aromatic,** where there is no such bond: tropylium, cyclopentadienide, tetrazolate.
 * **Dyes** whose negative charge two oxygens share over a nitrogen or a carbon between their rings: resorufin, fluorescein.
 * **Acids** that are mostly met as their anions: with their hydrogen between two C=O, C≡N, SO₂ or NO₂ groups (acetylacetone,
@@ -37,6 +37,7 @@ AROMATIC = {7: 1.37, 8: 1.355, 16: 1.74}  # for such an atom's bonds, on average
 IN_TURN = 0.015  # Å, by how much the bonds of a benzene ring at such a ring are longer and shorter in turn; twice as much if there is one at each side
 ON_RING = 1.35  # and where the carbon is in a flat ring that the nitrogen is not part of: the bond in a benzyl radical's amino group
 DRAWN = {15: 1.745, 16: 1.735}  # and for a carbanion's bond to the phosphorus of a P=O or the sulfur of an SO₂ group: 1.70 Å, a radical's 1.77
+AMIDE = 0.165  # Å, by how much a sulfonamide ion's S–N bond is longer than the S=O bonds beside it at most: 0.08 to 0.16, a radical's 0.17 to 0.25
 EQUAL = 0.04  # Å, by how much the bonds of a ring of carbon atoms differ at most in its aromatic ion
 
 
@@ -199,11 +200,18 @@ def _anion(reader: Reader, ion: Lewis, radical: Lewis, at: int, atoms: list[int]
 
 
 def _drawn(reader: Reader, radical: Lewis, at: int) -> list[tuple[float, float]]:
-    """The bonds from the carbon atoms that can have a radical's electron to the phosphorus of a P=O or the sulfur of an SO₂ group:
-    how long each is, and how short it is if the carbon has a pair of electrons."""
-    numbers, near = reader.numbers, reader.near
-    return [(_length(reader, i, n), DRAWN[numbers[n]]) for i in reader.resonance(radical, at) if numbers[i] == 6
-            for n in near[i] if numbers[n] in DRAWN and len(near[n]) == 4 and reader.oxides(n) > numbers[n] - 15]
+    """How close the atoms that can have a radical's electron are to an SO₂ group's sulfur or a P=O's phosphorus, and how close at
+    most if they have a pair of electrons: a carbon by the length of that bond, a nitrogen by how much longer it is than the S=O."""
+    numbers, near, found = reader.numbers, reader.near, []
+    for i in reader.resonance(radical, at):
+        for n in near[i]:
+            oxides = [_length(reader, n, o) for o in near[n] if numbers[o] == 8 and len(near[o]) == 1]
+            if len(near[n]) == 4 and numbers[n] in DRAWN and len(oxides) > numbers[n] - 15:
+                if numbers[i] == 6:
+                    found.append((_length(reader, i, n), DRAWN[numbers[n]]))
+                elif (numbers[i], len(near[i]), numbers[n]) == (7, 2, 16):
+                    found.append((_length(reader, i, n) - sum(oxides) / len(oxides), AMIDE))
+    return found
 
 
 def _bridge(reader: Reader, i: int) -> bool:

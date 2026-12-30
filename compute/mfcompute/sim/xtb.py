@@ -50,8 +50,6 @@ DIONE = Chem.MolFromSmarts("[OX1]=[CX3;!$(C[O-])]-&!@[CX3;!$(C[O-])]=[OX1]")
 #: 2.35 Å (measured 2.08), PbF₂ 2.48 (2.04). The app's rule is within 0.05 of 45 measured ones, so a bond this much (Å)
 #: longer than the rule has it is the method's error.
 STRETCHED = 0.12
-#: The energy (Eh) in the box at the end of xtb's output.
-PRINTED = re.compile(r"TOTAL ENERGY\s+(-?\d+\.\d+)\s+Eh")
 
 
 @dataclass
@@ -84,10 +82,6 @@ class XtbResult:
     held: list[str] = field(default_factory=list)
     version: str = ""
     raw_tail: str = ""
-
-
-def _method(gfn: str) -> str:
-    return "GFN-FF" if gfn == "ff" else f"GFN{gfn}-xTB"
 
 
 def available() -> bool:
@@ -167,7 +161,7 @@ def run(
     max_cycles: int | None = None,
     held: list[tuple[int, ...]] | None = None,
 ) -> XtbResult:
-    exe, method = paths.executable("xtb", "xtb"), _method(gfn)
+    exe, method = paths.executable("xtb", "xtb"), method_name(gfn)
     if exe is None:
         raise RpcError(ENGINE_UNAVAILABLE, "xtb is not bundled on this platform", {"code": "ENGINE_NOT_BUNDLED", "engine": "xtb", "program": method})
     if not supports(mol):
@@ -214,11 +208,11 @@ def run(
             conf_lines.append(line)
 
         code, output = run_process(ctx, args, cwd=str(work), env=env, timeout=timeout, on_line=on_line)
-        if code != 0 or not (PRINTED.search(output) if gfn == "ff" else (work / "xtbout.json").exists()):
+        result = None if code else _parse(work, output, gfn, unpaired)
+        if result is None or (task in ("opt", "ohess") and result.coordinates is None):
             tail = "".join(output.splitlines(True)[-25:])
             raise RpcError(ENGINE_UNAVAILABLE, "xtb calculation failed",
                            {"code": "ENGINE_FAILED", "engine": "xtb", "exitCode": code, "log": tail, "program": method})
-        result = _parse(work, output, gfn, unpaired)
         result.cycles = cycles
         result.converged = "FAILED TO CONVERGE" not in output.upper() and "NOT CONVERGED" not in output.upper()
         return result
@@ -326,16 +320,22 @@ def load_xtb_json(path: Path) -> dict[str, Any]:
     return data
 
 
-def _printed(output: str) -> dict[str, Any]:
-    """What xtb prints of a GFN-FF run, under the names ``xtbout.json`` has for it: xtb writes that file for its
-    tight-binding methods only."""
-    energy, version = PRINTED.search(output), re.search(r"xtb version (\S+(?: \(\w+\))?)", output)
-    return {**({"total energy": energy[1]} if energy else {}), "xtb version": version[1] if version else ""}
+def method_name(gfn: str) -> str:
+    return "GFN-FF" if gfn == "ff" else f"GFN{gfn}-xTB"
 
 
-def _parse(work: Path, output: str, gfn: str, unpaired: int = 0) -> XtbResult:
-    data = _printed(output) if gfn == "ff" else load_xtb_json(work / "xtbout.json")
-    result = XtbResult(method=_method(gfn), version=str(data.get("xtb version", "")))
+def _parse(work: Path, output: str, gfn: str, unpaired: int = 0) -> XtbResult | None:
+    """What xtb has written; None if its results are missing. The force field writes no xtbout.json: its energy and xtb's version are
+    read from what it prints, and there are no orbitals."""
+    if gfn == "ff":
+        energies = re.findall(r"TOTAL ENERGY\s+(-?\d+\.\d+) Eh", output)
+        version = re.search(r"xtb version (\S+(?: \(\w+\))?)", output)
+        data = {"total energy": energies[-1], "xtb version": version[1] if version else ""} if energies else {}
+    else:
+        data = load_xtb_json(work / "xtbout.json") if (work / "xtbout.json").exists() else {}
+    if not data:
+        return None
+    result = XtbResult(method=method_name(gfn), version=str(data.get("xtb version", "")))
     result.energy_hartree = float(data["total energy"]) if "total energy" in data else None
     if "HOMO-LUMO gap / eV" in data:
         result.gap_ev = float(data["HOMO-LUMO gap / eV"])

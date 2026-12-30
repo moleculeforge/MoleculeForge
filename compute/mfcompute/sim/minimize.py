@@ -72,7 +72,7 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
             notes.add("isomerLost", method=method)
         elif not converged:
             notes.add("minimizeStepLimit", steps=params.maxSteps)
-    if open_shell and method not in ("GFN2-xTB", "GFN-FF"):
+    if open_shell and method != "GFN2-xTB":
         notes.add("openShell", method=method, atom=open_shell[0])
     for atom in shapes.strayed(mol)[:1]:
         notes.add("otherShape", method=method, atom=atom)

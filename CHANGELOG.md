@@ -482,6 +482,8 @@ entry for its version (`scripts/release_assets.py`).
   all of the computer's memory. In the web edition large molecules open several times faster (a peptide of 30
   alanines in 12 s instead of 4 minutes), and a chain of more than about 550 atoms no longer overruns RDKit's
   internal stack, which could spoil every later result until the page was reloaded.
+* The app stood still again and again after a structure of thousands of atoms had been opened, and with every movement
+  of the pointer over its 2D sketch, which was drawn anew each time, atom by atom. Only what changes is drawn now.
 * Pieces of crystals. A nanodiamond, a metal or oxide particle, a nanotube or a sheet of graphene could keep the
   engine busy for minutes or use up the computer's memory, and with it the engine. Those of a few hundred atoms now
   open in a second or two, a gold particle of 20,000 atoms in 13. A network of more joined rings than there is memory
@@ -495,7 +497,9 @@ entry for its version (`scripts/release_assets.py`).
   dioxide's Cl–O 1.70 against 1.470. A radical on nitrogen, oxygen or a halogen is now minimised with GFN2-xTB,
   within about 0.03 Å of the measured lengths, and where the structure is too large for that, the result says
   that the force field's bonds at the radical are not to be trusted. (This dates from 1.0.0.)
-* GFN-FF, one of the methods of Minimise, failed for every molecule. (This dates from 1.0.0.)
+* **GFN-FF, one of the methods of Simulate's Minimise, failed for every molecule** with "The GFN2-xTB calculation
+  failed.": the app waited for a file that xtb does not write with this force field. It works now, for metal complexes
+  and every element up to radon. (This dates from 1.0.0.)
 * A few strained molecules, such as a cyclopropane that joins two more rings the hard way round, opened as another isomer
   than their text stated, and Minimise turned such an isomer into another without a word, because MMFF94's forces turn
   one of its atoms over. The text is now refused with that reason, and Minimise leaves the structure as it was and says why.

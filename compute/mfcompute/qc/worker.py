@@ -20,7 +20,7 @@ import numpy as np
 
 from ..jobs import exit_with_parent
 from ..progress import Param, ProgressCode, say
-from . import analysis, dispersion, excited, gaussian_basis, nmr, optimize, vib
+from . import analysis, dispersion, excited, gaussian_basis, moving_grid, nmr, optimize, vib
 from .errors import QcError
 from .notes import SCHEME_NAMES, Notes
 from .scf import (
@@ -426,7 +426,7 @@ class Job:
     def _hessian(self, mf: Any, energies: Energies, coords: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
         if self._analytic_hessian():
             try:
-                hess = np.asarray(mf.Hessian().kernel(), dtype=float)
+                hess = moving_grid.hessian(mf)
                 if self.disp is not None:
                     hess = hess + dispersion.hessian(self.z, coords, self.disp)
                 return hess

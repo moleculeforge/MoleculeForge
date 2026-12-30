@@ -503,8 +503,8 @@ entry for its version (`scripts/release_assets.py`).
 * A few strained molecules, such as a cyclopropane that joins two more rings the hard way round, opened as another isomer
   than their text stated, and Minimise turned such an isomer into another without a word, because MMFF94's forces turn
   one of its atoms over. The text is now refused with that reason, and Minimise leaves the structure as it was and says why.
-  Where GFN2-xTB or dynamics at a high temperature turn a double bond or a stereocentre over, the result says so and
-  has the name of the isomer it ended with. (This dates from 1.0.0.)
+  (This dates from 1.0.0.) Where GFN2-xTB or dynamics at a high temperature turn a double bond or a stereocentre over, the
+  result says so and has the name of the isomer it ended with.
 * Docking into a receptor of more than one piece — any protein from a PDB file, with its water and ions — failed
   with a raw message from the typing library. The pieces are now typed one at a time, and the receptor's water
   is left out, with a note saying how many molecules.

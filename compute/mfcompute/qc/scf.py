@@ -6,12 +6,13 @@ and the calculations run in a spawned worker process.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
-from . import catalog, gaussian_basis
+from . import catalog, gaussian_basis, moving_grid
 from . import dispersion as _disp
 from .errors import QcError
 
@@ -183,30 +184,43 @@ def make_scf(mol: Any, s: Settings) -> Any:
 #: Cycles of DIIS over which the orbital gradient has to fall by a fifth, once the energy changes by less than a hundred times its
 #: threshold in each.
 STALLED, CREEPING = 6, 100
+#: Cycles after which DIIS is given up if the orbital gradient has not come down to a new least value.
+WANDERING = 40
 #: How far above its threshold the orbital gradient may be where it no longer falls: the energy is then right to 1e-9 hartree but
 #: for the unevenness of the grid.
 UNEVEN = 10
 
 
 class _Watch:
-    """PySCF's test for the end of the SCF, which also ends it where DIIS no longer gets on. The hole of OH or of an oxygen atom can
+    """PySCF's test for the end of the SCF, which also ends it where it no longer gets on. The hole of OH or of an oxygen atom can
     turn at no cost but the integration grid's unevenness. DIIS has the energy to nine digits after ten cycles and then creeps along
-    that direction for hundreds more, its orbital gradient just above the threshold."""
+    that direction for hundreds more, its orbital gradient just above the threshold. The second-order SCF can come to rest there as
+    well; it is the ``last`` resort, so it may stop short only near the threshold. DIIS can also wander for ever, between two orbitals
+    that take turns in being the lower one."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, last: bool = False) -> None:
         self.gradients: list[float] = []
+        self.least, self.idle = math.inf, 0
         self.ended = self.stalled = False
+        self.last = last
 
     def __call__(self, scf: dict[str, Any]) -> bool:
-        change, gradient = abs(scf["e_tot"] - scf["last_hf_e"]), float(scf["norm_gorb"])
-        energy, orbitals = change < scf["conv_tol"], gradient < scf["conv_tol_grad"]
-        if scf["scf_conv"]:  # after the last diagonalisation, for which PySCF loosens both thresholds
-            return bool(self.ended or energy or orbitals)
+        change, gradient = abs(float(scf["e_tot"] - scf["last_hf_e"])), float(scf["norm_gorb"])
+        energy, orbitals = change < float(scf["conv_tol"]), gradient < float(scf["conv_tol_grad"])
+        if scf["scf_conv"]:  # after the last diagonalisation, without the level shift: it can still go to other orbitals
+            if self.ended:
+                self.stalled = self.stalled or gradient > UNEVEN * scf["conv_tol_grad"]
+                return change < CREEPING * float(scf["conv_tol"])
+            return energy or orbitals  # as PySCF has it, with looser thresholds
         if energy and orbitals:
             return True
+        self.least, self.idle = (gradient, 0) if gradient < 0.9 * self.least else (self.least, self.idle + 1)
+        if self.idle >= WANDERING and not self.last:
+            self.ended = True
         self.gradients = [*self.gradients[-STALLED:], gradient] if change < CREEPING * scf["conv_tol"] else []
         if len(self.gradients) > STALLED and gradient > 0.8 * self.gradients[0]:
-            self.ended, self.stalled = True, gradient > UNEVEN * scf["conv_tol_grad"]
+            self.stalled = gradient > UNEVEN * scf["conv_tol_grad"]
+            self.ended = not (self.last and self.stalled)
         return self.ended
 
 
@@ -233,6 +247,7 @@ def _converge(mf: Any, dm0: Any, log: Any) -> None:
     if log:
         log("finishing with second-order SCF (Newton)")
     newton = mf.newton()
+    newton.check_convergence = _Watch(last=True)
     newton.kernel(dm0=mf.make_rdm1())
     mf.mo_coeff, mf.mo_energy, mf.mo_occ = newton.mo_coeff, newton.mo_energy, newton.mo_occ
     mf.e_tot, mf.converged = newton.e_tot, newton.converged
@@ -373,7 +388,7 @@ def total_gradient(mf: Any, s: Settings, energies: Energies) -> np.ndarray[Any, 
             from pyscf.grad import ccsd_t as grad_t
         grad = grad_t.Gradients(energies.corr_object).kernel()
     else:
-        grad = mf.nuc_grad_method().kernel()
+        grad = moving_grid.gradient(mf)
     total: np.ndarray[Any, Any] = np.asarray(grad, dtype=float)
     disp = s.dispersion_parameters()
     if disp is not None:

@@ -473,6 +473,9 @@ entry for its version (`scripts/release_assets.py`).
   dioxide's Cl–O 1.70 against 1.470. A radical on nitrogen, oxygen or a halogen is now minimised with GFN2-xTB,
   within about 0.03 Å of the measured lengths, and where the structure is too large for that, the result says
   that the force field's bonds at the radical are not to be trusted. (This dates from 1.0.0.)
+* **GFN-FF, one of the methods of Simulate's Minimise, failed for every molecule** with "The GFN2-xTB calculation
+  failed.": the app waited for a file that xtb does not write with this force field. It works now, for metal complexes
+  and every element up to radon. (This dates from 1.0.0.)
 * Docking into a receptor of more than one piece — any protein from a PDB file, with its water and ions — failed
   with a raw message from the typing library. The pieces are now typed one at a time, and the receptor's water
   is left out, with a note saying how many molecules.

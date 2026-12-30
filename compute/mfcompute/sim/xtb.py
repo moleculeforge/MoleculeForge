@@ -161,9 +161,9 @@ def run(
     max_cycles: int | None = None,
     held: list[tuple[int, ...]] | None = None,
 ) -> XtbResult:
-    exe = paths.executable("xtb", "xtb")
+    exe, method = paths.executable("xtb", "xtb"), method_name(gfn)
     if exe is None:
-        raise RpcError(ENGINE_UNAVAILABLE, "xtb is not bundled on this platform", {"code": "ENGINE_NOT_BUNDLED", "engine": "xtb", "program": "GFN2-xTB"})
+        raise RpcError(ENGINE_UNAVAILABLE, "xtb is not bundled on this platform", {"code": "ENGINE_NOT_BUNDLED", "engine": "xtb", "program": method})
     if not supports(mol):
         raise RpcError(ENGINE_UNAVAILABLE, "GFN methods cover elements up to Rn (Z=86)", {"code": "ELEMENT_COVERAGE", "engine": "xtb"})
     work = paths.scratch_dir() / f"xtb-{uuid.uuid4().hex[:10]}"
@@ -171,8 +171,8 @@ def run(
     try:
         _write_xyz(mol, work / "input.xyz")
         charge, unpaired = Chem.GetFormalCharge(mol), spin.unpaired(mol, f_shell=False)
-        args = [str(exe), "input.xyz", "--chrg", str(charge), "--uhf", str(unpaired), "--json"]
-        args += ["--gfnff"] if gfn == "ff" else ["--gfn", gfn]
+        args = [str(exe), "input.xyz", "--chrg", str(charge), "--uhf", str(unpaired)]
+        args += ["--gfnff"] if gfn == "ff" else ["--gfn", gfn, "--json"]
         if task == "opt":
             args += ["--opt", opt_level]
         elif task == "ohess":
@@ -202,17 +202,17 @@ def run(
             if match:
                 cycles = int(match.group(1))
                 frac = min(0.95, cycles / expected_cycles)
-                ctx.progress(percent_from + (percent_to - percent_from) * frac, stage, say("methodCycle", method=f"GFN{gfn}-xTB", cycle=cycles))
+                ctx.progress(percent_from + (percent_to - percent_from) * frac, stage, say("methodCycle", method=method, cycle=cycles))
             elif "Hessian" in line and "calculation" in line.lower():
                 ctx.progress(percent_from + (percent_to - percent_from) * 0.6, stage, say("vibrationalHessian"))
             conf_lines.append(line)
 
         code, output = run_process(ctx, args, cwd=str(work), env=env, timeout=timeout, on_line=on_line)
-        if code != 0 or not (work / "xtbout.json").exists():
+        result = None if code else _parse(work, output, gfn, unpaired)
+        if result is None or (task in ("opt", "ohess") and result.coordinates is None):
             tail = "".join(output.splitlines(True)[-25:])
             raise RpcError(ENGINE_UNAVAILABLE, "xtb calculation failed",
-                           {"code": "ENGINE_FAILED", "engine": "xtb", "exitCode": code, "log": tail, "program": "GFN2-xTB"})
-        result = _parse(work, output, gfn, unpaired)
+                           {"code": "ENGINE_FAILED", "engine": "xtb", "exitCode": code, "log": tail, "program": method})
         result.cycles = cycles
         result.converged = "FAILED TO CONVERGE" not in output.upper() and "NOT CONVERGED" not in output.upper()
         return result
@@ -320,10 +320,22 @@ def load_xtb_json(path: Path) -> dict[str, Any]:
     return data
 
 
-def _parse(work: Path, output: str, gfn: str, unpaired: int = 0) -> XtbResult:
-    data = load_xtb_json(work / "xtbout.json")
-    method = "GFN-FF" if gfn == "ff" else f"GFN{gfn}-xTB"
-    result = XtbResult(method=method, version=str(data.get("xtb version", "")))
+def method_name(gfn: str) -> str:
+    return "GFN-FF" if gfn == "ff" else f"GFN{gfn}-xTB"
+
+
+def _parse(work: Path, output: str, gfn: str, unpaired: int = 0) -> XtbResult | None:
+    """What xtb has written; None if its results are missing. The force field writes no xtbout.json: its energy and xtb's version are
+    read from what it prints, and there are no orbitals."""
+    if gfn == "ff":
+        energies = re.findall(r"TOTAL ENERGY\s+(-?\d+\.\d+) Eh", output)
+        version = re.search(r"xtb version (\S+(?: \(\w+\))?)", output)
+        data = {"total energy": energies[-1], "xtb version": version[1] if version else ""} if energies else {}
+    else:
+        data = load_xtb_json(work / "xtbout.json") if (work / "xtbout.json").exists() else {}
+    if not data:
+        return None
+    result = XtbResult(method=method_name(gfn), version=str(data.get("xtb version", "")))
     result.energy_hartree = float(data["total energy"]) if "total energy" in data else None
     if "HOMO-LUMO gap / eV" in data:
         result.gap_ev = float(data["HOMO-LUMO gap / eV"])

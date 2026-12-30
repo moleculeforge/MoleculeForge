@@ -86,6 +86,12 @@
       ["CN1C=CN(C)[C]1", "C", 95, 125],
       ["C[C]=O", "C", 115, 140],
       ["C=[CH]", "C", 115, 145],
+      ["C=[CH-]", "C", 104, 116],
+      ["C[C-]=O", "C", 104, 116],
+      ["O=[C-]O", "C", 104, 116],
+      ["[CH-]=N", "C", 104, 116],
+      ["[C-]1=CCCC1", "C", 100, 118],
+      ["CC#CC", "C", 175, 180],
       ["CO[O]", "O", 95, 120],
       ["[CH2]", "C", 100, 140],
       ["CC#N", "C", 175, 180],
@@ -298,6 +304,25 @@
       ["O=[Xe](=O)(F)F", "Xe", [1.714, 1.714]],
       ["[O-][Cl+3]([O-])([O-])O[Cu]Br", "Cl", [1.45, 1.45, 1.45, 1.45]],
       ["[O-][Cl+3]([O-])([O-])c1ccccc1", "Cl", [1.4, 1.4, 1.4]]
+    ]
+  },
+  "carbenes": {
+    "$comment": "Carbenes, an atom that lends the carbon a lone pair, and the length of the bond between them (Å), which is partly double: measured (CF₂, CCl₂, HCF, the imidazolylidene) or by B3LYP/def2-SVP. A plain single bond is 0.07 to 0.12 longer.",
+    "rows": [
+      ["F[C]F", "F", 1.3],
+      ["Cl[C]Cl", "Cl", 1.716],
+      ["F[CH]", "F", 1.305],
+      ["CN1C=CN(C)[C]1", "N", 1.363],
+      ["CN1C=CS[C]1", "S", 1.71],
+      ["CN1C=CS[C]1", "N", 1.35],
+      ["CS[C]SC", "S", 1.687],
+      ["CO[C]OC", "O", 1.323],
+      ["O[CH]", "O", 1.307],
+      ["N[CH]", "N", 1.31],
+      ["S[CH]", "S", 1.666],
+      ["P[CH]", "P", 1.637],
+      ["Br[C]Br", "Br", 1.89],
+      ["I[CH]", "I", 2.09]
     ]
   },
   "sharing": {

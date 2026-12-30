@@ -487,6 +487,12 @@ entry for its version (`scripts/release_assets.py`).
 * Triplet oxygen as ChEBI writes it, `[O][O]`, opened with the bond of a peroxide (1.47 Å for 1.21), and isocyanides, carbon
   monoxide and nitrogen written with electrons left over (`CN=[C]`, `[C]=O`, `[N]=[N]`) with bonds up to 0.3 Å too long. They
   are read as what they are in both editions now. (This dates from 1.0.0.)
+* Oxygen beside another molecule (O₂ with water, `O=O.O`) was counted as having no unpaired electrons, and so computed as a
+  singlet. O₂, S₂ and SO keep their two unpaired electrons whatever stands beside them.
+* The anions of alkenes and aldehydes, such as the vinyl anion of a Grignard reagent, opened straight, with 180° at the carbon
+  that has about 110°: MMFF94 takes it for an alkyne's. (This dates from 1.0.0.)
+* The bonds of a carbene to nitrogen, oxygen, sulfur or a halogen were as long as plain single ones: 1.46 Å in an
+  N-heterocyclic carbene, which has 1.36 Å, and 1.38 Å in CF₂ (1.30 Å). The C=C of an alkylidene carbene was 1.54 Å (1.30 Å).
 * InChIs of TeCl₄, SeCl₄, perchloryl fluoride, XeO₄ and Br₃⁻ were refused, and those of some other halides opened with another
   charge. (This dates from 1.0.0.)
 * Radicals whose central atom has more than eight electrons around it, such as SF₃, SF₅ and PF₄, opened as tetrahedra or

@@ -1147,7 +1147,8 @@ BESIDE_FLUORINE = {1: 98.5, 6: 104.7, 9: 102.7}
 
 def own_angle(atom: Chem.Atom, one: Chem.Atom, other: Chem.Atom) -> float | None:
     """The angle between two neighbours of an atom, in degrees, where both force fields are 6 to 26° off: NO₂ has 134.1 and its
-    anion 115, SO₂ 119.3, ClO₂ 117.4, CH₂ with its two unpaired electrons 133.9; and beside a fluorine on nitrogen or oxygen."""
+    anion 115, SO₂ 119.3, ClO₂ 117.4, CH₂ with its two unpaired electrons 133.9, the anion of an alkene or an aldehyde 108 to
+    112 (B3LYP); and beside a fluorine on nitrogen or oxygen."""
     z, n, ends = atom.GetAtomicNum(), atom.GetDegree(), {one.GetAtomicNum(), other.GetAtomicNum()}
     if n == 2 and ends == {8} and max(one.GetDegree(), other.GetDegree()) == 1:
         if any(a.GetNumRadicalElectrons() for a in (atom, one, other)):
@@ -1155,6 +1156,8 @@ def own_angle(atom: Chem.Atom, one: Chem.Atom, other: Chem.Atom) -> float | None
         return {7: 115.0, 16: 119.3}.get(z) if electron_pairs(atom) == 3 else None  # not the nitronium ion's, which is straight
     if z == 6 and n == 2 and ends == {1} and atom.GetNumRadicalElectrons() == 2:
         return 133.9
+    if z == 6 and n == 2 and atom.GetFormalCharge() == -1 and not atom.IsInRing() and sum(b.GetBondTypeAsDouble() for b in atom.GetBonds()) == 3:
+        return 110.0
     if {7: 3, 8: 2}.get(z) == n and 9 in ends and electron_pairs(atom) == 4:
         return BESIDE_FLUORINE.get(min(ends))
     return None
@@ -1193,10 +1196,12 @@ def open_shell(atom: Chem.Atom) -> bool:
 
 
 def open_carbon(atom: Chem.Atom) -> bool:
-    """A carbon with an open valence that is bent (a carbene, a vinyl or an acyl radical) or a pyramid (CH₃⁻). MMFF94 takes
-    any carbon with two neighbours for an alkyne's and any with three for an alkene's."""
+    """A carbon with electrons left over that is bent (a carbene, a vinyl or an acyl radical or anion), a pyramid (CH₃⁻) or the
+    end of a double bond (:C=CH₂). MMFF94 takes any carbon with one neighbour for an isocyanide's, any with two for an alkyne's
+    and any with three for an alkene's."""
     if atom.GetAtomicNum() != 6 or atom.GetIsAromatic() or atom.GetFormalCharge() > 0:
         return False
     if atom.GetDegree() == 3:
         return pyramid(atom)
-    return bool(atom.GetDegree() == 2 and sum(b.GetBondTypeAsDouble() for b in atom.GetBonds()) - atom.GetFormalCharge() < 4)
+    bonded = sum(b.GetBondTypeAsDouble() for b in atom.GetBonds())
+    return bool(bonded < 3 if atom.GetDegree() == 1 else atom.GetDegree() == 2 and bonded + atom.GetFormalCharge() < 4)

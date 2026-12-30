@@ -223,6 +223,13 @@ SHARED: dict[tuple[str, str], tuple[float, float]] = {
     ("As", "O"): (1.65, 1.70), ("C", "S"): (1.65, 1.74), ("P", "S"): (1.93, 2.03), ("C", "Se"): (1.79, 1.90),
 }
 
+#: The single bonds (Å) of a carbene's carbon to an atom whose lone pair fills its empty orbital, which makes them partly double:
+#: where a second such atom shares the work, and where none does. CF₂ has 1.300 and CCl₂ 1.716, 1,3,4,5-tetramethylimidazol-2-ylidene
+#: 1.363, HCF 1.305; the others by B3LYP (HCNH₂ 1.31, HCOH 1.31, HCSH 1.67, HCPH₂ 1.64, CBr₂ 1.90, HCI 2.09).
+CARBENE: dict[str, tuple[float, float]] = {
+    "N": (1.36, 1.31), "O": (1.32, 1.31), "F": (1.30, 1.31), "P": (1.70, 1.64), "S": (1.70, 1.67), "Cl": (1.72, 1.70), "Br": (1.89, 1.87), "I": (2.11, 2.09),
+}
+
 #: How far outside its range (as a share of it) a bond may lie, and an angle (degrees), before the report marks it.
 BOND_MARGIN = 0.05
 ANGLE_MARGIN = 2.0
@@ -319,10 +326,24 @@ def _shared(centre: Chem.Atom, end: Chem.Atom) -> BondRef | None:
     return BondRef(round(length, 3), round(double * 0.96, 3), round(single * 1.06, 3))
 
 
+def is_carbene(atom: Chem.Atom) -> bool:
+    """A carbon with two single bonds and nothing else. Beside an atom with a lone pair to lend, its own electrons are paired."""
+    return bool(atom.GetAtomicNum() == 6 and not atom.GetFormalCharge() and atom.GetTotalDegree() == 2
+                and sum(b.GetBondTypeAsDouble() for b in atom.GetBonds()) + atom.GetTotalNumHs() == 2)
+
+
+def _to_carbene(carbon: Chem.Atom, other: Chem.Atom) -> BondRef | None:
+    lends = [n.GetSymbol() in CARBENE and not n.GetFormalCharge() for n in (other, *carbon.GetNeighbors())]
+    if not lends[0] or not is_carbene(carbon):
+        return None
+    length = CARBENE[other.GetSymbol()][0 if sum(lends) > 2 else 1]  # the first is there twice
+    return BondRef(length, round(length * 0.95, 3), round(length * 1.08, 3))
+
+
 def shared(bond: Chem.Bond) -> BondRef | None:
-    """The length of a bond that is as long as others of its atom because they share a charge."""
+    """The length of a bond that is as long as others of its atom because they share a charge, or a carbene's empty orbital."""
     ends = bond.GetBeginAtom(), bond.GetEndAtom()
-    return _oxide(*ends) or _oxide(*ends[::-1]) or _shared(*ends) or _shared(*ends[::-1])
+    return next((found for rule in (_oxide, _shared, _to_carbene) for pair in (ends, ends[::-1]) if (found := rule(*pair))), None)
 
 
 def bond_type(bond: Chem.Bond) -> tuple[str, bool, BondRef]:

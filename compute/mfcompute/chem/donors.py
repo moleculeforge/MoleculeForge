@@ -140,8 +140,11 @@ def _half_drawn(bond: Chem.Bond) -> bool:
     carbon, other = (a, b) if a.GetAtomicNum() == CARBON else (b, a)
     if carbon.GetAtomicNum() != CARBON or not _open(carbon) or other.GetFormalCharge():
         return False
-    return other.GetDegree() == 1 if other.GetAtomicNum() in CHALCOGENS else (
-        other.GetAtomicNum() == NITROGEN and other.GetDegree() + other.GetNumExplicitHs() == 2 and not other.GetIsAromatic())
+    if other.GetAtomicNum() in CHALCOGENS:
+        return other.GetDegree() == 1
+    stated = other.GetNoImplicit() or other.GetNumRadicalElectrons()  # otherwise it takes the hydrogen it has room for
+    hydrogens = other.GetNumExplicitHs() if stated else max(0, 2 - other.GetDegree())
+    return other.GetAtomicNum() == NITROGEN and other.GetDegree() + hydrogens == 2 and not other.GetIsAromatic()
 
 
 def _complete(bond: Chem.Bond) -> None:

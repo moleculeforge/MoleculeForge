@@ -137,6 +137,8 @@ def render() -> str:
         f"export const BOND_REFERENCES: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.BOND_REFS.items()})};",
         f"export const OXIDES: Record<string, [double: number, single: number, loose: number]> = {json.dumps(reference.OXIDES)};",
         f"export const SHARED_BONDS: Record<string, [double: number, single: number]> = {json.dumps({'|'.join(k): v for k, v in reference.SHARED.items()})};",
+        "/** Those of a carbene's carbon to an atom that lends it a lone pair: where another one does too, and where none does. */",
+        f"export const CARBENE_BONDS: Record<string, [shared: number, alone: number]> = {json.dumps(reference.CARBENE)};",
         f"export const CUMULATED_BONDS: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.CUMULATED.items()})};",
         "/** Those of a boron with four neighbours. */",
         f"export const FOUR_ON_BORON: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.FOUR_ON_BORON.items()})};",

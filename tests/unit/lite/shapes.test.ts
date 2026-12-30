@@ -11,7 +11,7 @@ import { perceive, withMol } from "@/lite/engine/rdkit";
 import { crowded, isDrawing, misshapen, openCarbon, pyramid, trigonal } from "@/lite/engine/shapes";
 import { geometryIssues } from "@/lite/engine/validate";
 import { centroid, cross, distance, dot, eigen, norm, sub, unit, type Vec3 } from "@/lite/engine/vectors";
-import { angle, anglesAt, atomsOf, centreOf, job, lengths, loadEngine, mean, near, open, places, readJson, sketch } from "./helpers";
+import { angle, anglesAt, atomsOf, centreOf, job, lengths, loadEngine, mean, near, open, places, readJson, relaxed, sketch } from "./helpers";
 
 vi.setConfig({ testTimeout: 60_000 });
 beforeAll(loadEngine);
@@ -31,6 +31,7 @@ const SHAPES = readJson<{
   rules: Rows<[rule: string, smiles: string, atom: string, ligand: string, length: number]>;
   oxides: Rows<[smiles: string, atom: string, lengths: number[]]>;
   sharing: Rows<[smiles: string, atom: string, end: string, length: number]>;
+  carbenes: Rows<[smiles: string, end: string, length: number]>;
   arrangements: Rows<[smiles: string, chlorides: number]>;
   drawings: Rows<[name: string, text: string, opposite: [number, number][]]>;
 }>("tests/fixtures/shapes.json");
@@ -190,6 +191,29 @@ function octahedron(ends: [el: string, charge: number][], centre: [string, numbe
   return ["x", "     TEST            2D", "", "  7  6  0  0  0  0  0  0  0  0999 V2000", ...atoms.map(([el, x, y]) => `${pad(x)}${pad(y)}${pad(0)} ${el.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`),
     ...where.map(([, w], k) => `  1${String(k + 2).padStart(3)}  1${String(w).padStart(3)}`), ...atoms.flatMap(([, , , q], k) => (q ? [`M  CHG  1${String(k + 1).padStart(4)}${String(q).padStart(4)}`] : [])), "M  END", ""].join("\n");
 }
+
+describe("a carbon with electrons left over", () => {
+  it.each(SHAPES.carbenes.rows)("%s: a carbene's bond to %s is partly double", async (smiles, end, expected) => {
+    const opened = open(smiles);
+    const carbene = opened.atoms.findIndex((a, i) => a.el === "C" && near(opened, i).length === 2 && opened.bonds.every((b) => (b.a !== i && b.b !== i) || b.order === "single"));
+    for (const m of [opened, await relaxed(opened)]) {
+      const at = places(m);
+      const found = near(m, carbene).filter((i) => m.atoms[i]!.el === end).map((i) => distance(at[carbene]!, at[i]!));
+      expect(found.length).toBeGreaterThan(0);
+      for (const length of found) expect(Math.abs(length - expected)).toBeLessThan(0.035);
+      expect(geometryTables(m, withMol(toRDKitStrict(m), perceive)).bondTable.every((row) => row.withinRange)).toBe(true);
+    }
+  });
+  it("what lends a carbene its lone pair lies flat", () => {
+    expect(anglesAt(open("CN(C)[C]N(C)C"), "N").reduce((sum, a) => sum + a, 0)).toBeGreaterThan(355);
+  });
+  it.each(["[C]=C", "[C]=CC", "[C]=C(C)C", "[C]=C1CCCC1"])("%s: the end of a double bond is no isocyanide's", (smiles) => {
+    const m = open(smiles);
+    const at = places(m);
+    const { a, b } = m.bonds.find((bond) => bond.order === "double")!;
+    expect(Math.abs(distance(at[a]!, at[b]!) - 1.31)).toBeLessThan(0.035);
+  });
+});
 
 describe("ligands that lie opposite each other on a main-group atom", () => {
   const bondsTo = (m: Molecule, el: string, ligand: string) => {

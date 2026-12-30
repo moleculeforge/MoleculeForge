@@ -182,8 +182,8 @@ export function dElectrons(g: Graph, i: number, sites: Site[]): number | null {
 const BESIDE_FLUORINE = new Map([[1, 98.5], [6, 104.7], [9, 102.7]]);
 
 /** The angle between two neighbours of an atom, in degrees, where MMFF94 and the usual shapes are 6 to 26° off: NO₂ has 134.1
- * and its anion 115, SO₂ 119.3, ClO₂ 117.4, CH₂ with its two unpaired electrons 133.9; and beside a fluorine on nitrogen or
- * oxygen. Null at any other atom. */
+ * and its anion 115, SO₂ 119.3, ClO₂ 117.4, CH₂ with its two unpaired electrons 133.9, the anion of an alkene or an aldehyde
+ * 108 to 112 (B3LYP); and beside a fluorine on nitrogen or oxygen. Null at any other atom. */
 export function ownAngle(g: Graph, i: number, a: number, b: number): number | null {
   const [z, n, ends] = [g.z[i]!, g.near[i]!.length, [g.z[a]!, g.z[b]!]];
   const only = (z: number) => n === 2 && ends.every((end) => end === z);
@@ -194,6 +194,7 @@ export function ownAngle(g: Graph, i: number, a: number, b: number): number | nu
     return electronPairs(g, i) !== 3 ? null : z === 7 ? 115 : z === 16 ? 119.3 : null; // not the nitronium ion's, which is straight
   }
   if (z === 6 && only(1) && !g.charge[i]) return 133.9;
+  if (z === 6 && n === 2 && g.charge[i] === -1 && !g.rings.some((ring) => ring.includes(i)) && g.near[i]!.reduce((sum, b) => sum + b.order, 0) === 3) return 110;
   const saturated = (z === 7 ? 3 : z === 8 ? 2 : 0) === n && electronPairs(g, i) === 4;
   return saturated && ends.includes(9) ? (BESIDE_FLUORINE.get(Math.min(...ends)) ?? null) : null;
 }
@@ -240,12 +241,15 @@ export function pyramid(g: Graph, i: number): boolean {
   return left === 2 && !shared && near.every((b) => HALOGENS.has(g.z[b.atom]!) || [1, 6, 7, 8].includes(g.z[b.atom]!));
 }
 
-/** A carbon with an open valence that is bent (a carbene, a vinyl or an acyl radical) or a pyramid (CH₃⁻). MMFF94 takes any
- * carbon with two neighbours for an alkyne's and any with three for an alkene's. */
+/** A carbon with electrons left over that is bent (a carbene, a vinyl or an acyl radical or anion), a pyramid (CH₃⁻) or the end
+ * of a double bond (:C=CH₂). MMFF94 takes any carbon with one neighbour for an isocyanide's, any with two for an alkyne's and
+ * any with three for an alkene's. */
 export function openCarbon(g: Graph, i: number): boolean {
   const near = g.near[i]!;
   if (g.z[i] !== 6 || g.charge[i]! > 0) return false;
-  return near.length === 3 ? pyramid(g, i) : near.length === 2 && near.reduce((sum, b) => sum + b.order, 0) - g.charge[i]! < 4;
+  if (near.length === 3) return pyramid(g, i);
+  const bonded = near.reduce((sum, b) => sum + b.order, 0);
+  return near.length === 1 ? bonded < 3 : near.length === 2 && bonded + g.charge[i]! < 4;
 }
 
 /** A carbon atom of the C=C in a ring of three with a heteroatom: MMFF94, which has the angles of a chain there, folds what is

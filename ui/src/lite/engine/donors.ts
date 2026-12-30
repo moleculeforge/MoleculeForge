@@ -170,8 +170,10 @@ class Rules {
         bond.order = bond.order === "single" ? "double" : "triple";
       } else {
         const other = ends.find((i) => i !== carbon)!;
-        const { z, charge, hydrogens } = atoms[other]!;
-        if (!open(carbon) || charge || (z === NITROGEN && this.at[other]!.length + hydrogens !== 2)) continue;
+        const { z, charge, hydrogens, open: stated } = atoms[other]!;
+        const bound = this.at[other]!.length;
+        const whole = bound + (stated || hydrogens ? hydrogens : Math.max(0, 2 - bound)); // it takes the hydrogen it has room for
+        if (!open(carbon) || charge || (z === NITROGEN && whole !== 2)) continue;
         bond.order = "triple";
         [atoms[carbon]!.charge, atoms[other]!.charge] = [-1, 1];
       }

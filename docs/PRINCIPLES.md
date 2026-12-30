@@ -374,7 +374,8 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
 
 * **MMFF94** is not used where an atom has five electron pairs with lone pairs among them (SF₄, PhICl₂) or
   more than four neighbours (SF₆), for the flat sulfur of SO₃ and phosphorus of PO₃⁻, which it folds into
-  pyramids, or for carbanions such as CH₃⁻, carbenes, and vinyl and acyl radicals.
+  pyramids, or for carbanions such as CH₃⁻, carbenes, and vinyl and acyl radicals and anions, whose carbon it
+  takes for an alkyne's.
 * **Bonds missing from MMFF94's table** get the sum of two radii from RDKit: 1.41 Å for the double bonds of
   CO₂ (measured 1.16 Å) and 1.54 Å for the middle bond of a diyne (1.38 Å). Here some 200 kinds of bond have
   the lengths measured or computed for them: double and triple ones (N₂, SO₂, CS₂, cyanide, phosphazenes),
@@ -401,9 +402,10 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
   heavier atoms with lone pairs to about 91° ((CH₃)₂Se has 96°). Here the bonds of boron, silicon,
   phosphorus and the heavier elements have their usual lengths and those of metals follow the rule above,
   atoms that share an ion's charge are equally far from the atom between them (1.28 Å in carbonate, where
-  UFF has 1.21 and 1.39 Å), the lone pairs of O, N and S next to boron lie flat with it, and the angles
-  beside lone pairs are the usual ones. UFF energies of such molecules therefore differ from those of other
-  programs.
+  UFF has 1.21 and 1.39 Å), the bonds of a carbene to atoms that lend it a lone pair are partly double (1.30 Å
+  in CF₂, 1.36 Å in an N-heterocyclic carbene, where UFF has 1.38 and 1.46 Å), the lone pairs of O, N and S
+  next to boron or a carbene lie flat with it, and the angles beside lone pairs are the usual ones. UFF
+  energies of such molecules therefore differ from those of other programs.
 * Around a metal, UFF is used only where the angles it prefers are those of the metal's shape. It would
   fold a square or an octahedron of some metals.
 * **An unpaired electron** is outside both force fields where it sits on nitrogen, oxygen or a halogen: they

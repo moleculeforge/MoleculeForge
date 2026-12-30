@@ -18,7 +18,7 @@ import pytest
 from rdkit import Chem
 from rdkit.Geometry import Point3D
 
-from mfcompute.chem import convert, geometry, shapes, validate
+from mfcompute.chem import convert, geometry, reference, shapes, validate
 from mfcompute.jobs import JobContext
 from mfcompute.models import Atom, Bond, Molecule
 
@@ -294,6 +294,32 @@ def test_atoms_that_share_a_charge_are_equally_far(smiles: str, element: str, en
     assert max(found) - min(found) < 0.02
     assert found == pytest.approx([measured] * len(found), abs=0.03)
     assert all(row["withinRange"] for row in geometry.geometry_tables(convert.to_rdkit(molecule))["bondTable"])
+
+
+@pytest.mark.parametrize(("smiles", "end", "expected"), rows("carbenes"))
+def test_a_carbenes_bonds_are_partly_double(smiles: str, end: str, expected: float) -> None:
+    """CF₂ opened with bonds of 1.38 Å and an N-heterocyclic carbene with 1.46, as long as plain single ones."""
+    molecule = read(smiles)
+    carbene = next(a.GetIdx() for a in convert.to_rdkit(molecule).GetAtoms() if reference.is_carbene(a))
+    for m in (molecule, geometry.quick_relax(molecule, job())):
+        p = places(m)
+        found = [float(np.linalg.norm(p[carbene] - p[n])) for n in neighbours(m, carbene) if m.atoms[n].el == end]
+        assert found == pytest.approx([expected] * len(found), abs=0.03)
+        assert found
+        assert all(row["withinRange"] for row in geometry.geometry_tables(convert.to_rdkit(m))["bondTable"])
+
+
+def test_what_lends_a_carbene_its_lone_pair_lies_flat() -> None:
+    assert sum(angles(read("CN(C)[C]N(C)C"), "N")) > 355
+
+
+@pytest.mark.parametrize("smiles", ["[C]=C", "[C]=CC", "[C]=C(C)C", "[C]=C1CCCC1"])
+def test_the_end_of_a_double_bond_is_no_isocyanides(smiles: str) -> None:
+    """Vinylidene has 1.30 Å. MMFF94 takes its carbon for an isocyanide's and gave it a C=C of 1.54."""
+    molecule = read(smiles)
+    p = places(molecule)
+    double = next(b for b in molecule.bonds if b.order == "double")
+    assert float(np.linalg.norm(p[double.a] - p[double.b])) == pytest.approx(1.31, abs=0.03)
 
 
 def test_a_hydrogen_that_is_not_drawn_counts() -> None:

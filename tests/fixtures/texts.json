@@ -436,6 +436,7 @@
     ["methyl isocyanide as a carbene", "smiles", "CN=[C]"],
     ["phenyl isocyanide as a carbene", "smiles", "[C]=Nc1ccccc1"],
     ["hydrogen isocyanide as a carbene", "smiles", "[C]=[NH]"],
+    ["hydrogen isocyanide as a carbene, its hydrogen left out", "smiles", "[C]=N"],
     ["superoxide is no biradical", "smiles", "[O][O-]"],
     ["the hydroperoxyl radical is none", "smiles", "O[O]"],
     ["nor is hydrogen peroxide", "smiles", "OO"],

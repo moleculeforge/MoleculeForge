@@ -12,6 +12,7 @@ import { useEditor } from "@/state/editor";
 import { readLastDocument } from "@/state/lastDocument";
 import { useValidation } from "@/state/validation";
 import { cancelRelax, commit, undoBackTo, validate } from "./actions";
+import { relayout, withCurrentSketch } from "./sketch";
 
 const toast = (...args: Parameters<ReturnType<typeof useApp.getState>["pushToast"]>) => useApp.getState().pushToast(...args);
 
@@ -87,24 +88,6 @@ export function restoreLastDocument(): boolean {
 export function checkOpenDocument(): void {
   if (useEditor.getState().doc.molecule.atoms.length === 0 || useValidation.getState().status !== "idle") return;
   void validate({ atoms: [], bonds: [] }, false, { relax: false, fix: false });
-}
-
-/**
- * Lay the 2D drawing out afresh. With `amend`, the new drawing is folded into the latest edit
- * instead of being an undoable step of its own (the sketch catching up with edits made in 3D).
- */
-export async function relayout({ amend = false }: { amend?: boolean } = {}): Promise<void> {
-  const doc = useEditor.getState().doc;
-  if (doc.molecule.atoms.length === 0) return;
-  const { layout2d } = await api.layout2d(doc.molecule);
-  const current = useEditor.getState().doc;
-  // Only for the structure it was computed for (an edit meanwhile has its own drawing).
-  if (current.molecule.bonds !== doc.molecule.bonds || current.molecule.atoms.length !== layout2d.length) return;
-  const flipped = layout2d.map(([x, y]) => [x, -y] as Vec2);
-  const next = { ...current, layout: normalizeLayout(current.molecule, flipped) };
-  if (amend) useEditor.getState().amend(next);
-  else useEditor.getState().execute(i18next.t("history.cleanLayout"), next);
-  window.dispatchEvent(new Event("mf:fit2d"));
 }
 
 /**
@@ -201,8 +184,8 @@ export async function exportMolecule(format: "sdf" | "mol" | "smiles" | "inchi" 
 }
 
 export async function saveToLibrary(overwrite = false): Promise<void> {
-  const { doc } = useEditor.getState();
-  if (doc.molecule.atoms.length === 0) return;
+  if (useEditor.getState().doc.molecule.atoms.length === 0) return;
+  const doc = await withCurrentSketch();
   try {
     const layout = toRdkitLayout(doc.layout);
     // Thumbnails are skeletal, so store the wedges chosen for implicit hydrogens.

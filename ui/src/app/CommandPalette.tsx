@@ -12,7 +12,8 @@ import { searchable } from "@/lib/search";
 import { useApp } from "@/state/app";
 import { openHelp } from "../features/manual/help";
 import { redoEdit, undoEdit } from "../features/canvas/actions";
-import { addHydrogens, exportMolecule, newDocument, openFromLibrary, openMoleculeFile, relayout, saveToLibrary } from "../features/canvas/io";
+import { addHydrogens, exportMolecule, newDocument, openFromLibrary, openMoleculeFile, saveToLibrary } from "../features/canvas/io";
+import { relayout } from "../features/canvas/sketch";
 
 /**
  * How well an entry matches what is typed; 0 hides it. Each word typed must be in its `keywords`, where it has some (its `value` then

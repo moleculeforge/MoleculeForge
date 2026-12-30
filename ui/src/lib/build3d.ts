@@ -394,7 +394,7 @@ function finish(d: Draft, doc: Doc): { doc: Doc; map: number[] } {
   const atoms = d.atoms.filter((_a, i) => !d.removed.has(i)).map((a) => ({ ...a, i: map[a.i]! }));
   const bonds = d.bonds.filter(live(d)).map((b) => ({ ...b, a: map[b.a]!, b: map[b.b]! }));
   const layout = d.layout.filter((_p, i) => !d.removed.has(i));
-  return { doc: { molecule: { ...doc.molecule, atoms, bonds }, layout }, map };
+  return { doc: { ...doc, molecule: { ...doc.molecule, atoms, bonds }, layout }, map };
 }
 
 const setPos = (d: Draft, i: number, p: Vec3) => {

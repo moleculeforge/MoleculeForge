@@ -41,6 +41,12 @@ entry for its version (`scripts/release_assets.py`).
 
 ### Fixed
 
+* **A *trans* double bond drawn by hand could be built *cis*, and the reverse.** Once a molecule had its 3D shape, a new
+  atom went where there was room in space, not to the side on which it was drawn, and the sketch went on showing the
+  drawing: the properties, the name and the files were the other isomer's. The structure is now the isomer you draw, in
+  rings as well. Moving atoms across a double bond in the sketch turns the structure over, and a double bond turned in 3D is
+  turned in the sketch. **If you drew molecules with such double bonds in 1.0, open them and check that they are the isomers
+  you meant: the sketch now shows the one the structure has.** (This dates from 1.0.0.)
 * The web edition's force-field minimisation often returned the input geometry; it now converges
   on any drawing.
 * The assistant declined some ordinary questions ("What makes sarin so toxic?", bomb calorimeters,
@@ -489,10 +495,15 @@ entry for its version (`scripts/release_assets.py`).
   dioxide's Cl–O 1.70 against 1.470. A radical on nitrogen, oxygen or a halogen is now minimised with GFN2-xTB,
   within about 0.03 Å of the measured lengths, and where the structure is too large for that, the result says
   that the force field's bonds at the radical are not to be trusted. (This dates from 1.0.0.)
+* GFN-FF, one of the methods of Minimise, failed for every molecule. (This dates from 1.0.0.)
+* A few strained molecules, such as a cyclopropane that joins two more rings the hard way round, opened as another isomer
+  than their text stated, and Minimise turned such an isomer into another without a word, because MMFF94's forces turn
+  one of its atoms over. The text is now refused with that reason, and Minimise leaves the structure as it was and says why.
+  Where GFN2-xTB or dynamics at a high temperature turn a double bond or a stereocentre over, the result says so and
+  has the name of the isomer it ended with. (This dates from 1.0.0.)
 * Docking into a receptor of more than one piece — any protein from a PDB file, with its water and ions — failed
   with a raw message from the typing library. The pieces are now typed one at a time, and the receptor's water
-  is left out, with a note saying how many molecules. After any docking run, a damaged file was reported as an internal
-  error instead of with its reason.
+  is left out, with a note saying how many molecules.
 
 ### Known limits
 

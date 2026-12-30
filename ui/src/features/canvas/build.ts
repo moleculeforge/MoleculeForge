@@ -27,27 +27,15 @@ import {
   setDistance,
   sitesOf,
 } from "@/lib/build3d";
+import { drawnAsBuilt } from "@/lib/isomer";
 import { type Doc, idealBondLength, NEXT_ORDER, type Vec2, type Vec3 } from "@/lib/molecule";
 import { useApp } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { commit } from "./actions";
 import { fragment3D, type LibraryFragment } from "./fragments3d";
+import { sketchShown } from "./sketch";
 
 const t = (key: string, options: Record<string, unknown> = {}): string => i18next.t(key, options);
-
-/** Whether the 2D sketch is on screen (the canvas keeps this up to date). Edits made while it is
- * hidden leave its drawing stale; it is redrawn cleanly when it is shown again. */
-let sketchShown = true;
-let sketchStale = false;
-export function setSketchShown(shown: boolean): void {
-  sketchShown = shown;
-}
-/** True once since the last call if the sketch should be laid out again. */
-export function takeSketchStale(): boolean {
-  const stale = sketchStale;
-  sketchStale = false;
-  return stale;
-}
 
 function label(atom: number, doc: Doc): string {
   const a = doc.molecule.atoms[atom];
@@ -61,10 +49,13 @@ function apply(title: string, r: BuildResult | BuildFailure, announce = false): 
     useApp.getState().pushToast({ tone: "warning", title: r.failed === "valence" ? t("build.failed.valence", { atom }) : t("build.failed.noSite", { atom }) });
     return false;
   }
-  commit(title, r.doc, { atoms: r.atoms, bonds: r.bonds }, announce);
-  if (!sketchShown) sketchStale = true;
+  const next = sketched(r.doc);
+  commit(title, sketchShown() ? next : { ...next, rough: true }, { atoms: r.atoms, bonds: r.bonds }, announce);
   return true;
 }
+
+/** `doc` with its double bonds sketched as the isomer that was built, where the sketch as it is can show that. */
+const sketched = (doc: Doc): Doc => drawnAsBuilt(doc) ?? doc;
 
 export const fragmentName = (f: LibraryFragment) => t(`build.fragment.${f.key}`);
 
@@ -211,9 +202,9 @@ export function setGeometry(kind: GeometryKind, atoms: number[], value: number):
   } else if (kind === "angle" && atoms.length === 3) next = setAngle(doc, a!, b!, c!, value);
   else if (kind === "dihedral" && atoms.length === 4) next = setDihedral(doc, a!, b!, c!, d!, value);
   if (next === doc) return;
-  // The drawing's topology is unchanged, so the 2D sketch stays as it is.
+  // The sketch stays as it is, unless a double bond was turned to the other isomer.
   const title = kind === "distance" ? t("history.setDistance") : kind === "angle" ? t("history.setAngle") : t("history.setDihedral");
-  commit(title, next, { atoms: [], bonds: [] }, false, { relax: false });
+  commit(title, sketched(next), { atoms: [], bonds: [] }, false, { relax: false });
 }
 
 /** Set atom `i`'s formal charge, adding or removing its hydrogens to match (with automatic hydrogens). */
@@ -227,7 +218,7 @@ export function setCharge(i: number, charge: number): void {
 export function commitMove(start: Doc, next: Doc): void {
   if (next === start) return;
   useEditor.getState().preview(start);
-  commit(t("history.moveAtoms"), next, { atoms: [], bonds: [] }, false, { relax: false });
+  commit(t("history.moveAtoms"), sketched(next), { atoms: [], bonds: [] }, false, { relax: false });
 }
 
 /** Delete the selected atoms (or else the selected bonds); with automatic hydrogens their

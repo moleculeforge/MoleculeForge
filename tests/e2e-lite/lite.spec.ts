@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { openFile } from "../e2e/structures";
+import { drawAndTurnButene, openFile } from "../e2e/structures";
 
 /**
  * MoleculeForge Lite (web trial / Android): the same journey as the desktop app on the in-browser
@@ -116,6 +116,11 @@ test("the engine in the build has the desktop app's MMFF94", async ({ page }) =>
   await page.getByRole("radio", { name: "Minimise" }).click();
   await page.getByRole("button", { name: "Run" }).click();
   await expect(page.getByTestId("prop-potentialEnergy")).toContainText(/35\.6[01]/, { timeout: 120_000 });
+});
+
+test("a double bond is built as it is drawn, and drawn as it is turned in 3D", async ({ page }) => {
+  await start(page);
+  await drawAndTurnButene(page);
 });
 
 test("the molecule's name is one undoable step and stays within what the engines keep", async ({ page }) => {

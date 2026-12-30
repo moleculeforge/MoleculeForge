@@ -25,7 +25,7 @@ import { fragmentOf } from "@/lib/build3d";
 import { useEditor } from "@/state/editor";
 import { keepCtrlWheel } from "@/lib/wheel";
 import { issueAtoms, issueBonds, useValidation } from "@/state/validation";
-import { commit, commitSketchEdit } from "./actions";
+import { commit, commitSketchEdit, commitSketchMove } from "./actions";
 import { besideStructure, clickAtom, clickBond, clickSpace } from "./build";
 import { FRAGMENT_MIME, insertTemplate } from "./fragments";
 
@@ -384,7 +384,7 @@ export function Sketch2D({ className, formula = "", atoms = 0 }: { className?: s
       if (moved) {
         const after = useEditor.getState().doc;
         useEditor.getState().preview(current.start);
-        useEditor.getState().execute(t("history.moveAtoms"), after);
+        commitSketchMove(after);
       }
     } else if (current.kind === "marquee") {
       const [x1, y1] = current.origin;

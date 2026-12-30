@@ -42,6 +42,35 @@ def test_validation_is_fast(sidecar: Any, timer: Any) -> None:
     assert t.seconds < 0.1, f"bond validation took {t.seconds * 1000:.0f} ms (budget 100 ms)"
 
 
+@pytest.mark.parametrize("hand", ["@", "@@"])
+@pytest.mark.parametrize("ring", ["F[C{}H]1CCC/C=C\\CC1", "F[C{}H]1CCCC/C=C\\CCC1", "F[C{}H]1CCCCC/C=C\\CCCC1"])
+def test_a_ring_is_built_as_it_is_drawn(sidecar: Any, ring: str, hand: str) -> None:
+    """What the canvas asks for when atoms are moved across a ring's double bond in the sketch (``ringsAsDrawn`` in the app's
+    ``sketch.ts``): the structure's wedges for the drawing as it is now, and from the drawing with them a new structure."""
+    cis, trans = sidecar.molecule(ring.format(hand)), sidecar.molecule(ring.format(hand).replace("\\", "/"))
+
+    def smiles(molecule: dict[str, Any]) -> str:
+        return str(sidecar.call("chem.convertFormat", {"source": "molecule", "target": "smiles", "molecule": molecule})["data"]).split()[0]  # without the name
+
+    assert smiles(cis) != smiles(trans)
+    for start, end in ((cis, trans), (trans, cis)):
+        places = sidecar.call("chem.layout2d", {"molecule": end})["layout2d"]
+        wedges = {w["bond"]: w for w in sidecar.call("chem.wedges", {"molecule": start, "layout2d": places, "explicitH": True})["wedges"]}
+        assert wedges
+        drawing = {
+            **start,
+            "atoms": [{**atom, "x": x, "y": y, "z": 0.0} for atom, (x, y) in zip(start["atoms"], places, strict=True)],
+            "bonds": [
+                {**bond, "a": w["from"], "b": bond["b"] if bond["a"] == w["from"] else bond["a"], "stereo": w["kind"]} if (w := wedges.get(k)) else {**bond, "stereo": "none"}
+                for k, bond in enumerate(start["bonds"])
+            ],
+        }
+        file = sidecar.call("chem.convertFormat", {"source": "molecule", "target": "mol", "molecule": drawing})["data"]
+        [built] = sidecar.call("chem.convertFormat", {"source": "mol", "target": "molecule", "data": file})["molecules"]
+        assert smiles(built) == smiles(end)
+        assert [a["el"] for a in built["atoms"]] == [a["el"] for a in start["atoms"]]  # the file's atoms, in its order
+
+
 def test_repair_streams_progress(sidecar: Any) -> None:
     req = sidecar.send("chem.repairGeometry", {"molecule": sidecar.molecule("CCO", "ethanol")}, job_id="repair-progress")
     report = sidecar.wait(req)

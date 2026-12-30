@@ -1,5 +1,5 @@
 {
-  "status": "IN_PROGRESS",
+  "status": "CONVERGED_ZERO_DEFECTS",
   "pass": 13,
   "tasks": {
     "T01": {
@@ -111,8 +111,10 @@
       "evidence": "tests/chem-precision/rules.test.ts (15 describe blocks, 68 tests) and all 35 vectors green in one run of scripts/redteam.mjs"
     },
     "T28": {
-      "status": "PENDING"
+      "status": "DONE",
+      "evidence": "Pass 13 on 3c55b7f, from scratch: CI https://github.com/moleculeforge/MoleculeForge/actions/runs/52775594117 with all seven jobs green (3819 interface, 262 server and rules, 546 red team with 76 precision rules, 35 of 35 vectors, 52 game, 44 Lite, 51 workbench and 4831 compute tests), Android https://github.com/moleculeforge/MoleculeForge/actions/runs/52775594042 green, catalogue and constants verified, 98 defects closed and none open"
     }
   },
-  "openDefects": 0
+  "openDefects": 0,
+  "evidence": "Pass 13 on 3c55b7f: every suite green in CI https://github.com/moleculeforge/MoleculeForge/actions/runs/52775594117 and Android https://github.com/moleculeforge/MoleculeForge/actions/runs/52775594042; 98 defects closed, 0 open"
 }

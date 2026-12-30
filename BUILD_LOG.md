@@ -957,9 +957,10 @@ with the regression test that closes it.
 | | |
 |---|---|
 | Catalogue | 167 molecules in 10 bands, 78 of them in 8 sticker albums; 16 functional groups |
-| Texts | 2299 keys × 12 locales; the game written in Thai and English, the rest falling back to English |
-| Tests added | `tests/game/` (the catalogue, scoring, submissions and the house rules), `tests/chem-precision/` (the 15 rules), `tests/game-ui/` (13 files, from the bridge to the account), `tests/redteam/server/` (the server's vectors on both adapters, its accounts and its mail), `tests/e2e-game/` (seven browser suites: desktop, laptop, phone, and the built page as the server hands it out) |
+| Texts | 2306 keys × 12 locales; the game written in Thai and English, the rest falling back to English |
+| Tests added | `tests/game/` (the catalogue, scoring, submissions and the house rules), `tests/chem-precision/` (the 15 rules), `tests/game-ui/` (15 files, from the bridge to the account), `tests/redteam/server/` (the server's vectors on both adapters, its accounts, its mail and what it keeps about people), `tests/unit/ui/` (what a release needs: licences, the workflows' paths, the browsers the guide names, the service worker, the style sheet, and parts that arrive late or not at all), `tests/e2e-game/` (eight browser suites: desktop, laptop, phone, the sketch, and the built page as the server hands it out) |
 | Red team | 35 of 35 vectors green in one run: `node scripts/redteam.mjs`, which counts only tests that ran and passed |
+| Last full pass (the thirteenth) | on `3c55b7f`, from scratch in [CI](https://github.com/moleculeforge/MoleculeForge/actions/runs/52775594117): 3819 interface tests, 262 of the server and the game's rules (PostgreSQL and Redis included), 546 in the red-team run, 4831 for the compute engine, and in a browser 52 for the game, 44 for MoleculeForge Lite and 51 for the workbench; the desktop shell, the dependency audit, and [the Android app on an emulator](https://github.com/moleculeforge/MoleculeForge/actions/runs/52775594042). The suites of the interface, the server, the red team and the game's in a browser ran on this machine as well; holding the last one to a quarter of a processor core is what brought the faults of a slow line to light |
 | Chemistry | every shape, identity, functional group and name descriptor checked against RDKit, GFN2-xTB, OPSIN and the workbench's library by `scripts/chem_accuracy_verifier.py`, which CI runs |
 
 **Four defects worth singling out.**
@@ -982,7 +983,7 @@ with the regression test that closes it.
   form under the β form's name, so a player who drew the molecule the name describes was not
   recognised. A precision rule now compares every name's R, S, E and Z with the structure.
 
-**Two traps worth remembering.** When two Tailwind utilities of one kind stand on an element, the
+**Three traps worth remembering.** When two Tailwind utilities of one kind stand on an element, the
 later one in the *style sheet* wins, not the later one in the class list, so
 `cx("bg-a", mine && "bg-b")` may do nothing and still read correctly. Several places in the game had
 it, among them the player's own row in the monthly table. The browser walks now compare the classes
@@ -992,10 +993,17 @@ And in this Chromium `scrollTo`, `scrollIntoView` and `scrollBy` return a promis
 `useEffect(() => el.scrollTo(…))` therefore returns one too, React takes it for a cleanup function,
 and the page crashes — in the monthly ceremony, on a phone.
 
+And browsers pass over history entries that a page adds without a tap, as does `canGoBack()` in
+Android's WebView. Putting an entry back after every Back, the obvious way to keep a player in the
+game, therefore works in a test that calls `goBack()` and not on a phone. `ui/src/game/state/back.ts`
+adds one entry with each tap that opens something and none at any other time.
+
 **Not verified here.** Frame rates on a low-end device (the specification's 60 fps target was
 measured only in this container's software renderer, where the Auto-LOD governor is what the test
 checks); live OAuth with Google, Apple or Microsoft, and delivery through a real mail provider, which
 need credentials this environment does not have (the conversation with a mail server and the request
-to Resend are tested against stand-ins on this machine); and the licence collection
-(`scripts/collect_licenses.py`), which needs the full toolchain and network and runs in the release
-build.
+to Resend are tested against stand-ins on this machine); older browsers than the Chromium used here;
+the game on a real phone (the Android emulator runs it with 3D, drawn in software, and has no sound card);
+and the full licence collection (`scripts/collect_licenses.py`), which needs the whole toolchain and
+runs in the release build: here only its npm part ran, and a test compares its result with what is
+installed.

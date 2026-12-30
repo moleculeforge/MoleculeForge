@@ -113,7 +113,7 @@ pub fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, ShellError> {
 /// no text. The web view reads files by the same rules outside the shell (`textOf` in ui/src/lib/files.ts).
 pub fn text_of(bytes: Vec<u8>) -> Option<String> {
     let utf16 = |units: &[u8], unit: fn([u8; 2]) -> u16| {
-        let units = units.chunks_exact(2).map(|pair| unit([pair[0], pair[1]]));
+        let units = units.as_chunks::<2>().0.iter().map(|&pair| unit(pair));
         Some(char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect())
     };
     match bytes.as_slice() {

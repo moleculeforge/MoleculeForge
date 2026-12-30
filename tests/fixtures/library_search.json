@@ -1,0 +1,88 @@
+{
+ "about": "The library's search in both editions: compute/mfcompute/data/library.py and ui/src/lib/search.ts, checked by test_library_search.py and library-search.test.ts",
+ "words": {
+  "Nước cất": " nuoc cat",
+  "Đồng(II) sunfat": " dong ii sunfat",
+  "1,3-Butadiene": " 1 3 butadiene",
+  "(S)-Nicotine": " s nicotine",
+  "CC(=O)Oc1ccccc1": " cc o oc1ccccc1",
+  "C₆H₁₂O₆": " c6h12o6",
+  "Ёлочная соль": " елочная соль",
+  "Énergie": " energie",
+  "Énergie": " energie",
+  "ｃａｆｆｅｉｎｅ": " caffeine",
+  "水杨酸": " 水 杨 酸",
+  "維生素C": " 維 生 素 c",
+  "ﾍﾞﾝｾﾞﾝ": " ベ ン ゼ ン",
+  "염화나트륨": " 염 화 나 트 륨",
+  "น้ำตาลทราย": " น้ํ า ต า ล ท ร า ย",
+  "α-ピネン": " α ピ ネ ン",
+  "": "",
+  " (-) ": "",
+  "้": "",
+  "snake_case": " snake case"
+ },
+ "names": [
+  "Nước cất",
+  "Đồng sunfat",
+  "น้ำตาลทราย",
+  "水杨酸",
+  "維生素C",
+  "アセトン",
+  "염화나트륨",
+  "Ёлочная соль",
+  "Énergie",
+  "tert-Butyl methyl ether"
+ ],
+ "found": {
+  "nuoc cat": [
+   "Nước cất"
+  ],
+  "NƯỚC": [
+   "Nước cất"
+  ],
+  "dong": [
+   "Đồng sunfat"
+  ],
+  "ทราย": [
+   "น้ำตาลทราย"
+  ],
+  "น้ำตาล": [
+   "น้ำตาลทราย"
+  ],
+  "ตี": [],
+  "酸": [
+   "水杨酸"
+  ],
+  "素Ｃ": [
+   "維生素C"
+  ],
+  "ケトン": [],
+  "セト": [
+   "アセトン"
+  ],
+  "나트륨": [
+   "염화나트륨"
+  ],
+  "елочная": [
+   "Ёлочная соль"
+  ],
+  "енер": [],
+  "energie": [
+   "Énergie"
+  ],
+  "tert-butyl": [
+   "tert-Butyl methyl ether"
+  ],
+  "ether tert": [
+   "tert-Butyl methyl ether"
+  ],
+  "utyl": [],
+  "butyl-tert": [],
+  "-": [],
+  "\"": [],
+  "ether -": [
+   "tert-Butyl methyl ether"
+  ]
+ }
+}

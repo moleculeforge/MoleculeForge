@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "Mesin komputasi tidak dimulai dalam {seconds, number} detik.",
       "ENGINE_STOPPED": "Mesin komputasi berhenti secara tak terduga. Mulai ulang MoleculeForge untuk melanjutkan.",
       "EXPORT_TOO_LARGE": "Data ekspor lebih besar dari {limit, number} MB dan tidak disimpan.",
-      "FILE_NOT_TEXT": "Berkas ini bukan berkas teks UTF-8.",
+      "FILE_NOT_TEXT": "Berkas ini bukan berkas teks.",
       "FILE_TOO_LARGE": "Ukuran berkas ini {size, number} MB; hanya berkas berukuran paling besar {limit, number} MB yang dapat dibuka.",
       "FILE_UNREADABLE": "Berkas tidak dapat dibaca: {detail}",
       "FILE_UNWRITABLE": "Berkas tidak dapat disimpan: {detail}",
@@ -419,6 +419,8 @@
     "validation": "Validasi"
   },
   "io": {
+    "chargeAssumed": "Berkas ini tidak mencantumkan muatan. Berdasarkan posisi atom-atomnya, berkas dibaca dengan muatan {charge, number, ::sign-except-zero} dan {unpaired, plural, =0 {tanpa elektron tidak berpasangan} other {# elektron tidak berpasangan}}. Jika tidak benar, tuliskan muatannya di baris kedua berkas (misalnya charge=-1), lalu buka berkas itu kembali.",
+    "chargeNotMet": "Berkas ini mencantumkan muatan {stated, number, ::sign-except-zero}, yang tidak cocok dengan atom-atomnya, sehingga dibaca dengan muatan {charge, number, ::sign-except-zero}. Periksa muatan atom-atomnya sebelum menghitung apa pun.",
     "exportFailed": "Ekspor gagal",
     "exported": "{name} disimpan",
     "isotopesNotKept": "Berkas {format} tidak dapat menyimpan label isotop: dalam berkas ini, setiap atom adalah isotop yang paling melimpah dari unsurnya. MOL, SDF, SMILES, dan InChI menyimpan label tersebut.",

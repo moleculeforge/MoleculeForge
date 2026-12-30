@@ -28,9 +28,23 @@ export function fileStem(name: string): string {
 }
 
 /**
+ * The text a file holds, by the desktop shell's rules (text_of in app-shell/src-tauri/src/files.rs): UTF-8, or UTF-16 with
+ * its byte-order mark. Each byte of an older character set becomes "\ufffd"; null for data that is no text.
+ */
+export function textOf(bytes: Uint8Array): string | null {
+  if ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff)) {
+    return new TextDecoder(bytes[0] === 0xff ? "utf-16le" : "utf-16be").decode(bytes);
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return bytes.includes(0) ? null : new TextDecoder().decode(bytes);
+  }
+}
+
+/**
  * The text of a file the person picks, or null if they cancel. A file that cannot be opened rejects with the error
- * the desktop shell sends ({ code, ...parameters }, shown by errorText): larger than MAX_OPEN_MB, not UTF-8 text, or
- * unreadable. The browser reads any file as text and says nothing of why it cannot, so here only the size is checked.
+ * the desktop shell sends ({ code, ...parameters }, shown by errorText): larger than MAX_OPEN_MB, no text, or unreadable.
  */
 export async function openTextFile(filters: FileFilter[]): Promise<{ name: string; text: string } | null> {
   if (isTauri()) {
@@ -48,8 +62,12 @@ export async function openTextFile(filters: FileFilter[]): Promise<{ name: strin
         reject({ code: "FILE_TOO_LARGE", size: Math.ceil(file.size / (1024 * 1024)), limit: MAX_OPEN_MB });
         return;
       }
-      file.text().then(
-        (text) => resolve({ name: file.name, text }),
+      file.arrayBuffer().then(
+        (data) => {
+          const text = textOf(new Uint8Array(data));
+          if (text === null) reject({ code: "FILE_NOT_TEXT" });
+          else resolve({ name: file.name, text });
+        },
         (err: unknown) => reject({ code: "FILE_UNREADABLE", detail: messageOf(err) }),
       );
     };

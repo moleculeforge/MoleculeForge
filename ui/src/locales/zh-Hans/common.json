@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "计算引擎未在 {seconds, number} 秒内启动。",
       "ENGINE_STOPPED": "计算引擎意外停止。请重新启动 MoleculeForge 以继续。",
       "EXPORT_TOO_LARGE": "导出内容超过 {limit, number} MB，未保存。",
-      "FILE_NOT_TEXT": "该文件不是 UTF-8 文本文件。",
+      "FILE_NOT_TEXT": "该文件不是文本文件。",
       "FILE_TOO_LARGE": "该文件大小为 {size, number} MB，但只能打开不超过 {limit, number} MB 的文件。",
       "FILE_UNREADABLE": "无法读取该文件：{detail}",
       "FILE_UNWRITABLE": "无法保存该文件：{detail}",
@@ -419,6 +419,8 @@
     "validation": "验证"
   },
   "io": {
+    "chargeAssumed": "该文件没有注明电荷。根据原子的位置，读取时认定电荷为 {charge, number, ::sign-except-zero}，{unpaired, plural, =0 {没有未成对电子} other {有 # 个未成对电子}}。如果不对，请在文件第二行写明电荷（例如 charge=-1），然后重新打开该文件。",
+    "chargeNotMet": "该文件注明的电荷 {stated, number, ::sign-except-zero} 与其中的原子不符，因此读取时认定电荷为 {charge, number, ::sign-except-zero}。计算之前，请检查各原子的电荷。",
     "exportFailed": "导出失败",
     "exported": "已保存 {name}",
     "isotopesNotKept": "{format} 文件无法保存同位素标记：此文件中的每个原子都是其元素丰度最高的同位素。MOL、SDF、SMILES 和 InChI 会保留这些标记。",

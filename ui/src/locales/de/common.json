@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "Die Rechen-Engine ist nicht innerhalb von {seconds, plural, one {# Sekunde} other {# Sekunden}} gestartet.",
       "ENGINE_STOPPED": "Die Rechen-Engine wurde unerwartet beendet. Starten Sie MoleculeForge neu, um fortzufahren.",
       "EXPORT_TOO_LARGE": "Der Export ist größer als {limit, number} MB und wurde nicht gespeichert.",
-      "FILE_NOT_TEXT": "Die Datei ist keine UTF-8-Textdatei.",
+      "FILE_NOT_TEXT": "Die Datei ist keine Textdatei.",
       "FILE_TOO_LARGE": "Die Datei ist {size, number} MB groß; geöffnet werden können nur Dateien bis {limit, number} MB.",
       "FILE_UNREADABLE": "Die Datei konnte nicht gelesen werden: {detail}",
       "FILE_UNWRITABLE": "Die Datei konnte nicht gespeichert werden: {detail}",
@@ -419,6 +419,8 @@
     "validation": "Validierung"
   },
   "io": {
+    "chargeAssumed": "Die Datei gibt keine Ladung an. Nach den Positionen der Atome wurde sie mit der Ladung {charge, number, ::sign-except-zero} und {unpaired, plural, =0 {ohne ungepaarte Elektronen} one {# ungepaarten Elektron} other {# ungepaarten Elektronen}} gelesen. Wenn das nicht stimmt, schreiben Sie die Ladung in die zweite Zeile der Datei (zum Beispiel charge=-1) und öffnen Sie die Datei erneut.",
+    "chargeNotMet": "Die Ladung {stated, number, ::sign-except-zero}, die in der Datei steht, passt nicht zu den Atomen. Die Datei wurde mit der Ladung {charge, number, ::sign-except-zero} gelesen. Prüfen Sie die Ladungen der Atome, bevor Sie etwas berechnen.",
     "exportFailed": "Export fehlgeschlagen",
     "exported": "{name} gespeichert",
     "isotopesNotKept": "{format}-Dateien können keine Isotopenkennzeichnung enthalten: In dieser Datei ist jedes Atom das häufigste Isotop seines Elements. MOL, SDF, SMILES und InChI behalten die Kennzeichnung.",

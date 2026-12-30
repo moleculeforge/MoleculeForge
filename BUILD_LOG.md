@@ -34,7 +34,7 @@ the specification left room, the status of each requirement, and the self-audit 
 | Local LLM runtime | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` | b12650 | MIT | Ollama rejected: a second always-on service with its own model store, harder to bundle offline |
 | Local model | Qwen3-4B-Instruct-2507, Q4_K_M GGUF (macOS, Linux); Qwen3-1.7B, Q4_K_M (Windows) | HF revisions a06e946 / d7f544e | Apache-2.0 | reliable tool calling at 2.5 GB; Windows bundles the 1.1 GB model because Windows installers cannot exceed 2 GB. Any GGUF can be loaded from the assistant |
 | In-process ML | none | | | transformers.js and onnxruntime not needed: retrieval is BM25 over curated notes |
-| Local database | SQLite through Python `sqlite3` (FTS5) | | public domain | better-sqlite3 rejected: Tauri has no Node runtime |
+| Local database | SQLite through Python `sqlite3` | | public domain | better-sqlite3 rejected: Tauri has no Node runtime |
 | Validation | Zod / pydantic | 4.6.7 / 2.14.4 | MIT | |
 | HTML sanitising | DOMPurify (+ marked) | 3.5.0 (15.0.12) | Apache-2.0 or MPL-2.0 (MIT) | assistant Markdown is sanitised before rendering |
 | PDF reports | ReportLab + uharfbuzz, IBM Plex Sans Thai, IBM Plex Sans, IBM Plex Sans JP, KR and SC | 5.1.0 / 0.57.0 / 1.1.0 / 2.0.0 / 3.0.0, 1.1.0, 1.1.0 | BSD / Apache-2.0 / OFL-1.1 for each font | HarfBuzz shaping for correct Thai; IBM Plex Sans (from 2.0.0) for Latin, Vietnamese, Greek and Cyrillic; IBM Plex Sans JP, KR and SC (from 2.0.0) for Japanese, Korean and Chinese, each read only when a report needs it, embedded as the glyphs the report uses (see *Version 2.0.0* above) |

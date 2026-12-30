@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "計算エンジンが{seconds, number}秒以内に起動しませんでした。",
       "ENGINE_STOPPED": "計算エンジンが予期せず停止しました。続けるにはMoleculeForgeを再起動してください。",
       "EXPORT_TOO_LARGE": "書き出すデータが{limit, number} MBを超えるため、保存しませんでした。",
-      "FILE_NOT_TEXT": "このファイルはUTF-8のテキストファイルではありません。",
+      "FILE_NOT_TEXT": "このファイルはテキストファイルではありません。",
       "FILE_TOO_LARGE": "このファイルは{size, number} MBです。開けるのは{limit, number} MBまでのファイルです。",
       "FILE_UNREADABLE": "ファイルを読み込めませんでした：{detail}",
       "FILE_UNWRITABLE": "ファイルを保存できませんでした：{detail}",
@@ -419,6 +419,8 @@
     "validation": "検証"
   },
   "io": {
+    "chargeAssumed": "このファイルには電荷が書かれていません。原子の位置から、電荷は{charge, number, ::sign-except-zero}、{unpaired, plural, =0 {不対電子はなし} other {不対電子は#個}}として読み込みました。正しくない場合は、ファイルの2行目に電荷を書いて（例：charge=-1）、もう一度開いてください。",
+    "chargeNotMet": "このファイルに書かれている電荷{stated, number, ::sign-except-zero}は原子の構成に合わないため、電荷は{charge, number, ::sign-except-zero}として読み込みました。計算する前に、原子の電荷を確認してください。",
     "exportFailed": "エクスポートに失敗しました",
     "exported": "{name}を保存しました",
     "isotopesNotKept": "{format}ファイルには同位体の指定を保存できません。このファイルでは、すべての原子がその元素で最も存在比の大きい同位体になります。MOL、SDF、SMILES、InChIでは指定が保たれます。",

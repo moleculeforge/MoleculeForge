@@ -112,7 +112,24 @@ maximum-weight matching over those places. Resonance structures that differ only
 (a carboxylate, an aromatic ring) give the same answer: the ring becomes aromatic and the group keeps its
 charge. Where a file leaves the hydrogens out, which is usual for an X-ray structure, bond lengths alone
 decide, so an aromatic ring, an amide and a carboxylate are still read correctly, while a tautomer that only
-a hydrogen would tell apart may come out as the other one.
+a hydrogen would tell apart may come out as the other one. If such a file states a charge, the strongest acids of the
+molecule lose a proton each, or its strongest bases take one up, until the charge is met; which are the strongest
+is taken from the pKa estimates of the **Properties** calculation.
+
+**A radical and an ion can have the same atoms.** Protonated acetone differs from the radical with a hydrogen
+on acetone's oxygen by one electron and no atom. Where a molecule would have one unpaired electron, four signs
+speak for the ion. The first is the length of a bond: the C–O of protonated acetone measures 1.28 Å and is double,
+that of the radical 1.37 Å. Where several atoms share the charge, as in methylene blue, a pyridinium ion or the
+red pigments of flowers, each of their bonds is a little longer than a double one and still shorter than in the
+radical. Where a benzene ring is joined to such a ring, as in acridinium, its bonds are long and short in turn in
+the ion alone. A carbanion is drawn towards the sulfur of an SO₂ group or the phosphorus of a P=O group beside it.
+The limits lie half way between ions and radicals, in geometries of some 750 of them calculated with GFN2-xTB, more
+than 40 also with B3LYP. The second sign is a ring that only the ion has aromatic: tropylium, cyclopentadienide,
+tetrazolate. The third is a negative charge that two oxygens share across a dye, as in resorufin and fluorescein.
+The fourth is an acid that is mostly met as its anion: acetylacetone, phthalimide, nitrophenols. Nothing of the
+kind tells a phenolate from a phenoxyl radical, an alkoxide from an alkoxyl radical, or a benzyl cation from a
+benzyl radical. These are read as radicals. Whatever was assumed is said when the file opens, and the charge on the
+file's second line settles it.
 
 **Salts and metal complexes** need more than octets. Sodium, calcium and their like are ions beside whatever
 they touch; only lithium and magnesium have bonds of their own, to carbon and to a hydride (butyllithium, a

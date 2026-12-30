@@ -249,6 +249,11 @@ favourites, sort by name, recently saved or molecular weight, and star a molecul
 molecule into the editor, in place of the one there (the notice's **Undo** brings that one back), or
 add it to the current drawing.
 
+What you type is compared without case and accents, here as in every search of the app: "nuoc" finds
+"Nước cất". Each word you type must begin a word of the name, the formula, the SMILES, a tag or the
+family; in Chinese, Japanese, Korean and Thai names it is found anywhere. The built-in molecules have
+English names in every language.
+
 * **Save to library** (inspector) files your molecule into a family automatically. If an identical
   structure already exists, the app tells you and offers to save it anyway. Tautomers and charge states of a
   molecule are structures of their own; another shape (conformer) is not, but can be saved all the same.
@@ -430,11 +435,15 @@ are bonded, and which bonds are double or triple, so that every atom has a full 
 carries as few charges as possible. A nitro group, a carboxylate, an aromatic ring and an amide come out
 right even in a file that leaves the hydrogens out, as X-ray structures do; two tautomers that only a
 hydrogen tells apart may come out as the other one. A molecule is taken as neutral unless it holds a group
-that always carries a charge (an ammonium, a carboxylate, a perchlorate), a salt as neutral altogether, and a
+that always carries a charge (an ammonium, a carboxylate, a perchlorate), or its bond lengths and rings are those
+of an ion (pyridinium, protonated acetone, methylene blue); a salt is taken as neutral altogether, and a
 metal complex as the ion in which its metal has a usual oxidation number: iron(III) with six cyanides,
-copper(II) with four ammonias. For an ion that this cannot tell (ferrocyanide, or methoxide in a file of its own),
-write the charge on the file's second line, as in `charge=-1`; the app writes it there too, and also for a
-molecule with an odd number of electrons, so that a radical is not read as an ion. Several molecules in one
+copper(II) with four ammonias. Positions do not tell every ion: phenolate and methoxide look like the
+radicals with the same atoms, ferrocyanide like ferricyanide. When a file that states no charge is
+read as an ion or with unpaired electrons, the notice says so. If that is wrong,
+write the charge on the file's second line, as in `charge=-1`, and open it again. The app writes it there too, and also for a
+molecule with an odd number of electrons, so that a radical is not read as an ion. In a file without hydrogens a
+stated charge says how many protons the strongest acids have lost, or the strongest bases taken up. Several molecules in one
 structure or text (a salt, a drug and its hydrochloride) open side by side; of a file that holds several structures,
 such as an SDF library or the path of an optimisation, the first opens, and the notice says how many there are.
 

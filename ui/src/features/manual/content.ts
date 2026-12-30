@@ -13,6 +13,7 @@
  */
 import DOMPurify from "dompurify";
 import { Marked, type Token, type Tokens, type TokenizerAndRendererExtension } from "marked";
+import { fold, searchable } from "@/lib/search";
 import { latexToMathML, splitEquations } from "./math";
 
 export const DOCS = ["guide", "principles", "quantum", "validation", "architecture"] as const;
@@ -370,41 +371,8 @@ export function loadAll(language: string): Promise<ManualDoc[]> {
 
 // ---- Searching -----------------------------------------------------------------------------
 
-/**
- * Text folded for matching: lower case, and accents removed from Latin and Cyrillic letters (so
- * "energie" finds "énergie" and "ё" matches "е"), with each folded character's position in the
- * original. Other scripts are kept as they are: a Thai vowel or tone mark changes the word.
- */
-export function fold(text: string): { folded: string; at: number[] } {
-  let folded = "";
-  const at: number[] = [];
-  let i = 0;
-  for (const ch of text) {
-    // A run of white space (the line breaks of a paragraph included) is one space, so phrases match.
-    if (/\s/.test(ch)) {
-      if (!folded.endsWith(" ")) {
-        at.push(i);
-        folded += " ";
-      }
-      i += ch.length;
-      continue;
-    }
-    let f = ch.toLowerCase();
-    const cp = ch.codePointAt(0)!;
-    if ((cp >= 0xc0 && cp <= 0x24f) || (cp >= 0x1e00 && cp <= 0x1eff) || (cp >= 0x400 && cp <= 0x4ff)) {
-      f = f.normalize("NFD").replace(/\p{M}/gu, "");
-      if (ch === "đ" || ch === "Đ") f = "d";
-    }
-    for (let k = 0; k < f.length; k++) at.push(i);
-    folded += f;
-    i += ch.length;
-  }
-  at.push(i);
-  return { folded, at };
-}
-
 export function terms(query: string): string[] {
-  return [...new Set(fold(query.trim()).folded.split(/\s+/).filter((t) => t.length > 0))];
+  return [...new Set(searchable(query).split(/\s+/).filter((t) => t.length > 0))];
 }
 
 export interface Hit {
@@ -424,7 +392,7 @@ function count(haystack: string, needle: string): number {
 
 /** The whole query, when it has several words: chapters with the phrase come first and it is what is marked. */
 function phraseOf(query: string): string | null {
-  const phrase = fold(query.trim()).folded;
+  const phrase = searchable(query);
   return phrase.includes(" ") ? phrase : null;
 }
 

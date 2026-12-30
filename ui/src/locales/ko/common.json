@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "계산 엔진이 {seconds, number}초 안에 시작되지 않았습니다.",
       "ENGINE_STOPPED": "계산 엔진이 예기치 않게 중지되었습니다. 계속하려면 MoleculeForge를 다시 시작하세요.",
       "EXPORT_TOO_LARGE": "내보낼 데이터가 {limit, number}MB를 넘어 저장하지 않았습니다.",
-      "FILE_NOT_TEXT": "이 파일은 UTF-8 텍스트 파일이 아닙니다.",
+      "FILE_NOT_TEXT": "이 파일은 텍스트 파일이 아닙니다.",
       "FILE_TOO_LARGE": "파일 크기가 {size, number}MB입니다. {limit, number}MB 이하의 파일만 열 수 있습니다.",
       "FILE_UNREADABLE": "파일을 읽을 수 없습니다: {detail}",
       "FILE_UNWRITABLE": "파일을 저장할 수 없습니다: {detail}",
@@ -419,6 +419,8 @@
     "validation": "검증"
   },
   "io": {
+    "chargeAssumed": "이 파일에는 전하가 적혀 있지 않습니다. 원자의 위치를 근거로 전하 {charge, number, ::sign-except-zero}, {unpaired, plural, =0 {홀전자가 없는} other {홀전자가 #개 있는}} 구조로 읽었습니다. 맞지 않으면 파일의 둘째 줄에 전하를 적고(예: charge=-1) 파일을 다시 여십시오.",
+    "chargeNotMet": "이 파일에 적힌 전하({stated, number, ::sign-except-zero})는 원자 구성과 맞지 않아 전하 {charge, number, ::sign-except-zero}인 구조로 읽었습니다. 계산하기 전에 원자의 전하를 확인하십시오.",
     "exportFailed": "내보내기 실패",
     "exported": "{name} 저장됨",
     "isotopesNotKept": "{format} 파일에는 동위 원소 표시를 담을 수 없습니다. 이 파일의 모든 원자는 해당 원소에서 가장 풍부한 동위 원소입니다. MOL, SDF, SMILES, InChI에는 표시가 그대로 남습니다.",

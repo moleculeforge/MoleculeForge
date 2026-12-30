@@ -86,15 +86,25 @@ const TONE_ICON = {
   danger: <OctagonAlert className="size-4 text-danger" aria-hidden />,
 };
 
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+
+/** How long a notice stays, in ms: as long as reading it takes, at about 15 letters or 5 Chinese, Japanese or Korean characters a second, and never less than 5.2 s (9 s for a failure). */
+export function readingTime({ tone, title, body = "" }: Omit<Toast, "id">): number {
+  const wide = (title + body).match(WIDE)?.length ?? 0;
+  return Math.max(tone === "danger" ? 9000 : 5200, 200 * wide + 65 * (title.length + body.length - wide));
+}
+
 function ToastCard({ toast }: { toast: Toast }) {
   const { t } = useTranslation();
   const dismiss = useApp((s) => s.dismissToast);
   const [expanded, setExpanded] = useState(false);
+  const [held, setHeld] = useState(false); // by the pointer on it, or the focus in it
+  const stay = readingTime(toast);
   useEffect(() => {
-    if (expanded) return;
-    const timer = window.setTimeout(() => dismiss(toast.id), toast.tone === "danger" ? 9000 : 5200);
+    if (expanded || held) return;
+    const timer = window.setTimeout(() => dismiss(toast.id), stay);
     return () => window.clearTimeout(timer);
-  }, [dismiss, expanded, toast.id, toast.tone]);
+  }, [dismiss, expanded, held, stay, toast.id]);
   // Not a list item: each toast is a status (or alert) region of its own, which a list item cannot be.
   return (
     <motion.div
@@ -106,6 +116,10 @@ function ToastCard({ toast }: { toast: Toast }) {
       className="pointer-events-auto w-[360px] rounded-lg bg-surface-1 p-3 shadow-3 hairline max-md:w-full"
       role={toast.tone === "danger" ? "alert" : "status"}
       data-testid={`toast-${toast.tone}`}
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
     >
       <div className="flex items-start gap-2.5">
         <div className="mt-0.5">{TONE_ICON[toast.tone]}</div>

@@ -27,6 +27,7 @@ import re
 from collections import defaultdict, deque
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
+from functools import cached_property
 from itertools import combinations
 
 import numpy as np
@@ -35,7 +36,7 @@ from rdkit.Chem import rdDetermineBonds
 
 from ..data import elements
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import donors, large, lookalikes
+from . import donors, large, lookalikes, radicals
 from .lewis import CHALCOGENS, HALOGENS, TRIPLE, Lewis, Pair, Shape, Skeleton
 from .lewis import pair as _pair
 
@@ -80,6 +81,8 @@ TWIST = 0.7  # the cosine of 45°, which no double bond of a chain or an ordinar
 LIKE_SINGLE = 0.3  # both bonds of a quinone's C=O carbon in the ring (1.48 Å); an aromatic ring's are 0.6
 BY_SHAPE = 0.5  # what a bond that only the shape speaks for counts for beside short ones
 MANY_RINGS = 12
+ALIKE = 0.5  # how much better than another form one must fit the lengths to be sure: 0.05 Å between an amidinium's two C–N bonds
+TRIES = 200  # after so many forms (in a graphene flake) a charge or an unpaired electron is not tried in other places again
 PARTED = 1.6  # times a single bond's length: how far two atoms with an unpaired electron each can be and still share them
 METALS = {*VALENCE_ELECTRONS, *range(21, 32), *range(39, 51), *range(57, 84), *range(87, 104)}
 CARBON_BOUND = {3, 4, 12}  # the s-block metals with bonds of their own to carbon and hydrogen: butyllithium, a Grignard reagent
@@ -298,6 +301,11 @@ class Reader:
         self.in_fives = {i for ring in self.rings if len(ring) == 5 for i in ring}
         self.ringed: tuple[list[int], Chem.Mol] = [], Chem.Mol()  # the piece last asked about, with its rings
 
+    @cached_property
+    def ranks(self) -> list[int]:
+        """The atoms' places in an order that does not depend on the one they have in the file."""
+        return list(Chem.CanonicalRankAtoms(self.part(list(range(len(self.numbers)))), breakTies=False))
+
     def part(self, atoms: list[int], charges: dict[int, int] | None = None) -> Chem.Mol:
         """These atoms and the bonds between them, all single."""
         rw, inside = Chem.RWMol(), {idx: k for k, idx in enumerate(atoms)}
@@ -335,45 +343,84 @@ class Reader:
 
     def usual(self, lewis: Lewis, atoms: list[int]) -> Lewis:
         """Of the places resonance gives an unpaired electron or a charge, the usual one. It leaves the molecule most aromatic (a
-        benzyl radical's is on the CH₂, nitrophenolate's not on the nitro group), charges small and few (N⁻=N⁺=N⁻, S=C=S), and is
-        on the atom that is drawn with it: not on a nitrile's nitrogen."""
-        def worth(form: Lewis) -> tuple[int, int, float, int]:
-            cyano = sum(n for i, n in form.unpaired.items() if self.numbers[i] == 7 and len(self.near[i]) == 1 and self.numbers[self.near[i][0]] == 6)
-            triple = sum(order == 3 for order in form.orders.values()) if form.radical else 0  # HC≡C–CH₂•, not HC•=C=CH₂
-            return (self.aromatic(form, atoms), -sum(q * q for q in form.charges.values()), -cyano - sum(self.unusual(form, i) for i, q in form.charges.items() if q < 0), triple)
+        benzyl radical's is on the CH₂, nitrophenolate's not on the nitro group, an indolylpyridinium's on the pyridine), charges
+        small and few (N⁻=N⁺=N⁻, S=C=S), and is on the atom that is drawn with it: not one of a nitrile or a nitro group's oxygen, nor
+        one beside a ring that can have the double bond in it (ethidium, benzimidazolyl), nor a nitrogen between two double bonds. Of
+        places as good as each other the lengths of the bonds say which it is, and where they hardly differ an order that is the same
+        in any file of the molecule (an imidazolium's two nitrogens)."""
+        if lewis.plain:
+            return lewis
 
-        value: tuple[int, int, float, int] | None = None
-        starts = [(i, 0) for i, n in lewis.unpaired.items() if n]
-        starts += [(i, 1 if q > 0 else -1) for i, q in lewis.charges.items() if q < 0 or (q > 0 and self.numbers[i] == 6)]
-        for start, sign in starts:
-            came = self.resonance(lewis, start)
-            places = [x for x, by in came.items() if by is not None and self.is_place(lewis, start, x, by[0], sign)]
-            if not places:
-                continue
-            value = value or worth(lewis)
-            forms = [self.shifted(lewis, came, x, sign) for x in places]
-            values = [worth(form) for form in forms]
-            if max(values) > value:
-                value = max(values)
-                lewis = forms[values.index(value)]
+        def worth(form: Lewis) -> tuple[float, ...]:
+            seldom = sum(n for i, n in form.unpaired.items() if self.of_nitro(i) or self.of_nitrile(i))
+            triple = sum(order == 3 for order in form.orders.values()) if form.radical else 0  # HC≡C–CH₂•, not HC•=C=CH₂
+            onium = [i for i, q in form.charges.items() if q > 0 and self.numbers[i] > 6]
+            ylide = sum(any(form.charges.get(n, 0) > 0 for n in self.near[i]) for i, q in form.charges.items() if q < 0)  # N⁺–O⁻ and O•, not N⁺–O• and O⁻
+            ringed, joined = self.aromatics(form, atoms) or (set(), set())
+            return (len(ringed) + len(joined), -sum(q * q for q in form.charges.values()), -seldom - sum(self.unusual(form, i) for i, q in form.charges.items() if q < 0), triple,
+                    sum(form.orders[bond] > 1 for bond in joined), -sum(self.numbers[i] == 7 and len(self.near[i]) < 3 for i in onium), -sum(self.numbers[n] > 1 for i in onium for n in self.near[i]), ylide)
+
+        value, tried = worth(lewis), 0
+        while tried < TRIES:  # one move can make way for another: nitrotetrazolate's
+            before = lewis
+            starts = [(i, 0) for i, n in lewis.unpaired.items() if n]
+            starts += [(i, 1 if q > 0 else -1) for i, q in lewis.charges.items() if q < 0 or (q > 0 and self.numbers[i] == 6)]
+            lacking = {self.numbers[i] for i, q in lewis.charges.items() if q > 0} & {7, 8, 16}  # which another such atom may do, giving its lone pair
+            starts += [(i, -1) for i in atoms if self.numbers[i] in lacking and not lewis.charges.get(i) and not lewis.unpaired.get(i)]
+            for start, sign in starts:
+                came = self.resonance(lewis, start)
+                forms = [self.shifted(lewis, came, x, sign) for x, by in came.items() if by is not None and self.is_place(lewis, start, x, by[0], sign)]
+                values = [value, *map(worth, forms)]
+                value, tried = max(values), tried + len(forms)
+                lewis = self.steadiest([form for form, own in zip([lewis, *forms], values, strict=True) if own == value])
+            if lewis is before:
+                break
         return lewis
 
+    def steadiest(self, forms: list[Lewis]) -> Lewis:
+        """Of forms as good as each other, the one the lengths of the bonds speak for; if they hardly do, the first in an order that
+        is the same in any file of the molecule."""
+        misfits = [self.misfit(form) for form in forms]
+        close = [(sum(n * self.ranks[i] for own in (form.charges, form.unpaired) for i, n in own.items()), misfit, k)
+                 for k, (form, misfit) in enumerate(zip(forms, misfits, strict=True)) if misfit < min(misfits) + ALIKE]
+        return forms[min(close)[2]]
+
+    def of_nitro(self, i: int) -> bool:
+        """Whether an atom is one of a nitro group's oxygens."""
+        return self.numbers[i] == 8 and any(self.numbers[n] == 7 and len(self.near[n]) == 3 and self.oxides(n) > 1 for n in self.near[i])
+
+    def of_nitrile(self, i: int) -> bool:
+        """Whether an atom is the carbon or the nitrogen of a nitrile."""
+        ends = [(self.numbers[a], self.numbers[b]) for a in (i, *self.near[i]) if len(self.near[a]) == 1 for b in self.near[a] if i in {a, b} and len(self.near[b]) < 3]
+        return (7, 6) in ends
+
+    def oxides(self, i: int) -> int:
+        """How many oxygen atoms have this one for their only neighbour."""
+        return sum(self.numbers[n] == 8 and len(self.near[n]) == 1 for n in self.near[i])
+
+    def misfit(self, lewis: Lewis) -> float:
+        """How far the bonds' lengths are from what their orders ask for."""
+        return round(sum((self.multiple(i, j) - order + 1) ** 2 for (i, j), order in lewis.orders.items() if min(self.numbers[i], self.numbers[j]) > 1), 3)
+
     def is_place(self, lewis: Lewis, start: int, x: int, before: int, sign: int) -> bool:
-        """Whether an unpaired electron (``sign`` 0) or a charge may move from ``start`` to ``x``, which it reaches from ``before``.
-        The other oxygen of a carboxylate, nitro or phosphate group is as good a place for a charge as the one it is on."""
+        """Whether an unpaired electron (``sign`` 0), a charge or a lone pair may move from ``start`` to ``x``, which it reaches from
+        ``before``. The other oxygen of a carboxylate, nitro or phosphate group is as good a place for a charge as the one it is on."""
         if sign >= 0:
             return not sign or self.numbers[x] == 6
+        if not lewis.charges.get(start):
+            return self.numbers[x] == self.numbers[start] and lewis.charges.get(x, 0) > 0
         return (before != start or self.numbers[x] != self.numbers[start] or len(self.near[x]) > 1 or len(self.near[start]) > 1
                 or lewis.charges[start] < -1 or bool(lewis.charges.get(x)))
 
     def unusual(self, lewis: Lewis, i: int) -> float:
         """How unusual a negative charge on this atom is: least on an amide's nitrogen, then on oxygen and sulfur; more on another
-        nitrogen, on carbon (but less in a ring of five), and most on the nitrogen of N⁻=C=C or N⁻=C=N, a nitrile's."""
+        nitrogen, on carbon (but less in a ring of five), and most on an oxygen beside S=C or P=C, for C⁻–S=O, and on the nitrogen
+        of N⁻=C=C or N⁻=C=N, a nitrile's."""
         near = self.near[i]
         if self.numbers[i] == 6:
             return 1.5 if i in self.in_fives else 2
         if self.numbers[i] != 7:
-            return 0
+            return 2.5 * any(self.numbers[n] in {15, 16} and self.numbers[c] == 6 and lewis.orders.get(_pair(n, c)) == 2 for n in near for c in self.near[n])
         if len(near) == 1:
             return 0.5 if self.numbers[near[0]] == 7 else 3
         if any(lewis.orders.get(_pair(n, o)) == 2 and self.numbers[n] != 7 and self.numbers[o] == 8 and len(self.near[o]) == 1 for n in near for o in self.near[n]):
@@ -381,9 +428,15 @@ class Reader:
         return 0.5 if i in self.in_fives else 1
 
     def aromatic(self, lewis: Lewis, atoms: list[int]) -> int:
-        """How many of the atoms are aromatic; -1 if the structure is impossible. In a graphene flake that is asked ring by ring:
-        to try all rings joined to larger ones takes a second for each place of an electron. The rings themselves are the same for
-        every place, and found once."""
+        """How many of the atoms and of the bonds are aromatic; -1 if the structure is impossible. Of two forms of protonated adenine
+        that have all their atoms aromatic, one has the bond between the rings so as well."""
+        found = self.aromatics(lewis, atoms)
+        return -1 if found is None else len(found[0]) + len(found[1])
+
+    def aromatics(self, lewis: Lewis, atoms: list[int]) -> tuple[set[int], set[Pair]] | None:
+        """Which of the atoms and bonds are aromatic; None if the structure is impossible. In a graphene flake that is asked ring by
+        ring: to try all rings joined to larger ones takes a second for each place of an electron. The rings themselves are the same
+        for every place, and found once."""
         if self.ringed[0] != atoms:
             blank = self.part(atoms)
             Chem.GetSymmSSSR(blank)
@@ -397,11 +450,12 @@ class Reader:
             Chem.Cleanup(mol)
             mol.UpdatePropertyCache(strict=True)
         except Exception:
-            return -1
+            return None
         Chem.AssignRadicals(mol)
         many = mol.GetRingInfo().NumRings() > MANY_RINGS
         Chem.SetAromaticity(mol, Chem.AromaticityModel.AROMATICITY_SIMPLE if many else Chem.AromaticityModel.AROMATICITY_RDKIT)
-        return sum(a.GetIsAromatic() for a in mol.GetAtoms())
+        return ({atoms[a.GetIdx()] for a in mol.GetAtoms() if a.GetIsAromatic()},
+                {_pair(atoms[b.GetBeginAtomIdx()], atoms[b.GetEndAtomIdx()]) for b in mol.GetBonds() if b.GetIsAromatic()})
 
     def resonance(self, lewis: Lewis, start: int) -> dict[int, Pair | None]:
         """Where an unpaired electron can go (X•–Y=Z becomes X=Y–Z•), nearest first: each atom with the X and Y it is reached by."""
@@ -428,7 +482,7 @@ class Reader:
             out.orders[_pair(middle, x)] -= 1
             out.orders[_pair(before, middle)] += 1
             x = before
-        moved[x] -= one
+        moved[x] = moved.get(x, 0) - one
         return out if all(1 <= order <= 3 for order in out.orders.values()) else lewis
 
     def multiple(self, i: int, j: int) -> float:
@@ -554,9 +608,10 @@ class Reader:
                 missing += max(0, 4 - bound - len(others) - (best > 0))
         return missing > 1
 
-    def fits(self, lewis: Lewis) -> bool:
+    def fits(self, lewis: Lewis, stated: bool = False) -> bool:
         """Whether a structure without hydrogens can be all there is: urea's nitrogens would have unpaired electrons, uric acid's
-        double bonds that are not short enough. A salt whose ions make up for each other is."""
+        double bonds that are not short enough. A salt whose ions make up for each other is, and so is an ion with the charge that
+        the file states (``stated``), whose double bonds are often long: squarate, the radical anion of DDQ."""
         salt = not lewis.charge and any(len(piece) == 1 and lewis.charges.get(piece[0]) for piece in self.pieces)
         if not self.without_hydrogens() or (salt and not lewis.radical):
             return True
@@ -569,7 +624,7 @@ class Reader:
             ends = [n for n in self.near[at] if self.numbers[n] == self.numbers[end] and self.near[n] == [at]] if self.numbers[end] in CHALCOGENS else []
             if ends and self.lost(lewis, at, ends):
                 return False
-            if order > 1 and (not any(self.shortness(at, n) for n in ends) if ends else self.shortness(i, j) <= 0.5):  # resonance writes it to any of them
+            if order > 1 and not stated and (not any(self.shortness(at, n) for n in ends) if ends else self.shortness(i, j) <= 0.5):  # resonance writes it to any of them
                 return False
         return True
 
@@ -840,7 +895,7 @@ class Reader:
         they are not)."""
         self.bare = self.lacks_hydrogens() if complete is None else not complete and self.without_hydrogens()
         lewis = self.read(None if self.bare else charge)
-        if complete is None and not self.bare and not self.fits(lewis):
+        if complete is None and not self.bare and not self.fits(lewis, stated=bool(charge) and lewis.charge == charge):
             self.bare = True
             lewis = self.read()
         return lewis
@@ -850,8 +905,13 @@ class Reader:
         self.centres.clear()
         parts = [(atoms, self.complex(atoms) if len(atoms) > 1 and any(self.numbers[i] in METALS for i in atoms) else self.molecule(atoms))
                  for atoms in self.pieces]
+        before = {} if self.bare else self.settle(parts)
         self.ions(parts)
         missing = (charge or 0) - sum(lewis.charge for _, lewis in parts)
+        for k, lewis in before.items() if charge is not None else ():  # the file's charge may say it is the radical after all
+            step = lewis.charge - parts[k][1].charge
+            if step * missing > 0:
+                parts[k], missing = (parts[k][0], lewis), missing - step
         if missing and (charge is not None or len(parts) > 1):
             self.balance(parts, missing, charge is not None)
         out = Lewis()
@@ -862,6 +922,16 @@ class Reader:
         self.on_oxygen(out)
         self.join(out)
         return out
+
+    def settle(self, parts: list[tuple[list[int], Lewis]]) -> dict[int, Lewis]:
+        """Settle which molecules are radicals and which are ions (see ``radicals``), and give what those that change were taken for.
+        No radical becomes an ion beside one that stays a radical: there a bond is being broken or made."""
+        found = {k: radicals.settled(self, lewis, atoms) for k, (atoms, lewis) in enumerate(parts) if len(atoms) > 1 and not any(self.numbers[i] in METALS for i in atoms)}
+        loose = any(found.get(k, lewis).radical and (len(atoms) > 1 or self.numbers[atoms[0]] not in HALOGENS | S_BLOCK) for k, (atoms, lewis) in enumerate(parts))
+        before = {k: parts[k][1] for k, lewis in found.items() if lewis is not parts[k][1] and (lewis.radical or not loose)}
+        for k in before:
+            parts[k] = parts[k][0], found[k]
+        return before
 
     def join(self, lewis: Lewis) -> None:
         """A bond that is being broken or made, in a transition state, is too long to be seen: two atoms side by side with an
@@ -1078,7 +1148,7 @@ def frames(text: str, check: Callable[[int], None]) -> Iterator[Frame]:
 
 def title_line(name: str, charge: int, *, odd: bool = False) -> str:
     """The second line of an XYZ file: the name, and the charge. One of 0 is left out unless the name says something of the kind
-    or the number of electrons is ``odd``: positions alone make a carbon beside a nitrogen the cation, not the radical."""
+    or the number of electrons is ``odd``: from positions alone a radical can be read as an ion (see ``radicals``)."""
     return f"{name} charge={charge}" if charge or odd or stated_charge(name)[0] is not None else name
 
 

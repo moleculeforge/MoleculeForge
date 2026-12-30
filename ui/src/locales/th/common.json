@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "ระบบคำนวณไม่เริ่มทำงานภายใน {seconds, number} วินาที",
       "ENGINE_STOPPED": "ระบบคำนวณหยุดทำงานโดยไม่คาดคิด โปรดเปิด MoleculeForge ใหม่เพื่อทำงานต่อ",
       "EXPORT_TOO_LARGE": "ข้อมูลที่ส่งออกมีขนาดเกิน {limit, number} MB จึงไม่ได้บันทึก",
-      "FILE_NOT_TEXT": "ไฟล์นี้ไม่ใช่ไฟล์ข้อความ UTF-8",
+      "FILE_NOT_TEXT": "ไฟล์นี้ไม่ใช่ไฟล์ข้อความ",
       "FILE_TOO_LARGE": "ไฟล์นี้มีขนาด {size, number} MB แต่เปิดได้เฉพาะไฟล์ที่มีขนาดไม่เกิน {limit, number} MB",
       "FILE_UNREADABLE": "อ่านไฟล์ไม่ได้: {detail}",
       "FILE_UNWRITABLE": "บันทึกไฟล์ไม่ได้: {detail}",
@@ -419,6 +419,8 @@
     "validation": "การตรวจสอบ"
   },
   "io": {
+    "chargeAssumed": "ไฟล์นี้ไม่ได้ระบุประจุ แอปจึงพิจารณาจากตำแหน่งของอะตอมและอ่านว่ามีประจุ {charge, number, ::sign-except-zero} และ{unpaired, plural, =0 {ไม่มีอิเล็กตรอนไม่เป็นคู่} other {มีอิเล็กตรอนไม่เป็นคู่ # ตัว}} หากไม่ถูกต้อง ให้เขียนประจุไว้ในบรรทัดที่สองของไฟล์ (เช่น charge=-1) แล้วเปิดไฟล์อีกครั้ง",
+    "chargeNotMet": "ไฟล์ระบุประจุ {stated, number, ::sign-except-zero} ซึ่งไม่สอดคล้องกับอะตอมในไฟล์ จึงอ่านว่ามีประจุ {charge, number, ::sign-except-zero} โปรดตรวจสอบประจุของอะตอมก่อนเริ่มคำนวณ",
     "exportFailed": "ส่งออกไม่สำเร็จ",
     "exported": "บันทึก {name} แล้ว",
     "isotopesNotKept": "ไฟล์ {format} เก็บการระบุไอโซโทปไม่ได้ ทุกอะตอมในไฟล์นี้จึงเป็นไอโซโทปที่มีมากที่สุดของธาตุนั้น ไฟล์ MOL, SDF, SMILES และ InChI เก็บการระบุไว้ได้",

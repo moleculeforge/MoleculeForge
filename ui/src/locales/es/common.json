@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "El motor de cálculo no se inició en {seconds, plural, one {# segundo} many {# de segundos} other {# segundos}}.",
       "ENGINE_STOPPED": "El motor de cálculo se detuvo inesperadamente. Reinicia MoleculeForge para continuar.",
       "EXPORT_TOO_LARGE": "La exportación supera los {limit, number} MB y no se guardó.",
-      "FILE_NOT_TEXT": "El archivo no es un archivo de texto UTF-8.",
+      "FILE_NOT_TEXT": "El archivo no es un archivo de texto.",
       "FILE_TOO_LARGE": "El archivo ocupa {size, number} MB; solo se pueden abrir archivos de hasta {limit, number} MB.",
       "FILE_UNREADABLE": "No se pudo leer el archivo: {detail}",
       "FILE_UNWRITABLE": "No se pudo guardar el archivo: {detail}",
@@ -419,6 +419,8 @@
     "validation": "Validación"
   },
   "io": {
+    "chargeAssumed": "El archivo no indica la carga. Por la posición de sus átomos, se leyó con carga {charge, number, ::sign-except-zero} y {unpaired, plural, =0 {sin electrones desapareados} one {# electrón desapareado} many {# de electrones desapareados} other {# electrones desapareados}}. Si no es correcto, escribe la carga en la segunda línea del archivo (por ejemplo, charge=-1) y ábrelo de nuevo.",
+    "chargeNotMet": "El archivo indica una carga de {stated, number, ::sign-except-zero}, que no concuerda con sus átomos: se leyó con carga {charge, number, ::sign-except-zero}. Revisa las cargas de los átomos antes de calcular nada.",
     "exportFailed": "Error al exportar",
     "exported": "Se guardó {name}",
     "isotopesNotKept": "Los archivos {format} no admiten marcas de isótopo: en este archivo cada átomo es el isótopo más abundante de su elemento. MOL, SDF, SMILES e InChI conservan las marcas.",

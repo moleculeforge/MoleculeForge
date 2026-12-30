@@ -208,8 +208,10 @@ runs the chemistry and simulation work.
 * `data/molecules/`: the prebuilt library built by `scripts/build_library.py` from `catalog.json`.
   The build checks CIP labels and InChIKeys, rejects any stereo the 3D embedding would have
   invented, requires zero-correction validation and idempotent repair, and generates skeletal 2D
-  layouts and stereo wedges. In the app the library lives in SQLite with FTS5
-  (`mfcompute/data/library.py`). Prebuilt rows are re-synchronised whenever the bundled file's
+  layouts and stereo wedges. In the app the library lives in SQLite
+  (`mfcompute/data/library.py`), in the web edition in the browser's storage. Both search it by the same rule
+  (`words`): without case and accents, by the beginning of a word, and in scripts written without spaces anywhere in a
+  name. Prebuilt rows are re-synchronised whenever the bundled file's
   content hash changes, and favourites are kept. The library is opened with SQLite's quick check
   (`open_store`): a file SQLite cannot read as a database is set aside as
   `library-damaged-<time>.sqlite`, never deleted, and a new library is started with the saved

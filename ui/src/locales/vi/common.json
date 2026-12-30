@@ -277,7 +277,7 @@
       "ENGINE_START_TIMEOUT": "Bộ tính toán không khởi động được trong vòng {seconds, number} giây.",
       "ENGINE_STOPPED": "Bộ tính toán đã dừng đột ngột. Hãy khởi động lại MoleculeForge để tiếp tục.",
       "EXPORT_TOO_LARGE": "Dữ liệu xuất lớn hơn {limit, number} MB nên không được lưu.",
-      "FILE_NOT_TEXT": "Tệp này không phải là tệp văn bản UTF-8.",
+      "FILE_NOT_TEXT": "Tệp này không phải là tệp văn bản.",
       "FILE_TOO_LARGE": "Tệp có dung lượng {size, number} MB; chỉ mở được tệp có dung lượng tối đa {limit, number} MB.",
       "FILE_UNREADABLE": "Không đọc được tệp: {detail}",
       "FILE_UNWRITABLE": "Không lưu được tệp: {detail}",
@@ -419,6 +419,8 @@
     "validation": "Kiểm tra"
   },
   "io": {
+    "chargeAssumed": "Tệp không ghi điện tích. Dựa vào vị trí các nguyên tử, tệp được đọc với điện tích {charge, number, ::sign-except-zero} và {unpaired, plural, =0 {không có electron độc thân} other {# electron độc thân}}. Nếu không đúng, hãy ghi điện tích vào dòng thứ hai của tệp (ví dụ charge=-1) rồi mở lại tệp.",
+    "chargeNotMet": "Tệp ghi điện tích {stated, number, ::sign-except-zero}, nhưng giá trị này không phù hợp với các nguyên tử nên tệp được đọc với điện tích {charge, number, ::sign-except-zero}. Hãy kiểm tra điện tích của các nguyên tử trước khi tính toán.",
     "exportFailed": "Không xuất được",
     "exported": "Đã lưu {name}",
     "isotopesNotKept": "Tệp {format} không lưu được nhãn đồng vị: trong tệp này, mỗi nguyên tử là đồng vị phổ biến nhất của nguyên tố đó. Tệp MOL, SDF, SMILES và InChI giữ nguyên các nhãn.",

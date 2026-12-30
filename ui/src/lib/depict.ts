@@ -14,12 +14,20 @@ export interface Segment {
   dashed: boolean;
 }
 
-export function labelled(m: Molecule, i: number, showCarbon: boolean): boolean {
+/** The neighbours of every atom, made once for a drawing: to look through all bonds for each atom takes a protein's a second. */
+export function neighbours(m: Molecule): number[][] {
+  const near: number[][] = m.atoms.map(() => []);
+  for (const { a, b } of m.bonds) {
+    near[a]?.push(b);
+    near[b]?.push(a);
+  }
+  return near;
+}
+
+/** Whether an atom's symbol is written; `near` as from `neighbours`. */
+export function labelled(m: Molecule, i: number, showCarbon: boolean, near: number[][]): boolean {
   const atom = m.atoms[i]!;
-  if (atom.el !== "C") return true;
-  if (showCarbon) return true;
-  const degree = m.bonds.filter((b) => b.a === i || b.b === i).length;
-  return degree === 0 || atom.charge !== 0 || atom.isotope !== null;
+  return atom.el !== "C" || showCarbon || near[i]!.length === 0 || atom.charge !== 0 || atom.isotope !== null;
 }
 
 /** Shorten a line end that touches a labelled atom so the bond does not overlap the text. */
@@ -35,32 +43,28 @@ function trim(p: Vec2, q: Vec2, labelP: boolean, labelQ: boolean, clearance: num
 }
 
 /** Ring centre side for placing the inner line of double/aromatic bonds inside rings. */
-function innerSide(m: Molecule, layout: Vec2[], bond: number): number {
-  const b = m.bonds[bond]!;
-  const pa = layout[b.a]!;
-  const pb = layout[b.b]!;
+function innerSide(near: number[][], layout: Vec2[], a: number, b: number): number {
+  const pa = layout[a]!;
+  const pb = layout[b]!;
   const nx = -(pb[1] - pa[1]);
   const ny = pb[0] - pa[0];
   let score = 0;
-  for (const other of m.bonds) {
-    if (other === b) continue;
-    const shared = other.a === b.a || other.b === b.a || other.a === b.b || other.b === b.b;
-    if (!shared) continue;
-    const far = other.a === b.a || other.a === b.b ? other.b : other.a;
-    const p = layout[far]!;
-    score += Math.sign((p[0] - pa[0]) * nx + (p[1] - pa[1]) * ny);
+  for (const far of [...near[a]!.filter((n) => n !== b), ...near[b]!.filter((n) => n !== a)]) {
+    const p = layout[far];
+    if (p) score += Math.sign((p[0] - pa[0]) * nx + (p[1] - pa[1]) * ny);
   }
   return score >= 0 ? 1 : -1;
 }
 
 export function bondSegments(m: Molecule, layout: Vec2[], showCarbon: boolean, clearance = 0.32): Segment[] {
   const segs: Segment[] = [];
+  const near = neighbours(m);
   const off = 0.16;
   m.bonds.forEach((bond, index) => {
     const p = layout[bond.a];
     const q = layout[bond.b];
     if (!p || !q) return;
-    const [a, b] = trim(p, q, labelled(m, bond.a, showCarbon), labelled(m, bond.b, showCarbon), clearance);
+    const [a, b] = trim(p, q, labelled(m, bond.a, showCarbon, near), labelled(m, bond.b, showCarbon, near), clearance);
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
     const len = Math.hypot(dx, dy) || 1;
@@ -76,8 +80,8 @@ export function bondSegments(m: Molecule, layout: Vec2[], showCarbon: boolean, c
       segs.push({ bond: index, x1: a[0] + nx, y1: a[1] + ny, x2: b[0] + nx, y2: b[1] + ny, dashed: false });
       segs.push({ bond: index, x1: a[0] - nx, y1: a[1] - ny, x2: b[0] - nx, y2: b[1] - ny, dashed: false });
     } else {
-      const side = innerSide(m, layout, index);
-      const terminal = [bond.a, bond.b].some((i) => m.bonds.filter((x) => x.a === i || x.b === i).length === 1);
+      const side = innerSide(near, layout, bond.a, bond.b);
+      const terminal = near[bond.a]!.length === 1 || near[bond.b]!.length === 1;
       if (terminal && bond.order === "double") {
         segs.push({ bond: index, x1: a[0] + nx / 2, y1: a[1] + ny / 2, x2: b[0] + nx / 2, y2: b[1] + ny / 2, dashed: false });
         segs.push({ bond: index, x1: a[0] - nx / 2, y1: a[1] - ny / 2, x2: b[0] - nx / 2, y2: b[1] - ny / 2, dashed: false });

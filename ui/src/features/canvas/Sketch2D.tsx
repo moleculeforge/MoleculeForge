@@ -3,11 +3,11 @@
  * are committed through ./actions so they are undoable and validated.
  */
 import { motion } from "framer-motion";
-import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
+import { memo, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "@/design-system/primitives";
 import { elementInk } from "@/lib/chemistry";
-import { bondSegments, bounds, chargeLabel, labelled, wedgeShape } from "@/lib/depict";
+import { bondSegments, bounds, chargeLabel, labelled, neighbours, type Segment, wedgeShape } from "@/lib/depict";
 import {
   addAtom,
   addBond,
@@ -58,6 +58,130 @@ function distToSegment(p: Vec2, a: Vec2, b: Vec2): number {
   const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
   return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
 }
+
+/** In a drawing of up to this many atoms new ones grow in; to move thousands of them at once would hold up the browser for seconds. */
+const MOST_GROWING = 300;
+
+const NONE: readonly number[] = [];
+
+/*
+ * An atom and a line of the drawing are components of their own that are drawn again only when something about them changes. A
+ * protein has thousands, and the sketch as a whole changes with every movement of the pointer and every answer of the engine.
+ */
+
+const SketchLine = memo(function SketchLine({ bond, x1, y1, x2, y2, dashed, selected, bad, hovered, stereo, fromX = 0, fromY = 0 }: Segment & {
+  selected: boolean;
+  bad: boolean;
+  hovered: boolean;
+  /** A wedge or a row of hashes from the stereocentre at `fromX`, `fromY`. */
+  stereo?: "wedge" | "hash";
+  fromX?: number;
+  fromY?: number;
+}) {
+  const shape = stereo && wedgeShape({ bond, x1, y1, x2, y2, dashed }, [fromX, fromY], stereo);
+  return (
+    <g>
+      {(selected || bad || hovered) && (
+        <line
+          x1={x1} y1={y1} x2={x2} y2={y2}
+          className={bad ? "stroke-danger/40" : selected ? "stroke-accent/35" : "stroke-ink/10"}
+          strokeWidth={0.26}
+          strokeLinecap="round"
+        />
+      )}
+      {!shape ? (
+        <line
+          x1={x1} y1={y1} x2={x2} y2={y2}
+          className={bad ? "stroke-danger" : "stroke-ink"}
+          strokeWidth={0.065}
+          strokeLinecap="round"
+          strokeDasharray={dashed ? "0.14 0.1" : undefined}
+        />
+      ) : shape.points ? (
+        <polygon points={shape.points} className={bad ? "fill-danger" : "fill-ink"} data-testid={`wedge-${bond}`} />
+      ) : (
+        <g className={bad ? "stroke-danger" : "stroke-ink"} data-testid={`hash-${bond}`}>
+          {shape.rungs!.map(([ax, ay, bx, by], k) => (
+            <line key={k} x1={ax} y1={ay} x2={bx} y2={by} strokeWidth={0.04} strokeLinecap="round" />
+          ))}
+        </g>
+      )}
+    </g>
+  );
+});
+
+const SketchAtom = memo(function SketchAtom({ index, el, isotope, charge, x, y, shown, hydrogens, issue, selected, hovered, measured, grows }: {
+  index: number;
+  el: string;
+  isotope: number | null;
+  charge: number;
+  x: number;
+  y: number;
+  /** Whether the symbol is written, with this many hydrogens after it. */
+  shown: boolean;
+  hydrogens: number;
+  issue?: "error" | "warning";
+  selected: boolean;
+  hovered: boolean;
+  /** Its place among the atoms being measured, from 1; 0 for none. */
+  measured: number;
+  grows: boolean;
+}) {
+  // Settled when the atom appears: the others are not drawn anew when a molecule passes MOST_GROWING.
+  const [growing] = useState(grows);
+  const drawn = (
+    <>
+      {/* Invisible footprint: an unlabelled carbon would otherwise have no geometry. */}
+      <circle cx={x} cy={y} r={0.3} fill="transparent" />
+      {issue && (
+        <circle cx={x} cy={y} r={0.46} className={cx(issue === "error" ? "fill-danger/20 stroke-danger" : "fill-warning/15 stroke-warning", "animate-halo-pulse")} strokeWidth={0.04} style={{ transformOrigin: `${x}px ${y}px` }} />
+      )}
+      {(selected || hovered) && (
+        <circle cx={x} cy={y} r={0.36} className={selected ? "fill-accent/25 stroke-accent" : "fill-ink/5"} strokeWidth={0.03} />
+      )}
+      {shown ? (
+        <>
+          <circle cx={x} cy={y} r={0.27} className="fill-surface-1" />
+          <text x={x} y={y} dy="0.34em" textAnchor="middle" fontSize={0.5} fontWeight={600} className={elementInk(el)}>
+            {isotope ? <tspan fontSize={0.3} dy="-0.45em">{isotope}</tspan> : null}
+            <tspan dy={isotope ? "0.45em" : undefined}>{el}</tspan>
+            {hydrogens > 0 ? (
+              <>
+                <tspan>H</tspan>
+                {hydrogens > 1 && <tspan fontSize={0.32} dy="0.18em">{hydrogens}</tspan>}
+              </>
+            ) : null}
+          </text>
+          {charge !== 0 && (
+            <text x={x + 0.36} y={y - 0.22} fontSize={0.3} fontWeight={600} className="fill-ink">
+              {chargeLabel(charge)}
+            </text>
+          )}
+        </>
+      ) : (
+        <circle cx={x} cy={y} r={selected || hovered ? 0.07 : 0.0} className="fill-ink" />
+      )}
+      {measured > 0 && (
+        <text x={x - 0.34} y={y - 0.34} fontSize={0.24} fontWeight={700} className="fill-accent">
+          {measured}
+        </text>
+      )}
+    </>
+  );
+  if (!growing) return <g data-testid={`atom-2d-${index}`} data-element={el}>{drawn}</g>;
+  return (
+    <motion.g
+      initial={{ scale: 0.3, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: "spring", stiffness: 520, damping: 22 }}
+      style={{ originX: `${x}px`, originY: `${y}px` }}
+      data-testid={`atom-2d-${index}`}
+      data-element={el}
+    >
+      {drawn}
+    </motion.g>
+  );
+});
 
 /**
  * `formula` and `atoms` (hydrogens drawn or not) name the drawing for screen readers. The drawing is made with a
@@ -315,7 +439,8 @@ export function Sketch2D({ className, formula = "", atoms = 0 }: { className?: s
     const p = toWorld(e.clientX, e.clientY);
     if (!drag) {
       const atom = hitAtom(p);
-      setHover(atom !== undefined ? { atom } : { bond: hitBond(p) });
+      const bond = atom === undefined ? hitBond(p) : undefined;
+      setHover((over) => (over.atom === atom && over.bond === bond ? over : { atom, bond }));
       return;
     }
     if (drag.kind === "pan") {
@@ -391,7 +516,8 @@ export function Sketch2D({ className, formula = "", atoms = 0 }: { className?: s
       const [x2, y2] = current.to;
       const inside = (q: Vec2) => q[0] >= Math.min(x1, x2) && q[0] <= Math.max(x1, x2) && q[1] >= Math.min(y1, y2) && q[1] <= Math.max(y1, y2);
       const atoms = withHidden(doc.layout.map((q, i) => (!hidden.has(i) && inside(q) ? i : -1)).filter((i) => i >= 0));
-      const bonds = m.bonds.map((b, i) => (atoms.includes(b.a) && atoms.includes(b.b) ? i : -1)).filter((i) => i >= 0);
+      const within = new Set(atoms);
+      const bonds = m.bonds.map((b, i) => (within.has(b.a) && within.has(b.b) ? i : -1)).filter((i) => i >= 0);
       if (atoms.length) useEditor.getState().setSelection({ atoms: e.shiftKey ? [...new Set([...selection.atoms, ...atoms])] : atoms, bonds });
     }
   };
@@ -425,6 +551,59 @@ export function Sketch2D({ className, formula = "", atoms = 0 }: { className?: s
     return bondSegments({ ...m, atoms, bonds }, layout, showCarbon).map((sg) => ({ ...sg, bond: bondIds[sg.bond]! }));
   }, [m, doc.layout, showCarbon, hidden]);
   const wedgeByBond = useMemo(() => new Map(wedgeList.map((w) => [w.bond, w])), [wedgeList]);
+  const lineLayer = useMemo(() => (
+    <g>
+      {segments.map((s, i) => {
+        const stereo = m.bonds[s.bond]?.order === "single" ? wedgeByBond.get(s.bond) : undefined;
+        const from = stereo && doc.layout[stereo.from];
+        return (
+          <SketchLine
+            key={`seg-${i}`}
+            {...s}
+            selected={selBonds.has(s.bond)}
+            bad={errBonds.has(s.bond)}
+            hovered={hover.bond === s.bond}
+            stereo={from && stereo.kind}
+            fromX={from?.[0]}
+            fromY={from?.[1]}
+          />
+        );
+      })}
+    </g>
+  ), [segments, wedgeByBond, m.bonds, doc.layout, selBonds, errBonds, hover.bond]);
+  const measuring = tool === "measure" ? selection.atoms : NONE;
+  const atomLayer = useMemo(() => {
+    const near = neighbours(m);
+    const place = new Map(measuring.map((atom, k) => [atom, k + 1]));
+    return (
+      <g>
+        {m.atoms.map((atom, i) => {
+          const p = doc.layout[i];
+          if (!p || hidden.has(i)) return null;
+          const folded = hiddenOf.get(i)?.length ?? 0;
+          const alone = near[i]!.every((n) => hidden.has(n)); // it has no bond in the drawing
+          return (
+            <SketchAtom
+              key={`atom-${i}-${atom.el}`}
+              index={i}
+              el={atom.el}
+              isotope={atom.isotope}
+              charge={atom.charge}
+              x={p[0]}
+              y={p[1]}
+              shown={labelled(m, i, showCarbon, near) || (folded > 0 && alone)}
+              hydrogens={atom.el !== "C" || alone ? (implicitH[i] ?? 0) + (alone ? folded : 0) : 0}
+              issue={errAtoms.has(i) ? "error" : warnAtoms.has(i) ? "warning" : undefined}
+              selected={selAtoms.has(i)}
+              hovered={hover.atom === i}
+              measured={place.get(i) ?? 0}
+              grows={m.atoms.length <= MOST_GROWING}
+            />
+          );
+        })}
+      </g>
+    );
+  }, [m, doc.layout, hidden, hiddenOf, showCarbon, implicitH, errAtoms, warnAtoms, selAtoms, hover.atom, measuring]);
   const viewBox = `${view.cx - size.w / 2 / view.scale} ${view.cy - size.h / 2 / view.scale} ${size.w / view.scale} ${size.h / view.scale}`;
   const cursor =
     drag?.kind === "pan" || (drag?.kind === "move" && tool === "move")
@@ -470,110 +649,8 @@ export function Sketch2D({ className, formula = "", atoms = 0 }: { className?: s
         onContextMenu={(e) => e.preventDefault()}
         data-testid="sketch-2d"
       >
-        <g>
-          {segments.map((s, i) => {
-            const selected = selBonds.has(s.bond);
-            const bad = errBonds.has(s.bond);
-            return (
-              <g key={`seg-${i}`}>
-                {(selected || bad || hover.bond === s.bond) && (
-                  <line
-                    x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2}
-                    className={bad ? "stroke-danger/40" : selected ? "stroke-accent/35" : "stroke-ink/10"}
-                    strokeWidth={0.26}
-                    strokeLinecap="round"
-                  />
-                )}
-                {(() => {
-                  const stereo = wedgeByBond.get(s.bond);
-                  const narrow = stereo ? doc.layout[stereo.from] : undefined;
-                  if (stereo && narrow && m.bonds[s.bond]?.order === "single") {
-                    const shape = wedgeShape(s, narrow, stereo.kind);
-                    return shape.points ? (
-                      <polygon points={shape.points} className={bad ? "fill-danger" : "fill-ink"} data-testid={`wedge-${s.bond}`} />
-                    ) : (
-                      <g className={bad ? "stroke-danger" : "stroke-ink"} data-testid={`hash-${s.bond}`}>
-                        {shape.rungs!.map(([x1, y1, x2, y2], k) => (
-                          <line key={k} x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={0.04} strokeLinecap="round" />
-                        ))}
-                      </g>
-                    );
-                  }
-                  return (
-                    <line
-                      x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2}
-                      className={bad ? "stroke-danger" : "stroke-ink"}
-                      strokeWidth={0.065}
-                      strokeLinecap="round"
-                      strokeDasharray={s.dashed ? "0.14 0.1" : undefined}
-                    />
-                  );
-                })()}
-              </g>
-            );
-          })}
-        </g>
-        <g>
-          {m.atoms.map((atom, i) => {
-            const p = doc.layout[i];
-            if (!p || hidden.has(i)) return null;
-            const ownHidden = hiddenOf.get(i)?.length ?? 0;
-            const visibleDegree = m.bonds.filter((b) => (b.a === i || b.b === i) && !hidden.has(b.a) && !hidden.has(b.b)).length;
-            const show = labelled(m, i, showCarbon) || (ownHidden > 0 && visibleDegree === 0);
-            const h = (implicitH[i] ?? 0) + (visibleDegree === 0 ? ownHidden : 0);
-            const err = errAtoms.has(i);
-            const warn = warnAtoms.has(i);
-            const selected = selAtoms.has(i);
-            const measureIndex = tool === "measure" ? selection.atoms.indexOf(i) : -1;
-            return (
-              <motion.g
-                key={`atom-${i}-${atom.el}`}
-                initial={{ scale: 0.3, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ type: "spring", stiffness: 520, damping: 22 }}
-                style={{ originX: `${p[0]}px`, originY: `${p[1]}px` }}
-                data-testid={`atom-2d-${i}`}
-                data-element={atom.el}
-              >
-                {/* Invisible footprint: an unlabelled carbon would otherwise have no geometry. */}
-                <circle cx={p[0]} cy={p[1]} r={0.3} fill="transparent" />
-                {(err || warn) && (
-                  <circle cx={p[0]} cy={p[1]} r={0.46} className={cx(err ? "fill-danger/20 stroke-danger" : "fill-warning/15 stroke-warning", "animate-halo-pulse")} strokeWidth={0.04} style={{ transformOrigin: `${p[0]}px ${p[1]}px` }} />
-                )}
-                {(selected || hover.atom === i) && (
-                  <circle cx={p[0]} cy={p[1]} r={0.36} className={selected ? "fill-accent/25 stroke-accent" : "fill-ink/5"} strokeWidth={0.03} />
-                )}
-                {show ? (
-                  <>
-                    <circle cx={p[0]} cy={p[1]} r={0.27} className="fill-surface-1" />
-                    <text x={p[0]} y={p[1]} dy="0.34em" textAnchor="middle" fontSize={0.5} fontWeight={600} className={elementInk(atom.el)}>
-                      {atom.isotope ? <tspan fontSize={0.3} dy="-0.45em">{atom.isotope}</tspan> : null}
-                      <tspan dy={atom.isotope ? "0.45em" : undefined}>{atom.el}</tspan>
-                      {h > 0 && (atom.el !== "C" || visibleDegree === 0) ? (
-                        <>
-                          <tspan>H</tspan>
-                          {h > 1 && <tspan fontSize={0.32} dy="0.18em">{h}</tspan>}
-                        </>
-                      ) : null}
-                    </text>
-                    {atom.charge !== 0 && (
-                      <text x={p[0] + 0.36} y={p[1] - 0.22} fontSize={0.3} fontWeight={600} className="fill-ink">
-                        {chargeLabel(atom.charge)}
-                      </text>
-                    )}
-                  </>
-                ) : (
-                  <circle cx={p[0]} cy={p[1]} r={selected || hover.atom === i ? 0.07 : 0.0} className="fill-ink" />
-                )}
-                {measureIndex >= 0 && (
-                  <text x={p[0] - 0.34} y={p[1] - 0.34} fontSize={0.24} fontWeight={700} className="fill-accent">
-                    {measureIndex + 1}
-                  </text>
-                )}
-              </motion.g>
-            );
-          })}
-        </g>
+        {lineLayer}
+        {atomLayer}
         {drag?.kind === "bond" && doc.layout[drag.from] && (
           <line
             x1={doc.layout[drag.from]![0]} y1={doc.layout[drag.from]![1]} x2={drag.to[0]} y2={drag.to[1]}

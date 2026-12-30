@@ -41,6 +41,29 @@ async function start(page: Page): Promise<void> {
   await expect(page.getByTestId("engine-status")).toHaveClass(/success/, { timeout: 120_000 });
 }
 
+/**
+ * Waits until the engine has answered everything and has not been asked for half a second. A large file is checked, laid out and
+ * searched for symmetry after it is shown, which can take ten seconds on a slow machine, and every answer is drawn.
+ */
+function engineAtRest(page: Page): () => Promise<void> {
+  const open = new Set<unknown>();
+  let last = Date.now();
+  const heard = (payload: string | Buffer, sent: boolean) => {
+    const { id, method } = JSON.parse(String(payload)) as { id?: unknown; method?: string };
+    if (sent && id !== undefined) open.add(id);
+    else if (method === undefined) open.delete(id);
+    last = Date.now();
+  };
+  page.on("websocket", (ws) => {
+    ws.on("framesent", ({ payload }) => heard(payload, true));
+    ws.on("framereceived", ({ payload }) => heard(payload, false));
+  });
+  return async () => {
+    while (open.size > 0 || Date.now() - last < 500) await page.waitForTimeout(100);
+    await page.evaluate(() => new Promise((done) => requestIdleCallback(done))); // the last answer is drawn
+  };
+}
+
 /** Median and worst frame intervals (ms) of requestAnimationFrame over `run`. */
 async function frameTimes(page: Page, run: () => Promise<void>): Promise<{ median: number; p95: number; max: number; frames: number }> {
   await page.evaluate(() => {
@@ -68,10 +91,11 @@ async function frameTimes(page: Page, run: () => Promise<void>): Promise<{ media
 
 /** Open a water box, then measure frame times while orbiting the 3D view for four seconds. */
 async function orbit(page: Page, waters: number): Promise<number> {
+  const atRest = engineAtRest(page);
   await start(page);
   await openFile(page, { name: `water-${waters}.pdb`, mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(waters)) });
   await expect(page.getByTestId("formula")).toHaveText(`H${waters * 2}O${waters}`, { timeout: 300_000 });
-  await page.waitForTimeout(3000);
+  await atRest();
   const viewer = page.getByTestId("viewer-3d");
   const box = (await viewer.boundingBox())!;
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };

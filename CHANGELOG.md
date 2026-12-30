@@ -460,6 +460,8 @@ entry for its version (`scripts/release_assets.py`).
   all of the computer's memory. In the web edition large molecules open several times faster (a peptide of 30
   alanines in 12 s instead of 4 minutes), and a chain of more than about 550 atoms no longer overruns RDKit's
   internal stack, which could spoil every later result until the page was reloaded.
+* The app stood still again and again after a structure of thousands of atoms had been opened, and with every movement
+  of the pointer over its 2D sketch, which was drawn anew each time, atom by atom. Only what changes is drawn now.
 * Pieces of crystals. A nanodiamond, a metal or oxide particle, a nanotube or a sheet of graphene could keep the
   engine busy for minutes or use up the computer's memory, and with it the engine. Those of a few hundred atoms now
   open in a second or two, a gold particle of 20,000 atoms in 13. A network of more joined rings than there is memory

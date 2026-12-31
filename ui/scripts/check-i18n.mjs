@@ -576,7 +576,26 @@ for (const s of stagesIn(["ai/assistant.py"])) requireKey("common", `assistant.s
 const simulateView = readFileSync(join(ui, "src/features/simulate/SimulateView.tsx"), "utf8");
 const groups = simulateView.slice(simulateView.indexOf("const GROUPS"), simulateView.indexOf("];", simulateView.indexOf("const GROUPS")));
 for (const m of groups.matchAll(/id: "(\w+)"/g)) requireKey("common", `results.group.${m[1]}`, "result group");
-for (const m of groups.matchAll(/keys: \[([^\]]*)\]/g)) for (const k of m[1].matchAll(/"(\w+)"/g)) requireKey("common", `prop.${k[1]}`, "property name");
+// Every value an engine returns is shown with its name, whichever job produced it: the Simulate view's groups
+// hold the property battery's, and a minimisation's, a dynamics run's or a docking's own values are cards below
+// them. Without a name a card showed the engine's internal key ("averageRadiusOfGyration") in every language.
+const propertyKeys = new Map();
+for (const [file, pattern] of [
+  ["compute/mfcompute/sim/minimize.py", null], ["compute/mfcompute/sim/md.py", null], ["compute/mfcompute/sim/dock.py", null],
+  ["compute/mfcompute/sim/properties.py", null], ["compute/mfcompute/sim/xtb.py", null], ["compute/mfcompute/sim/mopac.py", null],
+  ["compute/mfcompute/chem/descriptors.py", null],
+  ["ui/src/lite/engine/properties.ts", /props\["(\w+)"\] = pv\(|(?:^|[{,]\s*)(\w+): pv\(/gm],
+  ["ui/src/lite/engine/descriptors.ts", /props\["(\w+)"\] = pv\(|(?:^|[{,]\s*)(\w+): pv\(/gm],
+]) {
+  const src = readFileSync(join(repo, file), "utf8");
+  const re = pattern ?? /(?:props|properties|result)\["(\w+)"\] = |"(\w+)":\s*(?:_pv\(|\{\s*"value")/g;
+  for (const m of src.matchAll(re)) propertyKeys.set(m[1] ?? m[2], file);
+}
+if (propertyKeys.size < 60) fail(`check-i18n.mjs found only ${propertyKeys.size} engine properties: its patterns need updating`);
+for (const [key, file] of propertyKeys) requireKey("common", `prop.${key}`, `property returned by ${file}`);
+for (const key of Object.keys(catalog.en.common).filter((k) => k.startsWith("prop."))) {
+  if (!propertyKeys.has(key.slice("prop.".length))) fail(`common:${key} names a property no engine returns`);
+}
 const layout = readFileSync(join(ui, "src/features/periodic/layout.ts"), "utf8");
 const heat = layout.slice(layout.indexOf("HEAT_PROPERTIES"), layout.indexOf("];", layout.indexOf("HEAT_PROPERTIES")));
 for (const m of heat.matchAll(/"(\w+)"/g)) requireKey("common", `periodic.prop.${m[1]}`, "heat-map property");

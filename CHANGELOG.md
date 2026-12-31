@@ -582,6 +582,19 @@ entry for its version (`scripts/release_assets.py`).
 * Docking into a receptor of more than one piece — any protein from a PDB file, with its water and ions — failed
   with a raw message from the typing library. The pieces are now typed one at a time, and the receptor's water
   is left out, with a note saying how many molecules.
+* **The results of Minimise, Dynamics and Docking were headed and labelled with the program's internal names** in
+  every language, English included: "Results · energy minimisation", and cards reading "averageRadiusOfGyration"
+  or "bestAffinity" instead of "Average radius of gyration" and "Best binding affinity". Every value an engine
+  returns now has a name in all twelve languages, and the heading names the job in the reader's language.
+  (This dates from 1.0.0.)
+* A result also followed the job chosen in the panel rather than the one that had produced it: after Properties,
+  choosing another job showed its leftover values as cards (one of them as "[object Object]"), and after a
+  minimisation, choosing Properties hid the minimisation's own values. The results belong to their job now, and
+  charges from a GFN2-xTB minimisation appear in the Charges tab, which used to say there were none.
+  (This dates from 1.0.0.)
+* Three of the 179 solvents were listed as "formicacid", "hexanoicacid" and "N-methylformamide(E/Zmixture)",
+  the names as PySCF's table holds them. They are shown as the Minnesota database writes them; a calculation
+  saved with the old name still opens.
 
 ### Known limits
 

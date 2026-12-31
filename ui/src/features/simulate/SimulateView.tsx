@@ -26,9 +26,8 @@ import { Viewer3D } from "../canvas/Viewer3D";
 import { LineChart, type LevelSet, OrbitalLevels } from "./charts";
 import { IrSpectrum } from "./IrSpectrum";
 import { exportFileName, resultToCsv, resultToJson } from "./export";
+import { type Job, overviewExtras, resultMethodName } from "./labels";
 import { HelpButton } from "../manual/HelpButton";
-
-type Job = "properties" | "minimize" | "md" | "dock";
 
 const METHODS = ["auto", "MMFF94", "MMFF94s", "UFF", "GFN-FF", "GFN2-xTB"];
 /** What a dynamics run takes here: a temperature in kelvin, and whole steps of 1 fs (the engine allows more of both). */
@@ -47,6 +46,7 @@ const GROUPS: { id: string; icon: ReactNode; keys: string[] }[] = [
   { id: "druglike", icon: <FlaskConical className="size-4" />, keys: ["logP", "tpsa", "hBondDonors", "hBondAcceptors", "rotatableBonds", "molarRefractivity", "ringCount", "aromaticRingCount", "fractionCsp3", "qed"] },
   { id: "thermo", icon: <Thermometer className="size-4" />, keys: ["zeroPointEnergy", "enthalpyCorrection", "entropy", "entropyQuasiRRHO", "heatCapacityCp", "gibbsCorrection", "enthalpy", "gibbsFreeEnergy", "imaginaryFrequencyCount"] },
 ];
+const GROUPED = new Set(GROUPS.flatMap((g) => g.keys));
 
 function PropertyCard({ name, pv }: { name: string; pv: PropertyValue }) {
   const { t, i18n } = useTranslation();
@@ -112,6 +112,7 @@ export function SimulateView() {
   const preview = useSimulation((s) => s.preview);
   const stored = useSimulation((s) => s.result);
   const storedFor = useSimulation((s) => s.resultMolecule);
+  const storedJob = useSimulation((s) => s.resultJob);
   const [mode, setMode] = useState<number | null>(null);
 
   useEffect(() => {
@@ -126,6 +127,7 @@ export function SimulateView() {
   // A result describes the structure it was computed for, and is shown only while that structure is open (an
   // edit, an undo or another molecule opened since has its own results to compute).
   const result = stored && storedFor && sameStructure(storedFor, molecule) ? stored : null;
+  const ranJob = result ? storedJob : null;
   const shown = preview ?? result?.geometry ?? molecule;
 
   const run = async () => {
@@ -133,7 +135,7 @@ export function SimulateView() {
     const ctl = new AbortController();
     const input = molecule;
     const store = useSimulation.getState();
-    store.start(input, ctl);
+    store.start(input, ctl, { job, level: IS_LITE ? "fast" : level });
     setMode(null);
     const onProgress = store.progress;
     try {
@@ -311,7 +313,7 @@ export function SimulateView() {
               <>
                 <Panel>
                   <PanelHeader
-                    title={t("simulate.resultTitle", { method: result.method })}
+                    title={t("simulate.resultTitle", { method: resultMethodName(ranJob, result, t) })}
                     subtitle={`${result.engine}${result.forceField ? ` · ${result.forceField}` : ""}${result.hamiltonian ? ` · ${result.hamiltonian}` : ""} · ${n(result.durationMs / 1000, 1)} s`}
                     actions={
                       <>
@@ -383,9 +385,9 @@ export function SimulateView() {
                           </div>
                         </section>
                       )}
-                      {job !== "properties" && (
+                      {overviewExtras(props, ranJob, GROUPED).length > 0 && (
                         <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-2">
-                          {Object.entries(props).filter(([k]) => !GROUPS.some((g) => g.keys.includes(k))).map(([k, pv]) => <PropertyCard key={k} name={k} pv={pv} />)}
+                          {overviewExtras(props, ranJob, GROUPED).map((k) => <PropertyCard key={k} name={k} pv={props[k]!} />)}
                         </div>
                       )}
                     </Tabs.Content>
@@ -442,13 +444,13 @@ export function SimulateView() {
                       {orbitals && <OrbitalLevels levels={orbitals} beta={orbitals.beta} method={orbitals.method} />}
                     </Tabs.Content>
                     <Tabs.Content value="charges">
-                      {charges ? (
+                      {charges || xtbCharges || dftCharges ? (
                         <div className="max-h-[480px] overflow-auto rounded hairline">
                           <table className="w-full text-xs">
                             <thead className="sticky top-0 bg-surface-2 text-ink-3">
                               <tr>
                                 <th className="px-3 py-1.5 text-start font-medium">{t("results.atom")}</th>
-                                <th className="px-3 py-1.5 text-end font-medium">{t("results.chargeGasteiger")}</th>
+                                {charges && <th className="px-3 py-1.5 text-end font-medium">{t("results.chargeGasteiger")}</th>}
                                 {xtbCharges && <th className="px-3 py-1.5 text-end font-medium">{t("results.chargeXtb")}</th>}
                                 {dftCharges && <th className="px-3 py-1.5 text-end font-medium">{t("results.chargeMulliken")}</th>}
                               </tr>
@@ -457,7 +459,7 @@ export function SimulateView() {
                               {result.geometry.atoms.map((a, i) => (
                                 <tr key={i} className="border-t border-line">
                                   <td className="px-3 py-1 font-mono text-ink">{a.el}{i + 1}</td>
-                                  <td className="px-3 py-1 text-end font-mono text-ink-2">{charge(charges[i])}</td>
+                                  {charges && <td className="px-3 py-1 text-end font-mono text-ink-2">{charge(charges[i])}</td>}
                                   {xtbCharges && <td className="px-3 py-1 text-end font-mono text-ink-2">{charge(xtbCharges[i])}</td>}
                                   {dftCharges && <td className="px-3 py-1 text-end font-mono text-ink-2">{charge(dftCharges[i])}</td>}
                                 </tr>

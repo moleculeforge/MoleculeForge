@@ -124,6 +124,20 @@ def test_a_solvent_gaussian_does_not_name_is_described_in_its_seven_items(name: 
     assert all("." in line.split("=")[1] for line in smd.rstrip("\n").split("\n\n")[-1].splitlines())  # real numbers
 
 
+@pytest.mark.parametrize(("shown", "in_pyscf"), [("formic acid", "formicacid"), ("hexanoic acid", "hexanoicacid"),
+                                                 ("N-methylformamide (E/Z mixture)", "N-methylformamide(E/Zmixture)")])
+def test_solvents_whose_names_lost_their_spaces_in_pyscfs_table(shown: str, in_pyscf: str) -> None:
+    """Three names of the table are written without their spaces. The list offers them as the Minnesota database
+    writes them, and PySCF's own name still finds the solvent (a calculation saved before this)."""
+    assert [s.name for s in catalog.solvents() if s.key == in_pyscf] == [shown]
+    assert catalog.solvent(shown).key == catalog.solvent(in_pyscf).key == in_pyscf
+    assert catalog.solvent(shown).epsilon == _pyscf_descriptors(in_pyscf)[5]
+    # What the engine is told to use is PySCF's own name, whichever of the two the settings hold.
+    text = _text({"method": "HF", "basis": "STO-3G", "solventModel": "smd", "solvent": shown}, {"type": "energy"})
+    assert _read_section(text)["Eps"] == pytest.approx(_pyscf_descriptors(in_pyscf)[5], abs=6e-5)
+    assert {s.key: s.name for s in catalog.solvents() if s.name != s.key} == catalog.SOLVENT_NAMES
+
+
 def test_a_named_solvent_needs_no_section() -> None:
     text = _text({"method": "HF", "basis": "STO-3G", "solventModel": "smd", "solvent": "water"}, {"type": "energy"})
     assert "SCRF=(SMD,Solvent=Water)" in text and "Eps=" not in text

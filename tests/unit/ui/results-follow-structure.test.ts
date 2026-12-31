@@ -330,7 +330,7 @@ describe("jobs left running while another view is open", () => {
   it("a simulation can still be cancelled, streams its own structure and keeps the structure its result is for", () => {
     const controller = new AbortController();
     const store = useSimulation.getState();
-    store.start(propan1ol, controller);
+    store.start(propan1ol, controller, { job: "md" });
     store.progress({ jobId: "j", percent: 10, stage: "md", message: "", data: { frame: propan1ol.atoms.map((a) => [a.x, a.y + 1, a.z]) } });
     expect(useSimulation.getState().preview?.atoms[0]!.y).toBe(1);
     expect(sameStructure(useSimulation.getState().preview!, propan1ol)).toBe(true);
@@ -339,7 +339,7 @@ describe("jobs left running while another view is open", () => {
     useSimulation.getState().cancel();
     expect(controller.signal.aborted).toBe(true);
     useSimulation.getState().finish({ method: "md" } as unknown as SimulationResult);
-    expect(useSimulation.getState()).toMatchObject({ running: null, controller: null, preview: null, resultMolecule: propan1ol });
+    expect(useSimulation.getState()).toMatchObject({ running: null, controller: null, preview: null, resultMolecule: propan1ol, resultJob: { job: "md" } });
   });
 });
 

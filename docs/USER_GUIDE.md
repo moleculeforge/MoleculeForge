@@ -286,8 +286,11 @@ Choose a job, then press **Run**:
 acid's zwitterion, ammonium chloride) is computed in water instead, and the results say so and name the
 method **GFN2-xTB/ALPB(water)**; a bond that breaks in water as well is named.
 
-Every number shows its unit and the method that produced it (hover for details), and uncertainties
-where they are known. Export results as CSV or JSON. Long jobs show their progress and can be
+Every number shows its unit, its name in your language and the method that produced it (hover for
+details, which names the method in its own scientific terms), and uncertainties where they are known.
+The panel's heading names the job that produced the results, and the results stay as that job left
+them while you choose another job to run. Export results as CSV or JSON, where each value keeps the
+engine's own key so that the two exports can be compared and read by a script. Long jobs show their progress and can be
 cancelled; a job keeps running while you work in another view, and coming back shows its progress
 and its **Cancel** button. Results are shown for the structure they were computed for: after an edit
 they are put aside, and an undo that brings that structure back shows them again. The hardware panel

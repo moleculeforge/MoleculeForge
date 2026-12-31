@@ -195,7 +195,7 @@ def make_scf(mol: Any, s: Settings, axes: np.ndarray[Any, Any] | None = None) ->
     elif s.solvent_model == "smd":
         solvent = catalog.solvent(s.solvent)
         mf = mf.SMD()
-        mf.with_solvent.solvent = solvent.name
+        mf.with_solvent.solvent = solvent.key
     if s.solvent_model != "none":
         mf.with_solvent = frame.turn_cavity(mf.with_solvent, axes)
     return mf

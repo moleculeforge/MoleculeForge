@@ -810,7 +810,8 @@
     "optNotConverged": "Quá trình tối ưu hóa chưa hội tụ sau {steps, plural, other {# bước}}; kết quả là cấu hình hình học ở bước cuối cùng.",
     "scanPointFailed": "Không tính được điểm quét {point, number} ({value, number, ::.####}) nên đã bỏ qua điểm này.",
     "spinContamination": "Nhiễm bẩn spin: ⟨S²⟩ = {s2, number, ::.0000}, giá trị chính xác là {exact, number, ::.0000}.",
-    "tsImaginary": "Trạng thái chuyển tiếp có đúng một tần số ảo; cấu trúc này có {count, number}."
+    "tsImaginary": "Trạng thái chuyển tiếp có đúng một tần số ảo; cấu trúc này có {count, number}.",
+    "bondBroken": "Liên kết {bond} bị đứt trong quá trình tối ưu hóa: kết quả là của cấu trúc mới hình thành, không phải của cấu trúc đã vẽ. Các ion chỉ tồn tại trong dung môi, như ion lưỡng cực của amino acid, cần có mô hình dung môi."
   },
   "quantum": {
     "addHydrogens": "Thêm hydrogen",
@@ -1214,7 +1215,9 @@
       "skippedDft": "đã bỏ qua: PySCF không khả dụng trên nền tảng này; giữ nguyên cấu trúc hình học từ {forceField}",
       "skippedForceField": "đã bỏ qua: không có kiểu nguyên tử MMFF94 hay UFF; dùng trực tiếp GFN2-xTB",
       "skippedXtb": "đã bỏ qua: GFN2-xTB không khả dụng hoặc có nguyên tố nằm ngoài khoảng H–Rn",
-      "steps": "{converged, select, true {đã hội tụ trong vòng {count, plural, other {# bước}}} other {chưa hội tụ sau {count, plural, other {# bước}}}}"
+      "steps": "{converged, select, true {đã hội tụ trong vòng {count, plural, other {# bước}}} other {chưa hội tụ sau {count, plural, other {# bước}}}}",
+      "parted": "không dùng: làm đứt liên kết {bond}",
+      "inWater": "{count, plural, other {# chu kỳ}}, {converged, select, true {đã hội tụ} other {chưa hội tụ}}; trong nước (mô hình ALPB), vì liên kết {bond} bị đứt khi không có dung môi"
     },
     "energy": {
       "potential": "thế năng theo {model}",
@@ -1368,6 +1371,7 @@
     "heldFlat": "Hai nhóm C=O ở hai phía của liên kết {bond} được giữ trên cùng một mặt phẳng, đúng như kết quả thực nghiệm. Riêng GFN2-xTB làm các nhóm như vậy xoắn lệch nhau quá dễ dàng.",
     "hessianSizeLimit": "Đã bỏ qua phân tích dao động: phân tử có {atoms, plural, other {# nguyên tử}}, vượt giới hạn {limit, number} của mức {level, select, fast {Nhanh} standard {Tiêu chuẩn} thorough {Kỹ lưỡng} other {{level}}}.",
     "imaginaryFrequencies": "Phát hiện tần số ảo: cấu trúc không phải là cực tiểu thực sự ở mức GFN2-xTB.",
+    "inWater": "Khi không có dung môi, GFN2-xTB làm đứt liên kết {bond}, nên phép tính được thực hiện lại trong nước (mô hình ALPB); các giá trị là của cấu trúc trong nước.",
     "isomerChanged": "{method} đã làm đảo cấu hình của một liên kết đôi hoặc một tâm lập thể: cấu trúc cuối cùng là một đồng phân khác với cấu trúc ban đầu.",
     "isomerLost": "{method} không giữ được đồng phân này: lực của nó làm đảo cấu hình của một liên kết đôi hoặc một tâm lập thể. Cấu trúc hiển thị vẫn là đồng phân này, nhưng không phải cực tiểu năng lượng.",
     "isotopeIntensities": "Tần số dao động và nhiệt hóa học dùng khối lượng của các đồng vị được gán. Cường độ IR không được hiển thị vì GFN2-xTB không cung cấp đạo hàm lưỡng cực để tính lại. Màn hình Lượng tử tính được cả hai.",
@@ -1378,7 +1382,9 @@
     "minimizeStepLimit": "Đã dừng sau {steps, plural, other {# bước}}, trước khi đạt ngưỡng dung sai gradient.",
     "openShell": "Không trường lực nào có tham số cho electron độc thân trên {atom}: với {method}, các liên kết tại nguyên tử này có thể sai tới 0,2 Å. Hãy dùng Sửa chữa để tinh chỉnh cấu trúc bằng GFN2-xTB.",
     "otherShape": "{method} cho {atom} một dạng hình học khác với dự đoán của thuyết VSEPR; các giá trị tính trên cấu trúc này có thể sai lệch lớn.",
+    "parted": "{method} làm đứt liên kết {bond}: cấu trúc không bền ở dạng đã vẽ, và các giá trị là của dạng mà nó chuyển thành.",
     "pm7Failed": "Không có nhiệt tạo thành PM7: {reason}",
+    "pm7Parted": "PM7 làm đứt liên kết {bond}. Nhiệt tạo thành thu được sẽ là của một cấu trúc khác nên không được đưa ra.",
     "receptorWater": "Đã loại {count, number} phân tử nước khỏi thụ thể: với thụ thể cứng, nước chỉ chắn mất vị trí gắn kết.",
     "stretched": "GFN2-xTB cho liên kết {bond} dài {length, number, ::.00} Å, trong khi giá trị thường gặp là {usual, number, ::.00} Å. Phương pháp này không đáng tin cậy với loại liên kết như vậy: hãy kiểm tra các giá trị quan trọng bằng DFT trong màn hình Lượng tử.",
     "xtbElements": "GFN2-xTB chỉ hỗ trợ các nguyên tố từ H đến Rn; chưa tính các tính chất bằng phương pháp liên kết chặt.",

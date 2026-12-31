@@ -103,6 +103,9 @@ def build_mol(symbols: list[str], coords_angstrom: np.ndarray[Any, Any], s: Sett
     from pyscf.data import elements as pel
 
     charges = [pel.charge(sym) for sym in symbols]
+    missing = [symbol for symbol in sorted(set(symbols)) if not _has_basis(symbol, s.basis)]
+    if missing:
+        raise QcError("QC_BASIS_ELEMENTS", basis=s.basis.keyword, elements=", ".join(missing))
     ecp_z = _ecp_elements(s.basis, charges)
     ecp = {pel.ELEMENTS[z]: s.basis.ecp for z in ecp_z} if ecp_z else {}
     electrons = sum(charges) - s.charge
@@ -112,10 +115,6 @@ def build_mol(symbols: list[str], coords_angstrom: np.ndarray[Any, Any], s: Sett
                     unit="Angstrom", basis=basis_for(s.basis, symbols), ecp=ecp, cart=s.basis.cartesian, charge=s.charge,
                     spin=s.multiplicity - 1, verbose=0, max_memory=s.max_memory)
     except Exception as exc:
-        # A missing basis set is checked first: PySCF's BasisNotFoundError is a RuntimeError too.
-        missing = sorted({sym for sym in symbols if not _has_basis(sym, s.basis)})
-        if missing:
-            raise QcError("QC_BASIS_ELEMENTS", basis=s.basis.keyword, elements=", ".join(missing)) from None
         if fits:
             raise QcError("QC_BUILD_FAILED", reason=str(exc)) from None
     if not fits:
@@ -139,6 +138,8 @@ def _has_basis(symbol: str, basis: catalog.Basis) -> bool:
 
     if gaussian_basis.element_basis(basis.keyword, symbol) is not None:
         return True
+    if gaussian_basis.lacks_diffuse(basis.keyword, symbol):
+        return False
     try:
         return bool(gto.basis.load(basis.pyscf, symbol))
     except Exception:

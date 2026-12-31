@@ -171,8 +171,8 @@ def _engine_version(engine: str, exe_name: str, args: list[str], pattern: str) -
     return {"available": True, "version": match.group(1) if match else "unknown", "path": str(exe)}
 
 
-def engine_env(engine: str) -> dict[str, str]:
-    """Environment for running a bundled engine (library paths, parameter files, threads)."""
+def engine_env(engine: str, threads: int | None = None) -> dict[str, str]:
+    """Environment for running a bundled engine (library paths, parameter files, threads: ``recommended_threads`` unless given)."""
     env = dict(os.environ)
     root = paths.engines_dir() / engine
     libdirs = [str(root / "lib"), str(root / "Library" / "bin"), str(root)]
@@ -190,11 +190,15 @@ def engine_env(engine: str) -> dict[str, str]:
         env.setdefault("OMP_STACKSIZE", "512M")
     if engine == "mopac":
         env["MOPAC_LICENSE"] = str(root)
-    threads = str(recommended_threads())
-    env["OMP_NUM_THREADS"] = threads
+    count = str(threads or recommended_threads())
+    env["OMP_NUM_THREADS"] = count
     # Each of xtb's own threads calls the linear algebra library. Where that starts threads too, they all wait for one another:
     # tin(II) bromide, three atoms, took 3 to 20 s on four processors instead of 0.05. MOPAC has no threads but the library's.
-    env["OPENBLAS_NUM_THREADS"] = env["MKL_NUM_THREADS"] = "1" if engine == "xtb" else threads
+    env["OPENBLAS_NUM_THREADS"] = env["MKL_NUM_THREADS"] = "1" if engine == "xtb" else count
+    if engine == "xtb":
+        # A thread that waits for the others keeps its processor busy by default. Beside a quantum job there is none to spare, and
+        # xtb's threads take turns with it: glycine took up to 4 s instead of 0.1. Asleep they cost an idle computer a sixth more time.
+        env.setdefault("OMP_WAIT_POLICY", "passive")
     return env
 
 

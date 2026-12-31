@@ -218,7 +218,8 @@ Click **Repair** (or press **Shift R**). MoleculeForge fixes valence, charge and
 problems, adds missing hydrogens, builds 3D coordinates if needed (for a flat sketch, or atoms on top of
 each other), and optimises the geometry. Small hydrides and hydrogen peroxide are optimised with B3LYP
 density-functional theory; other molecules with the GFN2-xTB quantum method, whose result is checked and
-not used where that method is known to be wrong (long bonds to mercury or lead, for example). You can
+not used where that method is known to be wrong (long bonds to mercury or lead, for example). Molecules
+that exist only in a solvent, such as an amino acid drawn as a zwitterion, are optimised in water. You can
 watch the molecule move while it is optimised. The report lists:
 
 * every connectivity fix and the reason for it;
@@ -280,6 +281,10 @@ Choose a job, then press **Run**:
 | **Minimise** | Force-field or quantum geometry optimisation, with live frames. |
 | **Dynamics** | Molecular dynamics at a chosen temperature: energies, temperature and radius-of-gyration traces. With MMFF94 on the fastest processor in the computer, or with UFF, for up to 400 atoms, where MMFF94 does not cover the molecule. A run that flies apart is stopped and says why. |
 | **Dock** | AutoDock Vina docking of the current molecule into a receptor, with binding modes, affinities and contacts. |
+
+**Properties** and **Minimise** compute a molecule without a solvent. One that comes apart there (an amino
+acid's zwitterion, ammonium chloride) is computed in water instead, and the results say so and name the
+method **GFN2-xTB/ALPB(water)**; a bond that breaks in water as well is named.
 
 Every number shows its unit and the method that produced it (hover for details), and uncertainties
 where they are known. Export results as CSV or JSON. Long jobs show their progress and can be

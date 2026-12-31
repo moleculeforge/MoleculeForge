@@ -11,12 +11,13 @@ from __future__ import annotations
 import io
 import math
 import re
+from collections.abc import Iterable
 from typing import Any
 
 from . import analysis, catalog, gaussian_log
 from .errors import QcError
 from .notes import Notes
-from .scf import HARTREE_EV, Settings
+from .scf import HARTREE_EV, Settings, basis_for
 
 _GRID = {"fine": "Int=FineGrid", "ultrafine": "Int=UltraFine", "superfine": "Int=SuperFineGrid"}
 _SCF = {"tight": "SCF=Tight", "verytight": "SCF=VeryTight"}
@@ -44,14 +45,16 @@ def _with_option(keyword: str, option: str) -> str:
     return f"{keyword}({option})"
 
 
-def method_keyword(s: Settings) -> str:
+def method_keyword(s: Settings, basis: str = "") -> str:
     """The method as the route names it: the reference's prefix (U, RO) and, for correlated methods with every
-    electron correlated, Full."""
+    electron correlated, Full. Which core Gaussian freezes depends on the basis set's name, so a set of the 6-31G and
+    6-311G families that is written out (``basis`` is then Gen) needs the core stated."""
     m = s.method
     keyword = m.keyword
+    core = "Full" if not s.frozen_core else "FreezeG2" if basis == "Gen" and catalog.freezes_g2(s.basis.keyword) else ""
     if m.family == "wavefunction" and keyword != "HF":
-        if not s.frozen_core:
-            keyword = _with_option(keyword, "Full")
+        if core:
+            keyword = _with_option(keyword, core)
         if s.unrestricted:
             keyword = "U" + keyword
         elif s.reference == "restricted-open":
@@ -60,8 +63,8 @@ def method_keyword(s: Settings) -> str:
         keyword = "RO" + keyword
     elif s.unrestricted and not s.open_shell:
         keyword = "U" + keyword  # Gaussian uses U automatically for open shells
-    if m.mp2_fraction and not s.frozen_core:
-        keyword = _with_option(keyword, "Full")
+    if m.mp2_fraction and core:
+        keyword = _with_option(keyword, core)
     return keyword
 
 
@@ -110,15 +113,15 @@ def stability_step(s: Settings) -> bool:
     return s.stable and s.reference != "restricted-open"
 
 
-def stability_route(s: Settings) -> str:
+def stability_route(s: Settings, symbols: Iterable[str] = ()) -> str:
     """The stability step, as the workspace's test: a lower solution of the same kind (Int: RHF among RHF, UHF among
     UHF) is sought and followed (Opt)."""
-    return " ".join([f"#P {scf_keyword(s)}/{gaussian_basis_keyword(s.basis)}", "Stable=(Opt,Int)", *_tail(s)])
+    return " ".join([f"#P {scf_keyword(s)}/{gaussian_basis_keyword(s.basis, symbols)}", "Stable=(Opt,Int)", *_tail(s)])
 
 
-def route(s: Settings, task: dict[str, Any], *, guess_read: bool = False) -> str:
-    keyword = method_keyword(s)
-    parts = [f"#P {keyword}/{gaussian_basis_keyword(s.basis)}"]
+def route(s: Settings, task: dict[str, Any], *, symbols: Iterable[str] = (), guess_read: bool = False) -> str:
+    basis = gaussian_basis_keyword(s.basis, symbols)
+    parts = [f"#P {method_keyword(s, basis)}/{basis}"]
     if guess_read:
         parts.append("Guess=Read")  # the stable orbitals of the step before
     kind = task.get("type", "energy")
@@ -174,24 +177,30 @@ def route(s: Settings, task: dict[str, Any], *, guess_read: bool = False) -> str
     return " ".join(parts)
 
 
-# Gaussian's own names where they differ from the usual spelling; the diffuse def2 sets are not built
-# into Gaussian 16 and are written out in full (Gen).
+# Gaussian's own names where they differ from the usual spelling. The sets that are not built into Gaussian 16 (the diffuse
+# def2 and the core-valence ones) are written out in full (Gen); so is a Pople set for the elements the workspace has it
+# for and Gaussian's own copy does not cover (gaussian.com/basissets: 6-311G up to Kr, 3-21G up to Xe).
 _GAUSSIAN_BASIS = {"def2-SVP": "Def2SVP", "def2-TZVP": "Def2TZVP", "def2-TZVPP": "Def2TZVPP", "def2-QZVP": "Def2QZVP",
-                   "def2-QZVPP": "Def2QZVPP", "def2-SVPD": "Gen", "def2-TZVPD": "Gen"}
+                   "def2-QZVPP": "Def2QZVPP", "def2-SVPD": "Gen", "def2-TZVPD": "Gen", "cc-pCVDZ": "Gen", "cc-pCVTZ": "Gen",
+                   "cc-pCVQZ": "Gen"}
+_BEYOND_GAUSSIAN = {"I": ("6-311G", "6-311G(d)", "6-311G(d,p)"), "Cs": ("3-21G", "3-21G*")}
 
 
-def gaussian_basis_keyword(basis: catalog.Basis) -> str:
+def gaussian_basis_keyword(basis: catalog.Basis, symbols: Iterable[str]) -> str:
+    if any(basis.keyword in _BEYOND_GAUSSIAN.get(symbol, ()) for symbol in symbols):
+        return "Gen"
     return _GAUSSIAN_BASIS.get(basis.keyword, basis.keyword)
 
 
 def _gen_basis(symbols: list[str], basis: catalog.Basis) -> str:
-    """The basis set in Gaussian's format for the elements present (PySCF's copy of the published set)."""
+    """The basis set in Gaussian's format for the elements present, as the workspace computes with it."""
     from pyscf import gto
 
     out = io.StringIO()
+    shells = basis_for(basis, symbols)
     for sym in dict.fromkeys(symbols):
         out.write(f"{sym} 0\n")
-        for shell in gto.basis.load(basis.pyscf, sym):
+        for shell in shells[sym] if isinstance(shells[sym], list) else gto.basis.load(shells[sym], sym):
             ang = shell[0]
             rows = shell[1:]
             ncontr = len(rows[0]) - 1
@@ -222,7 +231,8 @@ def write_input(symbols: list[str], coords_angstrom: list[list[float]], s: Setti
     stable = stability_step(s)
     if (stable or len(pops) > 1) and not checkpoint:
         checkpoint = _checkpoint_name(title)  # the steps hand orbitals and densities on through it
-    if gaussian_basis_keyword(s.basis) == "Gen":
+    basis = gaussian_basis_keyword(s.basis, symbols)
+    if basis == "Gen" and s.basis.ecp:
         heavy = sorted({sym for sym in symbols if _z(sym) >= 37})
         if heavy:
             raise QcError("QC_EXPORT_ECP", basis=s.basis.keyword, elements=", ".join(heavy))
@@ -249,20 +259,20 @@ def write_input(symbols: list[str], coords_angstrom: list[list[float]], s: Setti
         out.write("\n")
         if modredundant:
             out.write(modredundant + "\n")
-        if gaussian_basis_keyword(s.basis) == "Gen":
+        if basis == "Gen":
             out.write(_gen_basis(symbols, s.basis) + "\n")
         if s.solvent_model != "none" and not catalog.solvent(s.solvent).gaussian:
             out.write(_generic_solvent(catalog.solvent(s.solvent), s.solvent_model) + "\n")
 
     out = io.StringIO()
     if stable:
-        step(out, stability_route(s), "")
+        step(out, stability_route(s, symbols), "")
         out.write("--Link1--\n")
-    step(out, route(s, task, guess_read=stable), _modredundant(task))
+    step(out, route(s, task, symbols=symbols, guess_read=stable), _modredundant(task))
     for scheme in pops[1:]:
         out.write("--Link1--\n")
         link0(out)
-        out.write(f"#P {method_keyword(s)}/ChkBasis Geom=AllCheck Guess=Only Density=Check Pop={scheme}\n\n")
+        out.write(f"#P {method_keyword(s, basis)}/ChkBasis Geom=AllCheck Guess=Only Density=Check Pop={scheme}\n\n")
     return out.getvalue()
 
 

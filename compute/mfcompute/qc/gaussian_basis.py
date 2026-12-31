@@ -16,13 +16,29 @@ with CCCBDB's Gaussian values to 3e-6 Eh or better (tests/chem-validation/test_g
   from CCCBDB energies, where each reproduces the reference to 1e-6 Eh and a change of 0.1 % in the
   exponent does not.
 * 3-21G*: the 3-21G basis plus one Cartesian d shell, identified the same way.
+* 6-311+G(d), 6-311+G(d,p), 6-311++G(d,p): the library's 6-311G(d) with the same diffuse sp shell. (The
+  library's own 6-311++G(d,p) has none on these atoms and on iodine: bromine's electron affinity came out
+  0.2 eV too small.)
+* 6-311+G(3df,2p), 6-311++G(3df,3pd) and 6-31G(2df,p): several d functions share out the exponent a of the
+  one in 6-311G(d) or 6-31G(d). Two are 2a and a/2, as in lighter atoms; three are 3a, a and a/3, where
+  lighter atoms have 4a, a and a/4. With the f exponents below, HF, MP2 and MP2(Full) energies of Kr, HBr,
+  AsH3, GeH4 and GaCl3 agree within 5e-7 Eh, those of H2Se within 6e-6 Eh.
 
 For K and Ca, PySCF's 6-31G(d) d exponent (0.2) is a placeholder; Gaussian's, identified the same way
-from two molecules each (KCl and KF; CaCl2 and CaF2, all within 6e-7 Eh), are K 0.235 and Ca 0.216.
+from two molecules each (KCl and KF; CaCl2 and CaF2, all within 7e-7 Eh, with and without diffuse
+functions), are K 0.235 and Ca 0.216. In 6-311+G(3df,2p) they take part as Ga–Kr do (3a, a and a/3), with the
+f exponents published for them: HF energies of KF, KCl and CaF2 agree within 6e-7 Eh.
+For Na–Ar the library lacks 6-311+G(2d,p), 6-311++G(2d,2p) and 6-311+G(2df,2p). They follow from its
+6-311+G(3df,2p) by the rule of M. J. Frisch, J. A. Pople and J. S. Binkley, J. Chem. Phys. 80, 3265 (1984).
 For Sc–Zn, Gaussian's 6-31G(d) adds pure (7F) f functions while keeping Cartesian (6D) d; PySCF applies
 one convention to all shells, so this engine uses 10F there and exported Gaussian inputs say so (6D 10F).
+Gaussian has diffuse functions there too (TiCl4 with 6-31+G(d,p) shows them), which the library lacks.
 Combinations that were not checked against Gaussian carry a warning in the results (``unverified``).
-Elements beyond Kr have no Pople basis in Gaussian except STO-3G, 3-21G and (for I) 6-311G.
+Elements beyond Kr have no Pople basis in Gaussian except STO-3G and 3-21G (to Xe); the 6-311G this engine has
+for iodine is the library's.
+
+The core-valence sets cc-pCVXZ add functions for the core and so were made for atoms that have one: hydrogen and
+helium take cc-pVXZ in them, as everywhere.
 """
 
 from __future__ import annotations
@@ -118,8 +134,12 @@ BC641: dict[str, list[list[Any]]] = {
 # Binning–Curtiss d polarisation exponents (6-31G(d)).
 BC641_D = {"Ga": 0.141, "Ge": 0.202, "As": 0.273, "Se": 0.315, "Br": 0.338, "Kr": 0.318}
 
-# Gaussian's diffuse sp exponents for 6-31+G (identified from CCCBDB; Ga and Se pending data).
-DIFFUSE_SP = {"Ge": 0.023, "As": 0.026, "Br": 0.035, "Kr": 0.040}
+# Gaussian's diffuse sp exponents for Ga–Kr, the same in 6-31+G and 6-311+G (identified from CCCBDB).
+DIFFUSE_SP = {"Ga": 0.008, "Ge": 0.023, "As": 0.026, "Se": 0.030, "Br": 0.035, "Kr": 0.040}
+
+# Its f exponents: those of Ga–Kr identified from CCCBDB, the others published (as the library has them where it has any).
+F_POLARISATION = {"Na": 0.15, "Mg": 0.20, "Al": 0.25, "Si": 0.32, "P": 0.45, "S": 0.55, "Cl": 0.70, "Ar": 0.85, "K": 1.11, "Ca": 1.33,
+                  "Ga": 0.26, "Ge": 0.35, "As": 0.42, "Se": 0.48, "Br": 0.56, "Kr": 0.68}
 
 # Gaussian's 3-21G* d exponents for Ga–Kr (identified from CCCBDB).
 D_321 = {"Ga": 0.207, "Ge": 0.246, "As": 0.293, "Se": 0.338, "Br": 0.389, "Kr": 0.443}
@@ -127,49 +147,66 @@ D_321 = {"Ga": 0.207, "Ge": 0.246, "As": 0.293, "Se": 0.338, "Br": 0.389, "Kr": 
 # Gaussian's 6-31G(d) d exponents for K and Ca (identified from CCCBDB; PySCF has 0.2 for both).
 KCA_D = {"K": 0.235, "Ca": 0.216}
 
-_SIX_31 = {"6-31G": (False, False), "6-31G(d)": (True, False), "6-31G(d,p)": (True, False),
-           "6-31+G(d)": (True, True), "6-31+G(d,p)": (True, True), "6-31++G(d,p)": (True, True)}
+# Pople sets that the library lacks, or defines otherwise than Gaussian, for some atom: the number of d functions,
+# whether there is an f, and (6-31G; the 6-311 ones here all have them) whether there are diffuse functions.
+_SIX_31 = {"6-31G": (0, False, False), "6-31G(d)": (1, False, False), "6-31G(d,p)": (1, False, False), "6-31G(2df,p)": (2, True, False),
+           "6-31+G(d)": (1, False, True), "6-31+G(d,p)": (1, False, True), "6-31++G(d,p)": (1, False, True)}
+_SIX_311_PLUS = {"6-311+G(d)": (1, False), "6-311+G(d,p)": (1, False), "6-311++G(d,p)": (1, False), "6-311+G(2d,p)": (2, False),
+                 "6-311++G(2d,2p)": (2, False), "6-311+G(2df,2p)": (2, True), "6-311+G(3df,2p)": (3, True), "6-311++G(3df,3pd)": (3, True)}
+NA_AR = ("Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar")
+TRANSITION_3D = ("Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn")
+# How several d functions share out the exponent of a single one (three do so more widely up to Ar: 4, 1 and 1/4).
+_SHARES: dict[int, tuple[float, ...]] = {0: (), 1: (1,), 2: (2, 1 / 2), 3: (3, 1, 1 / 3)}
 
 
 def element_basis(keyword: str, symbol: str) -> list[list[Any]] | None:
-    """Gaussian's basis for ``symbol`` under the Gaussian basis name ``keyword``, where it differs from
-    PySCF's library; None where PySCF's own definition is Gaussian's (or no Gaussian definition is known)."""
-    if symbol in KCA_D:
-        if keyword in ("6-31G(d)", "6-31G(d,p)"):
-            from pyscf import gto
+    """The basis for ``symbol`` under the Gaussian basis name ``keyword``, where it differs from PySCF's library or is
+    missing there; None where PySCF's own definition is Gaussian's (or no Gaussian definition is known)."""
+    from pyscf import gto
 
-            return [*gto.basis.load("6-31g", symbol), [2, [KCA_D[symbol], 1.0]]]
-        return None
-    if symbol not in GA_KR:
-        return None
     if keyword in _SIX_31:
-        polarised, diffuse = _SIX_31[keyword]
-        if diffuse and symbol not in DIFFUSE_SP:
-            return None
-        shells = [list(s) for s in BC641[symbol]]
-        if polarised:
-            shells.append([2, [BC641_D[symbol], 1.0]])
-        if diffuse:
-            a = DIFFUSE_SP[symbol]
-            shells += [[0, [a, 1.0]], [1, [a, 1.0]]]
-        return shells
-    if keyword == "3-21G*":
-        from pyscf import gto
-
+        n, f, diffuse = _SIX_31[keyword]
+        if symbol in KCA_D and n == 1:
+            return [*gto.basis.load("6-31+g" if diffuse else "6-31g", symbol), [2, [KCA_D[symbol], 1.0]]]
+        return _with_polarisation(symbol, BC641[symbol], BC641_D[symbol], n, f, diffuse) if symbol in GA_KR else None
+    if keyword in _SIX_311_PLUS:
+        n, f = _SIX_311_PLUS[keyword]
+        if symbol in GA_KR or (symbol in KCA_D and n > 1) or (symbol in NA_AR and n == 2):
+            *shells, (_, (exponent, _)) = gto.basis.load("6-311g*", symbol)  # its d polarisation function comes last
+            return _with_polarisation(symbol, shells, exponent, n, f, diffuse=True)
+    if keyword.startswith("cc-pCV") and symbol in ("H", "He"):
+        return list(gto.basis.load(keyword.replace("cc-pCV", "cc-pV"), symbol))  # without a core there are no functions for one
+    if keyword == "3-21G*" and symbol in GA_KR:
         return [*gto.basis.load("3-21g", symbol), [2, [D_321[symbol], 1.0]]]
     return None
 
 
-# Basis sets checked against Gaussian (CCCBDB Hartree–Fock energies within 2e-5 Eh) for elements past Ar.
-_POPLE = ("STO-3G", "3-21G", "3-21G*", "6-31G", "6-31G(d)", "6-31G(d,p)", "6-311G", "6-311G(d)", "6-311G(d,p)")
-VERIFIED: dict[str, set[str]] = {el: set(_POPLE) for el in GA_KR}
-for _el in DIFFUSE_SP:
-    VERIFIED[_el] |= {"6-31+G(d)", "6-31+G(d,p)", "6-31++G(d,p)"}
-for _el in KCA_D:
-    VERIFIED[_el] = set(_POPLE) - {"3-21G*"}
-for _el in ("Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn"):
-    VERIFIED[_el] = {"STO-3G", "3-21G", "3-21G*", "6-31G"}
-TRANSITION_3D = ("Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn")
+def _with_polarisation(symbol: str, shells: list[list[Any]], exponent: float, n: int, f: bool, diffuse: bool) -> list[list[Any]]:
+    from pyscf import gto
+
+    out = [*shells, *([2, [exponent * share, 1.0]] for share in _SHARES[n])]
+    if f:
+        out.append([3, [F_POLARISATION[symbol], 1.0]])
+    if diffuse:
+        sp = DIFFUSE_SP.get(symbol) or min(shell[1][0] for shell in gto.basis.load("6-311+g*", symbol) if shell[0] == 0)
+        out += [[0, [sp, 1.0]], [1, [sp, 1.0]]]
+    return out
+
+
+def lacks_diffuse(keyword: str, symbol: str) -> bool:
+    """The library's set of this name has no diffuse functions on the element, though the name promises them."""
+    return (keyword == "6-31++G(d,p)" and symbol in TRANSITION_3D) or (keyword == "6-311++G(d,p)" and symbol == "I")
+
+
+# Basis sets checked against Gaussian (CCCBDB energies within 2e-5 Eh) for elements past Ar.
+_POPLE = {"STO-3G", "3-21G", "3-21G*", "6-31G", "6-31G(d)", "6-31G(d,p)", "6-311G", "6-311G(d)", "6-311G(d,p)"}
+_DIFFUSE = {"6-31+G(d)", "6-31+G(d,p)", "6-31++G(d,p)"}
+_LARGER = {"6-311+G(d)", "6-311+G(d,p)", "6-311++G(d,p)", "6-311+G(3df,2p)", "6-311++G(3df,3pd)"}
+VERIFIED: dict[str, set[str]] = {
+    **{el: _POPLE | _DIFFUSE | _LARGER | {"6-31G(2df,p)"} for el in GA_KR},
+    **{el: _POPLE - {"3-21G*"} | _DIFFUSE | _LARGER for el in KCA_D},
+    **{el: {"STO-3G", "3-21G", "3-21G*", "6-31G"} for el in TRANSITION_3D},
+}
 
 
 def unverified(keyword: str, symbols: list[str]) -> list[str]:

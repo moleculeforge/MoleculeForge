@@ -256,10 +256,7 @@ def _as_relative(mol: Chem.Mol, relative: Chem.Mol) -> conformers.Settle:
 def torn(mol: Chem.Mol) -> bool:
     """Whether some bond is far longer than any is. From atoms that lie in one another RDKit's minimiser can shoot a molecule
     apart, until its pieces feel no force, and call that converged."""
-    table, at = Chem.GetPeriodicTable(), mol.GetConformer().GetPositions()
-    return any(
-        float(np.linalg.norm(at[b.GetBeginAtomIdx()] - at[b.GetEndAtomIdx()])) > TORN * sum(table.GetRcovalent(a.GetAtomicNum()) for a in (b.GetBeginAtom(), b.GetEndAtom()))
-        for b in large.bonds(mol))
+    return bool(shapes.parted(mol, TORN))
 
 
 def _start_over(mol: Chem.Mol, before: Chem.Mol) -> bool:

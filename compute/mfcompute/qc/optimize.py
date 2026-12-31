@@ -26,6 +26,9 @@ from .scf import BOHR
 
 Evaluate = Callable[[np.ndarray[Any, Any]], tuple[float, np.ndarray[Any, Any]]]
 OnStep = Callable[[np.ndarray[Any, Any], float, np.ndarray[Any, Any]], None]
+#: Atoms are bonded where they are nearer than the first of these times the sum of their covalent radii, and no more where they are
+#: further apart than the second (``chem.shapes.PARTED``).
+BONDED, PARTED = 1.25, 1.4
 
 _LOG_INI = """[loggers]
 keys=root
@@ -327,6 +330,22 @@ def _read_trajectory(path: str) -> tuple[list[np.ndarray[Any, Any]], list[float]
         energies.append(energy)
         i += n + 2
     return frames, energies
+
+
+def parted(symbols: list[str], before: np.ndarray[Any, Any], after: np.ndarray[Any, Any]) -> str | None:
+    """The bond that has come apart from one geometry (bohr) to the other, the furthest if there are several, as the app names
+    it (N1–H8); None where all of them hold."""
+    from pyscf import gto
+    from pyscf.data import radii
+
+    radius = np.array([radii.COVALENT[gto.charge(s)] for s in symbols])
+    usual = radius[:, None] + radius[None, :]
+    near, now = (np.linalg.norm(at[:, None] - at[None, :], axis=2) / usual for at in (before, after))
+    apart = np.triu(np.where((near < BONDED) & (now > PARTED), now, 0.0), 1)
+    if not apart.any():
+        return None
+    a, b = sorted((int(k) for k in np.unravel_index(int(np.argmax(apart)), apart.shape)), key=lambda k: (symbols[k] == "H", k))
+    return f"{symbols[a]}{a + 1}–{symbols[b]}{b + 1}"
 
 
 def constraint_text(frozen: list[dict[str, Any]] | None, scan: dict[str, Any] | None = None,

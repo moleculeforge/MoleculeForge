@@ -810,7 +810,8 @@
     "optNotConverged": "优化在 {steps, plural, other {# 步}}内未收敛；报告的是最后一步的几何结构。",
     "scanPointFailed": "无法计算第 {point, number} 个扫描点（{value, number, ::.####}），已将其略去。",
     "spinContamination": "自旋污染：⟨S²⟩ = {s2, number, ::.0000}，精确值为 {exact, number, ::.0000}。",
-    "tsImaginary": "过渡态应恰好有一个虚频；此结构有 {count, number} 个。"
+    "tsImaginary": "过渡态应恰好有一个虚频；此结构有 {count, number} 个。",
+    "bondBroken": "优化过程中键 {bond} 断裂：结果属于转变后的结构，而不是所画的结构。只有在溶剂中才能存在的离子（如氨基酸的两性离子）需要使用溶剂模型。"
   },
   "quantum": {
     "addHydrogens": "添加氢原子",
@@ -1214,7 +1215,9 @@
       "skippedDft": "已跳过：此平台不支持 PySCF；保留 {forceField} 优化的几何结构",
       "skippedForceField": "已跳过：没有对应的 MMFF94 或 UFF 原子类型；直接使用 GFN2-xTB",
       "skippedXtb": "已跳过：GFN2-xTB 不可用，或有元素超出 H–Rn 范围",
-      "steps": "{converged, select, true {在 {count, plural, other {# 步}}内收敛} other {{count, plural, other {# 步}}后仍未收敛}}"
+      "steps": "{converged, select, true {在 {count, plural, other {# 步}}内收敛} other {{count, plural, other {# 步}}后仍未收敛}}",
+      "parted": "未采用：它使键 {bond} 断裂",
+      "inWater": "{count, plural, other {# 个循环}}，{converged, select, true {已收敛} other {未收敛}}；在水中计算（ALPB 模型），因为没有溶剂时键 {bond} 会断裂"
     },
     "energy": {
       "potential": "{model} 势能",
@@ -1368,6 +1371,7 @@
     "heldFlat": "键 {bond} 两侧的 C=O 基团按实验结果固定在同一平面内。仅用 GFN2-xTB 时，这类基团过于容易扭转。",
     "hessianSizeLimit": "已跳过振动分析：分子含 {atoms, plural, other {# 个原子}}，超过{level, select, fast {“快速”} standard {“标准”} thorough {“精细”} other { {level} }}级别的上限 {limit, number}。",
     "imaginaryFrequencies": "发现虚频：在 GFN2-xTB 水平下，该结构不是真正的极小点。",
+    "inWater": "没有溶剂时，GFN2-xTB 会使键 {bond} 断裂，因此改在水中重新计算（ALPB 模型），所得数值为水中的结果。",
     "isomerChanged": "{method} 使双键或立体中心发生了翻转：最终结构与起始结构不是同一个异构体。",
     "isomerLost": "{method} 无法保持该异构体：其作用力会使双键或立体中心翻转。当前显示的仍是该异构体的结构，但不是能量极小点。",
     "isotopeIntensities": "振动频率和热化学使用所标记同位素的质量。未给出红外强度：GFN2-xTB 不提供重新计算所需的偶极导数。“量子化学”界面可同时计算两者。",
@@ -1378,7 +1382,9 @@
     "minimizeStepLimit": "在 {steps, plural, other {# 步}}后停止，尚未达到梯度收敛阈值。",
     "openShell": "没有力场为 {atom} 上的未成对电子提供参数：{method} 给出的该原子处键长最多可偏差 0.2 Å。可用“修复”以 GFN2-xTB 精修此类结构。",
     "otherShape": "{method} 给出的 {atom} 周围的构型与 VSEPR 预测的不同；在此几何结构下计算的数值可能偏差很大。",
+    "parted": "{method} 使键 {bond} 断裂：所画的结构不稳定，数值属于它转变成的结构。",
     "pm7Failed": "无法获得 PM7 生成热：{reason}",
+    "pm7Parted": "PM7 使键 {bond} 断裂。所得生成热会属于另一种结构，因此未给出。",
     "receptorWater": "已从受体中移除 {count, number} 个水分子：受体为刚性时，水只会占据结合位点。",
     "stretched": "GFN2-xTB 给出的键 {bond} 长 {length, number, ::.00} Å，而通常为 {usual, number, ::.00} Å。该方法对这类键不可靠：重要的数值请在“量子化学”界面用 DFT 核对。",
     "xtbElements": "GFN2-xTB 仅支持 H 至 Rn 的元素；未计算紧束缚性质。",

@@ -810,7 +810,8 @@
     "optNotConverged": "구조 최적화가 {steps, plural, other {#단계}} 안에 수렴하지 않았습니다. 마지막 기하 구조를 표시합니다.",
     "scanPointFailed": "스캔 {point, number}번째 지점({value, number, ::.####})은 계산할 수 없어 제외했습니다.",
     "spinContamination": "스핀 오염: ⟨S²⟩ = {s2, number, ::.0000}, 정확값 {exact, number, ::.0000}",
-    "tsImaginary": "전이 상태는 허수 진동수가 정확히 하나여야 하지만, 이 구조에는 {count, number}개 있습니다."
+    "tsImaginary": "전이 상태는 허수 진동수가 정확히 하나여야 하지만, 이 구조에는 {count, number}개 있습니다.",
+    "bondBroken": "최적화 중에 {bond} 결합이 끊어졌습니다. 결과는 그린 구조가 아니라 변화한 뒤의 구조에 해당합니다. 아미노산의 양쪽성 이온처럼 용매 속에서만 존재하는 이온에는 용매 모델이 필요합니다."
   },
   "quantum": {
     "addHydrogens": "수소 추가",
@@ -1214,7 +1215,9 @@
       "skippedDft": "건너뜀: 이 플랫폼에서는 PySCF를 사용할 수 없어 {forceField} 구조를 유지함",
       "skippedForceField": "건너뜀: MMFF94 또는 UFF 원자 유형이 없어 GFN2-xTB를 바로 사용함",
       "skippedXtb": "건너뜀: GFN2-xTB를 사용할 수 없거나 H–Rn 범위 밖의 원소가 있음",
-      "steps": "{converged, select, true {{count, plural, other {#단계}} 이내에 수렴함} other {{count, plural, other {#단계}} 후에도 수렴하지 않음}}"
+      "steps": "{converged, select, true {{count, plural, other {#단계}} 이내에 수렴함} other {{count, plural, other {#단계}} 후에도 수렴하지 않음}}",
+      "parted": "사용하지 않음: {bond} 결합이 끊어짐",
+      "inWater": "{count, plural, other {#사이클}}, {converged, select, true {수렴함} other {수렴하지 않음}}; 용매가 없으면 {bond} 결합이 끊어지므로 물속(ALPB 모델)에서 계산함"
     },
     "energy": {
       "potential": "{model} 퍼텐셜 에너지",
@@ -1368,6 +1371,7 @@
     "heldFlat": "실험으로 얻은 구조에 맞추어 결합 {bond} 양쪽의 C=O 작용기를 한 평면에 고정했습니다. GFN2-xTB만으로는 이런 작용기가 지나치게 쉽게 비틀어집니다.",
     "hessianSizeLimit": "진동 분석을 건너뜀: 원자 수({atoms, plural, other {#}})가 {level, select, fast {‘빠름’} standard {‘표준’} thorough {‘정밀’} other {{level}}} 수준의 한도({limit, number})를 넘습니다.",
     "imaginaryFrequencies": "허수 진동수가 발견되었습니다. 이 구조는 GFN2-xTB 수준에서 진정한 극소점이 아닙니다.",
+    "inWater": "용매가 없으면 GFN2-xTB 계산에서 {bond} 결합이 끊어지므로, 물속(ALPB 모델)에서 다시 계산했습니다. 표시된 값은 물속에서의 값입니다.",
     "isomerChanged": "{method} 계산 중에 이중 결합이나 입체 중심이 뒤집혔습니다. 최종 구조는 시작 구조와 다른 이성질체입니다.",
     "isomerLost": "{method}의 힘은 이중 결합이나 입체 중심을 뒤집기 때문에 이 이성질체를 유지할 수 없습니다. 표시된 구조는 여전히 이 이성질체이지만 에너지 극소점은 아닙니다.",
     "isotopeIntensities": "진동수와 열화학에는 표시한 동위 원소의 질량을 사용합니다. GFN2-xTB는 다시 계산하는 데 필요한 쌍극자 미분을 제공하지 않으므로 IR 세기는 표시하지 않습니다. ‘양자 화학’ 화면에서는 둘 다 계산할 수 있습니다.",
@@ -1378,7 +1382,9 @@
     "minimizeStepLimit": "기울기 허용 오차에 도달하기 전에 {steps, plural, other {#단계}}에서 중지했습니다.",
     "openShell": "{atom}의 홀전자에 대한 매개변수를 가진 힘장은 없습니다. {method}에서는 이 원자의 결합 길이가 최대 0.2 Å까지 어긋날 수 있습니다. 이런 구조는 복구 기능으로 GFN2-xTB를 사용해 다듬으십시오.",
     "otherShape": "{method} 계산에서 얻은 {atom} 주위의 모양이 VSEPR이 예측하는 모양과 다릅니다. 이 구조로 계산한 값은 실제와 크게 다를 수 있습니다.",
+    "parted": "{method} 계산에서 {bond} 결합이 끊어집니다. 그린 구조는 안정하지 않으며, 값은 변화한 뒤의 구조에 해당합니다.",
     "pm7Failed": "PM7 생성열을 구할 수 없음: {reason}",
+    "pm7Parted": "PM7 계산에서 {bond} 결합이 끊어집니다. 생성열이 다른 구조의 값이 되므로 표시하지 않습니다.",
     "receptorWater": "수용체에서 물 분자 {count, number}개를 제외했습니다. 수용체를 강체로 다루므로 물은 결합 부위를 막기만 합니다.",
     "stretched": "GFN2-xTB로 계산한 결합 {bond}의 길이는 {length, number, ::.00} Å이지만 보통은 {usual, number, ::.00} Å입니다. 이 방법은 이런 결합에서 신뢰도가 낮으므로 중요한 값은 ‘양자 화학’ 화면에서 DFT로 확인하세요.",
     "xtbElements": "GFN2-xTB는 H부터 Rn까지만 지원합니다. 강결합 물성은 계산하지 않았습니다.",

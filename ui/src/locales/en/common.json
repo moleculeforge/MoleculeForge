@@ -810,7 +810,8 @@
     "optNotConverged": "The optimisation did not converge in {steps, plural, one {# step} other {# steps}}; the last geometry is reported.",
     "scanPointFailed": "Scan point {point, number} ({value, number, ::.####}) could not be computed and is left out.",
     "spinContamination": "Spin contamination: ⟨S²⟩ = {s2, number, ::.0000}, exact value {exact, number, ::.0000}.",
-    "tsImaginary": "A transition state has exactly one imaginary frequency; this structure has {count, number}."
+    "tsImaginary": "A transition state has exactly one imaginary frequency; this structure has {count, number}.",
+    "bondBroken": "The bond {bond} broke during the optimisation: the results belong to what the structure turned into, not to the one drawn. Ions that only a solvent keeps as they are, such as the zwitterion of an amino acid, need a solvent model."
   },
   "quantum": {
     "addHydrogens": "Add hydrogens",
@@ -1214,7 +1215,9 @@
       "skippedDft": "skipped: PySCF is not available on this platform; the {forceField} geometry was kept",
       "skippedForceField": "skipped: no MMFF94 or UFF atom types; GFN2-xTB used directly",
       "skippedXtb": "skipped: GFN2-xTB is unavailable or an element lies outside H–Rn",
-      "steps": "{converged, select, true {converged within {count, plural, one {# step} other {# steps}}} other {not converged after {count, plural, one {# step} other {# steps}}}}"
+      "steps": "{converged, select, true {converged within {count, plural, one {# step} other {# steps}}} other {not converged after {count, plural, one {# step} other {# steps}}}}",
+      "parted": "not used: it breaks the bond {bond}",
+      "inWater": "{count, plural, one {# cycle} other {# cycles}}, {converged, select, true {converged} other {not converged}}; in water (ALPB model), because without a solvent the bond {bond} breaks"
     },
     "energy": {
       "potential": "{model} potential energy",
@@ -1368,6 +1371,7 @@
     "heldFlat": "The C=O groups on either side of the bond {bond} were held in one plane, as experiments find them. GFN2-xTB alone twists such groups too easily.",
     "hessianSizeLimit": "Vibrational analysis skipped: {atoms, plural, one {# atom exceeds} other {# atoms exceed}} the {level, select, fast {Fast} standard {Standard} thorough {Thorough} other {{level}}} limit of {limit, number}.",
     "imaginaryFrequencies": "Imaginary frequencies found: the structure is not a true minimum at the GFN2-xTB level.",
+    "inWater": "Without a solvent, GFN2-xTB breaks the bond {bond}, so the calculation was repeated in water (ALPB model). Its values are those in water.",
     "isomerChanged": "{method} turned a double bond or a stereocentre over: the structure it ended with is another isomer than the one it started with.",
     "isomerLost": "{method} cannot hold this isomer: its forces turn a double bond or a stereocentre over. The structure shown is still this isomer, but not an energy minimum.",
     "isotopeIntensities": "Frequencies and thermochemistry use the masses of the labelled isotopes. IR intensities are left out: GFN2-xTB gives no dipole derivatives to recompute them with. The Quantum screen computes both.",
@@ -1378,7 +1382,9 @@
     "minimizeStepLimit": "Stopped after {steps, plural, one {# step} other {# steps}} before reaching the gradient tolerance.",
     "openShell": "No force field has parameters for the unpaired electron on {atom}: {method} can put the bonds at it up to 0.2 Å out. Repair refines such a structure with GFN2-xTB.",
     "otherShape": "{method} gives {atom} a shape other than the one VSEPR predicts; values computed at this geometry may be far off.",
+    "parted": "{method} breaks the bond {bond}: the structure is not stable as drawn, and the values belong to what it turns into.",
     "pm7Failed": "PM7 heat of formation unavailable: {reason}",
+    "pm7Parted": "PM7 breaks the bond {bond}. Its heat of formation would be that of another structure, so it is left out.",
     "receptorWater": "{count, plural, one {# water molecule} other {# water molecules}} left out of the receptor: with a rigid receptor, water would only block the site.",
     "stretched": "GFN2-xTB makes the bond {bond} {length, number, ::.00} Å long, where {usual, number, ::.00} Å is usual. The method is not reliable for such bonds: check values that matter with DFT on the Quantum screen.",
     "xtbElements": "GFN2-xTB covers H–Rn only; tight-binding properties were not computed.",

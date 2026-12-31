@@ -810,7 +810,8 @@
     "optNotConverged": "Die Optimierung ist in {steps, plural, one {# Schritt} other {# Schritten}} nicht konvergiert; angegeben ist die letzte Geometrie.",
     "scanPointFailed": "Scanpunkt {point, number} ({value, number, ::.####}) konnte nicht berechnet werden und wird ausgelassen.",
     "spinContamination": "Spinkontamination: ⟨S²⟩ = {s2, number, ::.0000}, exakter Wert {exact, number, ::.0000}.",
-    "tsImaginary": "Ein Übergangszustand hat genau eine imaginäre Frequenz; diese Struktur hat {count, number}."
+    "tsImaginary": "Ein Übergangszustand hat genau eine imaginäre Frequenz; diese Struktur hat {count, number}.",
+    "bondBroken": "Während der Optimierung ist die Bindung {bond} gebrochen: Die Ergebnisse gehören zu dem, was aus der Struktur geworden ist, nicht zur gezeichneten. Ionen, die nur in einem Lösungsmittel bestehen, etwa das Zwitterion einer Aminosäure, brauchen ein Lösungsmittelmodell."
   },
   "quantum": {
     "addHydrogens": "Wasserstoffatome hinzufügen",
@@ -1214,7 +1215,9 @@
       "skippedDft": "übersprungen: PySCF ist auf dieser Plattform nicht verfügbar; die {forceField}-Geometrie wurde beibehalten",
       "skippedForceField": "übersprungen: keine MMFF94- oder UFF-Atomtypen; GFN2-xTB direkt verwendet",
       "skippedXtb": "übersprungen: GFN2-xTB ist nicht verfügbar oder ein Element liegt außerhalb von H–Rn",
-      "steps": "{converged, select, true {konvergiert innerhalb von {count, plural, one {# Schritt} other {# Schritten}}} other {nach {count, plural, one {# Schritt} other {# Schritten}} nicht konvergiert}}"
+      "steps": "{converged, select, true {konvergiert innerhalb von {count, plural, one {# Schritt} other {# Schritten}}} other {nach {count, plural, one {# Schritt} other {# Schritten}} nicht konvergiert}}",
+      "parted": "nicht verwendet: bricht die Bindung {bond}",
+      "inWater": "{count, plural, one {# Zyklus} other {# Zyklen}}, {converged, select, true {konvergiert} other {nicht konvergiert}}; in Wasser (ALPB-Modell), weil ohne Lösungsmittel die Bindung {bond} bricht"
     },
     "energy": {
       "potential": "potenzielle Energie mit {model}",
@@ -1368,6 +1371,7 @@
     "heldFlat": "Die C=O-Gruppen beiderseits der Bindung {bond} wurden in einer Ebene gehalten, wie es Messungen entspricht. GFN2-xTB allein verdreht solche Gruppen zu leicht gegeneinander.",
     "hessianSizeLimit": "Schwingungsanalyse übersprungen: {atoms, plural, one {# Atom überschreitet} other {# Atome überschreiten}} die Grenze von {limit, number} der Stufe {level, select, fast {„Schnell“} standard {„Standard“} thorough {„Gründlich“} other {{level}}}.",
     "imaginaryFrequencies": "Imaginäre Frequenzen gefunden: Die Struktur ist auf GFN2-xTB-Niveau kein echtes Minimum.",
+    "inWater": "Ohne Lösungsmittel bricht mit GFN2-xTB die Bindung {bond}. Die Rechnung wurde deshalb in Wasser wiederholt (ALPB-Modell); ihre Werte gelten für Wasser als Lösungsmittel.",
     "isomerChanged": "{method} hat eine Doppelbindung oder ein Stereozentrum umgeklappt: Die Endstruktur ist ein anderes Isomer als die Ausgangsstruktur.",
     "isomerLost": "{method} kann dieses Isomer nicht halten: Seine Kräfte klappen eine Doppelbindung oder ein Stereozentrum um. Die gezeigte Struktur ist weiterhin dieses Isomer, aber kein Energieminimum.",
     "isotopeIntensities": "Schwingungsfrequenzen und Thermochemie verwenden die Massen der gekennzeichneten Isotope. IR-Intensitäten werden weggelassen: GFN2-xTB liefert keine Dipolableitungen, mit denen sie sich neu berechnen ließen. Die Ansicht „Quantenchemie“ berechnet beides.",
@@ -1378,7 +1382,9 @@
     "minimizeStepLimit": "Nach {steps, plural, one {# Schritt} other {# Schritten}} gestoppt, bevor die Gradiententoleranz erreicht war.",
     "openShell": "Kein Kraftfeld hat Parameter für das ungepaarte Elektron an {atom}: Mit {method} können die Bindungen dort bis zu 0,2 Å abweichen. Reparieren verfeinert eine solche Struktur mit GFN2-xTB.",
     "otherShape": "{method} gibt {atom} eine andere Form, als VSEPR vorhersagt; mit dieser Geometrie berechnete Werte können stark abweichen.",
+    "parted": "Mit {method} bricht die Bindung {bond}: So, wie sie gezeichnet ist, ist die Struktur nicht stabil, und die Werte gehören zu dem, was aus ihr wird.",
     "pm7Failed": "PM7-Bildungsenthalpie nicht verfügbar: {reason}",
+    "pm7Parted": "Mit PM7 bricht die Bindung {bond}. Die Bildungsenthalpie wäre die einer anderen Struktur und ist deshalb nicht angegeben.",
     "receptorWater": "{count, plural, one {# Wassermolekül} other {# Wassermoleküle}} aus dem Rezeptor entfernt: Bei einem starren Rezeptor würde Wasser die Bindungsstelle nur blockieren.",
     "stretched": "GFN2-xTB macht die Bindung {bond} {length, number, ::.00} Å lang; üblich sind {usual, number, ::.00} Å. Für solche Bindungen ist die Methode nicht zuverlässig: Prüfen Sie wichtige Werte mit DFT in der Ansicht „Quantenchemie“.",
     "xtbElements": "GFN2-xTB deckt nur H bis Rn ab; Tight-Binding-Eigenschaften wurden nicht berechnet.",

@@ -166,6 +166,21 @@ def _isotope_modes(mol: Chem.Mol, res: xtb.XtbResult) -> tuple[list[float], list
             modes["displacements"].round(5).tolist())
 
 
+def _by_xtb(mol: Chem.Mol, given: list[list[float]], ctx: JobContext, *, checked: int) -> xtb.XtbResult:
+    """GFN2-xTB's optimisation from where the force field left the atoms, or from where they were given if the electrons have no
+    solution there: KOH with its three atoms in a line."""
+    at = mol.GetConformer().GetPositions().tolist()
+    for last, start in enumerate((at, given)):
+        xtb.place(mol, start)
+        try:
+            return xtb.optimize(mol, ctx, checked=checked, percent_from=20, percent_to=60, stage="gfn2-xtb")
+        except RpcError as exc:
+            if last or (exc.data or {}).get("code") != "ENGINE_FAILED":
+                xtb.place(mol, at)
+                raise
+    raise AssertionError("unreachable")
+
+
 def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     # Frequencies and thermochemistry use the labelled isotopes' masses; a label no nuclide has is refused, whoever
     # asks (the interface or the assistant).
@@ -206,6 +221,7 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     use_xtb = xtb.available() and xtb.supports(mol) and n_atoms <= limits["xtb"]
     ff_name: str | None = None
     ff_res = None
+    given = mol.GetConformer().GetPositions().tolist()
     geometry_method = ""
     try:
         ff_name = forcefield.choose_force_field(mol)
@@ -221,40 +237,42 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
     xtb_res = None
     if use_xtb:
         try:
-            xtb_res = xtb.optimize(mol, ctx, checked=limits["hess"], percent_from=20, percent_to=60, stage="gfn2-xtb")
-            geometry_method = "GFN2-xTB"
+            xtb_res = _by_xtb(mol, given, ctx, checked=limits["hess"])
+            geometry_method = level = xtb_res.method
             props.update(xtb.as_properties(xtb_res))
             if spin.uncertain(mol):
                 notes.add("metalSpin", unpaired=multiplicity - 1)
+            if xtb_res.parted:
+                notes.add("inWater" if xtb_res.solvent else "parted", method="GFN2-xTB", bond=xtb_res.parted[0])
             for atom in shapes.strayed(mol)[:1]:
-                notes.add("otherShape", method=geometry_method, atom=atom)
+                notes.add("otherShape", method="GFN2-xTB", atom=atom)
             for bond in xtb_res.held[:1]:
                 notes.add("heldFlat", bond=bond)
             if long := xtb.stretched(mol):
                 notes.add("stretched", bond=long.bond, length=long.length, usual=long.usual)
-            methods_used.append("GFN2-xTB")
+            methods_used.append(level)
             data["orbitals"] = {"energiesEv": xtb_res.orbital_energies_ev, "occupations": xtb_res.occupations, "homo": xtb_res.homo,
-                                "method": "GFN2-xTB"}
+                                "method": level}
             if xtb_res.frequencies:
                 real = [f for f in xtb_res.frequencies]
                 intensities, reduced, displacements = xtb_res.ir_intensities, xtb_res.reduced_masses, xtb_res.normal_modes
-                harmonic_method = "GFN2-xTB harmonic"
+                harmonic_method = f"{level} harmonic"
                 isotopic = _isotope_modes(mol, xtb_res)
                 if isotopic is not None:
                     real, reduced, displacements = isotopic
                     intensities = []
-                    harmonic_method = "GFN2-xTB Hessian, isotope masses"
+                    harmonic_method = f"{level} Hessian, isotope masses"
                     notes.add("isotopeIntensities")
                 props["vibrationalFrequencies"] = _pv([round(f, 2) for f in real], "cm⁻¹", harmonic_method)
                 if intensities:
-                    props["irIntensities"] = _pv([round(i, 3) for i in intensities], "km/mol", "GFN2-xTB dipole derivatives")
+                    props["irIntensities"] = _pv([round(i, 3) for i in intensities], "km/mol", f"{level} dipole derivatives")
                 props["reducedMasses"] = _pv([round(m, 4) for m in reduced], "amu", harmonic_method)
-                props["imaginaryFrequencyCount"] = _pv(sum(1 for f in real if f < -xtb.NOISE), "", "GFN2-xTB Hessian")
+                props["imaginaryFrequencyCount"] = _pv(sum(1 for f in real if f < -xtb.NOISE), "", f"{level} Hessian")
                 data["normalModes"] = {"frequencies": real, "intensities": intensities, "displacements": displacements}
                 soft = [f if f < -xtb.NOISE else abs(f) for f in real]  # a methyl group that turns freely counts either way
                 thermochem = thermo.thermochemistry(mol, soft, xtb_res.energy_hartree, multiplicity=multiplicity)
                 data["thermochemistry"] = thermochem
-                method = "RRHO on GFN2-xTB frequencies, 298.15 K, 1 atm"
+                method = f"RRHO on {level} frequencies, 298.15 K, 1 atm"
                 props["zeroPointEnergy"] = _pv(thermochem["zeroPointEnergy"]["value"], "kJ/mol", method)
                 props["enthalpyCorrection"] = _pv(thermochem["thermalEnthalpyCorrection"]["value"], "kJ/mol", method)
                 props["entropy"] = _pv(thermochem["entropy"]["value"], "J/(mol·K)", method)
@@ -262,8 +280,8 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
                 props["heatCapacityCp"] = _pv(thermochem["heatCapacityCp"]["value"], "J/(mol·K)", method)
                 props["gibbsCorrection"] = _pv(thermochem["gibbsCorrectionQuasiRRHO"]["value"], "kJ/mol", "quasi-RRHO, 298.15 K")
                 if "gibbsFreeEnergy" in thermochem:
-                    props["gibbsFreeEnergy"] = _pv(thermochem["gibbsFreeEnergy"]["value"], "Eh", "GFN2-xTB + quasi-RRHO")
-                    props["enthalpy"] = _pv(thermochem["enthalpy"]["value"], "Eh", "GFN2-xTB + RRHO")
+                    props["gibbsFreeEnergy"] = _pv(thermochem["gibbsFreeEnergy"]["value"], "Eh", f"{level} + quasi-RRHO")
+                    props["enthalpy"] = _pv(thermochem["enthalpy"]["value"], "Eh", f"{level} + RRHO")
                 if props["imaginaryFrequencyCount"]["value"]:
                     notes.add("imaginaryFrequencies")
             elif limits["hess"]:
@@ -284,6 +302,8 @@ def run(params: PropertiesParams, ctx: JobContext) -> dict[str, Any]:
         try:
             props.update(mopac.heat_of_formation(mol, ctx, optimize=True, percent_from=60, percent_to=68))
             methods_used.append("PM7")
+        except mopac.Parted as other:  # a zwitterion's proton goes over: the heat of formation of a neutral amino acid
+            notes.add("pm7Parted", bond=other.bond)
         except RpcError as err:
             if err.code == -32000:
                 raise

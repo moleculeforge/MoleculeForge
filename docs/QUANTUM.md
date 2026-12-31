@@ -38,7 +38,10 @@ have exactly one imaginary frequency and the results say so when it does not. Fr
 stationary point: when they are asked for at a geometry that was not optimised and its largest force is
 above Gaussian's default Max Force (0.00045 hartree/bohr), they are still computed, but the results warn
 that they and the thermochemistry are approximate. Warnings, and the reasons a calculation is refused or
-stops, appear in the interface's language; exports and the assistant keep them in English. A scan starts from the
+stops, appear in the interface's language; exports and the assistant keep them in English. An optimisation
+that breaks a bond of the structure it started from ends in another molecule, and the results name the bond.
+Without a solvent model that is what happens to the zwitterion of an amino acid, whose proton returns
+to the carboxylate; with one (PCM, C-PCM or SMD in water) it stays as drawn. A scan starts from the
 coordinate's present value in the structure being built (1 Å longer for a distance, 30° for an angle, a
 full turn in 30° steps for a dihedral) and its result holds the last point's structure, as Gaussian's
 checkpoint does. Each point's structure can be shown and applied to the molecule.
@@ -130,7 +133,10 @@ Gaussian's names and its aliases (6-31G*, 6-31G**, ...) are accepted.
   compound computed at the same level of theory: TMS for ¹H, ¹³C and ²⁹Si, CFCl₃ for ¹⁹F, NH₃ for ¹⁵N,
   PH₃ for ³¹P and H₂O for ¹⁷O. The last three are single molecules in the gas phase, whereas the
   experimental scales start at nitromethane or liquid ammonia, 85 % phosphoric acid and liquid water: such
-  shifts are offset from measured ones by a constant. Spectra can average symmetry-equivalent nuclei.
+  shifts are offset from measured ones by a constant. Spectra can average symmetry-equivalent nuclei. The
+  shieldings do not depend on where the molecule lies (methane at B3LYP/6-311+G(2d,p): less than 10⁻⁴ ppm)
+  and agree, in a large basis set, with those of a common gauge origin (H₂ with aug-cc-pVQZ: within 0.01 ppm
+  for Hartree–Fock and for one functional of each kind; `tests/unit/compute/test_nmr.py`).
 * **Excited states.** TD-DFT and TD-HF (Gaussian's `TD`), or their Tamm–Dancoff forms (TDA; CIS for
   Hartree–Fock); singlets and optionally triplets; oscillator strengths in the length gauge; the main
   orbital contributions normalised as Gaussian prints them. A state that lies below the one the calculation
@@ -177,6 +183,15 @@ match Gaussian 16 and is checked by a test:
   for K and Ca its 6-31G(d) d exponents are 0.235 and 0.216 (not 0.2). The engine uses Gaussian's
   definitions; the exponents that are not published were identified from CCCBDB energies, each
   reproducing the reference to 1 × 10⁻⁶ Eh where a 0.1 % change does not.
+* **6-311G with diffuse and several polarisation functions.** The library has no diffuse functions for Ga–Kr
+  (its own 6-311++G(d,p) is silently without them), nor 6-311+G(2d,p), 6-311++G(2d,2p) and 6-311+G(2df,2p)
+  past neon, nor 6-311+G(3df,2p) past argon. The engine completes them with Gaussian's exponents: two d functions
+  at 2α and α/2 of the one in 6-311G(d), three at 4α, α and α/4 (up to Ar) or 3α, α and α/3 (K, Ca, Ga–Kr). With
+  6-311+G(3df,2p), the HF and MP2 energies of HBr, Kr, AsH₃, GeH₄ and GaCl₃ and the HF energies of KF, KCl and CaF₂
+  agree with Gaussian's within 6 × 10⁻⁷ Eh, those of H₂Se within 6 × 10⁻⁶.
+* **What a set lacks is refused.** 6-31+G on Sc–Zn and 6-311+G on iodine, for which no diffuse functions are at
+  hand, are refused; so is every element a set was not made for. The core-valence sets cc-pCVXZ exist only for atoms
+  with a core: hydrogen and helium take cc-pVXZ in them, as everywhere.
 * **Functionals.** By Gaussian's definitions: B3LYP with VWN functional III (not VWN5); LSDA as SVWN
   (functional III); PBE and PBE0 with the constants as printed in the PBE paper (μ = 0.21951,
   β = 0.066725, γ = 0.031091), not the exact-expression values most libraries use.
@@ -215,7 +230,7 @@ match Gaussian 16 and is checked by a test:
 
 ### Parity tests
 
-`tests/chem-validation/test_gaussian_parity.py` computes 29 total energies that NIST CCCBDB lists for
+`tests/chem-validation/test_gaussian_parity.py` computes 41 total energies that NIST CCCBDB lists for
 Gaussian calculations, at the geometries CCCBDB gives, with the production code, and requires each to
 match within its tolerance. Together they cover every convention above. All pass:
 
@@ -237,6 +252,10 @@ match within its tolerance. Together they cover every convention above. All pass
 | KCl, CaCl₂ | HF/6-31G(d) | 2 × 10⁻⁶ | Gaussian's K and Ca d exponents |
 | GaCl₃ | HF/3-21G* | 5 × 10⁻⁶ | Gaussian's 3-21G* d shell on Ga |
 | Kr | HF/6-31+G(d,p) | 3 × 10⁻⁶ | Gaussian's diffuse shell on Kr |
+| CSe₂, GaH₃ | HF/6-31+G(d,p) | 2 × 10⁻⁶, 5 × 10⁻⁶ | Gaussian's diffuse shells on Se and Ga |
+| KF, CaF₂ | HF/6-31+G(d,p) | 2 × 10⁻⁶ | K's and Ca's d exponents beside the diffuse shell |
+| HBr, GaCl₃, KF, CaF₂ | HF/6-311+G(3df,2p) | 2 × 10⁻⁶ | three d functions, f and diffuse shell on Br, Ga, K and Ca |
+| HBr, GeH₄, AsH₃, H₂Se | MP2/6-311+G(3df,2p) | 2 × 10⁻⁶ (H₂Se 1 × 10⁻⁵) | the same with MP2, which is more sensitive to them |
 | H₂O | B3LYP/6-311+G(3df,2p), B3LYP/aug-cc-pVTZ, HF/6-31+G(d,p), MP2/cc-pVTZ | 2 × 10⁻⁶ | larger and diffuse basis sets |
 | H₂O | LSDA, BLYP, B3PW91 | 5 × 10⁻⁶ | LDA, GGA and hybrid definitions |
 | H₂O | mPW1PW91, B1B95 | 1 × 10⁻⁵ | further hybrids |
@@ -336,10 +355,10 @@ Beyond the fixed tests, the engine was compared with every CCCBDB Gaussian energ
   from finite differences of the energy by up to 2.6 × 10⁻⁵ Eh/bohr (water).
 * **f functions with 6-31G(2df,p), and 6-31G(d) for Sc–Zn**: 10F here, 7F in Gaussian's default (the
   exported input states 6D 10F, so a Gaussian run of it agrees).
-* **Pople basis sets past Ar that were not identified against Gaussian** (3-21G* for K and Ca; 6-31G(d)
-  and larger for Sc–Zn): the result carries a warning that the energy may differ from Gaussian's by
-  1 × 10⁻⁴ to 1 × 10⁻² Eh. Gaussian's 6-31+G diffuse exponents for Ga and Se are not yet identified, so
-  those combinations are refused rather than run with a different basis.
+* **Pople basis sets past Ar that were not compared with Gaussian** (3-21G* for K and Ca; 6-31G(d) and larger for
+  Sc–Zn): the result carries a warning that the energy may differ from Gaussian's by 1 × 10⁻⁴ to 1 × 10⁻² Eh. So it does
+  for 6-311+G(2d,p), 6-311++G(2d,2p) and 6-311+G(2df,2p) on K, Ca and Ga–Kr, for which CCCBDB has no energies: their
+  two d functions follow the rule that holds in lighter atoms and in 6-31G(2df,p).
 * **Grid sensitivity**: meta-GGA functionals (M06-2X, TPSSh, Minnesota functionals) are sensitive to the
   integration grid at the 10⁻⁵ Eh level, and fourth-row atoms more so (see above). Soft vibrations feel it
   as well: CCCBDB lists the methyl torsion of methanethiol with M06-2X/6-31G(d) at 132 cm⁻¹ and with
@@ -356,7 +375,8 @@ Beyond the fixed tests, the engine was compared with every CCCBDB Gaussian energ
   structure has, so a scan's structure is written with its coordinate at the scan's first value, moved as
   GaussView moves it (the atoms on the far side of the coordinate's last bond, a whole molecule when the
   coordinate joins two, the last atom alone in a ring). A scan or reaction path asks for no properties, as
-  none are computed along it. The Tamm–Dancoff form of TD-HF is written as `CIS`, and a solvent Gaussian has
+  none are computed along it. A basis set that Gaussian has not built in (cc-pCVXZ, def2-SVPD, def2-TZVPD; 6-311G on
+  iodine) is written out in full (`Gen`). The Tamm–Dancoff form of TD-HF is written as `CIS`, and a solvent Gaussian has
   no keyword for is written out (`Solvent=Generic,Read`, with `Eps` and `EpsInf`, and for SMD the other five
   descriptors). When the workspace tests the SCF's stability (the default), the input does too: a first step
   `Stable=(Opt,Int)` on the SCF the method stands on (Hartree–Fock for a correlated method), then the job with

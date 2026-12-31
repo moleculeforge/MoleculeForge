@@ -810,7 +810,8 @@
     "optNotConverged": "A otimização não convergiu em {steps, plural, one {# passo} many {# de passos} other {# passos}}; é mostrada a última geometria.",
     "scanPointFailed": "Não foi possível calcular o ponto {point, number} da varredura ({value, number, ::.####}); ele foi omitido.",
     "spinContamination": "Contaminação de spin: ⟨S²⟩ = {s2, number, ::.0000}; o valor exato é {exact, number, ::.0000}.",
-    "tsImaginary": "Um estado de transição tem exatamente uma frequência imaginária; esta estrutura tem {count, number}."
+    "tsImaginary": "Um estado de transição tem exatamente uma frequência imaginária; esta estrutura tem {count, number}.",
+    "bondBroken": "A ligação {bond} se rompeu durante a otimização: os resultados correspondem ao que a estrutura se tornou, não à estrutura desenhada. Íons que só se mantêm em um solvente, como o zwitteríon de um aminoácido, precisam de um modelo de solvente."
   },
   "quantum": {
     "addHydrogens": "Adicionar hidrogênios",
@@ -1214,7 +1215,9 @@
       "skippedDft": "ignorado: o PySCF não está disponível nesta plataforma; a geometria do {forceField} foi mantida",
       "skippedForceField": "ignorado: não há tipos atômicos de MMFF94 nem de UFF; o GFN2-xTB foi usado diretamente",
       "skippedXtb": "ignorado: o GFN2-xTB não está disponível ou há um elemento fora do intervalo H–Rn",
-      "steps": "{converged, select, true {convergiu em até {count, plural, one {# passo} many {# de passos} other {# passos}}} other {não convergiu após {count, plural, one {# passo} many {# de passos} other {# passos}}}}"
+      "steps": "{converged, select, true {convergiu em até {count, plural, one {# passo} many {# de passos} other {# passos}}} other {não convergiu após {count, plural, one {# passo} many {# de passos} other {# passos}}}}",
+      "parted": "não usado: rompe a ligação {bond}",
+      "inWater": "{count, plural, one {# ciclo} many {# de ciclos} other {# ciclos}}, {converged, select, true {convergiu} other {não convergiu}}; em água (modelo ALPB), porque sem solvente a ligação {bond} se rompe"
     },
     "energy": {
       "potential": "energia potencial com {model}",
@@ -1368,6 +1371,7 @@
     "heldFlat": "Os grupos C=O dos dois lados da ligação {bond} foram mantidos no mesmo plano, como mostram os experimentos. O GFN2-xTB sozinho gira esses grupos um em relação ao outro com facilidade excessiva.",
     "hessianSizeLimit": "Análise vibracional ignorada: {atoms, plural, one {# átomo excede} many {# de átomos excedem} other {# átomos excedem}} o limite de {limit, number} do nível {level, select, fast {Rápido} standard {Padrão} thorough {Completo} other {{level}}}.",
     "imaginaryFrequencies": "Foram encontradas frequências imaginárias: a estrutura não é um mínimo verdadeiro no nível GFN2-xTB.",
+    "inWater": "Sem solvente, o GFN2-xTB rompe a ligação {bond}; por isso o cálculo foi refeito em água (modelo ALPB), e seus valores são os obtidos em água.",
     "isomerChanged": "{method} inverteu uma ligação dupla ou um estereocentro: a estrutura final é um isômero diferente do inicial.",
     "isomerLost": "{method} não consegue manter este isômero: suas forças invertem uma ligação dupla ou um estereocentro. A estrutura mostrada ainda é este isômero, mas não é um mínimo de energia.",
     "isotopeIntensities": "As frequências vibracionais e a termoquímica usam as massas dos isótopos marcados. As intensidades no IV são omitidas: o GFN2-xTB não fornece as derivadas do dipolo para recalculá-las. A tela Quântica calcula ambas.",
@@ -1378,7 +1382,9 @@
     "minimizeStepLimit": "Interrompido após {steps, plural, one {# passo} many {# de passos} other {# passos}}, antes de atingir a tolerância do gradiente.",
     "openShell": "Nenhum campo de força tem parâmetros para o elétron desemparelhado em {atom}: com {method}, as ligações nesse átomo podem desviar até 0,2 Å. Reparar refina essa estrutura com GFN2-xTB.",
     "otherShape": "{method} dá a {atom} uma forma diferente da prevista pela teoria VSEPR; os valores calculados nesta geometria podem ser muito imprecisos.",
+    "parted": "{method} rompe a ligação {bond}: a estrutura não é estável como foi desenhada, e os valores correspondem àquilo em que ela se transforma.",
     "pm7Failed": "Calor de formação PM7 indisponível: {reason}",
+    "pm7Parted": "O PM7 rompe a ligação {bond}. O calor de formação seria o de outra estrutura e por isso não é informado.",
     "receptorWater": "{count, plural, one {# molécula de água foi removida} many {# moléculas de água foram removidas} other {# moléculas de água foram removidas}} do receptor: com um receptor rígido, a água apenas bloquearia o sítio.",
     "stretched": "O GFN2-xTB dá à ligação {bond} um comprimento de {length, number, ::.00} Å, quando o usual é {usual, number, ::.00} Å. O método não é confiável para esse tipo de ligação: confira os valores importantes com DFT na tela Quântica.",
     "xtbElements": "O GFN2-xTB abrange apenas de H a Rn; as propriedades de tight-binding não foram calculadas.",

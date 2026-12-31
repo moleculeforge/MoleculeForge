@@ -389,6 +389,8 @@ class Job:
         else:
             coords = self.last[0] if self.last is not None else self.coords
             self.notes.add("optNotConverged", steps=max_steps)
+        if self.kind == "opt" and (bond := optimize.parted(self.symbols, self.coords, coords)):
+            self.notes.add("bondBroken", bond=bond)
         out["optimization"] = info
         return coords
 
@@ -555,11 +557,7 @@ class Job:
             coords = np.array([xyz for _, xyz in atoms], dtype=float)
             settings = Settings(method=self.s.method, basis=self.s.basis, grid=self.s.grid, scf=self.s.scf,
                                 max_memory=self.s.max_memory)
-            try:
-                mol = build_mol(symbols, coords, settings)
-            except QcError:
-                continue  # the basis set has no functions for an element of this reference
-            ref_mf = run_scf(make_scf(mol, settings))
+            ref_mf = run_scf(make_scf(build_mol(symbols, coords, settings), settings))
             if not ref_mf.converged:
                 self.notes.add("nmrReferenceFailed", compound=compound)
                 continue

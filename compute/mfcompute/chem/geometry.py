@@ -77,6 +77,8 @@ DETAILS: dict[str, Callable[[dict[str, Any]], str]] = {
     "cycles": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}",
     "heldFlat": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}; the C=O groups on either side of {p['bond']} were held in one plane, because GFN2-xTB alone twists such groups too easily",
     "isomerLost": lambda p: "not used: its forces turn a double bond or a stereocentre over",
+    "inWater": lambda p: f"{_count(p['count'], 'cycle')}, {_outcome(p['converged'])}; in water (ALPB model), because without a solvent the bond {p['bond']} breaks",
+    "parted": lambda p: f"not used: it breaks the bond {p['bond']}",
     "otherShape": lambda p: f"not used: it gives {p['atom']} a shape other than the one VSEPR predicts",
     "stretched": lambda p: f"not used: it makes the bond {p['bond']} {p['length']:.2f} Å long, where {p['usual']:.2f} Å is usual",
     "failed": lambda p: "not used: the calculation failed; the geometry from before it was kept",
@@ -478,6 +480,8 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
                 if candidate_optimal:
                     xtb_start_energy = xtb.run(rd_h, ctx, task="sp", gfn="2", percent_from=60, percent_to=70, stage="refine").energy_hartree
                 xtb_result = xtb.optimize(rd_h, ctx, percent_from=70, percent_to=95, stage="refine")
+                if xtb_result.solvent and candidate_optimal:  # what the start is worth there
+                    xtb_start_energy = xtb.run(before, ctx, percent_from=95, percent_to=95, stage="refine", solvent=xtb_result.solvent).energy_hartree
                 break
             except RpcError as exc:  # no solution for the electrons at these coordinates (XeF₂ bent to 100°)
                 nothing_else = ff_name is None and not start[1]
@@ -493,8 +497,11 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
             if ff_result is None:
                 by_force_field()
             methods.append(_method("refine", name="xtbOpt", details=("failed", {})))
-        elif (strayed := shapes.strayed(rd_h)) or xtb.stretched(rd_h) or forcefield.changed_isomer(before, rd_h):
-            if strayed:
+        elif ((parted := xtb_result.parted if not xtb_result.solvent else []) or (strayed := shapes.strayed(rd_h)) or xtb.stretched(rd_h)
+              or forcefield.changed_isomer(before, rd_h)):
+            if parted:
+                methods.append(_method("refine", name="xtbOpt", details=("parted", {"bond": parted[0]})))
+            elif strayed:
                 methods.append(_method("refine", name="xtbOpt", details=("otherShape", {"atom": strayed[0]})))
             elif long := xtb.stretched(rd_h):
                 methods.append(_method("refine", name="xtbOpt", details=("stretched", {"bond": long.bond, "length": long.length, "usual": long.usual})))
@@ -507,8 +514,10 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
                 by_force_field()
         else:
             candidate_optimal = candidate_optimal and not xtb_result.from_saddle  # however little lower the minimum is
-            count, converged = int(xtb_result.cycles), bool(xtb_result.converged)
-            if xtb_result.held:
+            count, converged, final_method = int(xtb_result.cycles), bool(xtb_result.converged), xtb_result.method
+            if xtb_result.solvent:
+                methods.append(_method("refine", name="xtbOpt", details=("inWater", {"count": count, "converged": converged, "bond": xtb_result.parted[0]})))
+            elif xtb_result.held:
                 methods.append(_method("refine", name="xtbOpt", details=("heldFlat", {"count": count, "converged": converged, "bond": xtb_result.held[0]})))
             else:
                 methods.append(_method("refine", name="xtbOpt", details=("cycles", {"count": count, "converged": converged})))
@@ -560,8 +569,8 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         residual = {"value": round(dft_result["energy"], 8), "unit": "Eh", "method": f"{DFT_FINAL} total energy",
                     "kind": "total", "model": DFT_FINAL}
     elif xtb_result is not None and xtb_result.energy_hartree is not None:
-        residual = {"value": round(xtb_result.energy_hartree, 8), "unit": "Eh", "method": "GFN2-xTB total energy",
-                    "kind": "total", "model": "GFN2-xTB"}
+        residual = {"value": round(xtb_result.energy_hartree, 8), "unit": "Eh", "method": f"{xtb_result.method} total energy",
+                    "kind": "total", "model": xtb_result.method}
     else:
         if ff_name is not None:
             residual = {"value": round(forcefield.energy(rd_report, ff_name), 6), "unit": "kcal/mol",
@@ -581,7 +590,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         "methods": methods,
         "convergence": {
             "forceField": ff_result.as_dict() if ff_result else None,
-            "xtb": {"method": "GFN2-xTB", "converged": xtb_result.converged, "cycles": xtb_result.cycles,
+            "xtb": {"method": xtb_result.method, "converged": xtb_result.converged, "cycles": xtb_result.cycles,
                     "energy": xtb_result.energy_hartree, "unit": "Eh"} if xtb_result else None,
             "dft": {"method": dft.OPT_METHOD, "converged": dft_result["converged"], "steps": dft_result["steps"],
                     "energy": dft_result["energy"], "unit": "Eh"} if dft_result else None,

@@ -597,6 +597,247 @@
     ["H", 0.0, 0.7643, -0.477],
     ["H", 0.0, -0.7643, -0.477]
    ]
+  },
+  {
+   "species": "BrH",
+   "formula": "BrH",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-311+G(3df,2p)",
+    "geometry": "HF/6-311+G(3df,2p)"
+   },
+   "method": "HF",
+   "basis": "6-311+G(3df,2p)",
+   "options": {},
+   "reference": -2572.960629,
+   "tolerance": 2e-06,
+   "checks": "Three d functions (3a, a, a/3), f and diffuse sp on Br",
+   "atoms": [
+    ["H", 0.0, 0.0, -1.368312],
+    ["Br", 0.0, 0.0, 0.039095]
+   ]
+  },
+  {
+   "species": "BrH",
+   "formula": "BrH",
+   "cccbdb": {
+    "method": "MP2",
+    "basis": "6-311+G(3df,2p)",
+    "geometry": "MP2/6-311+G(3df,2p)"
+   },
+   "method": "MP2",
+   "basis": "6-311+G(3df,2p)",
+   "options": {},
+   "reference": -2573.133993,
+   "tolerance": 2e-06,
+   "checks": "The same in MP2, which is more sensitive to them; FreezeG2 core (3d frozen)",
+   "atoms": [
+    ["H", 0.0, 0.0, -1.376182],
+    ["Br", 0.0, 0.0, 0.039319]
+   ]
+  },
+  {
+   "species": "GeH4",
+   "formula": "GeH4",
+   "cccbdb": {
+    "method": "MP2",
+    "basis": "6-311+G(3df,2p)",
+    "geometry": "MP2/6-311+G(3df,2p)"
+   },
+   "method": "MP2",
+   "basis": "6-311+G(3df,2p)",
+   "options": {},
+   "reference": -2077.77288,
+   "tolerance": 2e-06,
+   "checks": "6-311+G(3df,2p) on Ge",
+   "atoms": [
+    ["Ge", 0.0, 0.0, 0.0],
+    ["H", 0.886788, 0.886788, 0.886788],
+    ["H", -0.886788, -0.886788, 0.886788],
+    ["H", -0.886788, 0.886788, -0.886788],
+    ["H", 0.886788, -0.886788, -0.886788]
+   ]
+  },
+  {
+   "species": "AsH3",
+   "formula": "AsH3",
+   "cccbdb": {
+    "method": "MP2",
+    "basis": "6-311+G(3df,2p)",
+    "geometry": "MP2/6-311+G(3df,2p)"
+   },
+   "method": "MP2",
+   "basis": "6-311+G(3df,2p)",
+   "options": {},
+   "reference": -2236.04589,
+   "tolerance": 2e-06,
+   "checks": "6-311+G(3df,2p) on As",
+   "atoms": [
+    ["As", 0.0, 0.0, 0.069317],
+    ["H", 0.0, 1.266801, -0.762487],
+    ["H", 1.097082, -0.633401, -0.762487],
+    ["H", -1.097082, -0.633401, -0.762487]
+   ]
+  },
+  {
+   "species": "H2Se",
+   "formula": "H2Se",
+   "cccbdb": {
+    "method": "MP2",
+    "basis": "6-311+G(3df,2p)",
+    "geometry": "MP2/6-311+G(3df,2p)"
+   },
+   "method": "MP2",
+   "basis": "6-311+G(3df,2p)",
+   "options": {},
+   "reference": -2401.133544,
+   "tolerance": 1e-05,
+   "checks": "6-311+G(3df,2p) on Se (6-311G(d,p) differs as much)",
+   "atoms": [
+    ["Se", 0.0, 0.0, 0.05673],
+    ["H", 0.0, 1.04454, -0.964413],
+    ["H", 0.0, -1.04454, -0.964413]
+   ]
+  },
+  {
+   "species": "GaCl3",
+   "formula": "GaCl3",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-311+G(3df,2p)",
+    "geometry": "HF/6-311+G(3df,2p)"
+   },
+   "method": "HF",
+   "basis": "6-311+G(3df,2p)",
+   "options": {},
+   "reference": -3301.936481,
+   "tolerance": 2e-06,
+   "checks": "6-311+G(3df,2p) on Ga",
+   "atoms": [
+    ["Ga", 0.0, 0.0, 0.0],
+    ["Cl", 0.0, 2.118273, 0.0],
+    ["Cl", 1.834478, -1.059136, 0.0],
+    ["Cl", -1.834478, -1.059136, 0.0]
+   ]
+  },
+  {
+   "species": "GaH3",
+   "formula": "GaH3",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-31+G**",
+    "geometry": "HF/6-31+G**"
+   },
+   "method": "HF",
+   "basis": "6-31+G(d,p)",
+   "options": {},
+   "reference": -1922.945003,
+   "tolerance": 5e-06,
+   "checks": "Gaussian's diffuse sp shell on Ga",
+   "atoms": [
+    ["Ga", 0.0, 0.0, 0.0],
+    ["H", 0.0, 1.576091, 0.0],
+    ["H", 1.364935, -0.788046, 0.0],
+    ["H", -1.364935, -0.788046, 0.0]
+   ]
+  },
+  {
+   "species": "CSe2",
+   "formula": "CSe2",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-31+G**",
+    "geometry": "HF/6-31+G**"
+   },
+   "method": "HF",
+   "basis": "6-31+G(d,p)",
+   "options": {},
+   "reference": -4833.052323,
+   "tolerance": 2e-06,
+   "checks": "Gaussian's diffuse sp shell on Se",
+   "atoms": [
+    ["C", 0.0, 0.0, 0.0],
+    ["Se", 0.0, 0.0, 1.6672],
+    ["Se", 0.0, 0.0, -1.6672]
+   ]
+  },
+  {
+   "species": "KF",
+   "formula": "KF",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-31+G**",
+    "geometry": "HF/6-31+G**"
+   },
+   "method": "HF",
+   "basis": "6-31+G(d,p)",
+   "options": {},
+   "reference": -698.602114,
+   "tolerance": 2e-06,
+   "checks": "K 6-31+G(d,p): the d exponent of 6-31G(d) (0.235) beside the diffuse sp shell",
+   "atoms": [
+    ["K", 0.0, 0.0, 0.725712],
+    ["F", 0.0, 0.0, -1.532059]
+   ]
+  },
+  {
+   "species": "CaF2",
+   "formula": "CaF2",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-31+G**",
+    "geometry": "HF/6-31+G**"
+   },
+   "method": "HF",
+   "basis": "6-31+G(d,p)",
+   "options": {},
+   "reference": -875.742491,
+   "tolerance": 2e-06,
+   "checks": "Ca 6-31+G(d,p): the d exponent of 6-31G(d) (0.216) beside the diffuse sp shell",
+   "atoms": [
+    ["Ca", 0.0, 0.0, 0.0],
+    ["F", 0.0, 0.0, 2.077162],
+    ["F", 0.0, 0.0, -2.077162]
+   ]
+  },
+  {
+   "species": "KF",
+   "formula": "KF",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-311+G(3df,2p)",
+    "geometry": "HF/6-311+G(3df,2p)"
+   },
+   "method": "HF",
+   "basis": "6-311+G(3df,2p)",
+   "options": {},
+   "reference": -698.665869,
+   "tolerance": 2e-06,
+   "checks": "K 6-311+G(3df,2p): d functions at 3a, a and a/3 of the 6-311G(d) one, its published f and diffuse sp shell",
+   "atoms": [
+    ["K", 0.0, 0.0, 0.709406],
+    ["F", 0.0, 0.0, -1.497635]
+   ]
+  },
+  {
+   "species": "CaF2",
+   "formula": "CaF2",
+   "cccbdb": {
+    "method": "HF",
+    "basis": "6-311+G(3df,2p)",
+    "geometry": "HF/6-311+G(3df,2p)"
+   },
+   "method": "HF",
+   "basis": "6-311+G(3df,2p)",
+   "options": {},
+   "reference": -875.854676,
+   "tolerance": 2e-06,
+   "checks": "Ca 6-311+G(3df,2p): d functions at 3a, a and a/3 of the 6-311G(d) one, its published f and diffuse sp shell",
+   "atoms": [
+    ["Ca", 0.0, 0.0, 0.115027],
+    ["F", 0.0, 2.013357, -0.127808],
+    ["F", 0.0, -2.013357, -0.127808]
+   ]
   }
  ]
 }

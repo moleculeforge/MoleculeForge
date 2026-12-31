@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 import pytest
 from rdkit import Chem
+from rdkit.Chem import rdMolTransforms
 
 from mfcompute.chem import arrangements, convert, shapes
 from mfcompute.models import Molecule
@@ -58,10 +59,50 @@ def centres(mol: Chem.Mol) -> list[Chem.Atom]:
     return [a for a in mol.GetAtoms() if a.GetChiralTag() in shapes.FORMS]
 
 
+def moved(molecule: Molecule, at: np.ndarray) -> Molecule:
+    return molecule.model_copy(update={"atoms": [a.model_copy(update=dict(zip("xyz", map(float, p), strict=True))) for a, p in zip(molecule.atoms, at, strict=True)]})
+
+
 def arms(molecule: Molecule, centre: int, near: list[int]) -> np.ndarray:
     at = np.array([(a.x, a.y, a.z) for a in molecule.atoms])
     away = at[near] - at[centre]
     return np.asarray(away / np.linalg.norm(away, axis=1, keepdims=True))
+
+
+def shuffled(molecule: Molecule, seed: int) -> Molecule:
+    order = list(range(len(molecule.atoms)))
+    random.Random(seed).shuffle(order)
+    return convert.annotate(convert.from_rdkit(Chem.RenumberAtoms(convert.to_rdkit(molecule), order)))
+
+
+def is_true(name: str, molecule: Molecule) -> bool:
+    """Whether a SMILES says of its atoms what the coordinates have, by the definition of the labels alone: some way of laying the
+    one on the other puts every labelled atom's neighbours where the label has them."""
+    text, pattern, whole = loose(name), Chem.RWMol(), Chem.RWMol(convert.to_rdkit(molecule))
+    for atom in text.GetAtoms():
+        pattern.AddAtom(Chem.AtomFromSmarts(f"[#{atom.GetAtomicNum()}{atom.GetFormalCharge():+d}]"))
+    for bond in text.GetBonds():
+        pattern.AddBond(bond.GetBeginAtomIdx(), bond.GetEndAtomIdx(), Chem.BondType.SINGLE)
+    for bond in whole.GetBonds():
+        bond.SetBondType(Chem.BondType.SINGLE)
+
+    def turn(arm: np.ndarray, *three: int) -> float:
+        return float(np.linalg.det(arm[list(three)]))
+
+    def fits(atom: Chem.Atom, match: tuple[int, ...]) -> bool:
+        tag, i = atom.GetChiralTag(), match[atom.GetIdx()]
+        if tag == Chem.ChiralType.CHI_UNSPECIFIED:
+            return True
+        near = [match[bond.GetOtherAtomIdx(atom.GetIdx())] for bond in atom.GetBonds()]
+        arm = arms(molecule, i, near)
+        if tag not in shapes.FORMS:  # seen from the first neighbour the next three, or two and what is left, go this way round
+            around = turn(np.diff(np.concatenate([arm, -arm.sum(axis=0, keepdims=True)])[:4], axis=0), 0, 1, 2)
+            return (around < 0) == (tag == Chem.ChiralType.CHI_TETRAHEDRAL_CCW)
+        ideal = shapes.FORMS[tag].corners[list(shapes.ways(tag)[atom.GetUnsignedProp(shapes.NUMBER)][: len(near)])]
+        turns = [abs(turn(ideal, *three) - turn(arm, *three)) for three in itertools.combinations(range(len(near)), 3)]
+        return float(np.abs(ideal @ ideal.T - arm @ arm.T).max()) < 0.75 and max(turns) < 0.95
+
+    return any(all(fits(atom, match) for atom in text.GetAtoms()) for match in whole.GetSubstructMatches(pattern, uniquify=False, maxMatches=20_000))
 
 
 @pytest.mark.parametrize(("text", "form", "isomers"), rows("isomers"))
@@ -126,9 +167,37 @@ def test_a_see_saw_is_the_one_that_its_label_names(number: int) -> None:
     assert clockwise == (turn == "@@")
 
 
+@pytest.mark.parametrize("text", ["C[Se](C)(Br)Br", "C[Se@TB3](F)(Cl)Br", "CC[Te](C)(Cl)Cl"])
+def test_a_see_saw_has_one_name_whatever_the_angle_at_its_equator(text: str) -> None:
+    """RDKit takes one with less than 100 degrees there, as (CH₃)₂SeBr₂ has, for an octahedron that lacks two ligands."""
+    built = read(text)
+    mol = convert.to_rdkit(built)
+    centre = next(a for a in mol.GetAtoms() if a.GetSymbol() in ("Se", "Te")).GetIdx()
+    near = [n.GetIdx() for n in mol.GetAtomWithIdx(centre).GetNeighbors()]
+    way = arms(built, centre, near)
+    one, other = (near[k] for k in range(4) if (way @ way[k]).min() > -0.8)
+    at = np.array([(a.x, a.y, a.z) for a in built.atoms])
+    conformer = mol.GetConformer()
+    for degrees in (115, 97, 88):
+        rdMolTransforms.SetAngleDeg(conformer, one, centre, other, degrees)
+        assert not np.allclose(at, conformer.GetPositions())
+        assert convert.annotate(moved(built, conformer.GetPositions())).meta.smiles == built.meta.smiles, degrees
+
+
+def test_four_ligands_labelled_as_on_an_octahedron_are_a_see_saw_or_a_square() -> None:
+    names = [read(f"C[Se@OH{number}](F)(Cl)Br").meta.smiles for number in range(1, 31)]
+    see_saws = [name for name in names if "@TB" in name]
+    assert (len(see_saws), len(set(see_saws))) == (24, 12)  # the others are squares, whose label selenium does not keep
+    assert not [name for name in names if "@OH" in name]
+    # By the specification @OH1 has the first two ligands and the last opposite each other; two that are missing count second and third.
+    carbon, fluorine, chlorine, bromine = arms(read("C[Se@OH1](F)(Cl)Br"), 1, [0, 2, 3, 4])
+    assert carbon @ bromine < -0.9 and abs(fluorine @ chlorine) < 0.6
+
+
 @pytest.mark.parametrize("text", rows("open"))
 def test_what_is_built_without_a_label_has_one(text: str) -> None:
     built = read(text)
+    assert is_true(built.meta.smiles, built)
     assert read(built.meta.smiles).meta.smiles == built.meta.smiles
     assert convert.parse("sdf", convert.write("sdf", [built]))[0].meta.smiles == built.meta.smiles
     exported = convert.write("smiles", [built]).split()[0]
@@ -139,6 +208,18 @@ def screw(one: tuple[np.ndarray, np.ndarray], other: tuple[np.ndarray, np.ndarra
     """The sense in which two lines, each through two points, turn past each other."""
     u, v = one[1] - one[0], other[1] - other[0]
     return float((np.cross(u, v) @ (sum(other) - sum(one))) * (u @ v))
+
+
+@pytest.mark.parametrize(("name", "mirrored"), rows("likeArms"))
+def test_of_two_like_arms_the_name_says_which_is_where(name: str, mirrored: str) -> None:
+    built = read(name)
+    assert built.meta.smiles == name
+    assert is_true(name, built)
+    assert {shuffled(built, seed).meta.smiles for seed in range(4)} == {name}
+    mirror = convert.annotate(moved(built, np.array([(-a.x, a.y, a.z) for a in built.atoms])))
+    assert mirror.meta.smiles == mirrored == read(mirrored).meta.smiles
+    assert is_true(mirrored, mirror)
+    assert name == mirrored or not is_true(mirrored, built)
 
 
 def test_left_and_right_handed_rings_around_cobalt() -> None:

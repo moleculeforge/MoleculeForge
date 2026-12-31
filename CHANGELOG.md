@@ -334,6 +334,9 @@ entry for its version (`scripts/release_assets.py`).
   swapped for one that can. Both editions now keep each of about 800 stereoisomers tested, and refuse an impossible
   one with that as the reason. A force field that turns an isomer over (*cis* azo compounds became *trans*) is
   reported, and the isomer kept.
+* A metal complex typed with its arrangement, such as Λ- or Δ-[Co(en)₃]³⁺, opened in the desktop app as either mirror
+  image, whatever its label said, and in both editions a label for a see-saw, a T or a square pyramid was not followed.
+  What is built has the stated arrangement now. (This dates from 1.0.0.)
 * The sketch hid all wedges of some molecules whose isomer is known, because atoms that are no stereocentres counted
   as centres left open: the bridgeheads of small cages (saxagliptin, rimantadine, tropane) and the phosphorus atoms
   of phosphates (ATP, NAD⁺, phospholipids). The web edition did not know the centres of the decalins or of inositol,
@@ -343,6 +346,13 @@ entry for its version (`scripts/release_assets.py`).
   tropane, camphor and others with small cages, and phosphates. It has one now, wherever it comes from. One typed
   without its stereochemistry had an open SMILES beside the InChIKey of the isomer that was built (since 1.0.0); both
   name that isomer now.
+* A metal complex had up to 23 SMILES, by the order of its atoms in the file it came from, so that the library could
+  save it twice, and that of (CH₃)₂SeBr₂ and similar molecules changed with every calculation. For complexes of EDTA and
+  its like the SMILES described the mirror image or an arrangement that cannot exist, and for two metals that share two
+  ligands it left the arrangement out. Each has one SMILES now, which says how the structure is built and opens as the
+  same one again. (Most of this dates from 1.0.0.)
+* Repair, and every calculation on a sketch, gave the structure that they had built the sketch's SMILES, without its
+  stereochemistry. (This dates from 1.0.0.)
 * The InChI and InChIKey were read from the coordinates, and these say more than the structure does: at the
   bridgeheads of adamantane, amantadine, eucalyptol, cubane and other cages, which can only be one way, and at the
   double bonds of porphyrins and other large rings, whose key could change with the drawing. PubChem's have neither, so
@@ -376,6 +386,9 @@ entry for its version (`scripts/release_assets.py`).
   shapes now follow VSEPR and the metal's d electrons, and the angles of chelate rings (EDTA, bipyridine) the ligand's
   own size. The web edition opens complexes too. The bonds of XeF₂, triiodide, PhI(OAc)₂ and others with ligands
   opposite each other were up to 0.3 Å too short, and NO₂, SO₂, ClO₂, NF₃ and OF₂ had angles 6 to 26° off.
+* Square and octahedral metals in a ring of four atoms opened much like tetrahedra: the chloride-bridged dimers of
+  platinum, palladium, rhodium and gold, carbonates, dithiocarbamates, xanthates. They have the shape and the angles of
+  their crystal structures now, and the nitrogen and oxygen atoms beside such a ring lie in the ligand's plane.
 * Oxygen on chlorine, bromine, iodine and xenon was built too far away: 1.79 to 1.85 Å in chlorate (measured 1.49), 2.5 Å
   in bromate (1.65), 2.05 Å in iodate (1.81), up to 1.84 Å in perchloryl compounds and perchlorates bound to a metal
   (1.40 to 1.45). Perchloryl and chloryl fluoride, xenon tetroxide, perchlorylbenzene, iodine oxide pentafluoride and

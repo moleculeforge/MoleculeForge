@@ -524,6 +524,22 @@ def nearest(tag: Chem.ChiralType, directions: np.ndarray) -> int:
     return order[int(np.argmin(np.round(off, 6)))]
 
 
+def four_of_six(atom: Chem.Atom, directions: np.ndarray | None = None) -> None:
+    """Label four ligands at corners of an octahedron as the see-saw or the square that they are, by their directions from the
+    atom or else by its label. RDKit calls a see-saw an octahedron where the two at its equator are less than 100 degrees apart:
+    (CH₃)₂SeBr₂, with 97, changed its name with every calculation."""
+    if atom.GetChiralTag() != Chem.ChiralType.CHI_OCTAHEDRAL or not atom.GetDegree() == atom.GetTotalDegree() == 4:
+        return
+    if directions is None:
+        corners = ways(atom.GetChiralTag()).get(atom.GetUnsignedProp(NUMBER) if atom.HasProp(NUMBER) else 0)
+        if corners is None:
+            return
+        directions = OCTAHEDRON[list(corners[:4])]
+    square = np.count_nonzero(np.triu(directions @ directions.T < -0.5)) == 2
+    atom.SetChiralTag(Chem.ChiralType.CHI_SQUAREPLANAR if square else Chem.ChiralType.CHI_TRIGONALBIPYRAMIDAL)
+    atom.SetUnsignedProp(NUMBER, nearest(atom.GetChiralTag(), directions))
+
+
 def _as_labelled(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> list[np.ndarray] | None:
     """The corner of each ligand where a label says it. RDKit's generator follows such labels only as far as the distances go: it
     builds either mirror image, and has no rule for a form that a ligand is missing from. None where there is no such label, or

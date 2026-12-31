@@ -10,7 +10,7 @@ import { flatLonePairs, formsOf, lonePairs, rotors, saturatedRings, toChairs, tu
 import { expectedBondLength, vdwRadius } from "./elements";
 import { angleReference, vseprClass } from "./reference";
 import { COULOMB } from "./packing";
-import { besidePair, heldBond, METALS, shapeOf, typicalBonds, type Graph, type Shape, type Shown, type Stated } from "./shapes";
+import { besidePair, heldBond, inChelateOfFour, METALS, shapeOf, typicalBonds, type Graph, type Placed, type Shape, type Shown } from "./shapes";
 import { SYMBOLS } from "./tables.generated";
 import { chainsOf, type Chain } from "./torsions";
 import { centroid, cross, DEGREE, dihedral, dot, rng, sub, thirdSide, unit, type Vec3 } from "./vectors";
@@ -23,7 +23,7 @@ export interface Drawn extends Graph {
   /** The handedness of each stereocentre as RDKit gives it, for its neighbours in the order of their bonds. */
   hand: ("cw" | "ccw" | "")[];
   /** The arrangements a SMILES states for centres with more than four neighbours or a square of them. */
-  stated: Map<number, Stated>;
+  stated: Map<number, Placed>;
   /** Where the source is itself a drawing, how it shows each atom's neighbours. */
   shown: Map<number, Shown>;
   /** `cis`: of a double bond that can be cis or trans, a neighbour of `a` and one of `b`, and whether they lie on one side. */
@@ -116,9 +116,12 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
   for (const { atom, sideOn } of shapes) for (const i of sideOn) for (const { atom: k } of near[i]!) {
     if (!sideOn.has(k)) contact[atom * n + k] = contact[k * n + atom] = Math.hypot(bond(atom, i), bond(i, k)) / 1.1;
   }
-  for (const shape of shapes) for (const { a, b, degrees, loose, give } of shape.angles) {
+  for (const shape of shapes) for (const { a, b, degrees, most, loose, give } of shape.angles) {
     const [p, q] = [shape.groups[a]!, shape.groups[b]!];
-    opened(p.atoms, q.atoms, shape.atom, degrees, loose || give > 2 ? 15 : 120, p.reach, q.reach, give);
+    opened(p.atoms, q.atoms, shape.atom, degrees, most === 180 && (loose || give > 2) ? 15 : 120, p.reach, q.reach, give);
+    const ring = ringOf(p.atoms[0]!, shape.atom, q.atoms[0]!);
+    const across = ring?.length === 4 && ring[(ring.indexOf(shape.atom) + 2) % 4]!; // the angle says how far, as between two metals that share chlorides
+    if (typeof across === "number") contact[shape.atom * n + across] = contact[across * n + shape.atom] = 0;
   }
   near.forEach((list, i) => {
     if (shaped.has(i) || list.length < 2 || (special(i) && list.length > 4)) return;
@@ -140,7 +143,7 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
     const rest = !set.length ? ideal : flat[i] && list.length === 3 ? (360 - set.reduce((s, x) => s + x, 0)) / Math.max(1, open) : ideal + set.reduce((s, x) => s + 0.17 * Math.max(0, 109.5 - x), 0);
     pairs.forEach(([a, b], k) => {
       const chelate = !inRing[k] && ringOf(a, i, b);
-      const own = inRing[k] ?? (set.length ? null : besidePair(d, i, a, b)) ?? rest;
+      const own = inRing[k] ?? (chelate ? inChelateOfFour(d, i, chelate, flat[i]!) : null) ?? (set.length ? null : besidePair(d, i, a, b)) ?? rest;
       opened([a], [b], i, own, chelate ? 25 : special(a) || special(b) ? 50 : 110);
     });
   });

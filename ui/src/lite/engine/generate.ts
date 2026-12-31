@@ -8,7 +8,7 @@ import { formsOf, lonePairs, placeHydrogens, rotors, saturatedRings, toChairs, t
 import { asDrawn, asItself, embed, rules, shapesOf, withTurns, type Drawn } from "./embed";
 import { build, closeValences, enough, ForceField, LARGE, mmffCovers, minimiseFully, positions, ROUGHLY, type Variant } from "./ocl";
 import { setApart } from "./packing";
-import { METALS, typicalLengths } from "./shapes";
+import { METALS, NONE, typicalLengths } from "./shapes";
 import { breakSymmetry, type Vec3 } from "./vectors";
 
 /** The separate molecules of a structure, each as its atoms in their order. */
@@ -36,7 +36,7 @@ function only(d: Drawn, atoms: number[]): Drawn {
     bonds: d.bonds.filter((b) => place.has(b.a)).map((b) => ({
       ...b, a: place.get(b.a)!, b: place.get(b.b)!, cis: b.cis && [place.get(b.cis[0])!, place.get(b.cis[1])!, b.cis[2]],
     })),
-    stated: new Map([...d.stated].filter(([i]) => place.has(i)).map(([i, s]) => [place.get(i)!, { ...s, neighbours: s.neighbours.map((a) => place.get(a)!) }])),
+    stated: new Map([...d.stated].filter(([i]) => place.has(i)).map(([i, s]) => [place.get(i)!, { ...s, corner: new Map([...s.corner].map(([a, at]) => [place.get(a) ?? NONE, at])) }])),
     shown: new Map([...d.shown].filter(([i]) => place.has(i)).map(([i, near]) => [place.get(i)!, new Map([...near].map(([a, way]) => [place.get(a)!, way]))])),
   };
 }

@@ -6,6 +6,7 @@
  */
 import { type Atom, type Bond, MAX_NAME_LENGTH, type Molecule } from "@/ipc/schema";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
+import { arranged, centresOf, statedArrangements } from "./arrangements";
 import { gasteigerCharges } from "./charges";
 import { concerned, maybeHalfDrawn, state, stateSmiles, type DonorGraph, type Order } from "./donors";
 import { get } from "./elements";
@@ -15,7 +16,7 @@ import { refuseNetworks } from "./large";
 import { hydrogenPositions, type Vec3 } from "./ocl";
 import { molfileAtoms, molfileBonds, setMolfileCoords } from "./molfile";
 import { atomicNumber, drawnLabel, isThreeD, isWedgeSketch, matchAtoms, neighboursOf, parseWithLog, perceive, pyRound, rdkit, readJson, REMOVE_HS, REMOVE_HS_ONLY, toMolfile, unlessCrashed, withMol, type Perception, type RDMol } from "./rdkit";
-import { isDrawing, METALS, toGraph, type Shown, type Stated } from "./shapes";
+import { isDrawing, METALS, toGraph, type Placed, type Shown } from "./shapes";
 import { plainSmiles, readSmiles } from "./smiles";
 import { relabelled, stated as statedIn, structureOf, withSettledLabels, type Hand } from "./stereocentres";
 import { SYMBOLS } from "./tables.generated";
@@ -211,6 +212,9 @@ export function canonicalSmiles(mol: RDMol): string {
   if (!copy) return "";
   return withMol(copy, (c) => {
     try {
+      const centres = centresOf(mol);
+      const named = centres.size ? arranged(c, centres) : null;
+      if (named) return named;
       c.remove_hs_in_place(REMOVE_HS_ONLY);
       const smiles = c.get_smiles();
       const settled = withSettledLabels(c, smiles);
@@ -371,7 +375,7 @@ export function withExplicitHydrogens(m: Molecule, perception: Perception, coord
 /** How the source says the ligands of a centre with more than four of them, or a square, are arranged, and the labels of a
  * drawing that RDKit does not read. */
 export interface Arrangement {
-  stated?: Map<number, Stated>;
+  stated?: Map<number, Placed>;
   shown?: Map<number, Shown>;
   hands?: Map<number, Hand>;
 }
@@ -559,20 +563,6 @@ function finish(mol: RDMol, name: string, embed: boolean, threeD: boolean, { noI
   return { ...molecule, meta: { ...molecule.meta, stereo: origin } };
 }
 
-/** The arrangements a SMILES states (@SP1, @TB5, @OH12), by the atom, with its neighbours as they are numbered once every
- * hydrogen is an atom: RDKit adds those after all others, atom by atom. */
-function statedArrangements(smiles: string, mol: RDMol): Arrangement {
-  const atoms = readSmiles(smiles)?.atoms ?? [];
-  if (!atoms.some((a) => /^@[STO]/.test(a.label))) return {};
-  const { atoms: read } = readJson(mol);
-  const stated = new Map(atoms.flatMap((atom, i) => {
-    if (!/^@(SP|TB|OH)/.test(atom.label)) return [];
-    let next = atoms.length + read.slice(0, i).reduce((sum, a) => sum + a.hs, 0);
-    return [[i, { label: atom.label.slice(1), neighbours: atom.neighbours.map((n) => (n < 0 ? next++ : n)) }] as [number, Stated]];
-  }));
-  return { stated };
-}
-
 /** The direction in which a flat drawing shows each atom's neighbours. A wedge's narrow end is at the centre it is about. */
 function shownIn(atoms: { x: number; y: number }[], bonds: { a: number; b: number; stereo: number | Bond["stereo"] }[]): Map<number, Shown> {
   const shown = new Map<number, Shown>();
@@ -626,17 +616,8 @@ export function embedMolecule(mol: RDMol, options: { name?: string; noImplicit?:
         noImplicit: options.noImplicit,
       }),
     );
-    const named = annotate(molecule); // as the isomer that was built, also where the text leaves that open
-    return options.arrangement?.stated?.size ? named : asPlainArrangements(named);
+    return annotate(molecule); // as the isomer that was built, also where the text leaves that open
   });
-}
-
-/** The molecule without an arrangement of five or six ligands that its text does not state. RDKit reads one from the coordinates
- * (@SP1 at platinum, @TB16 at chlorine) and spells it from the order of the atoms, so one read back would be spelt otherwise.
- * Standard InChI leaves them out as well, so only the SMILES has to lose them. */
-function asPlainArrangements(m: Molecule): Molecule {
-  const smiles = m.meta.smiles.replace(/@(?:SP|TB|OH)\d+/g, "");
-  return smiles === m.meta.smiles ? m : { ...m, meta: { ...m.meta, smiles } };
 }
 
 function failure(errors: string[], what: string): RpcFailure {
@@ -752,7 +733,7 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
       const given = stateSmiles(smiles);
       const parsed = parseWithLog(given, JSON.stringify({ removeHs: false }));
       if (!parsed.ok) throw failure(parsed.errors, "SMILES");
-      out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, { noImplicit: bracket, arrangement: statedArrangements(given, mol) })));
+      out.push(withMol(parsed.mol, (mol) => finish(mol, rest.join(" ") || name, embed, false, { noImplicit: bracket, arrangement: { stated: statedArrangements(given, mol) } })));
     }
   } else {
     throw new RpcFailure(CHEMISTRY_ERROR, `Unsupported input format ${fmt}`, { code: "UNSUPPORTED_FORMAT", format: fmt });

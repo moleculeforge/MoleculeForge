@@ -48,5 +48,20 @@
       ["[NH3+][Co-3]([NH3+])([NH3+])([NH3+])(Cl)Cl"], ["[NH3+][Pt-2]([NH3+])(Cl)Cl"], ["ClP(Cl)(c1ccccc1)(c1ccccc1)c1ccccc1"], ["CC(=O)OI(OC(C)=O)c1ccccc1"], ["C[Te](C)(Cl)Cl"], ["C[Se](C)(Br)Br"],
       ["CC[Sb](Cl)(Cl)(CC)CC"], ["[NH2+]1CC[NH2+][Co-3]123([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3"], ["CC1=CC(C)=[O+][Cr-3]23(O1)(OC(C)=CC(C)=[O+]2)OC(C)=CC(C)=[O+]3"], ["[NH3+][Pt-2]1(Cl)[Cl+][Pt-2]([NH3+])(Cl)[Cl+]1"], ["[NH3+][Pt-2](Cl)(Br)I"]
     ]
+  },
+  "likeArms": {
+    "about": "Chelates with labelled atoms of which only labels could tell two arms from each other, as those at a nitrogen of EDTA. RDKit turns such labels over together, whichever arm is where at the metal, and so names another compound.",
+    "columns": ["what", "its name", "that of its mirror image"],
+    "rows": [
+      ["Fe(EDTA)-", "O=C1C[N@+]23CC[N@+]45CC(=O)[O][Fe@OH30-3]24([O]1)([O]C(=O)C3)[O]C(=O)C5", "O=C1C[N@+]23CC[N@+]45CC(=O)[O][Fe@OH5-3]24([O]1)([O]C(=O)C3)[O]C(=O)C5"],
+      ["Co(PDTA)-", "C[C@@H]1C[N@+]23CC(=O)[O][Co@OH21-3]245([O]C(=O)C3)[O]C(=O)C[N@+]14CC(=O)[O]5", "C[C@H]1C[N@+]23CC(=O)[O][Co@OH2-3]245([O]C(=O)C3)[O]C(=O)C[N@@+]14CC(=O)[O]5"],
+      ["Cr(tacn)Cl3", "[Cl][Cr@OH1-3]12([Cl])([Cl])[N@@H+]3CC[N@H+]1CC[N@H+]2CC3", "[Cl][Cr@OH1-3]12([Cl])([Cl])[N@@H+]3CC[N@H+]1CC[N@H+]2CC3"],
+      ["Cr(Me3tacn)FClBr", "C[N@+]12CC[N@+]3(C)CC[N@+](C)(CC1)[Cr@OH1-3]23([F])([Cl])[Br]", "C[N@+]12CC[N@+]3(C)CC[N@+](C)(CC1)[Cr@OH3-3]23([F])([Cl])[Br]"],
+      ["Co(tacn)2", "C1C[N@H+]2CC[N@H+]3CC[N@@H+]1[Co@OH2-3]2314[N@H+]2CC[N@@H+]1CC[N@@H+]4CC2", "C1C[N@H+]2CC[N@H+]3CC[N@@H+]1[Co@OH2-3]2314[N@H+]2CC[N@@H+]1CC[N@@H+]4CC2"],
+      ["mer-Co(dien)2", "C1C[N@H+]2CC[NH2+][Co@OH9-3]234([NH2+]1)[NH2+]CC[N@@H+]3CC[NH2+]4", "C1C[N@H+]2CC[NH2+][Co@OH9-3]234([NH2+]1)[NH2+]CC[N@H+]3CC[NH2+]4"],
+      ["Co(EDDA)ClBr", "O=C1C[N@H+]2CC[N@@H+]3CC(=O)[O][Co@OH6-3]23([Cl])([Br])[O]1", "O=C1C[N@@H+]2CC[N@H+]3CC(=O)[O][Co@OH18-3]23([Cl])([Br])[O]1"],
+      ["Pt(chxn)ClBr", "[Cl][Pt@SP2-2]1([Br])[NH2+][C@@H]2CCCC[C@H]2[NH2+]1", "[Cl][Pt@SP2-2]1([Br])[NH2+][C@H]2CCCC[C@@H]2[NH2+]1"],
+      ["a cis ligand and a trans one", "C[C@H]1CC[C@H]([NH2+][Pt@SP1-2]([Cl])([Br])[NH2+][C@H]2CC[C@H](C)CC2)CC1", "C[C@H]1CC[C@H]([NH2+][Pt@SP1-2]([Cl])([Br])[NH2+][C@H]2CC[C@H](C)CC2)CC1"]
+    ]
   }
 }

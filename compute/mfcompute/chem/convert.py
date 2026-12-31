@@ -243,9 +243,13 @@ def label_as_placed(mol: Chem.Mol) -> None:
             atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED if tag in shapes.FORMS else tag)
     conf = mol.GetConformer()
     at = conf.GetPositions()
-    for atom in filter(arrangements.is_centre, mol.GetAtoms()):  # RDKit takes some see-saws for their mirror image
-        arms = at[[n.GetIdx() for n in atom.GetNeighbors()]] - at[atom.GetIdx()]
-        atom.SetUnsignedProp(shapes.NUMBER, shapes.nearest(atom.GetChiralTag(), arms / np.linalg.norm(arms, axis=1, keepdims=True)))
+    for atom in mol.GetAtoms():
+        if atom.GetChiralTag() in shapes.FORMS:
+            arms = at[[n.GetIdx() for n in atom.GetNeighbors()]] - at[atom.GetIdx()]
+            arms /= np.linalg.norm(arms, axis=1, keepdims=True)
+            shapes.four_of_six(atom, arms)
+            if arrangements.is_centre(atom):  # RDKit takes some see-saws for their mirror image
+                atom.SetUnsignedProp(shapes.NUMBER, shapes.nearest(atom.GetChiralTag(), arms))
     for atom in filter(_pyramid, mol.GetAtoms()):
         centre = conf.GetAtomPosition(atom.GetIdx())
         a, b, c = (conf.GetAtomPosition(n.GetIdx()) - centre for n in atom.GetNeighbors())
@@ -891,6 +895,8 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
             smiles = lookalikes.smiles(parts[0])
             known = smiles.isascii() and smiles.isprintable()  # RDKit takes any other character for the end
             mol = _sanitized(Chem.MolFromSmiles(smiles, sanitize=False) if smiles and known else None, "SMILES")
+            for atom in mol.GetAtoms():
+                shapes.four_of_six(atom)
             out.append(_finish(mol, parts[1] if len(parts) > 1 else name, embed3d, len(lines)))
     elif fmt == "inchi":
         lines = _limited(_lines(text), fmt)

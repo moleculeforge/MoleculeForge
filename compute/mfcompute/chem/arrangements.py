@@ -2,7 +2,8 @@
 
 Such a label counts the ligands in the order in which the text has them, and of like ones RDKit writes either first: the cis
 isomer of [Co(NH₃)₄Cl₂]⁺ had 20 SMILES, by the order of its atoms in the file it came from, all right and none the same. Of two
-metals that share two ligands RDKit writes labels that say something else (@, as for a tetrahedron). Here RDKit writes the text
+metals that share two ligands RDKit writes labels that say something else (@, as for a tetrahedron), and those of the nitrogen
+atoms of EDTA, whose arms are alike, it turns over together, whichever arm is where at the metal. Here RDKit writes the text
 without them, and each gets the smallest number that says what it said.
 """
 
@@ -13,17 +14,19 @@ import functools
 import itertools
 import re
 from collections.abc import Callable, Iterator
+from typing import NamedTuple
 
 from rdkit import Chem
 
 from . import large
 from .shapes import FORMS, NUMBER, numbers, ways
+from .stereocentres import TETRAHEDRAL
 
 #: The ligand that a square pyramid or a T lacks, which RDKit counts after all others.
 NONE = -1
 
-#: The most ends of a ligand, and the most centres of a molecule, that are tried in each other's place.
-MOST_ENDS, MOST_CENTRES = 6, 4
+#: The most ends of a ligand that are tried in each other's place, and the most ways of doing so with all centres.
+MOST_ENDS, MOST_ORDERS = 6, 48
 
 #: An atom in a SMILES that RDKit has written, and what it consists of.
 ATOM = re.compile(r"\[[^\]]*\]|Br|Cl|[BCNOPSFIbcnops*]")
@@ -34,9 +37,42 @@ Move = dict[End, End]
 Places = tuple[int, ...]  # for each neighbour of an atom, in the order of its bonds, a corner
 
 
-def _around(atom: Chem.Atom) -> list[int]:
+class Label(NamedTuple):
+    """How an atom's ligands are arranged: the name of the form ("" for a tetrahedron), and the number of the arrangement, 1 or 2
+    for a tetrahedron's @ or @@."""
+
+    form: str
+    number: int
+
+    def __str__(self) -> str:
+        return f"@{self.form}{self.number}" if self.form else "@" * self.number
+
+
+_TAGS = {form.name: tag for tag, form in FORMS.items()}
+
+
+def _label(atom: Chem.Atom) -> Label:
+    tag = atom.GetChiralTag()
+    return Label("", 1 + TETRAHEDRAL.index(tag)) if tag in TETRAHEDRAL else Label(FORMS[tag].name, atom.GetUnsignedProp(NUMBER))
+
+
+@functools.cache
+def _numbers(form: str) -> dict[Places, int]:
+    """The number for each way of placing the neighbours, in the order of the atom's bonds, at the corners of a form."""
+    if form:
+        return numbers(_TAGS[form])
+    return {places: 1 + sum(p > q for p, q in itertools.combinations(places, 2)) % 2 for places in itertools.permutations(range(4))}
+
+
+@functools.cache
+def _ways(form: str) -> dict[int, Places]:
+    """One of these ways for each number."""
+    return ways(_TAGS[form]) if form else {1: (0, 1, 2, 3), 2: (0, 1, 3, 2)}
+
+
+def _around(atom: Chem.Atom, form: str) -> list[int]:
     near = [n.GetIdx() for n in atom.GetNeighbors()]
-    return near + [NONE] * (len(FORMS[atom.GetChiralTag()].corners) - len(near))
+    return near + [NONE] * (len(_ways(form)[1]) - len(near))
 
 
 def is_centre(atom: Chem.Atom) -> bool:
@@ -47,7 +83,20 @@ def is_centre(atom: Chem.Atom) -> bool:
     return bool(atom.GetTotalDegree() == atom.GetDegree() and 0 <= len(form.corners) - atom.GetDegree() <= 1)
 
 
-def _moves(mol: Chem.Mol, near: dict[int, list[int]], kinds: list[int]) -> Iterator[Move]:
+def _bare(mol: Chem.Mol) -> tuple[Chem.Mol, dict[int, Label]]:
+    """A molecule without the labels that are worked out here, and these: those of the forms, and a tetrahedron's where only
+    labels could tell two of its neighbours from each other."""
+    bare = Chem.Mol(mol)
+    kinds = list(Chem.CanonicalRankAtoms(bare, breakTies=False, includeChirality=False))
+    labels: dict[int, Label] = {}
+    for atom in bare.GetAtoms():
+        if is_centre(atom) or (atom.GetChiralTag() in TETRAHEDRAL and len({kinds[n.GetIdx()] for n in atom.GetNeighbors()}) < atom.GetDegree()):
+            labels[atom.GetIdx()] = _label(atom)
+            atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+    return bare, labels
+
+
+def _moves(mol: Chem.Mol, near: dict[int, list[int]], forms: dict[int, str], kinds: list[int]) -> Iterator[Move]:
     """Ways of putting ligands, and their ends, in each other's place that leave the molecule as it is without the labels, from
     which all others follow. ``near``: the neighbours of each centre. ``kinds``: a number for each atom, the same for those
     that nothing tells apart."""
@@ -80,14 +129,24 @@ def _moves(mol: Chem.Mol, near: dict[int, list[int]], kinds: list[int]) -> Itera
             if all(sent[a] == b and kind(p) == kind(q) for (a, p), (b, q) in zip(one, turned, strict=True)) and seen(list(turned)) == view:
                 yield dict(zip(one, turned, strict=True))
 
-    for order in itertools.permutations(near) if len(near) <= MOST_CENTRES else [tuple(near)]:
-        sent = dict(zip(near, order, strict=True))
-        if any(kinds[a] != kinds[b] or mol.GetAtomWithIdx(a).GetChiralTag() != mol.GetAtomWithIdx(b).GetChiralTag() for a, b in sent.items()):
-            continue
-        if order == tuple(near):  # one ligand turned, or two of them exchanged
-            for one, other in itertools.combinations_with_replacement(all_ends, 2):
-                found = laid(one, other, sent)
-                yield from (found if one is other else ({**move, **{b: a for a, b in move.items()}} for move in itertools.islice(found, 1)))
+    same = {i: i for i in near}
+    for one, other in itertools.combinations_with_replacement(all_ends, 2):  # one ligand turned, or two of them exchanged
+        found = laid(one, other, same)
+        yield from (found if one is other else ({**move, **{b: a for a, b in move.items()}} for move in itertools.islice(found, 1)))
+
+    between: dict[tuple[int, int], list[list[int]]] = collections.defaultdict(list)  # of what kinds the ligands are that join two
+    for ends in ligands.values():
+        for a, b in itertools.product({centre for centre, _ in ends}, repeat=2):
+            between[a, b].append(sorted(kind(i) for i in far[ends[0][1]]))
+    joined = {pair: sorted(found) for pair, found in between.items()}
+    orders: list[dict[int, int]] = [{}]
+    for i in near:
+        orders = [{**sent, i: k} for sent in orders for k in near if k not in sent.values() and kinds[i] == kinds[k] and forms[i] == forms[k]
+                  and all(joined.get((i, a)) == joined.get((k, b)) for a, b in {**sent, i: k}.items())]
+        if len(orders) > MOST_ORDERS:
+            return
+    for sent in orders:
+        if sent == same:
             continue
         left, whole = list(ligands.values()), {}
         for one in ligands.values():
@@ -109,13 +168,14 @@ def _reached(start: Places, moves: list[Move], moved: Callable[[Places, Move], P
     return found
 
 
-def _spelt(text: str, atoms: list[tuple[int, int]], labels: dict[int, str]) -> str:
-    """A SMILES with these labels on atoms of it, by their places in it."""
+def _spelt(text: str, atoms: list[tuple[int, int]], labels: dict[int, Label], hydrogens: list[int]) -> str:
+    """A SMILES with these labels on atoms of it, by their places in it. ``hydrogens``: those that each has, atoms or not."""
     parts, end = [], 0
     for place, (start, stop) in enumerate(atoms):
         if place in labels:
             isotope, symbol, rest = SYMBOL.fullmatch(text[start:stop].strip("[]")).groups()  # type: ignore[union-attr]
-            parts += [text[end:start], f"[{isotope}{symbol}@{labels[place]}{rest}]"]
+            rest = rest if text[start] == "[" else "H" * hydrogens[place]
+            parts += [text[end:start], f"[{isotope}{symbol}{labels[place]}{rest}]"]
             end = stop
     return "".join([*parts, text[end:]])
 
@@ -129,28 +189,26 @@ def written(mol: Chem.Mol) -> tuple[str, list[int]]:
     """That SMILES, and the atoms in its order: of ligands that nothing tells apart either may stand for the other."""
     if not any(is_centre(atom) for atom in mol.GetAtoms()):
         return str(Chem.MolToSmiles(mol)), large.written_order(mol)
-    bare = Chem.Mol(mol)
-    for atom in bare.GetAtoms():
-        if is_centre(atom):
-            atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+    bare, labels = _bare(mol)
     text = str(Chem.MolToSmiles(bare))
     order = large.written_order(bare)
-    centres = {i: place for place, i in enumerate(order) if is_centre(mol.GetAtomWithIdx(i))}
-    near = {i: _around(mol.GetAtomWithIdx(i)) for i in centres}
-    forms = {i: mol.GetAtomWithIdx(i).GetChiralTag() for i in centres}
+    hydrogens = [bare.GetAtomWithIdx(i).GetTotalNumHs() for i in order]
+    centres = {i: place for place, i in enumerate(order) if i in labels}
+    forms = {i: labels[i].form for i in centres}
+    near = {i: _around(mol.GetAtomWithIdx(i), forms[i]) for i in centres}
 
     # What the labels would say here: for each centre and number, the corner of each neighbour, and the other way round.
     atoms = [found.span() for found in ATOM.finditer(text)]
     corner: dict[int, dict[int, dict[int, int]]] = {i: {} for i in centres}
     spelling: dict[int, dict[int, int]] = {i: {} for i in centres}
-    for number in range(1, 1 + max(len(ways(tag)) for tag in forms.values())):
-        asked = {i: place for i, place in centres.items() if number in ways(forms[i])}
-        read = Chem.MolFromSmiles(_spelt(text, atoms, {place: f"{FORMS[forms[i]].name}{number}" for i, place in asked.items()}), sanitize=False)
+    for number in range(1, 1 + max(len(_ways(form)) for form in forms.values())):
+        asked = {i: place for i, place in centres.items() if number in _ways(forms[i])}
+        read = Chem.MolFromSmiles(_spelt(text, atoms, {place: Label(forms[i], number) for i, place in asked.items()}, hydrogens), sanitize=False)
         for i, place in asked.items():
             atom = read.GetAtomWithIdx(place)
-            others = [order[n] if n != NONE else NONE for n in _around(atom)]
-            corner[i][number] = dict(zip(others, ways(forms[i])[atom.GetUnsignedProp(NUMBER)], strict=True))
-            spelling[i][numbers(forms[i])[tuple(corner[i][number][n] for n in near[i])]] = number
+            others = [order[n] if n != NONE else NONE for n in _around(atom, forms[i])]
+            corner[i][number] = dict(zip(others, _ways(forms[i])[_label(atom).number], strict=True))
+            spelling[i][_numbers(forms[i])[tuple(corner[i][number][n] for n in near[i])]] = number
 
     def moved(state: Places, move: Move) -> Places:
         there: dict[int, dict[int, int]] = {i: {} for i in centres}
@@ -158,9 +216,9 @@ def written(mol: Chem.Mol) -> tuple[str, list[int]]:
             for n, place in corner[i][number].items():
                 centre, other = move.get((i, n), (i, n))
                 there[centre][other] = place
-        return tuple(spelling[i][numbers(forms[i])[tuple(there[i][n] for n in near[i])]] for i in centres)
+        return tuple(spelling[i][_numbers(forms[i])[tuple(there[i][n] for n in near[i])]] for i in centres)
 
-    moves = list(_moves(bare, near, list(Chem.CanonicalRankAtoms(bare, breakTies=False))))
+    moves = list(_moves(bare, near, forms, list(Chem.CanonicalRankAtoms(bare, breakTies=False))))
     alone = [[move for move in moves if {i for a, b in move.items() if a != b for i, _ in (a, b)} == {centre}] for centre in centres]
     joint = [move for move in moves if len({i for a, b in move.items() if a != b for i, _ in (a, b)}) > 1]
 
@@ -173,6 +231,6 @@ def written(mol: Chem.Mol) -> tuple[str, list[int]]:
     def settled(state: Places) -> Places:
         return tuple(lowest(place, number) for place, number in enumerate(state))
 
-    stated = tuple(spelling[i][mol.GetAtomWithIdx(i).GetUnsignedProp(NUMBER)] for i in centres)
+    stated = tuple(spelling[i][labels[i].number] for i in centres)
     best = min(_reached(settled(stated), joint, lambda state, move: settled(moved(state, move))))
-    return _spelt(text, atoms, {place: f"{FORMS[forms[i]].name}{number}" for (i, place), number in zip(centres.items(), best, strict=True)}), order
+    return _spelt(text, atoms, {place: Label(forms[i], number) for (i, place), number in zip(centres.items(), best, strict=True)}, hydrogens), order

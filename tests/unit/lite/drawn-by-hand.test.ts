@@ -25,6 +25,7 @@ import { commit, commitSketchEdit, commitSketchMove, relaxNow, undoEdit } from "
 import { clickAtom, clickSpace, setGeometry } from "@/features/canvas/build";
 import { smilesOf } from "@/features/canvas/io";
 import { followStructure, setSketchShown, withCurrentSketch } from "@/features/canvas/sketch";
+import { saturateAll, setDihedral } from "@/lib/build3d";
 import { drawnOtherwise } from "@/lib/isomer";
 import { addAtom, addBond, addBondedAtom, bondIndex, type Doc, emptyDoc, setBondOrder, type Vec2, withCoordinates } from "@/lib/molecule";
 import { Library } from "@/lite/engine/library";
@@ -161,6 +162,34 @@ describe("a double bond drawn by hand", () => {
       }
       expect(await smilesOf(open().molecule)).toBe(smiles);
       expect(drawnOtherwise(open())).toEqual([]);
+    }
+  });
+
+  it("on butane with all its hydrogens, however it is turned and whichever of them give way", async () => {
+    for (const [drawing, smiles] of [[butene, "C/C=C/C"], [withFirst(butene, CIS), "C/C=C\\C"]] as [Drawing, string][]) {
+      useEditor.getState().load(emptyDoc());
+      const chain = await draw({ ...drawing, bonds: [[0, 1, "single"], [1, 2, "single"], [2, 3, "single"]] });
+      useEditor.getState().load(saturateAll(chain).doc);
+      await relaxNow();
+      const butane = open();
+      const { atoms, bonds } = butane.molecule;
+      const hydrogens = (i: number) => atoms.filter((h) => h.el === "H" && bonds.some((b) => (b.a === i && b.b === h.i) || (b.b === i && b.a === h.i)));
+      expect(atoms).toHaveLength(14);
+      for (const angle of [-140, -75, -40, 40, 75, 140]) for (const [first, second] of [[0, 0], [0, 1], [1, 0], [1, 1]] as const) {
+        // The hydrogen nearer to the other end of the bond is the one that leaves.
+        const turned = setDihedral(butane, 0, 1, 2, 3, angle);
+        const leaving = new Map([[hydrogens(1)[first]!.i, 2], [hydrogens(2)[second]!.i, 1]]);
+        const toward = (a: Molecule["atoms"][number]) => {
+          const end = turned.molecule.atoms[leaving.get(a.i)!]!;
+          return { ...a, x: a.x + 0.05 * (end.x - a.x), y: a.y + 0.05 * (end.y - a.y), z: a.z + 0.05 * (end.z - a.z) };
+        };
+        useEditor.getState().load({ ...turned, molecule: { ...turned.molecule, atoms: turned.molecule.atoms.map((a) => (leaving.has(a.i) ? toward(a) : a)) } });
+        commitSketchEdit("bond", setBondOrder(open(), bondIndex(open().molecule, 1, 2), "double").doc, [1, 2], [2, 1]);
+        await checked();
+        await relaxNow();
+        expect(open().molecule.atoms).toHaveLength(12);
+        expect([angle, first, second, await smilesOf(open().molecule)]).toEqual([angle, first, second, smiles]);
+      }
     }
   });
 });

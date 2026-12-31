@@ -137,7 +137,14 @@ Gaussian's names and its aliases (6-31G*, 6-31G**, ...) are accepted.
   shifts are offset from measured ones by a constant. Spectra can average symmetry-equivalent nuclei.
 * **Excited states.** TD-DFT and TD-HF (Gaussian's `TD`), or their Tamm–Dancoff forms (TDA; CIS for
   Hartree–Fock); singlets and optionally triplets; oscillator strengths in the length gauge; the main
-  orbital contributions normalised as Gaussian prints them.
+  orbital contributions normalised as Gaussian prints them. A state that lies below the one the calculation
+  started from (methylene's triplet, computed from the singlet) has a negative energy, and the result says
+  that the reference is not the ground state. Where the reference is unstable against an excitation, as closed
+  shells often are against triplets (ozone, HNO, formaldehyde with Hartree–Fock), TD has no real energy for
+  it; the states then come from the Tamm–Dancoff form, which does (Peach, Williamson and Tozer, *J. Chem.
+  Theory Comput.* 7, 3578 (2011)), and the result says so. Gaussian prints a negative number for such an
+  energy. In OH, NO and other radicals whose electron hole can lie in either of two equal orbitals, its move
+  into the other one can appear as a state near 0 eV.
 * **Charges and bonds.** Mulliken, Löwdin, natural (NPA), CHelpG and Merz–Kollman electrostatic-potential
   charges (with the number of fitting points and the fit's RMS), Hirshfeld and CM5 for imported results;
   Mayer bond orders.

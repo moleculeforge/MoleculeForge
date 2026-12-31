@@ -14,6 +14,7 @@ QcWarning = Literal[
     "basisUnchecked", "basisCartesianF", "spinContamination", "optNotConverged", "freqNotConverged",
     "notStationary", "scanPointFailed", "tsImaginary", "imaginaryFrequencies", "nmrReferenceFailed",
     "chargesFailed", "importNotConverged", "importIncomplete", "importStepEnergiesScf", "scfUnstable",
+    "tdUnstable", "excitedBelow", "excitedNotConverged",
 ]
 
 TEXT: dict[QcWarning, str] = {
@@ -32,6 +33,9 @@ TEXT: dict[QcWarning, str] = {
     "importIncomplete": "the calculation in this file did not end normally; the results are the last values it printed",
     "importStepEnergiesScf": "the file gives the {method} energy only for the final structure, so the profile shows each step's SCF energy",
     "scfUnstable": "the SCF solution at the starting structure was unstable; the calculation continued from a lower, stable solution of the same kind, {lowered} hartree lower (Gaussian's Stable=(Opt,Int))",
+    "tdUnstable": "TD has no real solution for these states because the wavefunction is unstable against one of the excitations; the states listed come from the Tamm-Dancoff approximation (TDA) instead",
+    "excitedBelow": "{count} of the excited states lie below the state the calculation started from (negative energy), which is therefore not the ground state; compute the molecule with another spin multiplicity or an unrestricted wavefunction and compare the energies",
+    "excitedNotConverged": "{count} of the excited states did not converge; their energies are approximate",
 }
 
 # Charge schemes as chargesFailed names them: proper names, the same in every language.

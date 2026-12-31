@@ -260,9 +260,17 @@ class Job:
             td = self.td if isinstance(self.td, dict) else {}
             if self.mol0.nelectron and not any(self._occupied_and_empty(mf)):
                 raise QcError("QC_BASIS_TOO_SMALL", basis=self.s.basis.keyword)
-            out["excitedStates"] = excited.run(mf, int(td.get("states", 10)), bool(td.get("triplets", False)),
-                                               bool(td.get("tda", False)))
-            out["excitedStatesMethod"] = ("TDA" if td.get("tda") else "TD") + ("-HF" if self.s.method.keyword == "HF" else "-DFT")
+            states, tda = excited.run(mf, int(td.get("states", 10)), bool(td.get("triplets", False)), bool(td.get("tda", False)))
+            if tda and not td.get("tda"):
+                self.notes.add("tdUnstable")
+            below = sum(state["energyHartree"] < 0 for state in states)
+            if below:
+                self.notes.add("excitedBelow", count=below)
+            rough = sum(not state["converged"] for state in states)
+            if rough:
+                self.notes.add("excitedNotConverged", count=rough)
+            out["excitedStates"] = states
+            out["excitedStatesMethod"] = ("TDA" if tda else "TD") + ("-HF" if self.s.method.keyword == "HF" else "-DFT")
             self.timings["excitedStates"] = time.perf_counter() - tick
         if self.polar:
             self.rep.progress(0.7, "polarisability")

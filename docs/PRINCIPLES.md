@@ -813,6 +813,13 @@ excitations of organic molecules, hybrid functionals are typically within 0.2–
 TD-DFT is less reliable for charge-transfer excitations (use a range-separated hybrid such as
 CAM-B3LYP) and cannot describe states dominated by double excitations.
 
+Excitation energies are counted from the state the calculation starts from. If that is not the ground
+state, a lower one has a negative energy: the lowest triplet of methylene, CH₂, computed from its singlet,
+is an example. The **Tamm–Dancoff approximation** (TDA) leaves out the coupling to de-excitations. Its
+singlet energies are a little higher, but for triplets it is often the better choice: where the reference
+is nearly unstable against unpairing its electrons, full TD-DFT gives triplet energies far too low, and
+beyond that point no real energy at all. MoleculeForge then lists the TDA energies and says so.
+
 The oscillator strength of excitation n, and the absorption spectrum drawn from all of them (ε in
 L mol⁻¹ cm⁻¹, wavenumbers and the band half-width σ in cm⁻¹, as GaussView draws it):
 

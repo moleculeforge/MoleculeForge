@@ -170,6 +170,12 @@ class Weights:
         self.pool, self.splits = pool, list(range(size, len(points), size))
         self.cells = list(pool.map(lambda some: Cells(frame, atom, some), np.split(points, self.splits)))
 
+    @property
+    def share(self) -> Array:
+        """How much of each point's place is its atom's: what PySCF multiplies the point's volume by. PySCF's own number has rounding
+        noise where it should vanish, which the derivatives of its logarithm, without bounds there, would bring to light."""
+        return np.concatenate([cells.share[cells.own] for cells in self.cells])
+
     @cached_property
     def log(self) -> Array:
         return np.concatenate(list(self.pool.map(lambda cells: cells.log, self.cells)), axis=2)
@@ -241,7 +247,8 @@ def _walk(mf: Any, dms: Array, *, second: bool) -> Iterator[Points]:
             mine = np.nonzero(grids.atm_idx == atom)[0]
             for start in range(0, len(mine), size):
                 chosen = mine[start:start + size]
-                places, weight = np.asarray(grids.coords[chosen], order="C"), grids.weights[chosen]
+                places = np.asarray(grids.coords[chosen], order="C")
+                cells = Weights(frame, atom, places, pool)
                 mask = gen_grid.make_mask(mol, places)
                 seen = np.nonzero(np.repeat(mask.any(0), width))[0]
                 basis = ni.eval_ao(mol, places, deriv=order, non0tab=mask, cutoff=grids.cutoff).transpose(0, 2, 1)
@@ -270,9 +277,9 @@ def _walk(mf: Any, dms: Array, *, second: bool) -> Iterator[Points]:
                 if kind == "LDA":
                     rho = rho[..., 0, :]
                 exc, vxc, fxc = ni.eval_xc_eff(mf.xc, rho, deriv=2 if second else 1, xctype=kind, spin=spins - 1)[:3]
-                yield Points(atom, weight, exc * density[:, 0].sum(0), np.reshape(vxc, (spins, parts, -1)),
-                             np.reshape(fxc, (spins, parts, spins, parts, -1)) if second else None, moved, Weights(frame, atom, places, pool),
-                             seen, owned, basis, with_density)
+                yield Points(atom, grids.quadrature_weights[chosen] * cells.share, exc * density[:, 0].sum(0),
+                             np.reshape(vxc, (spins, parts, -1)), np.reshape(fxc, (spins, parts, spins, parts, -1)) if second else None,
+                             moved, cells, seen, owned, basis, with_density)
 
 
 def _densities(mf: Any) -> Array:

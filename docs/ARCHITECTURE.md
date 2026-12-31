@@ -192,6 +192,12 @@ runs the chemistry and simulation work.
   coordinates. The InChI is written from these labels too, never from the coordinates, in which InChI
   sees more: which way round a cage is, and every double bond of a porphyrin's rings.
 
+* **Quantum jobs (`mfcompute/qc`).** `worker.py` runs one job in a process of its own, `scf.py` sets PySCF up
+  as Gaussian works and brings the SCF to an end where DIIS does not, `catalog.py` holds the methods, basis
+  sets, grids and solvents on offer. Two modules put right what PySCF's own numbers depend on.
+  `moving_grid.py` has the exchange-correlation part of forces and second derivatives on a grid that moves with
+  the atoms; PySCF's routines, given a grid without points, supply everything else. `frame.py` lays the
+  integration grid, a solvent's cavity and the points of fitted charges along the molecule's own axes.
 * **Threads.** The engines get as many OpenMP threads as the computer has cores, less one. Their maths
   library (OpenBLAS) starts threads of its own inside each of those, and the two kinds wait for one another:
   xtb took 3 to 20 s instead of 0.05 s for three atoms. So `capabilities.engine_env` gives xtb's OpenBLAS one

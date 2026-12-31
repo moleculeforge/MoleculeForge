@@ -20,7 +20,7 @@ import numpy as np
 
 from ..jobs import exit_with_parent
 from ..progress import Param, ProgressCode, say
-from . import analysis, dispersion, excited, gaussian_basis, moving_grid, nmr, optimize, vib
+from . import analysis, dispersion, excited, frame, gaussian_basis, moving_grid, nmr, optimize, vib
 from .errors import QcError
 from .notes import SCHEME_NAMES, Notes
 from .scf import (
@@ -97,6 +97,8 @@ class Job:
         self.coords = coords / BOHR
         self.mol0 = build_mol(self.symbols, coords, self.s)
         self.z = nuclear_charges(self.mol0)
+        # One set of axes for all of the job, or the energy would jump from step to step.
+        self.axes = frame.axes(np.array(self.z), self.coords)
         self.disp = self.s.dispersion_parameters()
         self.dm: Any = None
         self._grids: tuple[np.ndarray[Any, Any], Any] | None = None
@@ -140,7 +142,7 @@ class Job:
 
     def scf(self, coords_bohr: np.ndarray[Any, Any], *, stable: bool = False,
             field: np.ndarray[Any, Any] | None = None) -> Any:
-        mf = make_scf(self._mol(coords_bohr), self.s)
+        mf = make_scf(self._mol(coords_bohr), self.s, self.axes)
         grids = getattr(mf, "grids", None)
         if grids is not None and self._grids is not None and np.array_equal(self._grids[0], coords_bohr):
             mf.grids = self._grids[1]  # same geometry: reuse the integration grid

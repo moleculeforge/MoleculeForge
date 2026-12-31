@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from . import frame
 from .scf import BOHR, DEBYE_AU
 
 # Exclusion radii (Å) of the two fitting schemes; other elements take van der Waals radii.
@@ -133,9 +134,8 @@ def _radii(mol: Any, table: dict[int, float]) -> np.ndarray[Any, Any]:
     return np.array(out)
 
 
-def _mk_points(mol: Any) -> np.ndarray[Any, Any]:
-    """Merz–Kollman points: shells at 1.4, 1.6, 1.8 and 2.0 times the radii, 1 point per Å²."""
-    coords = mol.atom_coords() * BOHR
+def _mk_points(mol: Any, coords: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+    """Merz–Kollman points around the atoms at ``coords`` (Å): shells at 1.4, 1.6, 1.8 and 2.0 times the radii, 1 point per Å²."""
     rad = _radii(mol, MK_RADII)
     pts = []
     for scale in (1.4, 1.6, 1.8, 2.0):
@@ -146,12 +146,11 @@ def _mk_points(mol: Any) -> np.ndarray[Any, Any]:
             dist = np.linalg.norm(sphere[:, None, :] - coords[None, :, :], axis=-1)
             keep = (dist >= scale * rad[None, :] - 1e-6).all(1)
             pts.append(sphere[keep])
-    return np.concatenate(pts) / BOHR
+    return np.concatenate(pts)
 
 
-def _chelpg_points(mol: Any) -> np.ndarray[Any, Any]:
+def _chelpg_points(mol: Any, coords: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
     """CHELPG points: a cubic grid, 0.3 Å spacing, outside the radii and within 2.8 Å of them."""
-    coords = mol.atom_coords() * BOHR
     rad = _radii(mol, CHELPG_RADII)
     lo = coords.min(0) - 2.8 - rad.max()
     hi = coords.max(0) + 2.8 + rad.max()
@@ -162,7 +161,7 @@ def _chelpg_points(mol: Any) -> np.ndarray[Any, Any]:
         g = grid[i:i + 20000]
         dist = np.linalg.norm(g[:, None, :] - coords[None, :, :], axis=-1)
         keep[i:i + 20000] = (dist >= rad[None, :]).all(1) & (dist <= rad[None, :] + 2.8).any(1)
-    return grid[keep] / BOHR
+    return grid[keep]
 
 
 def _fibonacci(n: int) -> np.ndarray[Any, Any]:
@@ -175,7 +174,9 @@ def _fibonacci(n: int) -> np.ndarray[Any, Any]:
 def esp_charges(mf: Any, scheme: str) -> dict[str, Any]:
     """Charges fitted to the electrostatic potential (least squares, total charge constrained)."""
     mol = mf.mol
-    pts = _mk_points(mol) if scheme == "mk" else _chelpg_points(mol)
+    axes = frame.axes(mol.atom_charges(), mol.atom_coords())
+    points = _mk_points if scheme == "mk" else _chelpg_points
+    pts = points(mol, mol.atom_coords() @ axes * BOHR) @ axes.T / BOHR
     v = _esp_at(mol, total_density(mf), pts)
     coords = mol.atom_coords()
     a = 1.0 / np.linalg.norm(pts[:, None, :] - coords[None, :, :], axis=-1)

@@ -650,7 +650,8 @@ Hybrid functionals are the usual choice for molecules: geometries close to exper
 energies with typical errors of a few kcal/mol, at a cost close to Hartree–Fock's. Range-separated
 hybrids describe charge-transfer excitations and long-range effects better. The exchange–correlation
 energy is integrated numerically on a grid of points around each atom; MoleculeForge uses Gaussian's
-default UltraFine grid, (99, 590): 99 radial shells of 590 points each.
+default UltraFine grid, (99, 590): 99 radial shells of 590 points each. The points go along with the
+atoms, and the forces and vibrations take that into account.
 
 **Dispersion.** The attraction between fluctuating charge distributions (London dispersion) holds
 stacked rings, alkane chains and molecular crystals together, and most functionals miss it. Grimme's

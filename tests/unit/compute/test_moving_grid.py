@@ -37,8 +37,11 @@ def _coarse_grid(monkeypatch: pytest.MonkeyPatch) -> None:
 def _job(molecule: tuple[list[str], list[list[float]]], method: str, **settings: Any) -> worker.Job:
     symbols, coordinates = molecule
     payload = {"method": method, "basis": "6-31G(d)", "grid": "fine", "scf": "verytight", "multiplicity": 1, "charge": 0, **settings}
-    return worker.Job({"symbols": symbols, "coordinates": coordinates, "settings": payload, "task": {"type": "energy"}},
-                      worker.Reporter(_Channel()))
+    job = worker.Job({"symbols": symbols, "coordinates": coordinates, "settings": payload, "task": {"type": "energy"}},
+                     worker.Reporter(_Channel()))
+    if molecule is WATER:
+        job.axes = np.eye(3)  # askew, so that no error cancels by symmetry; hydrogen iodide has points right on its bond's line
+    return job
 
 
 def _direction(like: np.ndarray) -> np.ndarray:
@@ -130,7 +133,7 @@ def test_soft_vibrations_do_not_depend_on_how_they_are_worked_out(monkeypatch: p
 def _grid(symbols: list[str], places: np.ndarray) -> Any:
     settings = scf.Settings(method=catalog.method("B3LYP"), basis=catalog.basis("LANL2DZ"), grid="fine", multiplicity=1, charge=0)
     mol = scf.build_mol(symbols, places * scf.BOHR, settings)
-    grids = scf.make_scf(mol, settings).grids
+    grids = scf.make_scf(mol, settings, np.eye(3)).grids
     grids.build(sort_grids=False)
     return grids
 
@@ -181,6 +184,20 @@ def test_atoms_without_a_share_make_no_difference(monkeypatch: pytest.MonkeyPatc
         assert [len(cells.cells) for cells in every.cells] == [12]
         assert log * w == pytest.approx(every.log * w, abs=1e-11)
         assert curvature == pytest.approx(every.curvature(c), abs=1e-10)
+
+
+def test_far_points_of_an_atom_can_lie_in_another_ones_cell() -> None:
+    """Deep in it, where the atom has no share: they count for nothing, and nothing goes to the wrong atom."""
+    places = np.array([[2.6 * k, 0.0, 0.1 * (k % 2)] for k in range(8)])
+    frame = moving_grid.Frame(_grid(["C", "H", "O", "H"] * 2, places))
+    points = places[7] + np.random.default_rng(8).normal(size=(60, 3)) * 0.05
+    with ThreadPoolExecutor(1) as pool:
+        weights = moving_grid.Weights(frame, 1, points, pool)
+        c = np.ones(60) * weights.share
+        assert weights.share.max() < 1e-14
+        assert np.abs(weights.log * c).max() < 1e-12
+        assert np.abs(weights.curvature(c)).max() < 1e-12
+        assert moving_grid.Weights(frame, 7, points, pool).share.min() > 0.999
 
 
 def test_only_beckes_weights_are_followed() -> None:

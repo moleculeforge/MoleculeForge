@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from . import catalog, gaussian_basis, moving_grid
+from . import catalog, frame, gaussian_basis, moving_grid
 from . import dispersion as _disp
 from .errors import QcError
 
@@ -148,12 +148,15 @@ def register_functionals() -> None:
     _registered = True
 
 
-def make_scf(mol: Any, s: Settings) -> Any:
-    """The SCF object (not yet run) with Gaussian's grid, convergence and solvation settings."""
+def make_scf(mol: Any, s: Settings, axes: np.ndarray[Any, Any] | None = None) -> Any:
+    """The SCF object (not yet run) with Gaussian's grid, convergence and solvation settings. The grid and a solvent's cavity lie along
+    ``axes`` (columns), the molecule's own (``frame.axes``) if none are given."""
     from pyscf import dft, scf
 
     register_functionals()
     m = s.method
+    if axes is None:
+        axes = frame.axes(np.array(_nuclear_charges(mol)), mol.atom_coords())
     restricted_open = s.reference == "restricted-open" and s.open_shell
     if m.xc is None:
         mf = scf.ROHF(mol) if restricted_open else scf.UHF(mol) if s.unrestricted else scf.RHF(mol)
@@ -161,6 +164,7 @@ def make_scf(mol: Any, s: Settings) -> Any:
         mf = dft.ROKS(mol) if restricted_open else dft.UKS(mol) if s.unrestricted else dft.RKS(mol)
         mf.xc = m.xc
         mf.grids.atom_grid = catalog.GRIDS[s.grid]
+        frame.turn_grid(mf.grids, axes)
     mf.conv_tol, mf.conv_tol_grad = catalog.SCF_CONV[s.scf]
     mf.max_cycle = 256
     mf.diis_space = 12
@@ -178,6 +182,8 @@ def make_scf(mol: Any, s: Settings) -> Any:
         solvent = catalog.solvent(s.solvent)
         mf = mf.SMD()
         mf.with_solvent.solvent = solvent.name
+    if s.solvent_model != "none":
+        mf.with_solvent = frame.turn_cavity(mf.with_solvent, axes)
     return mf
 
 

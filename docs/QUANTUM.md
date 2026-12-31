@@ -159,7 +159,16 @@ match Gaussian 16 and is checked by a test:
   (functional III); PBE and PBE0 with the constants as printed in the PBE paper (μ = 0.21951,
   β = 0.066725, γ = 0.031091), not the exact-expression values most libraries use.
 * **Integration grid.** (99, 590) atomic grids, as Gaussian 16's default UltraFine; Fine (75, 302) and
-  SuperFine (150, 974) are offered.
+  SuperFine (150, 974) are offered. The points go along with their atoms, and their weights change as the
+  atoms move. Forces and second derivatives have the terms for both (Johnson and Frisch, Chem. Phys.
+  Lett. 216, 133 (1993)), so they are exact derivatives of the energy on the grid. PySCF's own leave
+  these terms out, which puts soft vibrations with the M06 and ωB97 functionals off by about 20 cm⁻¹,
+  whatever the grid.
+* **Orientation.** The grid, a solvent's cavity and the points where charges are fitted lie along the
+  molecule's own axes, the principal axes of its nuclear charge, as in Gaussian's standard orientation. A
+  molecule therefore gives the same numbers however it lies in space. All that is reported (coordinates,
+  dipole, vibrations, surfaces) stays the way the molecule was given. A job keeps the axes of the structure it
+  starts from.
 * **SCF.** Converged to 10⁻¹⁰ Eh in the energy and 10⁻⁶ in the orbital gradient (Tight) or 10⁻¹² and
   10⁻⁷ (Very tight); restricted for closed shells and unrestricted otherwise, as Gaussian; the
   wavefunction's stability is checked by default, as Gaussian's `Stable=(Opt,Int)`: at the starting
@@ -241,7 +250,10 @@ Beyond the fixed tests, the engine was compared with every CCCBDB Gaussian energ
   1 × 10⁻⁴ to 1 × 10⁻² Eh. Gaussian's 6-31+G diffuse exponents for Ga and Se are not yet identified, so
   those combinations are refused rather than run with a different basis.
 * **Grid sensitivity**: meta-GGA functionals (M06-2X, TPSSh, Minnesota functionals) are sensitive to the
-  integration grid at the 10⁻⁵ Eh level, and fourth-row atoms more so (see above).
+  integration grid at the 10⁻⁵ Eh level, and fourth-row atoms more so (see above). Soft vibrations with the
+  M06 and ωB97 functionals are too: turned against the molecule, the UltraFine grid gives hydrogen peroxide's
+  torsion anywhere from 372 to 383 cm⁻¹ with ωB97X-D (377 on average; Gaussian: 377), the SuperFine grid
+  from 375 to 378. Use the SuperFine grid where a soft vibration matters.
 
 ## Exchanging files with Gaussian
 

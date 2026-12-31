@@ -133,6 +133,25 @@
       ["the EDTA complex of calcium", "O=C1C[N+]23CC[N+]45CC(=O)O[Ca-4]24(O1)(OC(=O)C3)OC(=O)C5", "Ca", 66]
     ]
   },
+  "fours": {
+    "$comment": "Name, molecule, element, the measured angle (degrees) at it between the two neighbours in a ring of four atoms, by how much it may be off, and the form of all its neighbours, which such a ring leaves in place (that of a compound measured with other groups in the same place where this one has none).",
+    "rows": [
+      ["hexachlorodipalladate", "[Cl][Pd-2]1([Cl])[Cl+][Pd-2]([Cl])([Cl])[Cl+]1", "Pd", 85.5, 4, "square"],
+      ["hexaiododiplatinate", "I[Pt-2]1(I)[I+][Pt-2](I)(I)[I+]1", "Pt", 85, 4, "square"],
+      ["diamminedichlorodiplatinum dichloride", "[NH3+][Pt-2]1([Cl])[Cl+][Pt-2]([NH3+])([Cl])[Cl+]1", "Pt", 85, 4, "square"],
+      ["dirhodium tetracarbonyl dichloride", "O=[C]=[Rh-]1(=[C]=O)[Cl+][Rh-](=[C]=O)(=[C]=O)[Cl+]1", "Rh", 85.3, 4, "square"],
+      ["gold(III) chloride", "[Cl][Au-]1([Cl])[Cl+][Au-]([Cl])([Cl])[Cl+]1", "Au", 86, 4, "square"],
+      ["carbonatodiammineplatinum(II)", "[NH3+][Pt-2]1([NH3+])OC(=O)O1", "Pt", 65, 5, "square"],
+      ["bis(dimethyldithiocarbamato)nickel(II)", "CN(C)C1=[S+][Ni-2]2(S1)SC(N(C)C)=[S+]2", "Ni", 79.2, 5, "square"],
+      ["bis(methylxanthato)nickel(II)", "COC1=[S+][Ni-2]2(S1)SC(OC)=[S+]2", "Ni", 79.6, 5, "square"],
+      ["diammineplatinacyclobutane", "[NH3+][Pt-2]1([NH3+])CCC1", "Pt", 68, 6, "square"],
+      ["tetraamminecarbonatocobalt(III)", "[NH3+][Co-3]1([NH3+])([NH3+])([NH3+])OC(=O)O1", "Co", 69, 5, "octahedron"],
+      ["tris(dimethyldithiocarbamato)iron(III)", "CN(C)C1=[S+][Fe-3]23(S1)(SC(N(C)C)=[S+]2)SC(N(C)C)=[S+]3", "Fe", 75.5, 6, "octahedron"],
+      ["niobium(V) chloride", "[Cl][Nb-]1([Cl])([Cl])([Cl])[Cl+][Nb-]([Cl])([Cl])([Cl])([Cl])[Cl+]1", "Nb", 78.7, 6, "octahedron"],
+      ["aluminium chloride", "Cl[Al-]1(Cl)[Cl+][Al-](Cl)(Cl)[Cl+]1", "Al", 91, 4, "tetrahedron"],
+      ["iron(III) chloride", "Cl[Fe-]1(Cl)[Cl+][Fe-](Cl)(Cl)[Cl+]1", "Fe", 91, 4, "tetrahedron"]
+    ]
+  },
   "sideOn": {
     "$comment": "Ligands held by a ring or a double bond: name, molecule, metal, the number of atoms in each ligand's bonding group, and the angles between the middles of the groups.",
     "rows": [
@@ -141,7 +160,8 @@
       ["cymantrene", "O=[C]=[Mn]1234(=[C]=O)(=[C]=O)[CH]5[CH]1[CH]2[CH]3[CH]54", "Mn", [1, 1, 1, 5], [90, 90, 90, 125, 125, 125]],
       ["benzene chromium tricarbonyl", "O=[C]=[Cr]12345(=[C]=O)(=[C]=O)[CH]6[CH]1[CH]2[CH]3[CH]4[CH]65", "Cr", [1, 1, 1, 6], [90, 90, 90, 125, 125, 125]],
       ["Zeise's salt", "[Cl][Pt-]1([Cl])([Cl])[CH2][CH2]1", "Pt", [1, 1, 1, 2], [90.0, 90.0, 90.0, 90.0, 180.0, 180.0]],
-      ["[CH2]1[CH2][Ni]123([CH2][CH2]2)[CH2][CH2]3", "[CH2]1[CH2][Ni]123([CH2][CH2]2)[CH2][CH2]3", "Ni", [2, 2, 2], [120, 120, 120]]
+      ["[CH2]1[CH2][Ni]123([CH2][CH2]2)[CH2][CH2]3", "[CH2]1[CH2][Ni]123([CH2][CH2]2)[CH2][CH2]3", "Ni", [2, 2, 2], [120, 120, 120]],
+      ["cyclooctadienerhodium chloride", "C1C[CH]2[CH]3CC[CH]4[CH]1[Rh-]3421[Cl+][Rh-]234([Cl+]1)[CH]1CC[CH]2[CH]3CC[CH]14", "Rh", [1, 1, 2, 2], [85, 88, 92, 92, 175, 175]]
     ]
   },
   "actinides": {

@@ -1,0 +1,52 @@
+{
+  "about": "How four, five or six ligands are arranged around an atom, and the labels that say it. Read by tests/unit/compute/test_arrangements.py and tests/unit/lite/arrangements.test.ts. {} stands for a label's number.",
+  "isomers": {
+    "columns": ["what", "text", "form", "how many isomers all numbers of that form are, as textbooks count them"],
+    "rows": [
+      ["square, two and two", "[NH3+][Pt@{}-2]([NH3+])(Cl)Cl", "SP", 2],
+      ["square, four kinds", "[NH3+][Pt@{}-2](I)(Cl)Br", "SP", 3],
+      ["bipyramid, three and two", "C[P@{}](C)(C)(Cl)Cl", "TB", 3],
+      ["bipyramid, two pairs and one", "C[P@{}](C)(F)(F)Cl", "TB", 6],
+      ["bipyramid, five kinds", "C[P@{}](O)(F)(Br)Cl", "TB", 20],
+      ["octahedron, four and two", "[NH3+][Co@{}-3]([NH3+])([NH3+])([NH3+])(Cl)Cl", "OH", 2],
+      ["octahedron, three and three", "[NH3+][Co@{}-3]([NH3+])([NH3+])(Cl)(Cl)Cl", "OH", 2],
+      ["octahedron, three pairs", "[NH3+][Co@{}-2]([NH3+])(Cl)(Cl)(Br)Br", "OH", 6],
+      ["octahedron, two pairs and two", "[NH3+][Co@{}-2]([NH3+])(Cl)(Cl)(Br)F", "OH", 8],
+      ["octahedron, six kinds", "[NH3+][Co@{}-3]([OH2+])(Cl)(I)(Br)F", "OH", 30],
+      ["octahedron, two rings and two", "[NH2+]1CC[NH2+][Co@{}-3]12([NH2+]CC[NH2+]2)(Cl)Cl", "OH", 5],
+      ["octahedron, three rings", "[NH2+]1CC[NH2+][Co@{}-3]123([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3", "OH", 4]
+    ]
+  },
+  "built": {
+    "columns": ["what", "text", "form", "how many of its numbers can be built"],
+    "about": "Not those with a lone pair on a pole of a bipyramid, nor those with both ends of a small chelate ring opposite each other.",
+    "rows": [
+      ["square", "C[Pt@{}-2]([NH3+])(Cl)Br", "SP", 3],
+      ["T", "C[Pt@{}](Cl)Br", "SP", 3],
+      ["bipyramid", "C[P@{}](F)(Cl)(Br)O", "TB", 20],
+      ["see-saw", "C[Se@{}](F)(Cl)Br", "TB", 12],
+      ["octahedron", "C[Co@{}-3]([NH3+])(Cl)(Br)(F)[OH2+]", "OH", 30],
+      ["square pyramid", "C[I@{}](F)(Cl)(Br)O", "OH", 30],
+      ["three rings", "[NH2+]1CC(=O)O[Co@{}-3]123([NH2+]CC(=O)O2)[NH2+]CC(=O)O3", "OH", 16]
+    ]
+  },
+  "one": {
+    "columns": ["what", "the label the app gives it", "the same isomer, written otherwise"],
+    "rows": [
+      ["cisplatin", "[NH3+][Pt@SP1-2]([NH3+])([Cl])[Cl]", ["[NH3+][Pt@SP3-2]([NH3+])(Cl)Cl", "Cl[Pt@SP1-2]([NH3+])([NH3+])Cl", "Cl[Pt@SP2-2]([NH3+])(Cl)[NH3+]"]],
+      ["transplatin", "[NH3+][Pt@SP2-2]([NH3+])([Cl])[Cl]", ["Cl[Pt@SP3-2]([NH3+])([NH3+])Cl", "Cl[Pt@SP1-2]([NH3+])(Cl)[NH3+]"]],
+      ["(CH3)2SeBr2", "C[Se@TB17](C)(Br)Br", ["Br[Se@TB9](C)(C)Br", "Br[Se@TB11](C)(C)Br", "C[Se@TB18](C)(Br)Br"]],
+      ["two platinums that share two chlorides, trans", "[NH3+][Pt@SP2-2]1([Cl])[Cl+][Pt@SP2-2]([NH3+])([Cl])[Cl+]1", ["[NH3+][Pt@SP3-2]1(Cl)[Cl+][Pt@SP1-2]([NH3+])(Cl)[Cl+]1", "Cl[Pt@SP3-2]1([NH3+])[Cl+][Pt@SP1-2](Cl)([NH3+])[Cl+]1"]],
+      ["the same, cis", "[NH3+][Pt@SP2-2]1([Cl])[Cl+][Pt@SP1-2]([NH3+])([Cl])[Cl+]1", ["[NH3+][Pt@SP3-2]1(Cl)[Cl+][Pt@SP2-2]([NH3+])(Cl)[Cl+]1", "Cl[Pt@SP2-2]1([NH3+])[Cl+][Pt@SP1-2](Cl)([NH3+])[Cl+]1"]]
+    ]
+  },
+  "open": {
+    "about": "Without a label: whatever is built, its name says it, and typed again that name is the same isomer.",
+    "columns": ["text"],
+    "rows": [
+      ["CP(C)(C)(Cl)Cl"], ["FP(F)(Cl)(Cl)Cl"], ["CP(F)(F)(F)F"], ["FS(F)(F)(F)(Cl)Cl"], ["CS(F)(F)F"], ["CI(F)(F)(F)F"], ["O=I(F)(F)F"], ["O=Cl(F)(F)F"], ["O=S(F)(F)(F)F"],
+      ["[NH3+][Co-3]([NH3+])([NH3+])([NH3+])(Cl)Cl"], ["[NH3+][Pt-2]([NH3+])(Cl)Cl"], ["ClP(Cl)(c1ccccc1)(c1ccccc1)c1ccccc1"], ["CC(=O)OI(OC(C)=O)c1ccccc1"], ["C[Te](C)(Cl)Cl"], ["C[Se](C)(Br)Br"],
+      ["CC[Sb](Cl)(Cl)(CC)CC"], ["[NH2+]1CC[NH2+][Co-3]123([NH2+]CC[NH2+]2)[NH2+]CC[NH2+]3"], ["CC1=CC(C)=[O+][Cr-3]23(O1)(OC(C)=CC(C)=[O+]2)OC(C)=CC(C)=[O+]3"], ["[NH3+][Pt-2]1(Cl)[Cl+][Pt-2]([NH3+])(Cl)[Cl+]1"], ["[NH3+][Pt-2](Cl)(Br)I"]
+    ]
+  }
+}

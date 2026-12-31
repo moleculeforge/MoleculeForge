@@ -160,7 +160,7 @@ def _alike() -> list[Molecule]:
     """Structures with one InChIKey between each two or three of them, none in the library's own collection."""
     chain = convert.parse("smiles", "CCC(C)CCCC", name="stretched")[0]
     rows = [("OC1=CC=CC=N1", "hydroxypyridine"), ("O=C1C=CC=CN1", "pyridone"), ("NCCCCCC(=O)O", "acid"), ("[NH3+]CCCCCC(=O)[O-]", "zwitterion"),
-            ("[NH3+][Pt@SP1-2](Br)(Br)[NH3+]", "one isomer"), ("[NH3+][Pt@SP2-2](Br)(Br)[NH3+]", "the other")]
+            ("[NH3+][Pt@SP1-2](Br)(Br)[NH3+]", "one isomer"), ("[NH3+][Pt@SP3-2](Br)(Br)[NH3+]", "the other")]
     return [chain, _turned(chain, "bent"), *(convert.parse("smiles", s, name=n)[0] for s, n in rows)]
 
 

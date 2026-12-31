@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 import pytest
 from rdkit import Chem
+from rdkit.Chem import rdMolTransforms
 from rdkit.Geometry import Point3D
 
 from mfcompute.chem import convert, geometry, reference, shapes, validate
@@ -136,6 +137,59 @@ def test_a_chelate_ring_sets_its_own_angle(name: str, smiles: str, element: str,
     carbon = [np.linalg.norm(p[b.a] - p[b.b]) for b in molecule.bonds if molecule.atoms[b.a].el == molecule.atoms[b.b].el == "C"]
     assert min(carbon) > 1.36 and max(carbon) < 1.57
     assert not [i.code for i in validate.geometry_issues(molecule)]
+
+
+@pytest.mark.parametrize(("name", "smiles", "element", "measured", "off", "form"), rows("fours"))
+def test_a_ring_of_four_leaves_a_metals_other_ligands_in_place(name: str, smiles: str, element: str, measured: float, off: float, form: str) -> None:
+    """A square through which such a ring passes collapsed into something like a tetrahedron, and an octahedron was twisted."""
+    molecule = read(smiles)
+    p, rd = places(molecule), convert.to_rdkit(molecule)
+    for i in (a.GetIdx() for a in rd.GetAtoms() if a.GetSymbol() == element):
+        near = neighbours(molecule, i)
+        own = {frozenset(ring) & frozenset(near) for ring in rd.GetRingInfo().AtomRings() if i in ring and len(ring) == 4}
+        away = p[near] - p[i]
+        between = {frozenset(pair): angle(p[pair[0]] - p[i], p[pair[1]] - p[i]) for pair in itertools.combinations(near, 2)}
+        assert own and all(between[pair] == pytest.approx(measured, abs=off) for pair in own), [round(between[pair]) for pair in own]
+        others = [between[pair] for pair in between if pair not in own]
+        flat = float(np.linalg.svd(away / np.linalg.norm(away, axis=1, keepdims=True), compute_uv=False)[-1])
+        if form == "tetrahedron":
+            assert all(105 < a < 120 for a in others)
+        else:
+            assert (flat < 0.12) == (form == "square")
+            assert all(84 < a < 108 or a > 164 for a in others), sorted(map(round, others))
+            assert sum(a > 164 for a in others) == len(near) // 2
+    assert not [i.code for i in validate.geometry_issues(molecule)]
+
+
+def test_two_ligands_opposite_each_other_in_a_ring_of_four_come_together() -> None:
+    """Of a metal with two neighbours, whose corners are opposite: the angle that the ring leaves, on either side."""
+    assert angles(read("O=C1O[Zn]O1"), "Zn")[0] == pytest.approx(82, abs=5)
+
+
+@pytest.mark.parametrize("smiles", ["CN(C)C1=[S+][Ni-2]2(S1)SC(N(C)C)=[S+]2", "CN(C)C=[S+][Pt-](Cl)(Cl)Cl", "CN(C)C=[Se+][Pt-](Cl)(Cl)Cl"])
+def test_nitrogen_beside_the_carbon_of_a_sulfur_donor_lies_flat(smiles: str) -> None:
+    """As in the free thioamide. RDKit had it as an amine's there, across the plane of the ligand."""
+    molecule = read(smiles)
+    rd = convert.to_rdkit(molecule)
+    for nitrogen in (a.GetIdx() for a in rd.GetAtoms() if a.GetSymbol() == "N"):
+        near = neighbours(molecule, nitrogen)
+        carbon = next(n for n in near if rd.GetAtomWithIdx(n).GetDegree() == 3)
+        methyl = next(n for n in near if n != carbon)
+        beyond = next(n for n in neighbours(molecule, carbon) if n != nitrogen)
+        turn = abs(rdMolTransforms.GetDihedralDeg(rd.GetConformer(), methyl, nitrogen, carbon, beyond))
+        assert min(turn, 180 - turn) < 25, round(turn)
+
+
+@pytest.mark.parametrize("smiles", ["FS(F)(F)(F)(F)c1ccc[se]1", "FI(F)CC(=[Se])N", "Cl[Pd-2](c1ccc[se]1)([P+](C)(C)C)[P+](C)(C)C"])
+def test_selenium_with_a_double_bond_beside_an_unusual_centre(smiles: str) -> None:
+    """RDKit's UFF has no type for it, and the whole molecule stayed as the generator had left it: C–Se off by 0.11 to 0.18 Å."""
+    molecule = read(smiles)
+    p, rd = places(molecule), convert.to_rdkit(molecule)
+    for bond in rd.GetBonds():
+        a, b = bond.GetBeginAtom(), bond.GetEndAtom()
+        if {a.GetSymbol(), b.GetSymbol()} == {"C", "Se"}:
+            usual = reference.bond_type(bond)[2].typical
+            assert float(np.linalg.norm(p[a.GetIdx()] - p[b.GetIdx()])) == pytest.approx(usual, abs=0.05)
 
 
 def test_planar_macrocycles_and_opposite_donors() -> None:

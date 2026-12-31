@@ -283,7 +283,7 @@ describe("lite server: library", () => {
     const chain = await read("CCC(C)CCCC", "one shape");
     const other: Molecule = { ...chain, name: "another shape", atoms: chain.atoms.map((a, i) => (i === 0 ? { ...a, x: a.x + 0.5 } : a)) };
     const rows = [["OC1=CC=CC=N1", "hydroxypyridine"], ["O=C1C=CC=CN1", "pyridone"], ["NCCCCCC(=O)O", "acid"], ["[NH3+]CCCCCC(=O)[O-]", "zwitterion"],
-      ["[NH3+][Pt@SP1-2](Br)(Br)[NH3+]", "one isomer"], ["[NH3+][Pt@SP2-2](Br)(Br)[NH3+]", "the other"]] as const;
+      ["[NH3+][Pt@SP1-2](Br)(Br)[NH3+]", "one isomer"], ["[NH3+][Pt@SP3-2](Br)(Br)[NH3+]", "the other"]] as const;
     const all = [chain, other];
     for (const [smiles, name] of rows) all.push(await read(smiles, name));
     const names = all.map((m) => m.name).sort();

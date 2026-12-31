@@ -241,8 +241,12 @@ def tidy(mol: Chem.Mol, found: list[shapes.Shape], turns: Sequence[conformers.Tu
     for shape in unknown:
         work.GetAtomWithIdx(shape.atom).SetAtomicNum(STAND_IN)
     work.UpdatePropertyCache(strict=False)
-    if not has_types(work):
-        return None
+    if not has_types(work):  # it has none for selenium or arsenic with a double bond, in an aromatic ring too
+        for atom in work.GetAtoms():
+            if atom.GetAtomicNum() in LIGHTER and atom.GetHybridization() in (Chem.HybridizationType.SP2, Chem.HybridizationType.SP):
+                atom.SetAtomicNum(LIGHTER[atom.GetAtomicNum()])
+        if not has_types(work):
+            return None
     ff = Field(work, original=mol, done=[s.atom for s in found])
     for shape in found:
         for n, length in zip(shape.neighbours, shape.lengths, strict=True):
@@ -250,15 +254,17 @@ def tidy(mol: Chem.Mol, found: list[shapes.Shape], turns: Sequence[conformers.Tu
             own, by_uff = rdForceFieldHelpers.GetUFFBondStretchParams(work, shape.atom, n) or (0.0, 0.0)
             start = length + (length - by_uff) * own / spring  # from where it and UFF's own rest at the right length
             ff.UFFAddDistanceConstraint(shape.atom, n, False, start, start, spring)
+        nearly = {pair: angle for pair, angle in shape.loose.items() if shape.slack[pair] == shapes.NEARLY}
         if not shape.side_on:
             aside = shape.give()
-            for (a, b), angle in shape.held.items():
-                strength = SHARES if (a, b) not in shape.bites and max(aside.get(a, 0.0), aside.get(b, 0.0)) > 2.0 else HOLDS
+            for (a, b), angle in (shape.held | nearly).items():
+                strength = SHARES if (a, b) not in shape.bites and ((a, b) in nearly or max(aside.get(a, 0.0), aside.get(b, 0.0)) > 2.0) else HOLDS
                 ff.UFFAddAngleConstraint(shape.neighbours[a], shape.atom, shape.neighbours[b], False, angle - 0.5, min(180.0, angle + 0.5), strength)
             continue
         # As distances: UFF's angle constraints between so many neighbours, some of them opposite each other, end anywhere.
         for (a, b), angle in (shape.held | shape.loose).items():
-            low, high = (angle, angle) if (a, b) in shape.held else (max(0.0, angle - 30.0), min(180.0, angle + 30.0))
+            give = 0.0 if (a, b) in shape.held else shapes.NEARLY / 2 if (a, b) in nearly else 30.0
+            low, high = max(0.0, angle - give), min(180.0, angle + give)
             near, far = (shapes.third_side(shape.lengths[a], shape.lengths[b], x) for x in (low, high))
             ff.UFFAddDistanceConstraint(shape.neighbours[a], shape.neighbours[b], False, near, far, 500.0)
         for site in shape.side_on:

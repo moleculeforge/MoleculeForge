@@ -117,8 +117,10 @@ def test_atoms_on_top_of_each_other(smiles: str, together: tuple[int, int]) -> N
 
 
 def test_every_atom_in_one_place() -> None:
+    """Which of its two forms it was cannot be told any more. What it is now, its name says."""
     molecule = read("CC(N)C(=O)O")
-    assert repaired(moved(molecule, np.zeros((len(molecule.atoms), 3)) + 0.5)).meta.smiles == "CC(N)C(=O)O"
+    name = repaired(moved(molecule, np.zeros((len(molecule.atoms), 3)) + 0.5)).meta.smiles
+    assert name in ("C[C@H](N)C(=O)O", "C[C@@H](N)C(=O)O")
 
 
 @pytest.mark.parametrize("smiles", ["FI(F)(F)(F)F", "F[Xe]F", "FS(F)(F)F", "ClP(Cl)(Cl)(Cl)Cl"])

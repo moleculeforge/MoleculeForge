@@ -191,10 +191,13 @@ def test_the_checker_gives_a_lone_pair_instead_of_taking_a_hydrogen() -> None:
 def test_oxygen_on_a_full_halogen_or_xenon_has_a_charge(text: str, smiles: str) -> None:
     """Databases write these with double bonds, and all but the last were refused as "not chemically valid", from the positions of
     their atoms too."""
+    def plain(name: str) -> str:
+        return Chem.MolToSmiles(Chem.MolFromSmiles(name), isomericSmiles=False)
+
     typed = convert.parse("smiles", text)[0]
-    assert typed.meta.smiles == Chem.CanonSmiles(smiles)
+    assert plain(typed.meta.smiles) == Chem.CanonSmiles(smiles)
     from_file = read("\n".join(["", "", "", *Chem.MolToMolBlock(Chem.MolFromSmiles(text, sanitize=False), kekulize=False).splitlines()[3:], ""]), "mol")
-    assert from_file.meta.smiles == typed.meta.smiles
+    assert plain(from_file.meta.smiles) == plain(typed.meta.smiles)
     rows = [f"{a.el} {a.x} {a.y} {a.z}" for a in typed.atoms]
     from_places = read("\n".join([str(len(rows)), f"charge={charge(typed)}", *rows]), "xyz")
-    assert Chem.MolToSmiles(Chem.MolFromSmiles(from_places.meta.smiles), isomericSmiles=False) == typed.meta.smiles
+    assert plain(from_places.meta.smiles) == plain(typed.meta.smiles)

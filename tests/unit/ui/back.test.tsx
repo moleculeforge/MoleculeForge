@@ -50,7 +50,7 @@ const mount = async () => {
 };
 
 beforeAll(async () => {
-  await initI18n("en");
+  await initI18n();
 });
 beforeEach(async () => {
   window.history.pushState(null, "", "#before"); // stands for the page someone came from

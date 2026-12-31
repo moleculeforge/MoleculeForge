@@ -93,6 +93,22 @@
       ["tamoxifen core", "CC/C(c1ccccc1)=C(/C)c1ccccc1"]
     ]
   },
+  "sides": {
+    "$comment": "Double bonds of heavier atoms, which MMFF94 does not know, and one between groups too large for RDKit's distances: each must be built as the isomer that is stated.",
+    "rows": [
+      ["cis-1,2-di-tert-butyldisilene", "CC(C)(C)/[SiH]=[SiH]\\C(C)(C)C"],
+      ["trans-1,2-di-tert-butyldisilene", "CC(C)(C)/[SiH]=[SiH]/C(C)(C)C"],
+      ["trans-1,2-dimethyldisilene", "C/[SiH]=[SiH]/C"],
+      ["cis-1,2-diethyl-1,2-dimethyldisilene", "C/[Si](CC)=[Si](\\C)CC"],
+      ["cis-di-tert-butylsilene", "CC(C)(C)/[SiH]=C\\C(C)(C)C"],
+      ["trans-di-tert-butylsilene", "CC(C)(C)/[SiH]=C/C(C)(C)C"],
+      ["cis-di-tert-butyldigermene", "CC(C)(C)/[GeH]=[GeH]\\C(C)(C)C"],
+      ["cis silanimine", "c1ccccc1/[SiH]=N\\c1ccccc1"],
+      ["cis stannene", "CC(C)(C)/[SnH]=C\\C(C)(C)C"],
+      ["cis-di-tert-butyldiarsene", "CC(C)(C)/[As]=[As]\\C(C)(C)C"],
+      ["cis-1,1'-azoadamantane", "C1C2CC3CC1CC(C2)(C3)/N=N\\C12CC3CC(CC(C3)C1)C2"]
+    ]
+  },
   "isomers": {
     "$comment": "Stereoisomers that are easily lost on the way, by strain, by a phosphorus, or by a drawing with both wedges and double bonds: each must stay what it is.",
     "rows": [

@@ -116,7 +116,7 @@ describe("keys an input method is composing with", () => {
 
 describe("a dialog with a field", () => {
   beforeAll(async () => {
-    await initI18n("en");
+    await initI18n();
   });
 
   let root: Root | null = null;

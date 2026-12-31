@@ -39,7 +39,7 @@ describe("lite engine smoke", () => {
     const r = validate(mol(atoms, [[0, 1, "single"], [0, 2, "single"], [0, 3, "single"], [0, 4, "single"], [0, 5, "single"]]), [], [4], true);
     expect(r.status).toBe("fixed");
     expect(r.initialIssues?.map((i) => i.code)).toContain("VALENCE_EXCEEDED");
-    expect(r.fixes[0]?.fix.op).toBe("removeBond");
+    expect(r.fixes[0]).toMatchObject({ fix: { op: "removeBond" } });
   });
   it("pyrrole drawn aromatic gets [nH]", () => {
     const ring = ["N", "C", "C", "C", "C"].map((el, i) => [el, Math.cos(i * 1.2566) * 1.2, Math.sin(i * 1.2566) * 1.2, 0] as [string, number, number, number]);

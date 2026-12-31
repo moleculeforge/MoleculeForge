@@ -104,6 +104,7 @@ export const FORMS = readJson<{
   fused: Rows<[name: string, smiles: string]>;
   strained: Rows<[name: string, smiles: string]>;
   cis: Rows<[name: string, smiles: string]>;
+  sides: Rows<[name: string, smiles: string]>;
   isomers: Rows<[name: string, smiles: string]>;
   impossible: Rows<[name: string, smiles: string]>;
   unheld: Rows<[name: string, smiles: string, molfile: string]>;

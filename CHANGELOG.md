@@ -347,6 +347,9 @@ entry for its version (`scripts/release_assets.py`).
   swapped for one that can. Both editions now keep each of about 800 stereoisomers tested, and refuse an impossible
   one with that as the reason. A force field that turns an isomer over (*cis* azo compounds became *trans*) is
   reported, and the isomer kept.
+* *cis* double bonds between large groups could open *trans*: *cis*-1,1′-azoadamantane and *cis*-di-*tert*-butylsilene
+  in both editions, *cis*-di-*tert*-butyldiazene and -diphosphene in the web edition, which refused the corresponding
+  disilene. Both now build the isomer that is stated. (This dates from 1.0.0.)
 * A double bond drawn with both groups of one end on the same side, as in cages and crowded sketches, could be read as
   its other isomer, depending on the order of the atoms in the file. (This dates from 1.0.0.)
 * A metal complex typed with its arrangement, such as Λ- or Δ-[Co(en)₃]³⁺, opened in the desktop app as either mirror

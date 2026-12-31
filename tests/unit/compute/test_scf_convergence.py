@@ -11,6 +11,7 @@ the wrong orbitals, and OH came out 2.3 kcal/mol too high as a converged result.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -99,12 +100,31 @@ def test_orbitals_that_take_turns_do_not_pass_for_a_solution(threshold: str) -> 
     assert singly.min() < doubly.max()  # what keeps the plain SCF from settling
 
 
-def _course(watch: Any, course: list[tuple[float, float]], last: tuple[float, float] | None = None) -> tuple[int, bool | None]:
+def test_the_second_order_scf_does_not_go_to_and_fro() -> None:
+    """The hole starts where it costs nothing to turn it. With steps of PySCF's size it went past the next minimum, 3e-6 hartree up, back,
+    and past it again, for ever: the job failed, or it reported whichever orientation the last cycle had."""
+    settings: dict[str, Any] = {"method": "LSDA", "multiplicity": 2, "reference": "restricted-open", "scf": "verytight"}
+    along_z = (["O", "H"], [[0.0, 0.0, 0.0], [0.0, 0.0, 0.9857]])
+    start, _ = _mean_field(*along_z, **settings)
+    scf.run_scf(start)
+    points = start.mo_coeff[start.mol.search_ao_label("O 2p[xy]")]
+    turning = [int(np.flatnonzero(start.mo_occ == 1)[0]), int(np.argmax(np.linalg.norm(points, axis=0) * (start.mo_occ == 2)))]
+    a, b = np.linalg.solve(points[:, turning], [np.cos(0.353), np.sin(0.353)])
+    start.mo_coeff[:, turning] = start.mo_coeff[:, turning] @ np.array([[a, -b], [b, a]]) / np.hypot(a, b)
+    mf, cycles = _mean_field(*along_z, grid="ultrafine", **settings)
+    mf.max_cycle = 40
+    scf._second_order(mf, start.make_rdm1())
+    assert mf.converged and cycles[0] < 30 and mf.e_tot == pytest.approx(-75.327103, abs=3e-6)
+    assert np.linalg.norm(mf.get_grad(mf.mo_coeff, mf.mo_occ)) < scf.UNEVEN * mf.conv_tol_grad
+
+
+def _course(watch: Any, course: list[tuple[float, float]], last: tuple[float, float] | None = None, solver: Any = None) -> tuple[int, bool | None]:
     """How many cycles the watch lets pass of a course (energies above the solution's, orbital gradients) at the threshold "tight", and
-    what it says to the last diagonalisation."""
+    what it says to the last diagonalisation. ``solver``: whose step size the watch may change."""
     before = 1.0
     for cycle, (energy, gradient) in enumerate(course):
-        if watch({"e_tot": energy, "last_hf_e": before, "norm_gorb": gradient, "conv_tol": 1e-10, "conv_tol_grad": 1e-6, "scf_conv": False}):
+        if watch({"e_tot": energy, "last_hf_e": before, "norm_gorb": gradient, "conv_tol": 1e-10, "conv_tol_grad": 1e-6, "scf_conv": False,
+                  "mf": solver or SimpleNamespace(max_stepsize=1.0)}):
             if last is None:
                 return cycle + 1, None
             return cycle + 1, watch({"e_tot": last[0], "last_hf_e": energy, "norm_gorb": last[1], "conv_tol": 1e-9, "conv_tol_grad": 3e-6,
@@ -137,3 +157,15 @@ def test_where_the_watch_ends_an_scf() -> None:
     assert _course(scf._Watch(last=True), [*falling, *[(0.0, 4e-6)] * 20]) == (12, None)
     assert _course(scf._Watch(last=True), [*falling, *[(0.0, 2e-5)] * 20]) == (25, None)
     assert _course(scf._Watch(last=True), wandering) == (200, None)
+
+
+def test_a_step_that_raises_the_energy_makes_the_next_ones_shorter() -> None:
+    for last, energies, left in [
+        (True, [1e-2, 1e-4, 1e-6, 1e-7], 1.0),
+        (True, [1e-2, 1e-4, 1e-6, 1e-4, 1e-6, 1e-4], scf.SHORTER**2),
+        (True, [1e-2, 0.0, 9e-9, 0.0, 9e-9], 1.0),  # rises of less than a hundred thresholds are rounding
+        (False, [1e-2, 1e-4, 1e-6, 1e-4, 1e-6, 1e-4], 1.0),  # DIIS has no such steps
+    ]:
+        solver = SimpleNamespace(max_stepsize=1.0)
+        _course(scf._Watch(last=last), [(energy, 10.0**-k) for k, energy in enumerate(energies)], solver=solver)
+        assert solver.max_stepsize == left

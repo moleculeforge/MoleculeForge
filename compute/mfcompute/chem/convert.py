@@ -544,6 +544,7 @@ class _Embedding:
     def __init__(self, mol: Chem.Mol, bounds: np.ndarray | None = None, *, together: bool = False) -> None:
         self.mol = mol
         self.params = AllChem.ETKDGv3()
+        self.own_bounds = bounds is None
         if bounds is not None:
             self.params.SetBoundsMat(bounds)
         # RDKit checks each of several pieces on its own, by its rules for valences alone, which know no ClF₃.
@@ -568,12 +569,14 @@ class _Embedding:
         return self.by_ring
 
     def first(self, seed: int) -> bool:
-        """One form, by whichever way can build the molecule."""
+        """One form, by whichever way can build the molecule, the crowded groups beside a double bond moved apart if need be."""
         for tries in EMBED_TRIES:
             for way in self.ways:
                 if self._found(seed, tries, way):
                     self.ways = [way]
                     return True
+            if self.own_bounds and (bounds := shapes.opened(self.mol)) is not None:
+                self.params.SetBoundsMat(bounds)
         return False
 
     def another(self, seed: int) -> bool:

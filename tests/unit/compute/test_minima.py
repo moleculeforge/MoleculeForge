@@ -33,7 +33,7 @@ from test_shapes import (
 from mfcompute.chem import convert, geometry, shapes, validate
 from mfcompute.models import Atom, Bond, MdParams, MinimizeParams, Molecule, PropertiesParams
 from mfcompute.rpc import CHEMISTRY_ERROR, INTERNAL_ERROR, RpcError
-from mfcompute.sim import forcefield, md, minimize, properties, xtb
+from mfcompute.sim import forcefield, md, minimize, mmff, properties, xtb
 
 
 def name_of(molecule: Molecule) -> str:
@@ -109,6 +109,18 @@ def test_a_crowded_cis_compound_stays_cis(name: str) -> None:
         assert name_of(geometry.repair(start, refine="fast", force_field="auto", ctx=job())["molecule"]) == wanted
 
 
+@pytest.mark.parametrize(("name", "smiles"), table("sides"), ids=[name for name, _ in table("sides")])
+def test_a_double_bond_is_built_on_the_side_that_is_stated(name: str, smiles: str) -> None:
+    """Two large groups on one side of Si=Si, Si=C or Ge=Ge came out on opposite sides, under the other isomer's name, and
+    cis-1,1'-azoadamantane was refused."""
+    opened = read(smiles)
+    assert name_of(opened) == opened.meta.smiles == Chem.CanonSmiles(smiles)
+    mol = convert.to_rdkit(opened)
+    a, b, c, d = mol.GetSubstructMatch(Chem.MolFromSmarts("[!#1]~[*]=[*]~[!#1]"))
+    turn = abs(rdMolTransforms.GetDihedralDeg(mol.GetConformer(), a, b, c, d))
+    assert min(turn, 180 - turn) < 45  # the forces of UFF leave the crowded ones up to 40° from flat
+
+
 @pytest.mark.parametrize(("name", "smiles"), table("isomers"), ids=[name for name, _ in table("isomers")])
 def test_a_strained_isomer_stays_what_it_is(name: str, smiles: str) -> None:
     """trans-Bicyclo[4.1.0]heptane opened as the cis compound under the trans one's name: a chair, tried for its larger ring,
@@ -139,9 +151,10 @@ def test_what_cannot_be_built_at_all_is_not_blamed_on_its_labels(monkeypatch: py
         assert refused.value.data == {"code": "EMBED_FAILED"}
 
 
-def test_an_isomer_the_force_field_cannot_hold_is_reported() -> None:
-    """MMFF94 has one weak torsion about P=P, and no minimum for this diphosphene: a generated structure of it is given, and the
-    result says so."""
+def test_an_isomer_the_force_field_cannot_hold_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    """MMFF94 as published has one weak torsion about P=P, and no minimum for this diphosphene: a generated structure of it is
+    given, and the result says so."""
+    monkeypatch.delitem(mmff.TORSIONS, (0, 0, 75, 75, 0))
     molecule = read(CROWDED["cis-di-tert-butyldiphosphene"])
     result = minimize.run(MinimizeParams(molecule=molecule), job())
     assert [note["code"] for note in result["warningCodes"]] == ["isomerLost"] and not result["converged"]

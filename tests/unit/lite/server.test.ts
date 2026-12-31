@@ -376,10 +376,11 @@ describe("lite: results read back as they were written (audit loop 56)", () => {
     const stretched = { ...ethanol, atoms: ethanol.atoms.map((a, i) => (i === 1 ? { ...a, x: a.x + 1 } : a)) };
     const report = RepairReportSchema.parse((await call("chem.repairGeometry", { molecule: stretched, refine: "auto" })).result);
     const symbols = report.molecule.atoms.map((a) => a.el);
-    const rows = [...report.changes.bonds, ...report.changes.angles, ...report.changes.dihedrals];
+    const changes = report.changes!;
+    const rows = [...changes.bonds, ...changes.angles, ...changes.dihedrals];
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row.atoms.map((a) => symbols[a])).toEqual(row.elements);
-    expect(report.changes.dihedrals.some((row) => row.elements[0] === "O")).toBe(true);
+    expect(changes.dihedrals.some((row) => row.elements[0] === "O")).toBe(true);
   });
 });
 
@@ -426,7 +427,7 @@ describe("lite server: storage the browser refuses or damages (audit loop 48)", 
     await store.set("mol:user-no-atoms", { ...whole, id: "user-no-atoms", name: "no atoms", molecule: { bonds: [] } });
     await store.set("mol:user-text", "not a record");
     await store.set("mol:user-null", null);
-    for (const params of [{ source: "user" }, { source: "user", query: "water" }, { source: "user", sort: "weight" }, { sort: "recent", limit: 5 }]) {
+    for (const params of [{ source: "user" }, { source: "user", query: "water" }, { source: "user", sort: "weight" }, { sort: "recent", limit: 5 }] satisfies Parameters<Library["list"]>[0][]) {
       const listed = await library.list(params);
       expect([params, z.array(LibraryItemSchema).safeParse(listed.items).success]).toEqual([params, true]);
       if (params.source === "user") expect([params, listed.items.map((i) => i.id)]).toEqual([params, [id]]);

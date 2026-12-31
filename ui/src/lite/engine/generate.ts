@@ -4,12 +4,12 @@
  * geometry of embed.ts for the rest. Separate molecules are generated one by one and set beside each other.
  */
 import * as OCL from "openchemlib";
-import { formsOf, lonePairs, placeHydrogens, rotors, saturatedRings, toChairs, turnBonds, turnsOf, type Form, type Settle } from "./conformers";
+import { formsOf, lonePairs, placeHydrogens, rotors, saturatedRings, toChairs, turnBonds, turnsOf, type Form, type Settle, type Turn } from "./conformers";
 import { asDrawn, asItself, downhill, embed, rules, shapesOf, sound, withTurns, type Drawn } from "./embed";
 import { build, closeValences, enough, ForceField, LARGE, mmffCovers, minimiseFully, positions, ROUGHLY, type Variant } from "./ocl";
 import { setApart } from "./packing";
 import { METALS, NONE, typicalLengths } from "./shapes";
-import { breakSymmetry, type Vec3 } from "./vectors";
+import { breakSymmetry, DEGREE, dihedral, type Vec3 } from "./vectors";
 
 /** The separate molecules of a structure, each as its atoms in their order. */
 export function moleculesOf(near: { atom: number }[][]): number[][] {
@@ -93,17 +93,27 @@ const field = (d: Drawn, at: Vec3[], variant: Variant = "MMFF94s") =>
 
 /** A minimisation as far as it takes to tell forms apart, in less time than a full one. The tolerance is relative to the
  * energy, so a molecule with a large one needs it tight: at 0.1 sucrose's forms were left up to 14 kcal/mol too high. A form
- * that MMFF94 makes another isomer of (the N=N of crowded cis azo compounds turns over) stays as it was. */
+ * that MMFF94 makes another isomer of (the N=N of crowded cis azo compounds turns over) stays as it was. Two large groups on
+ * one side of a double bond push it open where they meet halfway round (cis-di-tert-butyldiphosphene: 80°, 13 kcal/mol too
+ * high). From a flat start they bend aside instead: a double bond left twisted or turned over is tried from there. */
 export function settleBy(d: Drawn, variant: Variant, roughly = false): Settle {
   const r = rules(d, []);
-  return (from, turns = []) => {
-    const start = breakSymmetry(withTurns(r, from, turns), 1e-3);
+  const flat = r.torsions.flatMap(([a, b, c, e, fold, phase]): Turn[] => (fold === 1 ? [[a, b, c, e, phase]] : []));
+  const twisted = (at: Vec3[]) => flat.some(([a, b, c, e, phase]) => Math.cos((dihedral(at[a]!, at[b]!, at[c]!, at[e]!) - phase) * DEGREE) < Math.SQRT1_2);
+  const down = (from: Vec3[]): Form & { twisted: boolean } => {
+    const start = breakSymmetry(from, 1e-3);
     const ff = field(d, start, variant);
     const before = ff.energy();
     const steps = enough(d.z.length);
     const code = roughly ? ff.settle(steps, ROUGHLY[1]) : ff.minimise(steps, 0.01);
     const [at, energy] = code === 0 ? [positions(ff.built), ff.energy()] : [start, before];
-    return asDrawn(d, r, at) ? { at, energy } : { at: start, energy: Infinity };
+    return { ...(asDrawn(d, r, at) ? { at, energy } : { at: start, energy: Infinity }), twisted: twisted(at) };
+  };
+  return (from, turns = []) => {
+    const form = down(withTurns(r, from, turns));
+    if (!form.twisted) return form;
+    const opened = down(withTurns(r, from, [...turns, ...flat]));
+    return form.energy < opened.energy ? form : opened;
   };
 }
 

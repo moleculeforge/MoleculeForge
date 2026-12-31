@@ -197,11 +197,11 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
   const pull = (i: number) => near[i]!.some((b) => b.order > 1);
   const bent = (i: number) => [16, 34, 52].includes(d.z[i]!) && near[i]!.length === 2 && !flat[i]; // it lends the flat atom beside it its lone pair, too
   for (const { a, b, order, aromatic, cis: label } of d.bonds) {
-    if (shaped.has(a) || shaped.has(b) || heldBy(a, b) || heldBy(b, a)) continue;
+    if (((shaped.has(a) || shaped.has(b)) && !label) || heldBy(a, b) || heldBy(b, a)) continue; // Si=C has a shape at one end, and may be cis or trans
     const left = near[a]!.filter((x) => x.atom !== b).map((x) => x.atom);
     const right = near[b]!.filter((x) => x.atom !== a).map((x) => x.atom);
     if (!left.length || !right.length || d.hybrid[a] === "sp" || d.hybrid[b] === "sp") continue;
-    const rigid = flat[a]! && flat[b]! && (aromatic || order === 2 || (held[a]! && held[b]!));
+    const rigid = label !== null || (flat[a]! && flat[b]! && (aromatic || order === 2 || (held[a]! && held[b]!)));
     const metal = shapes.find((s) => s.sideOn.has(a) && s.sideOn.has(b))?.atom;
     const first = metal !== undefined && firstTwoCis(d, metal, a, b, left, right, (i) => heldBy(metal, i));
     for (const p of left) for (const q of right) {

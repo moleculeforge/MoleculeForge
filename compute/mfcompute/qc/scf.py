@@ -213,13 +213,16 @@ WANDERING = 40
 #: How far above its threshold the orbital gradient may be where it no longer falls: the energy is then right to 1e-9 hartree but
 #: for the unevenness of the grid.
 UNEVEN = 10
+#: What a step of the second-order SCF that raised the energy leaves of the size of the next ones.
+SHORTER = 0.25
 
 
 class _Watch:
     """PySCF's test for the end of the SCF, which also ends it where it no longer gets on. The hole of OH or of an oxygen atom can
     turn at no cost but the integration grid's unevenness. DIIS has the energy to nine digits after ten cycles and then creeps along
     that direction for hundreds more, its orbital gradient just above the threshold. The second-order SCF can come to rest there as
-    well; it is the ``last`` resort, so it may stop short only near the threshold. DIIS can also wander for ever, between two orbitals
+    well; it is the ``last`` resort, so it may stop short only near the threshold. In that flat direction it also takes steps so long
+    that the energy rises, falls back, and takes them again: they get shorter. DIIS can also wander for ever, between two orbitals
     that take turns in being the lower one."""
 
     def __init__(self, *, last: bool = False) -> None:
@@ -238,6 +241,8 @@ class _Watch:
             return energy or orbitals  # as PySCF has it, with looser thresholds
         if energy and orbitals:
             return True
+        if self.last and scf["e_tot"] - scf["last_hf_e"] > CREEPING * float(scf["conv_tol"]):
+            scf["mf"].max_stepsize *= SHORTER
         self.least, self.idle = (gradient, 0) if gradient < 0.9 * self.least else (self.least, self.idle + 1)
         if self.idle >= WANDERING and not self.last:
             self.ended = True
@@ -256,6 +261,16 @@ def _diis(mf: Any, dm0: Any) -> bool:
     return bool(mf.converged) and not watch.stalled
 
 
+def _second_order(mf: Any, dm0: Any) -> None:
+    """Run the SCF by PySCF's second-order solver."""
+    newton = mf.newton()
+    newton.check_convergence = _Watch(last=True)
+    newton.ah_conv_tol = newton.ah_lindep = 1e-20  # with PySCF's own it takes steps of zero below a gradient of 1e-7
+    newton.kernel(dm0=dm0)
+    mf.mo_coeff, mf.mo_energy, mf.mo_occ = newton.mo_coeff, newton.mo_energy, newton.mo_occ
+    mf.e_tot, mf.converged = newton.e_tot, newton.converged
+
+
 def _converge(mf: Any, dm0: Any, log: Any) -> None:
     """DIIS, then DIIS with level shifting and damping, then the second-order SCF. Where DIIS stalls the shift would not help."""
     if _diis(mf, dm0):
@@ -270,12 +285,7 @@ def _converge(mf: Any, dm0: Any, log: Any) -> None:
             return
     if log:
         log("finishing with second-order SCF (Newton)")
-    newton = mf.newton()
-    newton.check_convergence = _Watch(last=True)
-    newton.ah_conv_tol = newton.ah_lindep = 1e-20  # with PySCF's own it takes steps of zero below a gradient of 1e-7
-    newton.kernel(dm0=mf.make_rdm1())
-    mf.mo_coeff, mf.mo_energy, mf.mo_occ = newton.mo_coeff, newton.mo_energy, newton.mo_occ
-    mf.e_tot, mf.converged = newton.e_tot, newton.converged
+    _second_order(mf, mf.make_rdm1())
 
 
 def run_scf(mf: Any, dm0: Any = None, *, stable: bool = False, log: Any = None, on_unstable: Any = None) -> Any:

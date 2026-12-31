@@ -1049,6 +1049,36 @@ def _across(mol: Chem.Mol, metal: int, a: int, b: int) -> tuple[int, int, bool] 
     return ends[0][0], ends[1][0], ends[0][1] == ends[1][1]
 
 
+def _on_one_side(bond: Chem.Bond, a: int, b: int) -> bool | None:
+    """Whether a neighbour of each end of a double bond are on one side of it by its label; None where that says nothing."""
+    if bond.GetStereo() in (Chem.BondStereo.STEREONONE, Chem.BondStereo.STEREOANY):
+        return None
+    named = bond.GetStereoAtoms()  # of each end, the neighbour that the label speaks of
+    return (bond.GetStereo() in (Chem.BondStereo.STEREOZ, Chem.BondStereo.STEREOCIS)) == ((a in named) == (b in named))
+
+
+#: The angles (degrees) between which two groups on one side of a double bond may move apart: 120 to 136 in cis-di-tert-butylethene.
+OPENED = 112.0, 142.0
+
+
+def opened(mol: Chem.Mol) -> np.ndarray | None:
+    """Distance bounds in which large groups on one side of a double bond may move apart. RDKit's own hold every angle there
+    near 120°, and it builds no cis-azoadamantane (C–N=N 135°). None for a molecule without a double bond that is stated cis."""
+    matrix = _bounds(mol)
+    middle, found = (matrix + matrix.T) / 2, False
+    for bond in mol.GetBonds():
+        a, b = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        groups = [[n.GetIdx() for n in mol.GetAtomWithIdx(i).GetNeighbors() if n.GetIdx() not in (a, b) and n.GetAtomicNum() > 1] for i in (a, b)]
+        for p, q in itertools.product(*groups):
+            if bond.IsInRing() or not _on_one_side(bond, p, q):
+                continue
+            found, length, arms = True, middle[a, b], middle[a, p] + middle[b, q]
+            for i, k, arm in ((p, b, middle[a, p]), (q, a, middle[b, q])):
+                _bound(matrix, i, k, third_side(arm, length, OPENED[0]), third_side(arm, length, OPENED[1]))
+            _bound(matrix, p, q, *(length - arms * math.cos(math.radians(degrees)) for degrees in OPENED))
+    return matrix if found and DistanceGeometry.DoTriangleSmoothing(matrix) else None
+
+
 def turned_over(mol: Chem.Mol, placed: Chem.Mol, found: list[Shape]) -> bool:
     """Whether a ligand held side on is not what the labels of its atoms say in the coordinates of ``placed``: the metal on a
     ring's other face, or a substituent on the other side of a double bond."""
@@ -1196,14 +1226,16 @@ def distance_bounds(mol: Chem.Mol, found: list[Shape]) -> np.ndarray | None:
                          for i in ring_of.get(a, [a]) for j in ring_of.get(b, [b])]
                 near, far = min(turns), max(turns)
             _bound(matrix, shape.neighbours[a], shape.neighbours[b], near - (0.01 if theta > 3 else 0.05), far + 0.05)
-            for here, there in ((a, b), (b, a)):  # and the neighbours' own neighbours, for any turn about the bond
+            for here, there in ((a, b), (b, a)):  # and the neighbours' own neighbours, for any turn about a bond but a double one
                 hinge = shape.neighbours[there]
                 for (n, x), (arm, cosine) in reach.items():
                     if n != hinge or here in ring_of or mol.GetBondBetweenAtoms(x, shape.neighbours[here]) is not None:
                         continue
                     along = shape.lengths[there] - shape.lengths[here] * math.cos(theta) - arm * cosine
                     up, down = shape.lengths[here] * math.sin(theta), arm * math.sqrt(1 - cosine**2)
-                    _bound(matrix, shape.neighbours[here], x, max(1.5, math.hypot(along, up - down) - 0.1), math.hypot(along, up + down) + 0.1)
+                    cis, trans = math.hypot(along, up - down), math.hypot(along, up + down)
+                    same = _on_one_side(mol.GetBondBetweenAtoms(shape.atom, hinge), shape.neighbours[here], x)
+                    _bound(matrix, shape.neighbours[here], x, max(1.5, (trans if same is False else cis) - 0.1), (cis if same else trans) + 0.1)
     return matrix if DistanceGeometry.DoTriangleSmoothing(matrix) else None
 
 

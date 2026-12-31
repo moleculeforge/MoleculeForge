@@ -142,7 +142,7 @@ describe("assistant Markdown (F-05)", () => {
 
 describe("frame guard (F-10)", () => {
   it("detects a framed page, including frames that hide window.top", () => {
-    const self = {} as Window;
+    const self = {} as Window & typeof globalThis;
     expect(isFramed({ self, top: self })).toBe(false);
     expect(isFramed({ self, top: {} as Window })).toBe(true);
     const sandboxed = { self } as Pick<Window, "self" | "top">;

@@ -552,7 +552,7 @@ section against the running application, the test results and the licences.
 | 57. What the 3D view and the results screens draw, against the numbers behind them — and, wherever the picture was right and the structure under it was not, every step that gives a molecule its shape: the builder's 3D view, picking and marks; the IR, Raman, UV-Vis, NMR and profile charts and every printed number, in all 12 languages; orbitals and surfaces of radicals and small-gap molecules; MOL, SDF, XYZ, PDB and quantum output files read and written by both engines; bond orders and charges perceived from coordinates; spin state; conformers and 2D sketches; MMFF94, UFF and GFN2-xTB where they have no parameters; Repair's geometry check; the library's 187 entries rebuilt; structures of up to 20,000 atoms; the Quantum workspace; docking | About 190 findings, 30 of them also in the published 1.0.x: a view that could not be clicked away from its centre, charts cut off at their edges and axes off by π × the line width, radicals shown as closed-shell molecules and computed as such from files, XYZ files that opened as other molecules or took hours, nitroarenes read from coordinates as polyradicals and caffeine without its double bonds, PDB files bonded by distance alone, carbenes and O₂ given the wrong number of unpaired electrons, saturated rings left as twist-boats, flat sketches of fused rings relaxed into tangles, *cis* double bonds drawn *trans*, 183 bond lengths MMFF94's table lacks, RDKit's MMFF94 set-up rewriting the engine's own molecule, UFF dynamics flying apart and reported as a success, xtb taking 20 s for three atoms, Repair refusing every structure with overlapping atoms and calling right lengths wrong, the Quantum workspace computing every molecule at charge 0 and multiplicity 1, docking into a receptor of more than one piece failing outright, salts of complexes built torn apart, chelate rings with one angle for every ligand, oxygen on halogens and xenon up to 0.9 Å too far away, sketches that hid the wedges of drugs with small cages, XYZ files of other programs refused, and pieces of crystals that used up the computer's memory | Fixed in both engines, with the limits that remain written into the user guide, the principles and the warnings the app shows. New modules: `chem/lewis.py` (bond orders as a maximum-weight matching), `chem/pdb.py`, `chem/spin.py`, `chem/large.py`, `chem/stereocentres.py`, `chem/donors.py`, `sim/mmff_bonds.py`, `chem/shapes.py` grown to every VSEPR shape, and their web-edition counterparts. Tests: 3,499 Python unit tests (new files for bond orders, PDB files, spin, open-shell minimisation, docking, large structures, conformers, stereocentres, drawings, coordinate bonds and the web edition's recorded answers), the Vitest suite, 442 spin cases and the Lite parity fixture; every part shown to fail its tests when undone. Detailed below |
 
 | 58. The data and the names a molecule is given, each against an independent source: the periodic table, column by column, against the handbooks and reviews named in `scripts/element_values.py`; the identifiers (SMILES, InChI, InChIKey) of 2,398 PubChem molecules, 1,698 of them cages, against PubChem's own; aromaticity and the descriptors that follow from it; whether a drawing is the same when it is asked for again; what the assistant's reference notes are found by in all 12 languages, and what it answers with both bundled models; the manual's scientific statements | InChI reads stereochemistry from coordinates, so adamantane, amantadine, memantine, eucalyptol, norbornane, cubane, quinuclidine, methenamine, white phosphorus and other cages were named with a stereo layer their bridgeheads cannot choose, and a search by such a key finds nothing in a database; a molecule built from a text that leaves stereochemistry open (butan-2-ol typed flat) carried the open SMILES beside the InChIKey of the isomer that was in fact built, so the two identifiers of one molecule disagreed; RDKit counts a ring's lone pairs as it counts thiophene's, so white phosphorus, P₄S₃, P₄Se₃, triaziridines, cyclic phosphanes and S₇ counted as aromatic, which put their logP, TPSA and QED out (pentaphenylcyclopentaphosphane 12.7 instead of 8.6); CoordGen lays a ring that holds a metal out from a point of its own choosing, so ferrocene, chromocene, Ni(cod)₂, Ru(bpy)₃, Co(en)₃ and chlorophyll's core were not drawn the same way twice (22 of 577 molecules) and the parity fixture could not be reproduced; the assistant's reference notes, which are in English, were looked up by the question's own words, so that "What is a dipole moment?" found its note in English and French, another one in Portuguese and Vietnamese, and none in the other eight languages; and the periodic table had 53 electron affinities and dozens of other values that were wrong or stood in the wrong place. All of these are in the published 1.0.1 as well: its code was run again to see, and its table is the same file | Fixed in both editions: a cage that can be only one way is named by its labels instead of its coordinates (since loop 59 every molecule is); of the 2,398 molecules, opened flat, 1,665 of the cages and 656 of the 700 others then had PubChem's key, the rest differing in the isomer of a double bond that PubChem leaves open, and the two editions differed on one; `convert.arrangements` and `convert.label_as_built` name a built structure as the isomer it is, while leaving the arrangement of five or six ligands as the text states it, because RDKit spells that from the order of the atoms; `convert._clear_lone_pair_rings`, through `convert.sanitise` and `convert.without_hydrogens`, makes such a ring single wherever a molecule is read, docked or described (the web edition's `withoutLonePairRings`), while urazole and cyanuric acid, which have a tautomer with double bonds, stay aromatic; `depict.settled_by_chance` hands a metal held by a ring to RDKit's own depictor, which draws it the same way every time (0 of 390 molecules varied afterwards); `ai/knowledge.py` carries the 18 topics in all 12 languages; `scripts/element_values.py` holds the periodic table's corrections with their sources. Tests: `test_lone_pair_rings.py` (17) and `aromatic.test.ts` (15) over a shared fixture of 14 molecules, the keys of 21 molecules and as-built names in `test_stereocentres.py` and `stereocentres.test.ts`, a drawing asked for twice in `test_drawings.py`, and 30 questions across the 12 languages in `test_assistant_hardening.py`. Detailed below |
-| 59. What a molecule is taken for, and the shape the force fields give it, against databases and measured structures: which isomer a drawing with a crowded double bond shows; the names of 71,330 PubChem molecules, and of 4,640 in both editions; PubChem molecules built from their SMILES and named again; double bonds one after the other; every conjugated single bond for which MMFF94 has only a rule; the bonds whose MMFF94 types stand for other bonds as well; small rings, ions and arynes; coordinates that are exactly straight; what GitHub's checks found | RDKit takes the side of one group on a double bond and assumes the other opposite, so a drawing with both groups of an end on one side, as cages and rings can have it, was read by the order of the atoms (8 of 11 such drawings as the other isomer); InChI read the coordinates of whatever is no cage, so porphine's name depended on where its drawing or the last calculation had left its rings; neither MMFF94 nor UFF holds the ends of an allene at right angles (2,3-pentadiene was twisted by 21°, 1,3-dichloroallene flat); MMFF94's rule is too weak for the bonds beside N=N, N=C, N=O and NO₂ and has a vinyl sulfide the wrong way round (azobenzene's rings 61° out of its plane, phenyl azide's 89°, dimethylnitrosamine 39°); it gives the P=C of a Wittig reagent the length of a single bond, the middle bond of butatriene that of an alkyne (1.20 Å for 1.27), CS₂'s and thiocyanate's one length between them, and iodine on a ring of four a bond so soft that it came out at up to 2.80 Å; a sign slip made vinyl and acyl anions straight; benzyne was saved as benzene; in the web edition unsaturated rings of three had bonds up to 0.12 Å off, hydrazones a pyramid on their nitrogen, and an exactly straight ion no energy, which made its repair report unreadable; a damaged MOL file opened after a docking run ended in an internal error; and the secret scanner took names in the game's branch for keys. All but benzyne's change into benzene, the damaged file and the last are in the published 1.0.1 too | Fixed in both editions: such a bond is read from the turn from group to group, as InChI does; every molecule is named by the labels of its SMILES, never by coordinates; `chem/torsions.py` holds the ends of such chains, `sim/mmff_torsions.py` has 14 torsions and one angle fitted to M06-2X/def2-TZVP, and `sim/mmff.py` the measured lengths of the bonds that MMFF94's types mix up; the web edition gets the same numbers through `scripts/gen_lite_tables.py` and a build step that changes OpenChemLib's code at six places. Tests: `test_drawings.py`, `test_stereocentres.py`, `test_mmff.py`, `test_shapes.py`, `test_lone_pair_rings.py` and `test_docking.py`, the web counterparts of the first five over the same fixtures, and the MMFF94 energies of 98 molecules and the library's 187 in the parity file. Detailed below |
+| 59. What a molecule is taken for, and the shape the force fields give it, against databases and measured structures: which isomer a drawing with a crowded double bond shows; the names of 71,330 PubChem molecules, and of 4,640 in both editions; PubChem molecules built from their SMILES and named again; molecules drawn by hand, atom by atom; double bonds one after the other; every conjugated bond for which MMFF94 has only a rule; the bonds whose MMFF94 types stand for other bonds as well; small rings, ions and arynes; coordinates that are exactly straight; small molecules of every element outside both force fields, and chelates; the geometry check on 4,000 random molecules; the forces and frequencies of every quantum method against finite differences and Gaussian's, and the definitions of its functionals; the interface's styles and the Back key; what GitHub's checks found | RDKit takes the side of one group on a double bond and assumes the other opposite, so a drawing with both groups of an end on one side, as cages and rings can have it, was read by the order of the atoms (8 of 11 such drawings as the other isomer); InChI read the coordinates of whatever is no cage, so porphine's name depended on where its drawing or the last calculation had left its rings; a *trans* double bond drawn by hand became *cis* in the 3D structure, under a sketch that still showed *trans*; where MMFF94 turns a strained centre over, the other isomer was handed out under the stated name; neither MMFF94 nor UFF holds the ends of an allene at right angles (2,3-pentadiene was twisted by 21°, 1,3-dichloroallene flat); MMFF94's rule is too weak for the bonds beside N=N, N=C, N=O and NO₂ and has a vinyl sulfide the wrong way round (azobenzene's rings 61° out of its plane, phenyl azide's 89°, dimethylnitrosamine 39°); it gives the P=C of a Wittig reagent the length of a single bond, the middle bond of butatriene that of an alkyne (1.20 Å for 1.27), CS₂'s and thiocyanate's one length between them, and iodine on a ring of four a bond so soft that it came out at up to 2.80 Å; a sign slip made vinyl and acyl anions straight; benzyne was saved as benzene; nitrites, sulfines and diimides could open in a form up to 7 kcal/mol above the lowest; metaboric acid, SiS₂, TiO₂, dichromate, alkoxides and other molecules outside both force fields had wrong shapes or bonds up to 0.6 Å too long, and the ligand's bonds in Cu(acac)₂ stood in turn as single and double; Repair's geometry check marked 71 of 4,449 right structures; GFN-FF failed for every molecule; DFT's forces and second derivatives left out the motion of the grid, energies in a solvent changed with the molecule's orientation, radicals like OH needed 500 cycles or ended in a state too high, and B3P86 was not Gaussian's functional; hairlines were lost beside shadows, Thai marks cut, and Back left the app from anywhere; in the web edition unsaturated rings of three had bonds up to 0.12 Å off, hydrazones a pyramid on their nitrogen, and an exactly straight ion no energy, which made its repair report unreadable; a damaged MOL file opened after a docking run ended in an internal error; and the secret scanner took names in the game's branch for keys. All but benzyne's change into benzene, the damaged file, what concerns the quantum workspace, the complexes in the web edition and the last are in the published 1.0.1 too | Fixed in both editions: such a bond is read from the turn from group to group, as InChI does; every molecule is named by the labels of its SMILES, never by coordinates; `chem/torsions.py` holds the ends of such chains, `sim/mmff_torsions.py` has 26 torsions and one angle fitted to M06-2X/def2-TZVP, and `sim/mmff.py` the measured lengths of the bonds that MMFF94's types mix up; the web edition gets the same numbers through `scripts/gen_lite_tables.py` and a build step that changes OpenChemLib's code at seven places; a sketch and its structure are held to one isomer (`ui/src/lib/isomer.ts`); `chem/shapes.py`, `chem/uff.py` and `chem/diatomics.py` have rules and measured lengths for what neither force field covers; `qc/moving_grid.py`, `qc/frame.py` and `vib.invariant` put the quantum engine's derivatives and orientation right, and `qc/catalog.py` has Gaussian's B3P86. Tests: `test_drawings.py`, `test_stereocentres.py`, `test_mmff.py`, `test_shapes.py`, `test_uff.py`, `test_geometry_check.py`, `test_lone_pair_rings.py`, `test_docking.py`, `test_moving_grid.py`, `test_frame.py`, `test_scf_convergence.py` and `test_gaussian_frequencies.py`, the web counterparts of the first five over the same fixtures, `drawn-by-hand.test.ts`, `isomer.test.ts`, `follow-structure.spec.ts`, `back.test.tsx`, `phone.spec.ts`, and the MMFF94 energies of 108 molecules and the library's 187 in the parity file. Detailed below |
 
 Audits 21 and 22 were consecutive audits with no findings (as were 14 and 15 before the web trial and Android app were added), which meets §12's exit criterion for everything that can be checked on this machine; loop 23 then ran everything on GitHub, which verified the Android app on an emulator and published the web trial. Loop 24 built the Windows and macOS installers on GitHub's runners and tested the sidecar inside them on each platform. Loop 25 reviewed that work: a failed test now stops a release, and the stdin handling is tested on every platform. v1.0.0 was published from it on 2026-12-07 (see *Releases*), and the same day the owner installed it on a Windows laptop and passed every step of a hand test (see *Windows hardware test*). Installing took about 15 minutes, so loop 26 halved the files the Windows installer writes, which passed the dry run on all four platforms but made installing only about 6% faster on GitHub's runners; timing found that unpacking LZMA takes most of the time there, so the `-setup.exe` now uses zlib and installs there in about 30 s instead of about 2 to 3 minutes. Loop 27 raised the version to 1.0.1, made the release refuse a tag that is not the version the code states, made every platform freeze the sidecar with the same pinned Python 3.12.16, and stopped Android Lint failing the build on the day a newer Gradle or library comes out. What remains NOT VERIFIED needs hardware this machine does not have: installing and launching the macOS installers, the Android app on a phone rather than an emulator, how long v1.0.1 takes to install on the owner's laptop, and GPU performance (60 fps at 5,000 atoms, and whether GPU-accelerated MD and LLM are faster than the CPU).
 
@@ -817,6 +817,164 @@ in Thai it wrote an unknown word for Å², and took table salt for monosodium gl
 
 **What else followed.** Of the library's 187 entries only adamantane's identifier changed. `tests/fixtures/lite-parity.json`, which holds
 the desktop edition's answers for the web edition to match, comes out the same byte for byte when it is written twice.
+
+### Loop 59 in detail
+
+**Which isomer a drawing shows.** RDKit reads a double bond from one group on each end and takes the other groups to be opposite.
+In cages, large rings and crowded sketches both groups of an end can lie on one side of the bond, and the isomer was then whichever
+group came first in the file: 8 of 11 such drawings were read as the other isomer, sarpagine among them. Both editions now go by the
+turn from group to group, as InChI does (`chem/stereocentres.py` and its web twin), and where one of the two layouts of a drawing
+can, the double bond is drawn plain, with its groups on either side.
+
+**One name for one molecule.** Loop 58 had named cages by their labels and everything else still by its coordinates. InChI reads
+more in coordinates than a structure says: which of the double bonds in porphine's rings are Z depended on where the drawing or the
+last calculation had left them. Both editions now write the InChI from the labels of the SMILES, so the two identifiers cannot
+disagree. Of 71,330 molecules of PubChem all but 144 get PubChem's key: 63 are labelled on part of a cage only, for the other 81
+RDKit's InChI differs from PubChem's for the plain text as well. The two editions agreed on all of 4,640 molecules, 586 of them with
+a double bond in a ring of eight or more. For cyclooctatetraene PubChem's key (`KDUIUFJBNGTBMD-DLMDZQPMSA-N`, all four bonds Z) is
+used; some catalogues have another (`KDUIUFJBNGTBMD-BONZMOEMSA-N`).
+
+**Built from a text.** Of 1,916 PubChem molecules rich in stereocentres 1,627 are built and named as PubChem has them, and 274 differ
+only where the text leaves a centre open. The 14 that the builder refuses state two bridgeheads that no cage can have together,
+looked at one by one. One came out as another isomer (CID 17750996): MMFF94 turns a strained centre of it over from every one of 59
+starts, and 1.0.1 hands that structure out under the stated SMILES. The builder now compares what comes out with what was stated,
+and holds the isomer while it relaxes; Minimise says so, and names a result after the isomer that came out, not the one that went in.
+
+**Drawn by hand.** Once a sketch had its 3D structure, each further atom went where there was room in space, whatever side it was drawn
+on: *trans*-but-2-ene drawn at a person's pace became *cis*-but-2-ene, under a sketch that still showed *trans*, in 1.0.1 as well.
+Some 340 random PubChem molecules drawn atom by atom now come out as drawn, every one, and 21 deliberate faults in the new code are
+all noticed by the tests. An end-to-end test draws the molecule in both editions.
+
+**Double bonds between large groups, and between heavier atoms.** Asked for as *cis*, 1,1′-azoadamantane was refused, and stated
+disilenes, silenes and digermenes came out as the other isomer: large *cis* ones *trans*, small *trans* ones *cis*. RDKit's distance
+bounds leave no room for such groups on one side, and the shapes the builder adds for atoms outside MMFF94 allowed any turn about the
+bond. They now follow the stated side, and where no structure is found the angles beside the double bond may open to 142°. In the web
+edition the same bonds had no rule for their side or for being flat (a silene twisted by 71°), and MMFF94 left *cis*-di-*tert*-butyldiphosphene
+on the ridge between the two isomers, twisted by 80° and 13 kcal/mol too high; it is now settled a second time with the double bond
+held flat. Of 127 stated double bonds, most of them with an element from B to Bi that MMFF94 does not know there, all 114 that have two
+sides keep the stated one in both editions (B=N and B=C are linear). So do 246 PubChem molecules with a stated double bond and an unusual
+element; in nine of them, all metal complexes, the text that comes back leaves one of the bonds open. 1.0.1 opens *cis*-azoadamantane and
+*cis*-di-*tert*-butylsilene as their *trans* isomers.
+
+**Double bonds one after the other.** Neither MMFF94 nor UFF has a term for the groups at the two ends of an allene, a ketenimine or
+a carbodiimide, which are at right angles, or of a butatriene, which lie in one plane. `chem/torsions.py` adds it to both, to
+molecular dynamics and to the web edition, as strong as B3LYP/def2-SVP finds it, and the 3D builder places atoms accordingly.
+2,3-Pentadiene had come out twisted by 21°, 1,3-dichloroallene flat.
+
+**Conjugated single bonds.** Where MMFF94 was not fitted for a bond it has a rule for how hard it is to turn, too weak for the bonds
+beside N=N, C=N, N=O and NO₂. `sim/mmff_torsions.py` has rows for them, fitted to energies of the smallest such molecules turned
+in steps of 30° (M06-2X/def2-TZVP); with those for double bonds (*Which form is the lowest*) there are 26. Against those curves the error falls from 1–8 to 0.1–1.9 kcal/mol; for acetone's hydrazone alone
+it grew, from 0.8 to 1.2. How far the groups lie out of their plane, in degrees:
+
+| | MMFF94's rule | now | GFN2-xTB or DFT |
+|---|---|---|---|
+| azobenzene | 61 | 0 | 0 |
+| *cis*-azobenzene | 88 | 48 | 42 |
+| N-benzylideneaniline (ring on N) | 89 | 43 | 43 |
+| phenyl azide | 89 | 0 | 0 |
+| N-nitrosodimethylamine | 39 | 10 | 0 |
+| acetaldehyde dimethylhydrazone | 46 | 15 | 17 |
+| nitroguanidine | 39 | 6 | 1 |
+| nitromesitylene | 79 | 58 | 50 |
+| 2-nitrotoluene | 48 | 28 | 30 |
+
+**Bonds that MMFF94 takes for others.** It gives a bond its length by the types of its two atoms, and some types stand for several
+kinds of bond. `sim/mmff.py` tells these apart by the structure and has the length that was measured, or computed with
+M06-2X/def2-TZVP where nothing was; the force constant follows by MMFF94's own rule. In Å, in 1.0.1 and now:
+
+| | 1.0.1 | now | measured (or computed) |
+|---|---|---|---|
+| P=C of methylenetriphenylphosphorane | 1.772 | 1.661 | 1.661 |
+| triple bond of benzyne | 1.197 | 1.263 | 1.264 |
+| middle bond of butatriene | 1.20 | 1.271 | 1.271 (tetramethyl) |
+| C=S of CS₂ | 1.798 | 1.553 | 1.553 |
+| C–S of the thiocyanate ion | 1.798 | 1.643 | 1.643 |
+| S–S of the dithionite ion | 2.08 | 2.39 | 2.39 |
+| C=N of a nitronate ion | 1.43 | 1.32 | (1.326) |
+| C–I of 3-iodooxetane | 2.328 | 2.15 | (2.128) |
+| C–I of N-Boc-3-iodoazetidine | 2.804 | 2.17 | as above |
+
+Putting such a bond right with two springs could leave it next to no resistance to being stretched further: P=P had a second place to
+rest at 2.80 Å, iodine on an oxetane one at 3.20 Å, 31 kcal/mol below the right one. A third spring for stretched bonds keeps the
+least stiffness MMFF94's own term has, and a test stretches five such bonds by up to 1 Å and lets them go.
+
+**Carbanions and arynes.** A sign slip in `open_carbon` had vinyl and acyl anions built straight at the charged carbon (180°, now
+110°). RDKit marks the triple bond of benzyne as aromatic too; what 2.0.0 did with that made benzene of it, in both
+editions, and `c1ccccc#1` was refused in 1.0.1. The triple bond is kept now, and the naphthalynes open.
+
+**Which form is the lowest.** The search turned single bonds only, and so kept whatever form of N=S=O, N=S=N, P=N and P=P the first
+start had: sulfines, nitrites, thionitrites and diimides could open in the higher one, by up to 7 kcal/mol. Both editions now turn
+these double bonds too where the text does not say which form is meant, and MMFF94 has their torsions from M06-2X/def2-TZVP (the
+error against those curves falls from 3.2–7.6 to 0.2–1.2 kcal/mol).
+
+**The quantum engine.** All but the last are new in 2.0.0. PySCF's DFT forces and second derivatives leave out that the integration
+grid moves with the atoms. For B3LYP that is nothing; for the M06 and ωB97 families it is 10⁻⁴ Eh/bohr in the forces and up to 20 cm⁻¹
+in soft vibrations. Loop 60 came upon it at the same time and mended it in another way; both were measured against a grid four times as
+large, over 81 frequencies with ωB97X-D (water, ammonia, H₂O₂ and methanol in three positions each), and merged: PySCF's derivatives
+are 1.0 cm⁻¹ off on average, exact ones (`qc/moving_grid.py`; Johnson and Frisch, 1993) 0.45, PySCF's freed of what shifting and
+turning the whole molecule would change (`vib.invariant`) 0.06, and both together, as it is now, 0.04, in half of PySCF's time.
+Energies, solvent terms and fitted charges depended on how the molecule lay in space, by up to 6 × 10⁻⁵ Eh; a job now takes the
+molecule's own axes (`qc/frame.py`), and the spread over orientations is below 2 × 10⁻¹² Eh. Radicals with a degenerate ground state
+(OH, HF⁺, the oxygen atom) ran on for 500 cycles, or were reported 4 mEh too high. With a restricted open shell the second-order SCF
+could go to and fro between two orientations of the hole for ever, 3 × 10⁻⁶ Eh apart: PySCF's steps are too long for a direction in
+which the energy hardly changes, and get shorter now once one has raised the energy. And GFN-FF failed for every molecule, in 1.0.1 as
+well: xtb writes the file its answer was read from for the GFN*n*-xTB methods only.
+
+**Every method against its own derivatives, and against Gaussian.** The analytic forces of all 38 methods that have them, and the
+second derivatives of 34, were compared with finite differences, for a closed-shell molecule and a radical: forces within
+6 × 10⁻⁶ Eh/bohr, frequencies within 0.8 cm⁻¹. BP86 and B3P86 were the exception (2.6 × 10⁻⁵): the local correlation P86 is built on,
+as published in 1981, has a step where a grid point's density passes 0.24 electrons per bohr³, which no force can follow. Frequencies
+and IR intensities were compared with those NIST lists for Gaussian, for 18 methods. At Gaussian's own structures (water, ammonia,
+hydrogen peroxide, water oxide) they agree within about 2 cm⁻¹, but for the O–H stretches of hydrogen peroxide with ωB97X-D (3 cm⁻¹);
+six such jobs are a test now, and part of the validation report.
+
+**A functional that was not Gaussian's.** What was compared with Gaussian until then were the 17 methods NIST has energies for; the
+others rested on what libxc, the library of functionals, says of itself. Its B3P86 is "defined through Gaussian implementation" and is
+not: Gaussian 03's energies for one isomer of BrO₄F (*Int. J. Mol. Sci.* 10, 3128 (2009)) put B3P86 1.517 Eh below B3LYP, libxc's
+functional 0.222. Gaussian adds 0.81 of P86's gradient correction to the whole of VWN's functional III; so does the workspace now
+(−1.513 Eh for the fragments BrF and two O₂, which is what the test compares), and with it B3P86 has no step in its forces any more.
+BP86 and BHandHLYP agree with the same table. The definitions of all the others were taken apart numerically, and the manual says
+for each what it is made of and what it was compared with (*Functionals CCCBDB does not list*); for O3LYP nobody seems to have
+published an energy from Gaussian, and which of VWN's functionals Gaussian takes is not documented.
+
+**Outside both force fields.** A sweep over small molecules of all elements against DFT and measured structures found metaboric acid bent
+like a boronic acid, SiS₂ bent, TiO₂ straight, the oxides of chromium, molybdenum and vanadium up to 0.6 Å too long, the bridge of
+dichromate at 2.18 and 2.24 Å (1.79 in its crystals), alkoxides bent to 105° at their oxygen and thiolates to 90° at their sulfur. `chem/shapes.py` and its
+web twin have rules for these now, `chem/diatomics.py` the measured lengths of 210 molecules of two atoms (NIST), and the rule for
+bonds to metals takes account of unpaired electrons, of metals without empty orbitals and of oxo ligands: 243 measured bonds are 0.03
+Å off on average (0.14 by the radii alone).
+
+**Ligands that hold a metal twice.** Acetylacetonate, acetate, dithiocarbamate and tropolonate were built as they are drawn, with
+single and double bonds in turn (C–O 1.23 and 1.38 Å in Cu(acac)₂). Bonds that lie between two donors of one metal now have one common
+length, found by following the double bonds from donor to donor. Four carboxylates around two metals stand as a paddle wheel, and the
+rings of dithiolates lie flat. In the web edition, bridged dimers folded and paddle wheels came apart; a structure that keeps to no
+rule is refused there now instead of being handed out unchecked.
+
+**The geometry check** of Repair marked right structures: 71 of 4,449 random PubChem molecules as the app builds them, for aromatic
+bonds beside an exocyclic double bond, flat nitrogens, nitrosamines, angles outside two rings of five. Its ranges now follow the bond's
+surroundings: 5 of 4,201 are marked, one for a double bond of silicon that was built too long (mended since), the others for bonds that
+are off, or stretched in truth.
+
+**What the browser does with a style, and with Back.** Tailwind writes a utility's rules by group and not in the order of the class
+names: a hairline drawn as a ring was lost beside a shadow on 12 kinds of element, and two search fields had the width of their
+default. Marks of Thai letters were cut at the edge of a line, and on touch screens a button kept its hover colour after a tap. The
+end-to-end check of every view in 12 languages reports cut marks and lost classes now. Back (the key, the swipe, the browser's button)
+left the app from anywhere: it closes what is open, returns to Build, and leaves from there.
+
+**The web edition's own.** It takes the same numbers (`scripts/gen_lite_tables.py`): some go into OpenChemLib's tables, the others
+through a step of the build that changes its code at seven places, which stops the build if one is not there exactly once. Unsaturated
+rings of three had bonds up to 0.12 Å off (cyclopropanone's C–C 1.62 Å where the desktop edition has 1.51), hydrazones were pyramids at a nitrogen
+because of a slip in its atom typing, and the cosine of an exactly straight angle could round beyond −1, which left a thiocyanate
+ion without an energy and the report of its repair unreadable. The MMFF94 energies of 295 molecules now agree with the desktop's
+within 0.1 kcal/mol but for two strained ones, for a reason the test states.
+
+**Found by GitHub's checks.** The docking library switches RDKit's log on for the whole program; a damaged MOL file opened after a
+docking run then ended in an "internal error" (the suite runs in one process there, which is how it came to light). The secret
+scanner read the history of every branch it had fetched, and took names in the game's branch for keys.
+
+**What stays open** is in the manual (*Where they do not apply*): MMFF94 turns styrene's and thioanisole's groups out of the ring's
+plane, bonds of carbon to phosphorus(V) come out up to 0.07 Å short, those of bromine on a cyclobutane or a bicyclopentane up to
+0.1 Å.
 
 ## Releases
 

@@ -40,7 +40,8 @@ vi.mock("three", async (importOriginal) => {
 
 import { FACETS, swingOf } from "@/features/canvas/structureMeshes";
 import { Viewer3D, type Viewer3DProps } from "@/features/canvas/Viewer3D";
-import type { ElementData, Molecule } from "@/ipc/schema";
+import type { Element } from "@/ipc/api";
+import type { Molecule } from "@/ipc/schema";
 import { initI18n } from "@/lib/i18n";
 import { emptyMolecule } from "@/lib/molecule";
 import { useApp } from "@/state/app";
@@ -208,7 +209,7 @@ describe("a vibration", () => {
 });
 
 describe("marks and styles", () => {
-  const elements = [["C", 170], ["Se", 190]].map(([symbol, vdw]) => ({ symbol, cpkColorHex: "#888888", radiusVanDerWaals: { value: vdw } })) as unknown as ElementData[];
+  const elements = [["C", 170], ["Se", 190]].map(([symbol, vdw]) => ({ symbol, cpkColorHex: "#888888", radiusVanDerWaals: { value: vdw } })) as unknown as Element[];
   const pair = molecule([["C", 0, 0, 0], ["Se", 1.94, 0, 0], ["Og", 0, 4, 0]], [[0, 1]]);
 
   it("space-filling balls take the element table's radii, and the marks stay outside the balls in every style", () => {

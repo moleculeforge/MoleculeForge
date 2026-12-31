@@ -85,7 +85,7 @@ describe("qc.* answers fit the interface's schemas", () => {
     const route = recorded.export.route.split("\n");
     expect(route.length).toBeGreaterThan(0);
     for (const line of route) expect(lines).toContain(line);
-    expect(route[0].startsWith("#P B3LYP/STO-3G")).toBe(true);
+    expect(route[0]!.startsWith("#P B3LYP/STO-3G")).toBe(true);
   });
 
   it("results read from a Gaussian output file arrive as printed there", () => {

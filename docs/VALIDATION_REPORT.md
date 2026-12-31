@@ -59,7 +59,7 @@ the Gaussian 16 values that NIST CCCBDB lists for the same molecule, geometry, m
 (Release 22). Each case pins down one of the Gaussian conventions the engine follows; the tolerance is
 2 × 10⁻⁶ Eh where Gaussian defines the method and basis identically, a little more where its integration
 grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level (`docs/QUANTUM.md`,
-*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 42 s for all 28 cases.
+*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 66 s for all 40 cases.
 
 | Molecule | Level | What it checks | Gaussian 16 (Eh) | MoleculeForge (Eh) | Difference | Tolerance | |
 |---|---|---|---|---|---|---|---|
@@ -91,6 +91,18 @@ grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level
 | H₂O | TPSSh/6-31G(d) | meta-GGA hybrid (grid-sensitive) | -76.403429 | -76.4034328 | -3.8e-06 | 2e-05 | ✅ |
 | H₂O | B97D3/6-31G(d) | B97-D with D3(BJ) dispersion | -76.369350 | -76.3693549 | -4.9e-06 | 2e-05 | ✅ |
 | H₂O | MP2/cc-pVTZ | frozen-core MP2, spherical basis | -76.318658 | -76.3186577 | +2.7e-07 | 2e-06 | ✅ |
+| BrH | HF/6-311+G(3df,2p) | Three d functions (3a, a, a/3), f and diffuse sp on Br | -2572.960629 | -2572.9606294 | -3.9e-07 | 2e-06 | ✅ |
+| BrH | MP2/6-311+G(3df,2p) | The same in MP2, which is more sensitive to them; FreezeG2 core (3d frozen) | -2573.133993 | -2573.1339929 | +1.0e-07 | 2e-06 | ✅ |
+| GeH₄ | MP2/6-311+G(3df,2p) | 6-311+G(3df,2p) on Ge | -2077.772880 | -2077.7728796 | +3.9e-07 | 2e-06 | ✅ |
+| AsH₃ | MP2/6-311+G(3df,2p) | 6-311+G(3df,2p) on As | -2236.045890 | -2236.0458895 | +4.8e-07 | 2e-06 | ✅ |
+| H₂Se | MP2/6-311+G(3df,2p) | 6-311+G(3df,2p) on Se (6-311G(d,p) differs as much) | -2401.133544 | -2401.1335394 | +4.6e-06 | 1e-05 | ✅ |
+| GaCl₃ | HF/6-311+G(3df,2p) | 6-311+G(3df,2p) on Ga | -3301.936481 | -3301.9364813 | -2.5e-07 | 2e-06 | ✅ |
+| GaH₃ | HF/6-31+G(d,p) | Gaussian's diffuse sp shell on Ga | -1922.945003 | -1922.9450001 | +2.9e-06 | 5e-06 | ✅ |
+| CSe₂ | HF/6-31+G(d,p) | Gaussian's diffuse sp shell on Se | -4833.052323 | -4833.0523228 | +2.2e-07 | 2e-06 | ✅ |
+| KF | HF/6-31+G(d,p) | K 6-31+G(d,p): the d exponent of 6-31G(d) (0.235) beside the diffuse sp shell | -698.602114 | -698.6021135 | +5.0e-07 | 2e-06 | ✅ |
+| CaF₂ | HF/6-31+G(d,p) | Ca 6-31+G(d,p): the d exponent of 6-31G(d) (0.216) beside the diffuse sp shell | -875.742491 | -875.7424913 | -2.6e-07 | 2e-06 | ✅ |
+| KF | HF/6-311+G(3df,2p) | K 6-311+G(3df,2p): d functions at 3a, a and a/3 of the 6-311G(d) one, its published f and diffuse sp shell | -698.665869 | -698.6658687 | +3.3e-07 | 2e-06 | ✅ |
+| CaF₂ | HF/6-311+G(3df,2p) | Ca 6-311+G(3df,2p): d functions at 3a, a and a/3 of the 6-311G(d) one, its published f and diffuse sp shell | -875.854676 | -875.8546755 | +5.4e-07 | 2e-06 | ✅ |
 
 ## Isotopes against the Teller–Redlich product rule
 
@@ -101,8 +113,8 @@ The relative difference is shown; Simulate optimises the two molecules separatel
 
 | Pair | Engine | Frequencies (cm⁻¹) | Symmetry | Π ν'/ν | Teller–Redlich | Difference | Tolerance | |
 |---|---|---|---|---|---|---|---|---|
-| D₂O / H₂O | Quantum, HF/STO-3G at its minimum | 1584.8 / 2990.8 / 3211.2 (H₂O: 2170.0 / 4140.0 / 4391.1) | C2v, σ = 2 | 0.385834865 | 0.385834861 | +1.1e-08 | 1e-06 | ✅ |
-| HDO / H₂O | Quantum, HF/STO-3G at its minimum | 1900.9 / 3090.2 / 4276.3 (H₂O: 2170.0 / 4140.0 / 4391.1) | Cs, σ = 1 | 0.636748946 | 0.636748944 | +3.7e-09 | 1e-06 | ✅ |
+| D₂O / H₂O | Quantum, HF/STO-3G at its minimum | 1584.8 / 2990.8 / 3211.2 (H₂O: 2170.0 / 4140.0 / 4391.1) | C2v, σ = 2 | 0.385834871 | 0.385834861 | +2.7e-08 | 1e-06 | ✅ |
+| HDO / H₂O | Quantum, HF/STO-3G at its minimum | 1900.9 / 3090.2 / 4276.3 (H₂O: 2170.0 / 4140.0 / 4391.1) | Cs, σ = 1 | 0.636748956 | 0.636748944 | +1.9e-08 | 1e-06 | ✅ |
 | D₂O / H₂O | Simulate, GFN2-xTB | 1128.0 / 2623.4 / 2678.0 (H₂O: 1539.7 / 3642.4 / 3650.5) | σ = 2 | 0.387080917 | 0.387109415 | -7.4e-05 | 2e-03 | ✅ |
 
 ## Thermochemistry against Gaussian 16

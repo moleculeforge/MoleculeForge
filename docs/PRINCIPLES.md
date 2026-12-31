@@ -685,7 +685,7 @@ the same physical constants (CODATA 2010), the same definitions of the functiona
 functional III, PBE with the constants printed in its paper), Cartesian or spherical basis functions
 as Gaussian uses them, Gaussian's own versions of some basis sets, the same frozen core, integration
 grid, SCF convergence and optimisation criteria. The result is that the same calculation gives the
-same energy: 28 reference energies computed by Gaussian 16 and published by NIST are reproduced to
+same energy: 40 reference energies computed by Gaussian 16 and published by NIST are reproduced to
 within 10⁻⁵ hartree (most within 2 × 10⁻⁶). The [Quantum chemistry](QUANTUM.md) reference lists every
 convention and every known difference, and the [Validation report](VALIDATION_REPORT.md) the numbers.
 
@@ -988,7 +988,7 @@ What MoleculeForge itself was checked against:
   (0.05 Å off on average), 117 other bonds of boron and the heavier main-group elements (0.02 Å), those of
   38 atoms with more than four pairs of electrons (0.04 Å), and 67 angles beside the lone pairs of heavier
   atoms (2°).
-* Quantum-chemistry energies against Gaussian 16 for 28 cases, each probing one convention: all within
+* Quantum-chemistry energies against Gaussian 16 for 40 cases, each probing one convention: all within
   their tolerances, the largest difference 8.4 × 10⁻⁶ hartree. Optimised geometries, frequencies (to
   1 cm⁻¹), IR intensities and Raman activities for water against Gaussian's.
 

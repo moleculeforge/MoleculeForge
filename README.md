@@ -7,7 +7,7 @@ real property calculations (force fields, GFN2-xTB, PM7 and B3LYP, molecular dyn
 a quantum-chemistry workspace that runs Gaussian-style calculations: Hartree–Fock, 35 functionals, MP2
 and coupled cluster; optimisations, transition states, reaction paths and scans; IR, Raman, NMR and
 UV-Vis spectra. With the same method and basis set its energies agree with Gaussian 16's to within
-10⁻⁵ hartree on 28 reference cases. A built-in manual explains how to use it and the science behind
+10⁻⁵ hartree on 40 reference cases. A built-in manual explains how to use it and the science behind
 it, and a local AI assistant answers by calling the same tools. It runs entirely on your computer,
 with no network access at runtime, in 12 languages.
 

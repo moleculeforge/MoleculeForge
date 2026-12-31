@@ -12,7 +12,7 @@ entry for its version (`scripts/release_assets.py`).
   optimisations, transition states, reaction paths (IRC) and relaxed scans; frequencies with IR and
   Raman intensities, thermochemistry, NMR shielding and shifts, UV-Vis spectra (TD-DFT),
   polarisabilities, atomic charges, orbitals and electrostatic-potential surfaces. Every setting
-  follows Gaussian 16's defaults: on 28 reference calculations with the same method and basis set,
+  follows Gaussian 16's defaults: on 40 reference calculations with the same method and basis set,
   the energies agree with Gaussian 16's to within 1 × 10⁻⁵ hartree (largest difference
   8.4 × 10⁻⁶; see the validation report). A calculation can be saved as a Gaussian input file, and
   Gaussian output files can be opened.

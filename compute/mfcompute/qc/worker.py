@@ -553,11 +553,7 @@ class Job:
             coords = np.array([xyz for _, xyz in atoms], dtype=float)
             settings = Settings(method=self.s.method, basis=self.s.basis, grid=self.s.grid, scf=self.s.scf,
                                 max_memory=self.s.max_memory)
-            try:
-                mol = build_mol(symbols, coords, settings)
-            except QcError:
-                continue  # the basis set has no functions for an element of this reference
-            ref_mf = run_scf(make_scf(mol, settings))
+            ref_mf = run_scf(make_scf(build_mol(symbols, coords, settings), settings))
             if not ref_mf.converged:
                 self.notes.add("nmrReferenceFailed", compound=compound)
                 continue

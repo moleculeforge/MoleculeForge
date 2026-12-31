@@ -440,7 +440,9 @@ entry for its version (`scripts/release_assets.py`).
 * Properties had no GFN2-xTB values at all for a molecule whose electrons have no solution at the force field's geometry,
   such as potassium hydroxide, and gave the hydrogen atom and Na⁺ a HOMO–LUMO gap of 0 eV.
 * Every GFN2-xTB calculation is 3 to 100 times faster and quantum-chemistry jobs up to 4 times (measured with four
-  cores): the engines' threads and those of their maths library no longer wait for one another.
+  cores): the engines' threads and those of their maths library no longer wait for one another. Nor do they stall while
+  something else keeps the processors busy: beside a quantum calculation, GFN2-xTB for glycine took up to 4 s and PM7
+  for aspirin up to 5.6 s, for 0.2 and 0.8 s now.
 * Carbenes, silylenes, germylenes, stannylenes and lead(II) halides were computed as triplets (PbCl₂ folded to 59°,
   measured 98°), molecular oxygen as a singlet (its entropy 9 J/(mol·K) too low), free atoms with too many
   unpaired electrons, and metal complexes with none at all, which made calculations on an iron(III) or copper(II)

@@ -63,6 +63,40 @@ def test_threads_of_the_engines(monkeypatch: pytest.MonkeyPatch, engine: str, li
     monkeypatch.setenv("OPENBLAS_NUM_THREADS", "4")  # the sidecar's own, or the user's
     env = capabilities.engine_env(engine)
     assert (env["OMP_NUM_THREADS"], env["OPENBLAS_NUM_THREADS"], env["MKL_NUM_THREADS"]) == ("7", library, library)
+    alone = capabilities.engine_env(engine, 1)
+    assert (alone["OMP_NUM_THREADS"], alone["OPENBLAS_NUM_THREADS"], alone["MKL_NUM_THREADS"]) == ("1", "1", "1")
+
+
+def test_threads_of_xtb_sleep_while_they_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Awake, they take the processors from one another beside a quantum job: glycine took up to 4 s and not 0.1."""
+    monkeypatch.delenv("OMP_WAIT_POLICY", raising=False)
+    assert capabilities.engine_env("xtb")["OMP_WAIT_POLICY"] == "passive" and "OMP_WAIT_POLICY" not in capabilities.engine_env("vina")
+    monkeypatch.setenv("OMP_WAIT_POLICY", "active")  # the user's
+    assert capabilities.engine_env("xtb")["OMP_WAIT_POLICY"] == "active"
+
+
+@pytest.mark.parametrize(("atoms", "threads"), [(3, "1"), (250, "1"), (251, "7")])
+def test_mopac_has_one_thread_for_all_but_large_molecules(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, atoms: int, threads: str) -> None:
+    from rdkit import Chem
+
+    from mfcompute.jobs import JobContext
+    from mfcompute.rpc import RpcError
+    from mfcompute.sim import mopac
+
+    seen: list[tuple[str, str]] = []
+
+    def program(ctx: object, args: list[str], *, cwd: str, env: dict[str, str], **_: object) -> tuple[int, str]:
+        seen.append((env["OPENBLAS_NUM_THREADS"], (Path(cwd) / "job.mop").read_text(encoding="utf-8").split("THREADS=", 1)[1].split()[0]))
+        return 1, ""
+
+    monkeypatch.setattr(capabilities, "recommended_threads", lambda: 7)
+    monkeypatch.setattr(mopac, "run_process", program)
+    monkeypatch.setattr(paths, "executable", lambda *_: tmp_path / "mopac")
+    chain = Chem.MolFromSmiles(".".join(["[He]"] * atoms))
+    chain.AddConformer(Chem.Conformer(atoms))
+    with pytest.raises(RpcError):
+        mopac.heat_of_formation(chain, JobContext("test", emit=lambda *_: None))
+    assert seen == [(threads, threads)]
 
 
 def test_threads_of_the_workers(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -21,6 +21,9 @@ METHOD = "PM7 (MOPAC)"
 MULTIPLICITY = ("", "DOUBLET", "TRIPLET", "QUARTET", "QUINTET", "SEXTET", "SEPTET", "OCTET", "NONET")
 # PM7 covers H–Ba, Hf–Bi and the lanthanides (as sparkles); see MOPAC documentation.
 SUPPORTED = set(range(1, 57)) | set(range(72, 84)) | set(range(57, 72))
+#: Up to this many atoms one thread is as fast as three (207 atoms: 0.35 s a step with either; 567: 5.6 s and 3.5), and three hold one
+#: another up where something else keeps the processors busy: beside a quantum job aspirin took 2 to 5.6 s with them, 0.8 with one.
+ONE_THREAD = 250
 
 
 class Parted(Exception):
@@ -46,7 +49,8 @@ def heat_of_formation(mol: Chem.Mol, ctx: JobContext, *, optimize: bool = True, 
     if exe is None:
         raise RpcError(ENGINE_UNAVAILABLE, "MOPAC is not bundled on this platform", {"code": "ENGINE_NOT_BUNDLED", "engine": "mopac", "program": "MOPAC"})
     unpaired = spin.unpaired(mol, f_shell=False)
-    keywords = ["PM7", "PRECISE", f"CHARGE={Chem.GetFormalCharge(mol)}", f"THREADS={capabilities.recommended_threads()}"]
+    threads = 1 if mol.GetNumAtoms() <= ONE_THREAD else capabilities.recommended_threads()
+    keywords = ["PM7", "PRECISE", f"CHARGE={Chem.GetFormalCharge(mol)}", f"THREADS={threads}"]
     if unpaired:
         keywords += ["UHF", MULTIPLICITY[min(unpaired, len(MULTIPLICITY) - 1)]]
     if not optimize:
@@ -62,7 +66,7 @@ def heat_of_formation(mol: Chem.Mol, ctx: JobContext, *, optimize: bool = True, 
     try:
         (work / "job.mop").write_text("\n".join(lines) + "\n\n", encoding="utf-8")
         ctx.progress(percent_from, "pm7", say("methodOptimisation" if optimize else "methodSinglePoint", method="PM7"), force=True)
-        code, _ = run_process(ctx, [str(exe), "job.mop"], cwd=str(work), env=capabilities.engine_env("mopac"), timeout=1800)
+        code, _ = run_process(ctx, [str(exe), "job.mop"], cwd=str(work), env=capabilities.engine_env("mopac", threads), timeout=1800)
         out_path = work / "job.out"
         text = out_path.read_text(encoding="utf-8", errors="replace") if out_path.exists() else ""
         hof = re.search(r"FINAL HEAT OF FORMATION\s*=\s*([-\d.]+)\s*KCAL/MOL\s*=\s*([-\d.]+)\s*KJ/MOL", text)

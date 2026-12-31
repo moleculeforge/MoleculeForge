@@ -8,7 +8,6 @@ from typing import Any
 
 import numpy as np
 
-from .errors import QcError
 from .scf import HARTREE_EV
 
 HARTREE_NM = 45.56335253  # hc / Eh in nm (CODATA 2010)
@@ -23,14 +22,8 @@ def run(mf: Any, nstates: int = 10, triplets: bool = False, tda: bool = False, t
     Tamm–Dancoff form: when asked for, and in place of TD where that has no real solution (_gives_way), as is common for
     triplets (Peach, Williamson and Tozer, J. Chem. Theory Comput. 7, 3578 (2011)). A state below the reference has a
     negative energy."""
-    from pyscf.scf import rohf
-
     mo_occ = np.asarray(mf.mo_occ)
-    if isinstance(mf, rohf.ROHF):  # ROKS derives from ROHF
-        raise QcError("QC_EXCITED_RESTRICTED_OPEN")
     unrestricted = mo_occ.ndim == 2
-    if triplets and unrestricted:
-        raise QcError("QC_EXCITED_SPIN")
     if not mf.mol.nelectron:
         return [], tda  # a bare proton
     n = max(1, int(nstates))

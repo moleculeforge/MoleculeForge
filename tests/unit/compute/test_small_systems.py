@@ -32,13 +32,17 @@ def _settings(**settings: Any) -> dict[str, Any]:
     return QcSettings(**{"method": "HF", "basis": "6-31G(d)", "grid": "fine", **settings}).model_dump()
 
 
-def _job(symbols: list[str], length: float = 0.0, task: dict[str, Any] | None = None, channel: _Channel | None = None,
-         **settings: Any) -> dict[str, Any]:
-    """The result of a job on one atom, or on two along z at this distance (Å)."""
+def _ready(symbols: list[str], length: float = 0.0, task: dict[str, Any] | None = None, channel: _Channel | None = None,
+           **settings: Any) -> worker.Job:
+    """A job on one atom, or on two along z at this distance (Å), before anything is computed."""
     asked = QcTask(**{"population": [], **(task or {})}).model_dump(exclude_none=True)
     payload = {"symbols": symbols, "coordinates": [[0.0, 0.0, length * i] for i in range(len(symbols))],
                "settings": _settings(**settings), "task": asked}
-    return worker.Job(payload, worker.Reporter(channel or _Channel())).run()
+    return worker.Job(payload, worker.Reporter(channel or _Channel()))
+
+
+def _job(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    return _ready(*args, **kwargs).run()
 
 
 def _solution(symbols: list[str], length: float = 0.0, **settings: Any) -> tuple[Any, scf.Settings]:
@@ -48,8 +52,9 @@ def _solution(symbols: list[str], length: float = 0.0, **settings: Any) -> tuple
 
 
 def _refused(code: str, *args: Any, **kwargs: Any) -> QcError:
+    """The refusal of a job, which comes before the calculation: hours of it were lost to one that came at its end."""
     with pytest.raises(QcError) as caught:
-        _job(*args, **kwargs)
+        _ready(*args, **kwargs)
     assert caught.value.code == code
     return caught.value
 
@@ -199,6 +204,17 @@ def test_a_basis_set_without_empty_orbitals() -> None:
     assert _refused("QC_BASIS_TOO_SMALL", ["He"], task={"excitedStates": {"states": 3}}, basis="STO-3G").params == {"basis": "STO-3G"}
     _refused("QC_BASIS_TOO_SMALL", ["He"], basis="STO-3G", multiplicity=3)
     assert _job(["He"], task={"polarizability": True}, basis="STO-3G")["polarizability"]["isotropic"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_references_that_give_no_excited_states() -> None:
+    states = {"excitedStates": {"states": 3}}
+    _refused("QC_EXCITED_RESTRICTED_OPEN", ["O", "H"], 0.98, states, multiplicity=2, reference="restricted-open")
+    _refused("QC_EXCITED_RESTRICTED_OPEN", ["O", "H"], 0.98, states, multiplicity=2, reference="restricted", method="B3LYP")
+    triplets = {"excitedStates": {"states": 3, "triplets": True}}
+    _refused("QC_EXCITED_SPIN", ["O", "H"], 0.98, triplets, multiplicity=2)
+    _refused("QC_EXCITED_SPIN", ["H", "H"], 0.74, triplets, reference="unrestricted")
+    _ready(["H", "H"], 0.74, triplets)
+    _ready(["O", "H"], 0.98, states, multiplicity=2)
 
 
 def test_a_multiplicity_with_more_unpaired_electrons_than_there_are() -> None:

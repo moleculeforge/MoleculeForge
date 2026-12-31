@@ -16,6 +16,7 @@ residues, to metals (``CONECT``). It has no place for bond orders; some programs
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from itertools import chain
@@ -152,8 +153,38 @@ def count(text: str) -> int:
     return sum(line.startswith(ATOMS) for line in text.split("\n"))
 
 
+def _listed(line: str) -> list[str]:
+    """The numbers in a CONECT line: an atom's, then those of up to four that it has a bond to."""
+    return [number for k in range(6, 31, 5) if (number := line[k:k + 5].strip())]
+
+
+def numbered(text: str) -> str:
+    """The same file with its atoms numbered from 1 on where a number is none. Programs go on with stars or letters after atom 99,999,
+    and what somebody cuts out of so large a file has them too. The bonds listed for a number that several atoms have, or none has, are
+    left out: they follow from the distances."""
+    lines = text.split("\n")
+    atoms = [line[6:11].strip() for line in lines if line.startswith(ATOMS)]
+    listed = chain.from_iterable(_listed(line) for line in lines if line.startswith("CONECT"))
+    if all(re.fullmatch(r"-?[0-9]*", number) for number in chain(atoms, listed)):
+        return text
+    shared, new = Counter(atoms), {number: f"{i:5d}" for i, number in enumerate(atoms, 1)}
+    out, place = [], 0
+    for line in lines:
+        if line.startswith(ATOMS):
+            place += 1
+            out.append(f"{line[:6]:<6s}{place:5d}{line[11:]}")
+        elif line.startswith("CONECT"):
+            first, *others = [new[number] if shared[number] == 1 else "" for number in _listed(line)] or [""]
+            if first and any(others):
+                out.append("CONECT" + first + "".join(others))
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
 def perceive(text: str) -> Chem.Mol | None:
     """The molecules of a PDB file, each of its atoms in one place, not yet sanitised; None if the text is none."""
+    text = numbered(text)
     atoms = "\n".join(line for line in text.split("\n") if not line.startswith("CONECT"))
     alone, listed, near = (Chem.MolFromPDBBlock(source, sanitize=False, removeHs=False, proximityBonding=by_distance)
                            for source, by_distance in ((atoms, False), (text, False), (atoms, True)))

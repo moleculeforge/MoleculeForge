@@ -138,6 +138,12 @@ class Job:
                 raise QcError("QC_EXCITED_METHOD")
             if m.mp2_fraction:
                 raise QcError("QC_EXCITED_DOUBLE_HYBRID")
+            if s.reference == "restricted-open":
+                raise QcError("QC_EXCITED_RESTRICTED_OPEN")
+            if s.unrestricted and self.td.get("triplets"):
+                raise QcError("QC_EXCITED_SPIN")
+            if self.mol0.nelectron and not any(0 < n < self.mol0.nao for n in self.mol0.nelec):  # no empty orbital to excite to
+                raise QcError("QC_BASIS_TOO_SMALL", basis=s.basis.keyword)
         if self.kind == "scan" and not self.scan:
             raise QcError("QC_SCAN_INCOMPLETE")
         if needs_gradient and m.family == "wavefunction" and m.keyword != "HF" and s.solvent_model != "none":
@@ -259,11 +265,8 @@ class Job:
         if self.td:
             self.rep.progress(0.4, "excitedStates")
             tick = time.perf_counter()
-            td = self.td if isinstance(self.td, dict) else {}
-            if self.mol0.nelectron and not any(self._occupied_and_empty(mf)):
-                raise QcError("QC_BASIS_TOO_SMALL", basis=self.s.basis.keyword)
-            states, tda = excited.run(mf, int(td.get("states", 10)), bool(td.get("triplets", False)), bool(td.get("tda", False)))
-            if tda and not td.get("tda"):
+            states, tda = excited.run(mf, int(self.td.get("states", 10)), bool(self.td.get("triplets", False)), bool(self.td.get("tda", False)))
+            if tda and not self.td.get("tda"):
                 self.notes.add("tdUnstable")
             below = sum(state["energyHartree"] < 0 for state in states)
             if below:

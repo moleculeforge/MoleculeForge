@@ -173,6 +173,30 @@ def test_a_ligand_without_records_is_bonded_by_its_distances() -> None:
     assert sum(b.GetIsAromatic() for b in mol.GetBonds()) == 6
 
 
+@pytest.mark.parametrize(("numbers", "bonds"), [
+    (("99998", "99999", "A0000"), 2), (("1869e", "1869f", "186a0"), 2), (("*****", "*****", "*****"), 1), (("99999", "*****", "*****"), 1),
+], ids=["hybrid-36", "hexadecimal", "stars", "stars after 99,999"])
+def test_atoms_past_number_99999(numbers: tuple[str, str, str], bonds: int) -> None:
+    """Five columns hold no larger number, and programs write something else there, which RDKit does not read. The C–O bond is too
+    long to be one by its length: it is there if the file's list of bonds was understood."""
+    atoms = [("C1", 0.0, 0.0), ("C2", 1.53, 0.0), ("O1", 2.0, 1.95)]
+    text = "".join(f"HETATM{number} {name:<4s} LIG A   1    {x:8.3f}{y:8.3f}{0.0:8.3f}  1.00  0.00           {name[0]}\n"
+                   for number, (name, x, y) in zip(numbers, atoms, strict=True))
+    first, second, third = numbers
+    molecule = read(f"{text}CONECT{first}{second}\nCONECT{second}{first}{third}\nEND\n")
+    assert ([a.el for a in molecule.atoms], len(molecule.bonds)) == (["C", "C", "O"], bonds)
+
+
+def test_a_damaged_list_of_bonds_leaves_the_others() -> None:
+    """One line with something else than numbers was enough for an internal error."""
+    ring = named("O=C(O)c1ccccc1", ["O", "C", "OXT", "C1", "C2", "C3", "C4", "C5", "C6"], "BEZ", seq=1)
+    lines = [f"CONECT{a:>5}{b:>5}" for a, b in [(2, 1), (2, 3), (2, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 4)]]
+    whole = read(pdb_text(ring, extra="\n".join(lines)))
+    for damage in ("CONECT x 2    3", "CONECT", "CONECT    2  1.5", "CONECT   77    3", "CONECTORS OF THE TWO"):
+        damaged = read(pdb_text(ring, extra="\n".join([*lines, damage])))
+        assert damaged.bonds == whole.bonds, damage
+
+
 def test_an_ion_has_the_charge_it_always_has() -> None:
     """Zinc came in as a neutral atom with hydrogens on it."""
     atoms = [*PEPTIDE, ("ZN", "ZN", "A", 3, (0.0, 0.0, 6.0), 1.0, " ")]

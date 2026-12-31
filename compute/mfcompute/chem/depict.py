@@ -12,7 +12,7 @@ from rdkit import Chem
 from rdkit.Chem import rdDepictor
 from scipy.spatial import cKDTree
 
-from . import convert, large, stereocentres
+from . import convert, large, stereocentres, valence
 from .xyz import METALS
 
 FloatArray = NDArray[np.float64]
@@ -176,7 +176,7 @@ def layout_2d(rd: Chem.Mol) -> list[list[float]]:
         with contextlib.suppress(Exception):  # what is not chemically valid gets a drawing all the same
             convert.read_double_bonds(tagged)
             Chem.AssignStereochemistry(tagged, cleanIt=True, force=True)
-    skeleton = Chem.RemoveHs(tagged, sanitize=False)
+    skeleton = valence.skeleton(tagged)
     skeleton.UpdatePropertyCache(strict=False)
     drawn = draw(skeleton).GetConformer().GetPositions()
     if not np.all(np.isfinite(drawn)):
@@ -219,7 +219,7 @@ def wedges(mol3d: Chem.Mol, layout: list[list[float]], explicit_h: bool = False)
         flat.SetAtomPosition(i, (float(x), float(y), 0.0))
     flat.Set3D(False)
     tagged.AddConformer(flat, assignId=True)
-    skeleton = tagged if explicit_h else Chem.RemoveHs(tagged, sanitize=False)
+    skeleton = tagged if explicit_h else valence.skeleton(tagged)
     skeleton.UpdatePropertyCache(strict=False)
     if skeleton.GetNumConformers() == 0:
         return []

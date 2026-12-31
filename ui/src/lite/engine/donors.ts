@@ -5,31 +5,35 @@
  * held side on as a single one with a bond to the metal from each end. Files and SMILES write all of them as they please. So
  * they do with oxygen on chlorine, bromine, iodine or xenon: where RDKit allows these no more bonds, it has a single one and a
  * charge. And O₂ written [O][O], N₂ written [N]=[N], carbon monoxide and isocyanides written as carbenes, [C]=O and CN=[C], are
- * held as O=O, N≡N, [C-]#[O+] and C[N+]#[C-].
+ * held as O=O, N≡N, [C-]#[O+] and C[N+]#[C-]. A bond of any kind between atoms that are neither metals nor boron is refused.
  */
 import type { Molecule } from "@/ipc/schema";
 import { isMetal } from "./elements";
+import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
 import { atomicNumber, implicitHydrogens } from "./rdkit";
 import { bracketed, isAromatic, readSmiles, without } from "./smiles";
 import { SYMBOLS, VALENCE_LISTS } from "./tables.generated";
 
 /** "any": a file's or a SMILES' bond of no stated kind. */
-export type Order = "single" | "double" | "triple" | "aromatic" | "dative" | "any" | "hydrogen";
+export type Order = "single" | "double" | "triple" | "aromatic" | "quadruple" | "dative" | "any" | "hydrogen";
 
 export interface DonorGraph {
   /**
-   * `hydrogens`: those the source states, beside the atoms drawn. `open`: whether it says that the atom has no others, though it
-   * may have room for them. `radical`: whether it was given an unpaired electron here.
+   * `hydrogens`: those the source states, beside the atoms drawn. `settled`: whether it states them. `open`: whether it says that
+   * the atom has no others, though it may have room for them. `radical`: whether it was given an unpaired electron here.
    */
-  atoms: { z: number; charge: number; hydrogens: number; open?: boolean; radical?: boolean }[];
-  /** Of a dative bond, `a` is the donor. */
-  bonds: { a: number; b: number; order: Order; gone?: boolean }[];
+  atoms: { z: number; charge: number; hydrogens: number; settled?: boolean; open?: boolean; radical?: boolean }[];
+  /** Of a dative bond, `a` is the donor, or `b` where it is `turned`. */
+  bonds: { a: number; b: number; order: Order; gone?: boolean; turned?: boolean }[];
 }
 
-const WEIGHT: Record<Order, number> = { single: 1, double: 2, triple: 3, aromatic: 1.5, dative: 1, any: 0, hydrogen: 0 };
+const WEIGHT: Record<Order, number> = { single: 1, double: 2, triple: 3, aromatic: 1.5, quadruple: 4, dative: 1, any: 0, hydrogen: 0 };
 const [HYDROGEN, BORON, CARBON, NITROGEN, OXYGEN, XENON] = [1, 5, 6, 7, 8, 54];
 const CROWDED = new Set([17, 35, 53, 54, 85]);
 const CHALCOGENS = new Set([8, 16, 34, 52]);
+const PHOSPHORUS = 15;
+const HALOGENS = new Set([9, 17, 35, 53, 85]);
+const FOUR_BONDS = new Set([6, 14, 32]);
 const MAIN_GROUP_METALS = new Set([3, 4, 11, 12, 13, 19, 20, 31, 37, 38, 49, 50, 55, 56, 81, 82, 83, 87, 88]);
 
 /** Whether an atom may have a bond that is held here in another way than files and SMILES write it. */
@@ -71,6 +75,12 @@ class Rules {
 
   private toMetals(i: number): number[] {
     return this.bonds(i).filter((k) => this.metal(this.other(k, i)));
+  }
+
+  /** Whether a bond is of a kind that molecules here have. In aromatic rings they have no metals. */
+  stated(k: number): boolean {
+    const { a, b, order } = this.g.bonds[k]!;
+    return order === "single" || order === "double" || order === "triple" || (order === "aromatic" && !this.metal(a) && !this.metal(b));
   }
 
   private weight(list: number[]): number {
@@ -155,15 +165,17 @@ class Rules {
 
   /**
    * O₂, N₂, carbon monoxide and isocyanides written with electrons left over, which are part of their bond: O₂ would get the bond of
-   * a peroxide, and methyl isocyanide's C≡N that of an amine. Whether there were any.
+   * a peroxide, and methyl isocyanide's C≡N that of an amine. Carbon that gives them to a metal has another bond, as in O=[C]->[Fe],
+   * and need not say that it has no hydrogens. Whether there were any.
    */
   halfDrawn(): boolean {
     const { atoms, bonds } = this.g;
+    const given = (i: number) => (atoms[i]!.z === CARBON ? this.toMetals(i).filter((k) => !this.stated(k)) : []);
     let found = false;
     for (const bond of bonds) {
       const ends = [bond.a, bond.b];
-      if (bond.gone || !maybeHalfDrawn(bond.order, ends.map((i) => [atoms[i]!.z, this.at[i]!.length]))) continue;
-      const open = (i: number) => !!atoms[i]!.open && !atoms[i]!.charge && !atoms[i]!.hydrogens;
+      if (bond.gone || !maybeHalfDrawn(bond.order, ends.map((i) => [atoms[i]!.z, this.at[i]!.length - given(i).length]))) continue;
+      const open = (i: number) => (!!atoms[i]!.open || given(i).some((k) => bonds[k]!.order === "dative")) && !atoms[i]!.charge && !atoms[i]!.hydrogens;
       const carbon = bond.order === "double" ? ends.find((i) => atoms[i]!.z === CARBON) : undefined;
       if (carbon === undefined) {
         if (!ends.every(open)) continue;
@@ -182,27 +194,79 @@ class Rules {
     return found;
   }
 
-  /** Bonds of any kind to a metal are coordinate ones, for which not every format has a sign; hydrogen bonds are not kept. */
+  /** Whether a carbon atom whose hydrogens are not stated stands between two atoms that each have a lone pair for it: a carbene, as
+   * N-heterocyclic ones are, and no CH group. */
+  private carbene(i: number): boolean {
+    const beside = this.bonds(i).map((k) => this.other(k, i)).filter((n) => !this.metal(n));
+    const gives = beside.every((n) => {
+      const { z, charge } = this.g.atoms[n]!;
+      return (z === NITROGEN || z === PHOSPHORUS || CHALCOGENS.has(z)) && charge <= 0;
+    });
+    const flat = this.bonds(i).some((k) => this.g.bonds[k]!.order === "aromatic");
+    return beside.length === 2 && gives && (!flat || beside.every((n) => this.givesRingTwo(n)));
+  }
+
+  /** Whether an atom has electrons to give to another over a bond that takes up none of its valence (`coordinate`: the source says
+   * that it does): C~[Fe] is a methyl group on iron, not methane, and Cl~[Pt] a chloride, not HCl. */
+  private hasPair(i: number, taker: number, coordinate: boolean): boolean {
+    const { z, charge, settled } = this.g.atoms[i]!;
+    if (charge || z === HYDROGEN || z === BORON) return charge < 0;
+    const used = this.used(i, this.bonds(i).filter((k) => !this.stated(k)), new Set());
+    const room = (VALENCE_LISTS[z]!.find((v) => v >= used) ?? used) - used;
+    if (!FOUR_BONDS.has(z)) return room !== 1 || !(settled || HALOGENS.has(z));
+    const held = new Set(this.bonds(taker).map((k) => this.other(k, taker)));
+    const beside = this.bonds(i).filter((k) => held.has(this.other(k, i)));
+    if (beside.length) return beside.some((k) => this.g.bonds[k]!.order !== "single");
+    return settled ? room > 1 : this.carbene(i) || (coordinate && used === 2);
+  }
+
+  /** Bonds of any kind, and of kinds that molecules here do not have: single or coordinate to a metal, to boron and from hydrogen, by
+   * what the other atom has to give, and between two metals single, or triple for a quadruple one. A hydrogen keeps one bond. */
   unstated(): void {
-    for (const b of this.g.bonds) {
-      const metals = [this.metal(b.a), this.metal(b.b)];
-      if (b.order !== "any" && b.order !== "hydrogen") continue;
-      if (metals[0] !== metals[1]) {
-        if (metals[0]) [b.a, b.b] = [b.b, b.a];
-        b.order = "dative";
-      } else if (b.order === "hydrogen") b.gone = true;
+    const { atoms, bonds } = this.g;
+    const unclear = bonds.flatMap((_, k) => (this.stated(k) ? [] : [k]));
+    for (const k of unclear) {
+      const bond = bonds[k]!;
+      const contact = bond.order === "hydrogen" && this.metal(bond.a) === this.metal(bond.b);
+      bond.gone ||= contact || [bond.a, bond.b].some((i) => atoms[i]!.z === HYDROGEN && this.bonds(i).length > 1);
+    }
+    const takes = (i: number) => (this.metal(i) ? 2 : atoms[i]!.z === BORON ? 1 : 0);
+    for (const bond of unclear.map((k) => bonds[k]!).filter((b) => !b.gone)) {
+      const coordinate = bond.order === "dative";
+      const turned = takes(bond.a) > takes(bond.b) && !(coordinate && takes(bond.b)); // a metal can give boron a pair
+      const [donor, taker] = turned ? [bond.b, bond.a] : [bond.a, bond.b];
+      if (this.metal(donor)) {
+        if (!coordinate) bond.order = bond.order === "quadruple" ? "triple" : "single";
+      } else if (bond.order === "quadruple") continue;
+      else if ([donor, taker].some((i) => atoms[i]!.z === HYDROGEN && !atoms[i]!.charge)) bond.order = "single";
+      else if ((coordinate || takes(taker)) && this.hasPair(donor, taker, coordinate)) [bond.order, bond.turned] = ["dative", turned];
+      else bond.order = takes(taker) ? "single" : "any";
     }
   }
 
-  /** C=C and C≡C held side on, and rings held by all their atoms, have one electron pair less per bond. */
+  /** C=C and C≡C held side on, and rings held by all their atoms, have one electron pair less per bond. Where the hydrogens are not
+   * stated no atom ever has a bond too many: there it is so for all that are bound to one metal three or more in a row. */
   sideOn(): void {
     const { atoms, bonds } = this.g;
-    const metals = new Map<number, Set<number>>();
-    atoms.forEach(({ z, charge, hydrogens }, i) => {
-      const bound = this.toMetals(i);
-      if (z === CARBON && bound.length && this.weight(this.bonds(i)) + hydrogens + Math.abs(charge) > 4) metals.set(i, new Set(bound.map((k) => this.other(k, i))));
+    const bound = new Map<number, Set<number>>();
+    const [full, free] = [new Set<number>(), new Set<number>()];
+    atoms.forEach(({ z, charge, hydrogens, settled }, i) => {
+      const metals = this.toMetals(i);
+      if (z !== CARBON || !metals.length) return;
+      bound.set(i, new Set(metals.map((k) => this.other(k, i))));
+      let total = this.weight(this.bonds(i)) + hydrogens;
+      if (!settled && !charge) {
+        free.add(i);
+        total = Math.max(total, 4 + metals.filter((k) => bonds[k]!.order === "dative").length); // its hydrogens fill the valence left
+      }
+      if (total + Math.abs(charge) > 4) full.add(i);
     });
-    const held = bonds.filter((b) => ["double", "triple", "aromatic"].includes(b.order) && [...(metals.get(b.a) ?? [])].some((m) => metals.get(b.b)?.has(m)));
+    const held = bonds.filter(({ a, b, order, gone }) => {
+      const common = [...(bound.get(a) ?? [])].filter((m) => bound.get(b)?.has(m));
+      if (gone || !common.length || !["double", "triple", "aromatic"].includes(order)) return false;
+      const beside = [a, b].flatMap((i) => this.bonds(i).map((k) => this.other(k, i))).filter((n) => n !== a && n !== b);
+      return [a, b].every((i) => full.has(i)) || ([a, b].every((i) => full.has(i) || free.has(i)) && beside.some((n) => common.some((m) => bound.get(n)?.has(m))));
+    });
     for (const b of held) b.order = b.order === "triple" ? "double" : "single";
     for (const i of new Set(held.flatMap((b) => [b.a, b.b]))) for (const k of this.toMetals(i)) bonds[k]!.order = "single";
   }
@@ -246,7 +310,10 @@ class Rules {
       taken.set(metal, (taken.get(metal) ?? 0) + 1);
     };
     bonds.forEach((b, k) => {
-      if (b.order === "dative") give(b.a, k);
+      if (b.gone || this.stated(k)) return;
+      if (b.order === "dative") return give(b.turned ? b.b : b.a, k);
+      const detail = `the bond between atoms ${Math.min(b.a, b.b) + 1} and ${Math.max(b.a, b.b) + 1} is neither single, double, triple nor aromatic`;
+      throw new RpcFailure(CHEMISTRY_ERROR, `The structure is not chemically valid: ${detail}`, { code: "SANITIZE_FAILED", detail });
     });
     const plain = new Set<number>();
     atoms.forEach((atom, i) => {
@@ -274,7 +341,7 @@ export const beyondValence = (g: DonorGraph, i: number) => new Rules(g).beyondVa
 export function state(g: DonorGraph): boolean {
   const rules = new Rules(g);
   const changed = [rules.halfDrawn(), rules.oxides()].includes(true);
-  if (!g.atoms.some(({ z }) => z === BORON || isMetal(SYMBOLS[z]!)) && !g.bonds.some((b) => b.order === "hydrogen")) return changed;
+  if (!g.atoms.some(({ z }) => z === BORON || isMetal(SYMBOLS[z]!)) && g.bonds.every((_, k) => rules.stated(k))) return changed;
   rules.unstated();
   rules.sideOn();
   rules.carbonyls();
@@ -282,7 +349,7 @@ export function state(g: DonorGraph): boolean {
   return true;
 }
 
-const SYMBOL_ORDER: Record<string, Order> = { "-": "single", "/": "single", "\\": "single", "=": "double", "#": "triple", ":": "aromatic", "->": "dative", "~": "any" };
+const SYMBOL_ORDER: Record<string, Order> = { "-": "single", "/": "single", "\\": "single", "=": "double", "#": "triple", ":": "aromatic", "$": "quadruple", "->": "dative", "~": "any" };
 
 /** A SMILES with its bonds to metals as molecules here hold them. */
 export function stateSmiles(text: string): string {
@@ -291,7 +358,7 @@ export function stateSmiles(text: string): string {
   const z = smiles.atoms.map((a) => (a.symbol.startsWith("#") ? Number(a.symbol.slice(1)) : (atomicNumber(a.symbol[0]!.toUpperCase() + a.symbol.slice(1)) ?? 0)));
   const given = smiles.bonds.map((b): Order => SYMBOL_ORDER[b.symbol] ?? (isAromatic(smiles.atoms[b.a]!) && isAromatic(smiles.atoms[b.b]!) ? "aromatic" : "single"));
   const g: DonorGraph = {
-    atoms: smiles.atoms.map((a, i) => ({ z: z[i]!, charge: a.charge, hydrogens: a.hydrogens, open: a.bracket })),
+    atoms: smiles.atoms.map((a, i) => ({ z: z[i]!, charge: a.charge, hydrogens: a.hydrogens, settled: a.bracket, open: a.bracket })),
     bonds: smiles.bonds.map(({ a, b }, k) => ({ a, b, order: given[k]! })),
   };
   if (!state(g)) return text;

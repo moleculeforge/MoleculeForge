@@ -54,10 +54,10 @@ export function molfileBonds(block: string): { a: number; b: number; type: numbe
   const counts = lines[3] ?? "";
   const out: { a: number; b: number; type: number; stereo: number }[] = [];
   if (counts.includes("V3000")) {
-    const place = new Map(entries(lines, "ATOM").map((f, i) => [f[0], i])); // atoms have any numbers there, each its own
+    const place = new Map(entries(lines, "ATOM").map((f, i) => [Number(f[0]), i])); // atoms have any numbers there, each its own
     return entries(lines, "BOND").map((f) => {
       const wedge = f.find((field) => field.startsWith("CFG="));
-      return { a: place.get(f[2])!, b: place.get(f[3])!, type: Number(f[1]), stereo: wedge === "CFG=1" ? 1 : wedge === "CFG=3" ? 6 : 0 };
+      return { a: place.get(Number(f[2]))!, b: place.get(Number(f[3]))!, type: Number(f[1]), stereo: wedge === "CFG=1" ? 1 : wedge === "CFG=3" ? 6 : 0 };
     });
   }
   const nAtoms = Number(counts.slice(0, 3));

@@ -153,7 +153,7 @@ def sanitise(mol: Chem.Mol) -> None:
 
 def without_hydrogens(mol: Chem.Mol) -> Chem.Mol:
     """The molecule without those that can be left out, perceived anew."""
-    bare = Chem.RemoveHs(mol, sanitize=False)
+    bare = valence.skeleton(mol)
     sanitise(bare)
     return bare
 
@@ -899,7 +899,7 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
             parts = line.split(maxsplit=1)
             smiles = lookalikes.smiles(parts[0])
             known = smiles.isascii() and smiles.isprintable()  # RDKit takes any other character for the end
-            mol = _sanitized(Chem.MolFromSmiles(smiles, sanitize=False) if smiles and known else None, "SMILES")
+            mol = _sanitized(donors.read_smiles(smiles) if smiles and known else None, "SMILES")
             for atom in mol.GetAtoms():
                 shapes.four_of_six(atom)
             out.append(_finish(mol, parts[1] if len(parts) > 1 else name, embed3d, len(lines)))

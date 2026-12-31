@@ -61,3 +61,13 @@ def perceive(mol: Chem.Mol, steps: int = Chem.SanitizeFlags.SANITIZE_ALL) -> Non
         if exceeded(mol):
             raise
         Chem.SanitizeMol(mol, steps ^ Chem.SanitizeFlags.SANITIZE_PROPERTIES)
+
+
+def skeleton(mol: Chem.Mol) -> Chem.Mol:
+    """The molecule without the hydrogens that can be left out, not perceived anew. Those of an atom for which no table lists a valence,
+    as of cobalt in HCo(CO)₄, are counted: nothing else would say afterwards that they were there."""
+    counted = Chem.Mol(mol)
+    for atom in counted.GetAtoms():
+        if TABLE.GetDefaultValence(atom.GetAtomicNum()) < 0:
+            atom.SetNoImplicit(True)
+    return Chem.RemoveHs(counted, sanitize=False)

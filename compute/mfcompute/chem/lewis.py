@@ -565,12 +565,13 @@ class Skeleton:
         return Solution(cost, charge, places, met, charges, {i: kind.lonely for i, kind in way.items() if kind.lonely})
 
 
-def matching(reach: Sequence[Sequence[int]], weights: Sequence[float], start: Iterable[int | None] = ()) -> list[int | None]:
+def matching(reach: Sequence[Sequence[int]], weights: Sequence[float], start: Iterable[int | None] = (), roots: Iterable[int] | None = None) -> list[int | None]:
     """The partner of each vertex in a matching whose filled vertices weigh most (weights of 0 or more). ``start``: a matching to
-    begin with. Each vertex it leaves out is taken in once, if need be in the place of the lightest one it can replace."""
+    begin with. Each vertex it leaves out, or each of these ``roots``, is taken in once, if need be in the place of the lightest one
+    it can replace."""
     size = len(reach)
     mate = [-1 if m is None else m for m in start] or [-1] * size
-    for root in sorted(range(size), key=lambda v: -weights[v]):
+    for root in sorted(range(size) if roots is None else roots, key=lambda v: -weights[v]):
         if mate[root] < 0:
             parent, base, outer = [-1] * size, list(range(size)), [False] * size
             outer[root] = True

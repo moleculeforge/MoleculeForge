@@ -16,7 +16,7 @@ from typing import NamedTuple
 
 from rdkit import Chem
 
-from . import large, shapes
+from . import large, shapes, valence
 
 Unit = tuple[int, ...]
 
@@ -174,7 +174,7 @@ def _molecules(mol: Chem.Mol) -> Iterator[tuple[Chem.Mol, list[list[int]]]]:
     bare = Chem.Mol(mol)
     for atom in bare.GetAtoms():
         atom.SetIntProp("_was", atom.GetIdx())
-    bare = Chem.RemoveHs(bare, sanitize=False)
+    bare = valence.skeleton(bare)
     found: dict[str, tuple[Chem.Mol, list[list[int]]]] = {}
     for piece, atoms in large.pieces(bare):
         if len(atoms) > 3:

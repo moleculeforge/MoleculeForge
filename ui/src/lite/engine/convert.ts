@@ -463,7 +463,8 @@ export function moleculeFromExplicit(m: Molecule, explicit: ExplicitH, coords: V
 // File formats
 // ---------------------------------------------------------------------------------------------
 
-const MOL_ORDER: Record<number, Order> = { 0: "any", 1: "single", 2: "double", 3: "triple", 4: "aromatic", 5: "any", 6: "any", 7: "any", 8: "any", 9: "dative", 10: "hydrogen" };
+/** The kinds of bond of a molfile. Any other is one of any kind: those of a search (single or double, …) and RDKit's zero-order one. */
+const MOL_ORDER: Record<number, Order> = { 1: "single", 2: "double", 3: "triple", 4: "aromatic", 9: "dative", 10: "hydrogen" };
 
 /** The atoms of a molfile that state their valence, and with it their hydrogens. */
 function statedValences(block: string): boolean[] {
@@ -476,22 +477,28 @@ function statedValences(block: string): boolean[] {
 /** A molfile with its bonds to metals as molecules here hold them; the file itself where it has none. */
 function stateMolfile(block: string, threeD: boolean): string {
   const { atoms: at, wedges } = molfileAtoms(block);
-  const bonds = molfileBonds(block).map((b) => ({ a: b.a, b: b.b, order: MOL_ORDER[b.type]! }));
+  const bonds = molfileBonds(block).map((b) => ({ a: b.a, b: b.b, order: MOL_ORDER[b.type] ?? "any" }));
   const neighbours = new Uint32Array(at.length);
   for (const { a, b } of bonds) for (const i of [a, b]) neighbours[i]!++;
   const end = (i: number): [number, number] => [atomicNumber(at[i]!.el) ?? 0, neighbours[i]!];
-  if (!at.some((_, i) => concerned(...end(i))) && !bonds.some(({ a, b, order }) => order === "hydrogen" || maybeHalfDrawn(order!, [end(a), end(b)]))) return block;
+  const plain = new Set<Order>(["single", "double", "triple", "aromatic"]);
+  if (!at.some((_, i) => concerned(...end(i))) && !bonds.some(({ a, b, order }) => !plain.has(order) || maybeHalfDrawn(order, [end(a), end(b)]))) return block;
   const raw = parseWithLog(block, JSON.stringify({ sanitize: false, removeHs: false }));
   if (!raw.ok) return block;
   const { atoms } = withMol(raw.mol, readJson);
   const stated = statedValences(block);
-  const g: DonorGraph = { atoms: atoms.map((a, i) => ({ z: a.z, charge: a.charge, hydrogens: stated[i] ? a.hs : 0, open: a.radicals ? a.radicals === (a.z === 6 ? 2 : 1) : stated[i] && !a.hs })), bonds };
-  if (atoms.length !== at.length || bonds.some((b) => !b.order) || !state(g)) return block;
+  const g: DonorGraph = {
+    atoms: atoms.map((a, i) => ({
+      z: a.z, charge: a.charge, hydrogens: stated[i] ? a.hs : 0, settled: stated[i], open: a.radicals ? a.radicals === (a.z === 6 ? 2 : 1) : stated[i] && !a.hs,
+    })),
+    bonds,
+  };
+  if (atoms.length !== at.length || !state(g)) return block;
   return toMolfile(ofParts(
     atoms.map((a, i) => ({
       i, el: SYMBOLS[a.z]!, x: at[i]!.x, y: at[i]!.y, z: at[i]!.z, charge: g.atoms[i]!.charge, isotope: a.isotope || null, hCount: g.atoms[i]!.radical ? 0 : stated[i] || a.radicals ? a.hs : null,
     })),
-    g.bonds.filter((b) => !b.gone).map(({ a, b, order }) => ({ a, b, order: order === "any" ? ("single" as const) : (order as Bond["order"]), stereo: mark(wedges.get(`${a}-${b}`)) })),
+    g.bonds.filter((b) => !b.gone).map(({ a, b, order }) => ({ a, b, order: order as Bond["order"], stereo: mark(wedges.get(`${a}-${b}`)) })),
   ), { dimension: threeD ? "3D" : "2D" });
 }
 
@@ -705,7 +712,9 @@ export function parse(fmt: string, data: string, options: { charge?: number; emb
       const block = record.slice(0, end);
       const { atoms, threeD } = molfileAtoms(block);
       atMostAtoms(atoms.length);
-      refuseNetworks(atoms.length, molfileBonds(block));
+      const bonds = molfileBonds(block);
+      if (bonds.some(({ a, b }) => !atoms[a] || !atoms[b])) throw failure([], fmt.toUpperCase()); // a bond line that was cut or moved
+      refuseNetworks(atoms.length, bonds);
       const given = stateMolfile(block, threeD);
       const parsed = parseWithLog(given);
       if (!parsed.ok) throw failure(parsed.errors, fmt.toUpperCase());

@@ -90,6 +90,7 @@ def run_once() -> dict[str, Any]:
 
 
 PARITY = json.loads((ROOT / "tests" / "fixtures" / "gaussian-parity.json").read_text(encoding="utf-8"))
+FREQUENCIES = json.loads((ROOT / "tests" / "fixtures" / "gaussian-frequencies.json").read_text(encoding="utf-8"))
 SUBSCRIPT = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
 
 
@@ -112,6 +113,26 @@ def qc_parity() -> list[dict[str, Any]] | None:
                 result = client.call("qc.run", {"molecule": molecule, "settings": settings,
                                                 "task": {"type": "energy", "population": []}}, timeout=3600)
                 out.append({"case": case, "energy": result["energy"]["total"], "seconds": time.perf_counter() - started})
+            return out
+        finally:
+            client.close()
+
+
+def qc_frequencies() -> list[dict[str, Any]] | None:
+    """Each frequency case as a job of qc.run at the structure CCCBDB lists. None when this build has no PySCF."""
+    with tempfile.TemporaryDirectory() as tmp:
+        client = Sidecar(Path(tmp))
+        try:
+            if not client.call("system.capabilities", {})["engines"]["libraries"].get("pyscf"):
+                return None
+            out = []
+            for case in FREQUENCIES["cases"]:
+                molecule = {"id": case["formula"], "name": case["formula"], "bonds": [],
+                            "atoms": [{"i": i, "el": el, "x": x, "y": y, "z": z} for i, (el, x, y, z) in enumerate(case["atoms"])]}
+                vibrations = client.call("qc.run", {"molecule": molecule, "settings": {"method": case["method"], "basis": case["basis"],
+                                                                                       "stable": False},
+                                                    "task": {"type": "energy", "frequencies": True, "population": []}}, timeout=3600)["vibrations"]
+                out.append({"case": case, "modes": sorted(zip(vibrations["frequencies"], vibrations["ir"], strict=True))})
             return out
         finally:
             client.close()
@@ -228,6 +249,7 @@ def fmt(v: float | None, d: int = 3) -> str:
 def main() -> int:
     first, second = run_once(), run_once()
     parity = qc_parity()
+    frequencies = qc_frequencies()
     isotopes = isotope_checks()
     thermo = thermo_checks()
     rows, failures = [], 0
@@ -289,6 +311,15 @@ def main() -> int:
         qc_rows.append(f"| {case['formula'].translate(SUBSCRIPT)} | {case['method']}/{case['basis']} | {case['checks']} | "
                        f"{case['reference']:.6f} | {energy:.7f} | {diff:+.1e} | {case['tolerance']:.0e} | "
                        f"{check(abs(diff) < case['tolerance'])} |")
+    frequency_rows = []
+    for item in frequencies or []:
+        case, modes = item["case"], item["modes"]
+        off = max(abs(f - g) for (f, _), g in zip(modes, case["frequencies"], strict=True))
+        ir_off = max(abs(i - g) for (_, i), g in zip(modes, case["intensities"], strict=True))
+        frequency_rows.append(f"| {case['formula'].translate(SUBSCRIPT)} | {case['method']}/{case['basis']} | {case['checks']} | "
+                              f"{', '.join(str(g) for g in case['frequencies'])} | {', '.join(f'{f:.1f}' for f, _ in modes)} | "
+                              f"{off:.1f} (< {case['tolerance']}) | {ir_off:.2f} (< {case['intensityTolerance']}) | "
+                              f"{check(off < case['tolerance'] and ir_off < case['intensityTolerance'])} |")
     isotope_rows = []
     for item in isotopes:
         diff = (item["ratio"] - item["rule"]) / item["rule"]
@@ -346,6 +377,17 @@ def main() -> int:
             *qc_rows,
             "",
         ]
+    frequency_section = [
+        "Harmonic frequencies (cm⁻¹) and IR intensities (km/mol) of whole jobs of the Quantum workspace, against those that NIST CCCBDB",
+        "lists for Gaussian at the same level, each at the structure CCCBDB lists with them. It gives frequencies as whole numbers and",
+        "structures to four decimals, which leaves about 1 cm⁻¹ in a stretch of a bond to hydrogen, and does not say which integration",
+        "grid was used.",
+        "",
+        "| Molecule | Level | What it checks | Gaussian | MoleculeForge | Largest difference | Largest difference in IR | |",
+        "|---|---|---|---|---|---|---|---|",
+        *frequency_rows,
+        "",
+    ] if frequency_rows else ["PySCF is not available in this build, so the frequencies were not checked.", ""]
     caps = first["caps"]
     lines = [
         "# Validation report",
@@ -366,6 +408,9 @@ def main() -> int:
         "## Quantum chemistry against Gaussian 16",
         "",
         *qc_section,
+        "## Vibrations against Gaussian",
+        "",
+        *frequency_section,
         "## Isotopes against the Teller–Redlich product rule",
         "",
         *isotope_section,

@@ -577,6 +577,26 @@
     ["H", 0.0, 0.753192, -0.474895],
     ["H", 0.0, -0.753192, -0.474895]
    ]
+  },
+  {
+   "species": "H2O",
+   "formula": "H2O",
+   "cccbdb": {
+    "method": "CCSD",
+    "basis": "6-31G*",
+    "geometry": "CCSD/6-31G*"
+   },
+   "method": "CCSD",
+   "basis": "6-31G(d)",
+   "options": {},
+   "reference": -76.205923,
+   "tolerance": 2e-06,
+   "checks": "frozen-core CCSD",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.1193],
+    ["H", 0.0, 0.7643, -0.477],
+    ["H", 0.0, -0.7643, -0.477]
+   ]
   }
  ]
 }

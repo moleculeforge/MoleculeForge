@@ -969,6 +969,7 @@
       "B2PLYP": "Grimme 的双杂化泛函：53% Hartree–Fock 交换和 27% MP2 相关。",
       "B2PLYPD3": "带 D3(BJ) 色散校正的 B2PLYP。",
       "B3LYP": "20% Hartree–Fock 交换；相关部分使用 VWN III 泛函，与 Gaussian 相同。",
+      "B3P86": "20% Hartree–Fock 交换；相关部分为 VWN III 泛函加上 0.81 倍的 P86 梯度校正，与 Gaussian 相同。",
       "B97D": "Grimme 的 B97-D，带其 D2 色散校正（s6 = 1.25）。",
       "B97D3": "带 D3(BJ) 色散校正的 Grimme B97-D。",
       "BHandHLYP": "50% Hartree–Fock 交换。",

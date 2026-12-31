@@ -2,7 +2,8 @@
 
 Every entry names the Gaussian keyword it reproduces. ``validated`` marks the entries whose energies were
 checked against Gaussian results in NIST CCCBDB (tests/chem-validation/test_gaussian_parity.py); the
-others follow the published definition but have no Gaussian reference in that database.
+others follow the published definition but have no Gaussian reference in that database. B3P86, BP86 and
+BHandHLYP are held to energies published elsewhere (the same file).
 """
 
 from __future__ import annotations
@@ -49,6 +50,12 @@ CUSTOM_FUNCTIONALS = {"gaussian_pbe": "GGA_X_PBE, GGA_C_PBE", "gaussian_pbe0": "
 # libxc has no B2PLYP entry: Grimme's definition (J. Chem. Phys. 124, 034108 (2006)), written out
 _B2PLYP = "0.53*HF + 0.47*B88, 0.73*LYP"
 
+# Gaussian's B3P86 has VWN's functional III as its whole local correlation and adds 0.81 of Perdew's gradient
+# correction to it (gaussian.com/dft). libxc's own b3p86 takes 0.81 of P86 with its local part (Perdew and
+# Zunger's) and 0.19 of functional III: another functional, 0.16 Eh higher for water. libxc's P86 being the
+# sum of the two parts, the local one is taken off again.
+_B3P86 = "0.2*HF + 0.08*SLATER + 0.72*B88, VWN_RPA + 0.81*P86 - 0.81*PZ"
+
 METHODS: tuple[Method, ...] = (
     _m("HF", "hf", validated=True, nmr=True, note="Hartree–Fock (RHF for closed shells, UHF otherwise)"),
     # Local and semi-local functionals
@@ -73,7 +80,8 @@ METHODS: tuple[Method, ...] = (
     _m("B3LYP", "hybrid", "b3lyp", d3="b3lyp", validated=True, nmr=True,
        note="20% HF exchange; VWN functional III in the correlation, as Gaussian"),
     _m("B3PW91", "hybrid", "b3pw91", validated=True, d3="b3pw91", nmr=True),
-    _m("B3P86", "hybrid", "b3p86", nmr=True),
+    _m("B3P86", "hybrid", _B3P86, nmr=True,
+       note="20% HF exchange; VWN functional III with 0.81 of P86's gradient correction, as Gaussian"),
     _m("PBE1PBE", "hybrid", "gaussian_pbe0", d3="pbe0", validated=True, nmr=True, aliases=("PBE0",),
        note="25% HF exchange (PBE0)"),
     _m("mPW1PW91", "hybrid", "hyb_gga_xc_mpw1pw", validated=True, d3="mpw1pw", nmr=True),
@@ -104,7 +112,7 @@ METHODS: tuple[Method, ...] = (
     # Correlated wavefunction methods (Gaussian's frozen core unless "full")
     _m("MP2", "wavefunction", validated=True, hessian=False, note="second-order Møller–Plesset, frozen core"),
     _m("CISD", "wavefunction", validated=True, hessian=False, note="configuration interaction, singles and doubles, frozen core"),
-    _m("CCSD", "wavefunction", hessian=False, note="coupled cluster, singles and doubles, frozen core"),
+    _m("CCSD", "wavefunction", validated=True, hessian=False, note="coupled cluster, singles and doubles, frozen core"),
     _m("CCSD(T)", "wavefunction", validated=True, hessian=False, note="CCSD with perturbative triples, frozen core"),
 )
 

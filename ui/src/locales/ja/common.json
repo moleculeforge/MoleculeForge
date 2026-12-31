@@ -969,6 +969,7 @@
       "B2PLYP": "Grimmeの二重混成汎関数：Hartree–Fock交換53%、MP2相関27%。",
       "B2PLYPD3": "D3(BJ)分散補正付きのB2PLYP。",
       "B3LYP": "Hartree–Fock交換20%。相関部分はGaussianと同じくVWN汎関数IIIを使用。",
+      "B3P86": "Hartree–Fock交換20%。相関部分はGaussianと同じく、VWN汎関数IIIにP86の勾配補正の0.81倍を加えたものです。",
       "B97D": "GrimmeのB97-Dと、そのD2分散補正（s6 = 1.25）。",
       "B97D3": "D3(BJ)分散補正付きのGrimmeのB97-D。",
       "BHandHLYP": "Hartree–Fock交換50%。",

@@ -196,8 +196,9 @@ runs the chemistry and simulation work.
   as Gaussian works and brings the SCF to an end where DIIS does not, `catalog.py` holds the methods, basis
   sets, grids and solvents on offer. Two modules put right what PySCF's own numbers depend on.
   `moving_grid.py` has the exchange-correlation part of forces and second derivatives on a grid that moves with
-  the atoms; PySCF's routines, given a grid without points, supply everything else. `frame.py` lays the
-  integration grid, a solvent's cavity and the points of fitted charges along the molecule's own axes.
+  the atoms; PySCF's routines, given a grid without points, supply everything else, and `vib.invariant` takes out
+  of the second derivatives what turning the molecule in its grid would change. `frame.py` lays the integration
+  grid, a solvent's cavity and the points of fitted charges along the molecule's own axes.
 * **Threads.** The engines get as many OpenMP threads as the computer has cores, less one. Their maths
   library (OpenBLAS) starts threads of its own inside each of those, and the two kinds wait for one another:
   xtb took 3 to 20 s instead of 0.05 s for three atoms. So `capabilities.engine_env` gives xtb's OpenBLAS one

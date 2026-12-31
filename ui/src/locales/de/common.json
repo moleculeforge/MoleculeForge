@@ -969,6 +969,7 @@
       "B2PLYP": "Grimmes Doppelhybrid: 53 % Hartree-Fock-Austausch und 27 % MP2-Korrelation.",
       "B2PLYPD3": "B2PLYP mit D3(BJ)-Dispersion.",
       "B3LYP": "20 % Hartree-Fock-Austausch; VWN-Funktional III in der Korrelation, wie in Gaussian.",
+      "B3P86": "20 % Hartree-Fock-Austausch; Korrelation aus VWN-Funktional III und dem 0,81-Fachen der P86-Gradientenkorrektur, wie in Gaussian.",
       "B97D": "Grimmes B97-D mit seiner D2-Dispersion (s6 = 1,25).",
       "B97D3": "Grimmes B97-D mit D3(BJ)-Dispersion.",
       "BHandHLYP": "50 % Hartree-Fock-Austausch.",

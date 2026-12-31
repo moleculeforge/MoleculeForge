@@ -969,6 +969,7 @@
       "B2PLYP": "Phiếm hàm lai kép của Grimme: 53% trao đổi Hartree–Fock và 27% tương quan MP2.",
       "B2PLYPD3": "B2PLYP với tán sắc D3(BJ).",
       "B3LYP": "20% trao đổi Hartree–Fock; phần tương quan dùng phiếm hàm VWN III, như trong Gaussian.",
+      "B3P86": "20% trao đổi Hartree–Fock; phần tương quan gồm phiếm hàm VWN III cộng 0,81 lần hiệu chỉnh gradient P86, như trong Gaussian.",
       "B97D": "B97-D của Grimme với tán sắc D2 riêng (s6 = 1,25).",
       "B97D3": "B97-D của Grimme với tán sắc D3(BJ).",
       "BHandHLYP": "50% trao đổi Hartree–Fock.",

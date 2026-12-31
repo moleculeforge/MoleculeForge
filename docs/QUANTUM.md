@@ -55,7 +55,8 @@ before the length is measured, and the frames are shown aligned the same way.
 
 ✓ marks entries whose energies were checked against Gaussian 16 results published in NIST CCCBDB (see
 [Agreement with Gaussian](#agreement-with-gaussian)). The others follow the published definition but have
-no Gaussian reference value there.
+no Gaussian reference value there; [below](#functionals-cccbdb-does-not-list) is what each of them was
+compared with instead.
 
 | Family | Methods |
 |---|---|
@@ -67,7 +68,7 @@ no Gaussian reference value there.
 | Meta-hybrid | B1B95 ✓, TPSSh ✓, M06, M062X ✓, M06HF, MN15 |
 | Range-separated hybrid | HSEh1PBE, CAM-B3LYP, LC-wPBE, wB97X, wB97, wB97XD ✓ |
 | Double hybrid | B2PLYP ✓, B2PLYPD3 |
-| Correlated wavefunction | MP2 ✓, CISD ✓, CCSD, CCSD(T) ✓ (frozen core, as Gaussian) |
+| Correlated wavefunction | MP2 ✓, CISD ✓, CCSD ✓, CCSD(T) ✓ (frozen core, as Gaussian) |
 
 Analytic gradients exist for HF, every functional, MP2, CISD, CCSD and CCSD(T); double hybrids have none
 here, so they run as single points (optimise with a hybrid such as B3LYP-D3BJ first). Analytic Hessians
@@ -214,7 +215,7 @@ match Gaussian 16 and is checked by a test:
 
 ### Parity tests
 
-`tests/chem-validation/test_gaussian_parity.py` computes 28 total energies that NIST CCCBDB lists for
+`tests/chem-validation/test_gaussian_parity.py` computes 29 total energies that NIST CCCBDB lists for
 Gaussian calculations, at the geometries CCCBDB gives, with the production code, and requires each to
 match within its tolerance. Together they cover every convention above. All pass:
 
@@ -224,6 +225,7 @@ match within its tolerance. Together they cover every convention above. All pass
 | H₂O | B3LYP/6-31G(d) | 2 × 10⁻⁶ | VWN functional III, UltraFine grid |
 | CH₄ | MP2/6-31G(d) | 2 × 10⁻⁶ | frozen-core MP2 |
 | C₂H₂ | CISD/6-31G(d) | 2 × 10⁻⁶ | frozen-core CISD |
+| H₂O | CCSD/6-31G(d) | 2 × 10⁻⁶ | frozen-core CCSD |
 | BH₃ | CCSD(T)/cc-pVTZ | 2 × 10⁻⁶ | spherical functions with coupled cluster |
 | C₂H₂ | PBEPBE, PBE1PBE/6-31G(d) | 5 × 10⁻⁶ | PBE's printed constants |
 | BF₃ | B2PLYP/6-31G(d) | 2 × 10⁻⁶ | double hybrid |
@@ -244,6 +246,58 @@ match within its tolerance. Together they cover every convention above. All pass
 B3LYP/6-31G(d) optimisation reaches Gaussian's minimum energy (−76.408954 Eh), its harmonic frequencies
 match Gaussian's to CCCBDB's rounding (1 cm⁻¹), its IR intensities to 0.002 km/mol and its Raman
 activities to 0.01 Å⁴/amu.
+
+### Frequencies
+
+`tests/chem-validation/test_gaussian_frequencies.py` runs whole jobs at the structures CCCBDB lists and
+compares every harmonic frequency and IR intensity with the one it lists there for Gaussian: ammonia with
+MP2, water with CCSD, TPSSh, HSEh1PBE and M06-2X, and hydrogen peroxide with ωB97X-D, all with 6-31G(d).
+CCCBDB gives frequencies as whole numbers and structures to four decimals. All agree within 1 cm⁻¹ and 0.1
+km/mol, but for hydrogen peroxide's O–H stretches (3 cm⁻¹). The validation report has the numbers.
+
+The same comparison was made once with each of the 18 methods that have forces here and for which CCCBDB
+lists frequencies (HF, LSDA, BLYP, PBE, B97-D3, B3LYP, B3PW91, mPW1PW91, PBE0, B1B95, TPSSh, HSEh1PBE,
+M06-2X, ωB97X-D, MP2, CISD, CCSD and CCSD(T)), for water and ammonia at the minima this engine finds. The
+differences are 0.1 to 3.1 cm⁻¹ (root mean square) and never exceed 5. Most of that is the structures:
+where CCCBDB's O–H bond is 0.0002 Å shorter than the minimum, its O–H stretches lie 2 to 3 cm⁻¹ higher, and
+at CCCBDB's own structures the difference is gone.
+
+### Functionals CCCBDB does not list
+
+A functional's name does not settle its definition. These are the ones used here:
+
+| Functional | Correlation | Compared with |
+|---|---|---|
+| BP86 | Perdew and Zunger's 1981 local part with P86's gradient correction | Gaussian 03: BrO₄F |
+| B3P86 | VWN's functional III in full, and 0.81 of P86's gradient correction | Gaussian 03: BrO₄F |
+| BHandHLYP | LYP (exchange: half Hartree–Fock, half Becke 1988) | Gaussian 03: BrO₄F |
+| M06L | its own | Gaussian 09: five molecules |
+| B97D | the same functional as B97D3, with D2 instead of D3(BJ) | B97D3 above |
+| B2PLYPD3 | the same functional as B2PLYP, with D3(BJ) | B2PLYP above |
+| TPSSTPSS | the functional TPSSh mixes with 10 % of Hartree–Fock exchange | TPSSh above |
+| BPW91, PW91PW91 | the correlation of B3PW91 and mPW1PW91 | those two above |
+| X3LYP | 0.871 LYP and 0.129 VWN functional III | the published definition only |
+| O3LYP | 0.81 LYP and 0.19 VWN functional V | the published definition only |
+| CAM-B3LYP | 0.81 LYP and 0.19 VWN functional V | the published definition only |
+| SVWN5, HCTH407, M06, M06HF, MN15, MN15L, LC-wPBE (ω = 0.4), wB97, wB97X | their own | the published definition only |
+
+For one isomer of BrO₄F, total energies computed with Gaussian 03 have been published for several
+functionals ([Int. J. Mol. Sci. 10, 3128 (2009)](https://doi.org/10.3390/ijms10073128), Table 5). How far
+two functionals lie apart is set by what they are made of, and hardly by the structure or the basis set,
+so `test_gaussian_parity.py` compares those differences with the ones it finds for BrF and two O₂:
+
+| Difference | Gaussian 03 | Here |
+|---|---|---|
+| B3P86 − B3LYP | −1.517 Eh | −1.513 Eh |
+| BP86 − BLYP | −0.279 Eh | −0.279 Eh |
+| BHandHLYP − B3LYP | +0.271 Eh | +0.247 Eh |
+
+libxc, whose functionals this engine uses, has a B3P86 of its own that takes 0.81 of P86 together with its
+local part and only 0.19 of functional III. It lies 1.3 Eh higher for these atoms and is not used. For
+M06-L, energies computed with Gaussian 09 and density fitting have been published for H₂, H₂O, CO₂,
+CH₃OH and tetrahydrofuran ([arXiv:2007.14460](https://arxiv.org/abs/2007.14460), Table I of its
+supplement). They are 0.01 to 1.2 mEh below the ones found here, which is the size and the direction of
+density fitting's own error.
 
 ### Wider comparisons
 
@@ -274,6 +328,12 @@ Beyond the fixed tests, the engine was compared with every CCCBDB Gaussian energ
 ### Known differences
 
 * **HSEh1PBE**: the screened exchange differs from Gaussian's by about 2 × 10⁻⁴ Eh.
+* **O3LYP**: Cohen and Handy's functional has VWN's functional V in its correlation, and so it is computed
+  here. Gaussian's description names VWN without saying which one it uses. With functional III the energy
+  would be lower by 0.04 Eh for water; energy differences between molecules change far less.
+* **BP86** (and only it): Perdew and Zunger's local correlation has, as published, a step of 3 × 10⁻⁵ Eh
+  per electron at the density where its two formulas meet. Forces do not contain that step, so they differ
+  from finite differences of the energy by up to 2.6 × 10⁻⁵ Eh/bohr (water).
 * **f functions with 6-31G(2df,p), and 6-31G(d) for Sc–Zn**: 10F here, 7F in Gaussian's default (the
   exported input states 6D 10F, so a Gaussian run of it agrees).
 * **Pople basis sets past Ar that were not identified against Gaussian** (3-21G* for K and Ca; 6-31G(d)
@@ -281,10 +341,9 @@ Beyond the fixed tests, the engine was compared with every CCCBDB Gaussian energ
   1 × 10⁻⁴ to 1 × 10⁻² Eh. Gaussian's 6-31+G diffuse exponents for Ga and Se are not yet identified, so
   those combinations are refused rather than run with a different basis.
 * **Grid sensitivity**: meta-GGA functionals (M06-2X, TPSSh, Minnesota functionals) are sensitive to the
-  integration grid at the 10⁻⁵ Eh level, and fourth-row atoms more so (see above). Soft vibrations with the
-  M06 and ωB97 functionals are too: turned against the molecule, the UltraFine grid gives hydrogen peroxide's
-  torsion anywhere from 372 to 383 cm⁻¹ with ωB97X-D (377 on average; Gaussian: 377), the SuperFine grid
-  from 375 to 378. Use the SuperFine grid where a soft vibration matters.
+  integration grid at the 10⁻⁵ Eh level, and fourth-row atoms more so (see above). Soft vibrations feel it
+  as well: CCCBDB lists the methyl torsion of methanethiol with M06-2X/6-31G(d) at 132 cm⁻¹ and with
+  HSEh1PBE at 255; here it is 251 and 254.
 
 ## Exchanging files with Gaussian
 

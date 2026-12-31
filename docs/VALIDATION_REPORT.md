@@ -59,7 +59,7 @@ the Gaussian 16 values that NIST CCCBDB lists for the same molecule, geometry, m
 (Release 22). Each case pins down one of the Gaussian conventions the engine follows; the tolerance is
 2 × 10⁻⁶ Eh where Gaussian defines the method and basis identically, a little more where its integration
 grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level (`docs/QUANTUM.md`,
-*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 42 s for all 28 cases.
+*Agreement with Gaussian*). Largest difference: 8.4e-06 Eh; 36 s for all 28 cases.
 
 | Molecule | Level | What it checks | Gaussian 16 (Eh) | MoleculeForge (Eh) | Difference | Tolerance | |
 |---|---|---|---|---|---|---|---|
@@ -92,6 +92,22 @@ grid's pruning or a functional's implementation differs at the 10⁻⁵ Eh level
 | H₂O | B97D3/6-31G(d) | B97-D with D3(BJ) dispersion | -76.369350 | -76.3693549 | -4.9e-06 | 2e-05 | ✅ |
 | H₂O | MP2/cc-pVTZ | frozen-core MP2, spherical basis | -76.318658 | -76.3186577 | +2.7e-07 | 2e-06 | ✅ |
 
+## Vibrations against Gaussian
+
+Harmonic frequencies (cm⁻¹) and IR intensities (km/mol) of whole jobs of the Quantum workspace, against those that NIST CCCBDB
+lists for Gaussian at the same level, each at the structure CCCBDB lists with them. It gives frequencies as whole numbers and
+structures to four decimals, which leaves about 1 cm⁻¹ in a stretch of a bond to hydrogen, and does not say which integration
+grid was used.
+
+| Molecule | Level | What it checks | Gaussian | MoleculeForge | Largest difference | Largest difference in IR | |
+|---|---|---|---|---|---|---|---|
+| NH₃ | MP2/6-31G(d) | MP2: differences of its analytic gradient | 1160, 1755, 1755, 3504, 3660, 3660 | 1160.1, 1754.7, 1754.8, 3503.9, 3659.8, 3660.2 | 0.3 (< 1.0) | 0.03 (< 0.3) | ✅ |
+| H₂O | CCSD/6-31G(d) | coupled cluster: differences of its analytic gradient | 1745, 3755, 3882 | 1744.9, 3754.8, 3881.3 | 0.7 (< 1.0) | 0.01 (< 0.3) | ✅ |
+| H₂O | TPSSh/6-31G(d) | meta-GGA hybrid: analytic second derivatives | 1723, 3701, 3826 | 1722.6, 3701.3, 3826.7 | 0.7 (< 1.0) | 0.01 (< 0.3) | ✅ |
+| H₂O | HSEh1PBE/6-31G(d) | screened hybrid: analytic second derivatives | 1722, 3796, 3922 | 1721.5, 3795.3, 3921.2 | 0.8 (< 1.0) | 0.01 (< 0.3) | ✅ |
+| H₂O | M062X/6-31G(d) | Minnesota functional: a grid that moves with the atoms | 1708, 3811, 3932 | 1707.0, 3811.4, 3932.0 | 1.0 (< 1.5) | 0.07 (< 0.3) | ✅ |
+| H₂O₂ | wB97XD/6-31G(d) | range-separated hybrid with dispersion: a soft torsion on a moving grid | 377, 1025, 1373, 1508, 3803, 3805 | 376.3, 1024.3, 1373.9, 1508.6, 3806.1, 3807.5 | 3.1 (< 3.5) | 0.12 (< 0.3) | ✅ |
+
 ## Isotopes against the Teller–Redlich product rule
 
 An atom labelled with an isotope has that isotope's mass in the frequencies, thermochemistry and reaction paths.
@@ -101,8 +117,8 @@ The relative difference is shown; Simulate optimises the two molecules separatel
 
 | Pair | Engine | Frequencies (cm⁻¹) | Symmetry | Π ν'/ν | Teller–Redlich | Difference | Tolerance | |
 |---|---|---|---|---|---|---|---|---|
-| D₂O / H₂O | Quantum, HF/STO-3G at its minimum | 1584.8 / 2990.8 / 3211.2 (H₂O: 2170.0 / 4140.0 / 4391.1) | C2v, σ = 2 | 0.385834865 | 0.385834861 | +1.1e-08 | 1e-06 | ✅ |
-| HDO / H₂O | Quantum, HF/STO-3G at its minimum | 1900.9 / 3090.2 / 4276.3 (H₂O: 2170.0 / 4140.0 / 4391.1) | Cs, σ = 1 | 0.636748946 | 0.636748944 | +3.7e-09 | 1e-06 | ✅ |
+| D₂O / H₂O | Quantum, HF/STO-3G at its minimum | 1584.8 / 2990.8 / 3211.2 (H₂O: 2170.0 / 4140.0 / 4391.1) | C2v, σ = 2 | 0.385834871 | 0.385834861 | +2.7e-08 | 1e-06 | ✅ |
+| HDO / H₂O | Quantum, HF/STO-3G at its minimum | 1900.9 / 3090.2 / 4276.3 (H₂O: 2170.0 / 4140.0 / 4391.1) | Cs, σ = 1 | 0.636748956 | 0.636748944 | +1.9e-08 | 1e-06 | ✅ |
 | D₂O / H₂O | Simulate, GFN2-xTB | 1128.0 / 2623.4 / 2678.0 (H₂O: 1539.7 / 3642.4 / 3650.5) | σ = 2 | 0.387080917 | 0.387109415 | -7.4e-05 | 2e-03 | ✅ |
 
 ## Thermochemistry against Gaussian 16
@@ -155,4 +171,4 @@ and rotational symmetry number: C2h, σ = 2 (Gaussian: C2h, σ = 2) ✅.
 ## Environment
 
 * MoleculeForge compute 2.0.0 on Linux x86_64, 4 physical cores; engines: xtb 6.8.0, MOPAC 23.2.5, AutoDock Vina 1.2.7; PySCF 2.15.0; OpenMM 8.6.1; RDKit 2026.09.2
-* Wall time per molecule (repair + standard properties): Water 5.7 s, Methane 9.4 s, Ammonia 7.1 s, Benzene 8.8 s, Carbon dioxide 5.0 s, Ethene 7.9 s, Ethyne 4.3 s, Ethane 11.7 s, Methanol 8.0 s, Ethanol 19.6 s
+* Wall time per molecule (repair + standard properties): Water 5.4 s, Methane 8.2 s, Ammonia 6.4 s, Benzene 8.5 s, Carbon dioxide 4.6 s, Ethene 7.0 s, Ethyne 3.9 s, Ethane 10.7 s, Methanol 8.2 s, Ethanol 20.0 s

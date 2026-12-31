@@ -969,6 +969,7 @@
       "B2PLYP": "Grimme의 이중 혼성 범함수: Hartree–Fock 교환 53%, MP2 상관 27%.",
       "B2PLYPD3": "D3(BJ) 분산 보정을 더한 B2PLYP.",
       "B3LYP": "Hartree–Fock 교환 20%. 상관 부분은 Gaussian과 같이 VWN 범함수 III을 사용합니다.",
+      "B3P86": "Hartree–Fock 교환 20%. 상관 부분은 Gaussian과 같이 VWN 범함수 III에 P86 기울기 보정의 0.81배를 더한 것입니다.",
       "B97D": "Grimme의 B97-D와 자체 D2 분산 보정(s6 = 1.25).",
       "B97D3": "D3(BJ) 분산 보정을 더한 Grimme의 B97-D.",
       "BHandHLYP": "Hartree–Fock 교환 50%.",

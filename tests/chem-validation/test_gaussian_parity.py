@@ -14,6 +14,7 @@ Where PySCF is not installed these tests are skipped, as the quantum workspace r
 from __future__ import annotations
 
 import json
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,33 @@ def catalog_charge(symbol: str) -> int:
     from pyscf.data import elements
 
     return int(elements.charge(symbol))
+
+
+# Energies (Eh) Gaussian 03 gave for one isomer of BrO4F with a DZP++ basis: L. Gong et al., "Density Functional Study of
+# Structures and Electron Affinities of BrO4F/BrO4F-", Int. J. Mol. Sci. 10, 3128 (2009), Table 5.
+BRO4F = {"BHandHLYP": -2974.29785, "B3P86": -2976.08610, "B3LYP": -2974.56896, "BP86": -2974.89229, "BLYP": -2974.61332}
+
+
+@cache
+def _bromine_fluoride_and_oxygen(method: str) -> float:
+    """BrF and two O2, the atoms of BrO4F."""
+    total = 0.0
+    for count, symbols, length, multiplicity in ((1, ["Br", "F"], 1.77, 1), (2, ["O", "O"], 1.215, 3)):
+        s = Settings(method=catalog.method(method), basis=catalog.basis("6-31G(d)"), grid="fine", multiplicity=multiplicity, stable=False)
+        mf = run_scf(make_scf(build_mol(symbols, np.array([[0.0, 0.0, 0.0], [0.0, 0.0, length]]), s), s))
+        assert mf.converged
+        total += count * mf.e_tot
+    return total
+
+
+@pytest.mark.parametrize(("method", "beside", "tolerance"), [("B3P86", "B3LYP", 0.01), ("BP86", "BLYP", 0.01), ("BHandHLYP", "B3LYP", 0.04)])
+def test_definitions_of_functionals_cccbdb_does_not_list(method: str, beside: str, tolerance: float) -> None:
+    """How far one functional's energy lies from another's is set by what they are made of, and hardly by the structure or the basis
+    set. libxc's own B3P86 lies 0.2 Eh below B3LYP here and Gaussian's 1.5: Gaussian adds P86's gradient correction to VWN's
+    functional III, libxc mixes it with Perdew and Zunger's local correlation, which is what Gaussian's BP86 has.
+    """
+    ours = _bromine_fluoride_and_oxygen(method) - _bromine_fluoride_and_oxygen(beside)
+    assert ours == pytest.approx(BRO4F[method] - BRO4F[beside], abs=tolerance)
 
 
 def test_every_validated_entry_has_a_case() -> None:

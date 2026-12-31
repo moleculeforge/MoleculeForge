@@ -969,6 +969,7 @@
       "B2PLYP": "Hibrida ganda Grimme: 53% pertukaran Hartree–Fock dan 27% korelasi MP2.",
       "B2PLYPD3": "B2PLYP dengan dispersi D3(BJ).",
       "B3LYP": "20% pertukaran Hartree–Fock; fungsional VWN III pada bagian korelasi, seperti di Gaussian.",
+      "B3P86": "20% pertukaran Hartree–Fock; korelasi dari fungsional VWN III ditambah 0,81 kali koreksi gradien P86, seperti di Gaussian.",
       "B97D": "B97-D Grimme dengan dispersi D2-nya (s6 = 1,25).",
       "B97D3": "B97-D Grimme dengan dispersi D3(BJ).",
       "BHandHLYP": "50% pertukaran Hartree–Fock.",

@@ -1042,9 +1042,10 @@ What MoleculeForge itself was checked against:
   (0.03 Å off on average), 117 other bonds of boron and the heavier main-group elements (0.02 Å), those of
   38 atoms with more than four pairs of electrons (0.04 Å), and 67 angles beside the lone pairs of heavier
   atoms (2°).
-* Quantum-chemistry energies against Gaussian 16 for 28 cases, each probing one convention: all within
-  their tolerances, the largest difference 8.4 × 10⁻⁶ hartree. Optimised geometries, frequencies (to
-  1 cm⁻¹), IR intensities and Raman activities for water against Gaussian's.
+* Quantum-chemistry energies against Gaussian 16 for 29 cases, each probing one convention: all within
+  their tolerances, the largest difference 8.4 × 10⁻⁶ hartree. Frequencies and IR intensities of water,
+  ammonia and hydrogen peroxide with six methods against Gaussian's: within 1 cm⁻¹, but for hydrogen
+  peroxide's O–H stretches (3 cm⁻¹). Water's optimised geometry and Raman activities against Gaussian's.
 
 The details are in the [Validation report](VALIDATION_REPORT.md) and the
 [Quantum chemistry](QUANTUM.md) reference. What is not offered: QM/MM and ONIOM, periodic systems

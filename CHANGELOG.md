@@ -14,8 +14,8 @@ entry for its version (`scripts/release_assets.py`).
   polarisabilities, atomic charges, orbitals and electrostatic-potential surfaces. Every setting
   follows Gaussian 16's defaults: on 28 reference calculations with the same method and basis set,
   the energies agree with Gaussian 16's to within 1 × 10⁻⁵ hartree (largest difference
-  8.4 × 10⁻⁶; see the validation report). A calculation can be saved as a Gaussian input file, and
-  Gaussian output files can be opened.
+  8.4 × 10⁻⁶), and vibrational frequencies at the same structure to about 1 cm⁻¹ (see the validation
+  report). A calculation can be saved as a Gaussian input file, and Gaussian output files can be opened.
 * **A 3D-first builder.** The canvas opens in 3D: click to place and grow atoms with VSEPR
   geometry, attach rings, groups and biomolecular fragments from the build palette, type exact
   distances, angles and dihedrals, and move atoms with one undoable drag. **Symmetry** finds the

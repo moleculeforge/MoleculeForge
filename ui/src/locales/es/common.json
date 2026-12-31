@@ -969,6 +969,7 @@
       "B2PLYP": "Doble híbrido de Grimme: 53 % de intercambio Hartree–Fock y 27 % de correlación MP2.",
       "B2PLYPD3": "B2PLYP con dispersión D3(BJ).",
       "B3LYP": "20 % de intercambio Hartree–Fock; funcional VWN III en la correlación, como en Gaussian.",
+      "B3P86": "20 % de intercambio Hartree–Fock; correlación con el funcional VWN III más 0,81 veces la corrección de gradiente P86, como en Gaussian.",
       "B97D": "B97-D de Grimme con su dispersión D2 (s6 = 1,25).",
       "B97D3": "B97-D de Grimme con dispersión D3(BJ).",
       "BHandHLYP": "50 % de intercambio Hartree–Fock.",

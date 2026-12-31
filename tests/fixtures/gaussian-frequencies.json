@@ -1,0 +1,97 @@
+{
+ "source": "NIST CCCBDB, Standard Reference Database 101, Release 22 (May 2022): \"Calculated geometry\" and \"Calculated vibrational frequencies\" at 6-31G*, which are Gaussian's. Frequencies in cm-1 (listed as whole numbers), intensities in km/mol, structures in ångström (listed to four decimals). For some levels CCCBDB lists the sum of the intensities of a doubly degenerate vibration's two components; here each component has its own.",
+ "cases": [
+  {
+   "formula": "NH3",
+   "method": "MP2",
+   "basis": "6-31G(d)",
+   "checks": "MP2: differences of its analytic gradient",
+   "atoms": [
+    ["N", 0.0, 0.0, 0.1164],
+    ["H", 0.0, 0.94, -0.2717],
+    ["H", 0.814, -0.47, -0.2717],
+    ["H", -0.814, -0.47, -0.2717]
+   ],
+   "frequencies": [1160, 1755, 1755, 3504, 3660, 3660],
+   "intensities": [187.623, 19.8255, 19.8255, 0.076, 0.636, 0.636],
+   "tolerance": 1.0,
+   "intensityTolerance": 0.3
+  },
+  {
+   "formula": "H2O",
+   "method": "CCSD",
+   "basis": "6-31G(d)",
+   "checks": "coupled cluster: differences of its analytic gradient",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.1193],
+    ["H", 0.0, 0.7643, -0.477],
+    ["H", 0.0, -0.7643, -0.477]
+   ],
+   "frequencies": [1745, 3755, 3882],
+   "intensities": [85.83, 2.915, 24.593],
+   "tolerance": 1.0,
+   "intensityTolerance": 0.3
+  },
+  {
+   "formula": "H2O",
+   "method": "TPSSh",
+   "basis": "6-31G(d)",
+   "checks": "meta-GGA hybrid: analytic second derivatives",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.1202],
+    ["H", 0.0, 0.7623, -0.481],
+    ["H", 0.0, -0.7623, -0.481]
+   ],
+   "frequencies": [1723, 3701, 3826],
+   "intensities": [72.59, 1.134, 16.618],
+   "tolerance": 1.0,
+   "intensityTolerance": 0.3
+  },
+  {
+   "formula": "H2O",
+   "method": "HSEh1PBE",
+   "basis": "6-31G(d)",
+   "checks": "screened hybrid: analytic second derivatives",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.119],
+    ["H", 0.0, 0.7594, -0.4758],
+    ["H", 0.0, -0.7594, -0.4758]
+   ],
+   "frequencies": [1722, 3796, 3922],
+   "intensities": [81.749, 4.102, 29.005],
+   "tolerance": 1.0,
+   "intensityTolerance": 0.3
+  },
+  {
+   "formula": "H2O",
+   "method": "M062X",
+   "basis": "6-31G(d)",
+   "checks": "Minnesota functional: a grid that moves with the atoms",
+   "atoms": [
+    ["O", 0.0, 0.0, 0.1184],
+    ["H", 0.0, 0.7625, -0.4737],
+    ["H", 0.0, -0.7625, -0.4737]
+   ],
+   "frequencies": [1708, 3811, 3932],
+   "intensities": [87.829, 7.157, 36.757],
+   "tolerance": 1.5,
+   "intensityTolerance": 0.3
+  },
+  {
+   "formula": "H2O2",
+   "method": "wB97XD",
+   "basis": "6-31G(d)",
+   "checks": "range-separated hybrid with dispersion: a soft torsion on a moving grid",
+   "atoms": [
+    ["O", 0.0, 0.7156, -0.0553],
+    ["O", 0.0, -0.7156, -0.0553],
+    ["H", 0.8119, 0.8903, 0.4425],
+    ["H", -0.8119, -0.8903, 0.4425]
+   ],
+   "frequencies": [377, 1025, 1373, 1508, 3803, 3805],
+   "intensities": [211.801, 1.623, 114.378, 0.437, 9.402, 42.739],
+   "tolerance": 3.5,
+   "intensityTolerance": 0.3
+  }
+ ]
+}

@@ -100,6 +100,51 @@ def harmonic(hessian: np.ndarray[Any, Any], coords_bohr: np.ndarray[Any, Any], m
             "lowFrequencies": np.sort(low_freq)[: min(9, 3 * n)]}
 
 
+def invariant(hessian: np.ndarray[Any, Any], gradient: np.ndarray[Any, Any], coords_bohr: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+    """The second derivatives made to obey what holds for every molecule: moving all its atoms by the same step, or
+    turning all of them, changes neither its energy nor its forces, which turn with it. For each atom a
+
+        sum over b of H_ab = 0    and    sum over b of H_ab (e × (x_b − x_a)) = e × g_a    for each axis e.
+
+    An integration grid fixed in space breaks both. At the default grid and ωB97X-D the torsion of H2O2 came out at 353,
+    373 or 395 cm⁻¹, by how the molecule lay in the grid; made invariant all three are 375.3, which is also the limit of
+    large grids. The atoms' own blocks, with the derivatives of their cores at the nucleus, are the least accurate and
+    follow from the first condition. The other blocks get the smallest correction, each measured by its own size, that
+    fulfils the second one and leaves the atoms' own blocks symmetric. As the true second derivatives obey the same
+    conditions, a projection onto them cannot lead away from the truth."""
+    n = len(coords_bohr)
+    # On the grid the forces turn the molecule a little: they must not, or the conditions contradict each other.
+    x = coords_bohr - coords_bohr.mean(0)
+    turn = np.linalg.lstsq((x**2).sum() * np.eye(3) - x.T @ x, np.cross(x, gradient).sum(0), rcond=1e-9)[0]
+    gradient = gradient - np.cross(turn, x)
+    a, b = np.triu_indices(n, 1)
+    blocks = hessian[a, b]
+    size = np.einsum("pij,pij->p", blocks, blocks)
+    cross = np.zeros((3, 3, 3))  # (u × v)_j = Σ cross[j, k, m] u_k v_m
+    cross[[0, 1, 2], [1, 2, 0], [2, 0, 1]], cross[[0, 1, 2], [2, 0, 1], [1, 2, 0]] = 1, -1
+    arms = np.einsum("jkm,pm->pkj", cross, coords_bohr[b] - coords_bohr[a])
+    # What each pair's block adds to the twelve conditions of its first atom, and transposed to those of its second one
+    first = np.zeros((len(a), 12, 3, 3))
+    first[:, :9] = np.einsum("il,pkj->pkilj", np.eye(3), arms).reshape(-1, 9, 3, 3)
+    second = -first.transpose(0, 1, 3, 2)
+    first[:, 9:], second[:, 9:] = cross, -cross
+    missing = np.zeros((n, 12))
+    missing[:, :9] = np.einsum("ikm,am->aki", cross, gradient).reshape(n, 9)
+    np.subtract.at(missing, a, np.einsum("prij,pij->pr", first, blocks))
+    np.subtract.at(missing, b, np.einsum("prij,pij->pr", second, blocks))
+    normal = np.zeros((n, n, 12, 12))
+    for i, x in ((a, first), (b, second)):
+        for j, y in ((a, first), (b, second)):
+            np.add.at(normal, (i, j), np.einsum("p,prij,psij->prs", size, x, y))
+    factors = np.linalg.lstsq(normal.transpose(0, 2, 1, 3).reshape(12 * n, 12 * n), missing.ravel(), rcond=1e-9)[0].reshape(n, 12)
+    blocks = blocks + size[:, None, None] * (np.einsum("prij,pr->pij", first, factors[a]) + np.einsum("prij,pr->pij", second, factors[b]))
+    out = np.zeros_like(hessian)
+    out[a, b], out[b, a] = blocks, blocks.transpose(0, 2, 1)
+    own = -out.sum(1)
+    out[range(n), range(n)] = (own + own.transpose(0, 2, 1)) / 2
+    return out
+
+
 def numerical_hessian(gradient: Callable[[np.ndarray[Any, Any]], np.ndarray[Any, Any]], coords_bohr: np.ndarray[Any, Any],
                       step: float = 0.005, progress: Callable[[int, int], None] | None = None) -> np.ndarray[Any, Any]:
     """Central differences of an analytic gradient (Eh/bohr) at displaced geometries (6N gradients)."""
@@ -191,7 +236,7 @@ def point_group(symbols: list[str], coords_bohr: np.ndarray[Any, Any], tol: floa
     symm.geom.TOLERANCE = tol
     try:
         name, _, _ = symm.detect_symm([(s, c) for s, c in zip(symbols, coords_bohr, strict=True)])
-        return str(name)
+        return "Kh" if name == "SO3" else str(name)  # a single atom, as chem/symmetry.py names it
     except Exception:
         return "C1"
     finally:

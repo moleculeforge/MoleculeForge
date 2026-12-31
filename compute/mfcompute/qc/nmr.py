@@ -127,6 +127,8 @@ def shielding(mf: Any, atoms: list[int] | None = None) -> np.ndarray[Any, Any]:
     vir = mo_occ == 0
     orbo = mo_coeff[:, occ]
     nmo, nocc = mo_coeff.shape[1], int(occ.sum())
+    if not nocc:
+        return np.zeros((len(atoms), 3, 3))  # a bare proton: nothing shields it
     dm0 = mf.make_rdm1()
 
     # diamagnetic part

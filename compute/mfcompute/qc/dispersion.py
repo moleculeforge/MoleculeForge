@@ -63,6 +63,13 @@ def _d3() -> dict[str, Any]:
     return out
 
 
+def d3_offered(name: str | None) -> list[str]:
+    """The D3 corrections a functional has parameters for ("gd3": zero damping, "gd3bj": Becke–Johnson).
+    The Minnesota functionals (M06, M06-L, M06-2X) have been fitted for zero damping alone."""
+    table = _d3()["params"].get(name.lower(), {}) if name else {}
+    return [keyword for keyword, damping in (("gd3", "zero"), ("gd3bj", "bj")) if damping in table]
+
+
 def d3_parameters(name: str, damping: Literal["bj", "zero"]) -> Parameters:
     """Grimme's published D3 parameters for a functional (s-dftd3's names: "b3lyp", "pbe0", ...)."""
     table = _d3()["params"].get(name.lower(), {}).get(damping)
@@ -235,4 +242,4 @@ def describe(params: Parameters) -> str:
     return f"Grimme D3 (zero damping): s6 = {params.s6:g}, s8 = {params.s8:g}, sr6 = {params.rs6:g}"
 
 
-__all__ = ["Parameters", "d3_parameters", "describe", "energy_gradient", "for_method", "hessian", "supported"]
+__all__ = ["Parameters", "d3_offered", "d3_parameters", "describe", "energy_gradient", "for_method", "hessian", "supported"]

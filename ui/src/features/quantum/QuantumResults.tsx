@@ -93,7 +93,7 @@ export function QuantumResults({ result, onSurfaces, onAnimate, onGeometry }: Re
     const has: Record<Tab, boolean> = {
       summary: true,
       orbitals: !!result.orbitals,
-      vibrations: !!result.vibrations,
+      vibrations: !!result.vibrations?.frequencies.length, // an atom has none
       uvvis: !!result.excitedStates?.length,
       nmr: !!result.nmr,
       charges: !!result.charges && Object.keys(result.charges).length > 0,

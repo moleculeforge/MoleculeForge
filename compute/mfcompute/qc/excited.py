@@ -24,6 +24,8 @@ def run(mf: Any, nstates: int = 10, triplets: bool = False, tda: bool = False, t
     unrestricted = mo_occ.ndim == 2
     if triplets and unrestricted:
         raise QcError("QC_EXCITED_SPIN")
+    if not mf.mol.nelectron:
+        return []  # a bare proton
     td = mf.TDA() if tda else (mf.TDHF() if getattr(mf, "xc", None) is None else mf.TDDFT())
     td.nstates = max(1, int(nstates))
     if not unrestricted:

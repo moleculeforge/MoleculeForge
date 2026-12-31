@@ -332,7 +332,7 @@
     "validated": true,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "Hartree–Fock (RHF for closed shells, UHF otherwise)",
     "aliases": []
@@ -343,7 +343,7 @@
     "validated": true,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "Slater exchange with VWN functional III correlation, as Gaussian's SVWN",
     "aliases": [
@@ -356,7 +356,7 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "Slater exchange with VWN5 correlation",
     "aliases": []
@@ -367,7 +367,10 @@
     "validated": true,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -378,7 +381,10 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -389,7 +395,7 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -400,7 +406,7 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -411,7 +417,10 @@
     "validated": true,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "with the constants as printed in the PBE paper (μ = 0.21951, β = 0.066725), as Gaussian",
     "aliases": [
@@ -424,7 +433,7 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "",
     "aliases": [
@@ -437,7 +446,7 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": "d2",
     "note": "Grimme's B97-D with its D2 dispersion (s6 = 1.25)",
     "aliases": []
@@ -448,7 +457,7 @@
     "validated": true,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [],
     "builtinDispersion": "d3bj",
     "note": "Grimme's B97-D with D3(BJ) dispersion",
     "aliases": []
@@ -459,7 +468,9 @@
     "validated": false,
     "hessian": true,
     "nmr": false,
-    "d3": true,
+    "dispersions": [
+     "gd3"
+    ],
     "builtinDispersion": null,
     "note": "",
     "aliases": [
@@ -472,7 +483,10 @@
     "validated": false,
     "hessian": true,
     "nmr": false,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "",
     "aliases": [
@@ -485,7 +499,7 @@
     "validated": false,
     "hessian": true,
     "nmr": false,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "",
     "aliases": [
@@ -498,7 +512,10 @@
     "validated": true,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "20% HF exchange; VWN functional III in the correlation, as Gaussian",
     "aliases": []
@@ -509,7 +526,10 @@
     "validated": true,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -520,7 +540,7 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -531,7 +551,10 @@
     "validated": true,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "25% HF exchange (PBE0)",
     "aliases": [
@@ -544,7 +567,10 @@
     "validated": true,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -555,7 +581,10 @@
     "validated": true,
     "hessian": true,
     "nmr": false,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -566,7 +595,10 @@
     "validated": true,
     "hessian": true,
     "nmr": false,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -577,7 +609,7 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -588,7 +620,7 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -599,7 +631,10 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "50% HF exchange",
     "aliases": []
@@ -610,7 +645,9 @@
     "validated": false,
     "hessian": true,
     "nmr": false,
-    "d3": true,
+    "dispersions": [
+     "gd3"
+    ],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -621,7 +658,9 @@
     "validated": true,
     "hessian": true,
     "nmr": false,
-    "d3": true,
+    "dispersions": [
+     "gd3"
+    ],
     "builtinDispersion": null,
     "note": "54% HF exchange",
     "aliases": [
@@ -634,7 +673,7 @@
     "validated": false,
     "hessian": true,
     "nmr": false,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "",
     "aliases": [
@@ -647,7 +686,7 @@
     "validated": false,
     "hessian": true,
     "nmr": false,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -658,7 +697,10 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "screened hybrid, ω = 0.11 bohr⁻¹; libxc's screened exchange differs from Gaussian's by ~2e-4 Eh",
     "aliases": [
@@ -671,7 +713,10 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "",
     "aliases": []
@@ -682,7 +727,10 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "",
     "aliases": [
@@ -695,7 +743,7 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "",
     "aliases": [
@@ -708,7 +756,7 @@
     "validated": false,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "",
     "aliases": [
@@ -721,7 +769,7 @@
     "validated": true,
     "hessian": true,
     "nmr": true,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": "chg",
     "note": "with Chai and Head-Gordon's damped dispersion",
     "aliases": [
@@ -735,7 +783,10 @@
     "validated": true,
     "hessian": false,
     "nmr": false,
-    "d3": true,
+    "dispersions": [
+     "gd3",
+     "gd3bj"
+    ],
     "builtinDispersion": null,
     "note": "Grimme's double hybrid: 53% HF exchange, 27% MP2 correlation",
     "aliases": []
@@ -746,7 +797,7 @@
     "validated": false,
     "hessian": false,
     "nmr": false,
-    "d3": true,
+    "dispersions": [],
     "builtinDispersion": "d3bj",
     "note": "B2PLYP with D3(BJ) dispersion",
     "aliases": []
@@ -757,7 +808,7 @@
     "validated": true,
     "hessian": false,
     "nmr": false,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "second-order Møller–Plesset, frozen core",
     "aliases": []
@@ -768,7 +819,7 @@
     "validated": true,
     "hessian": false,
     "nmr": false,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "configuration interaction, singles and doubles, frozen core",
     "aliases": []
@@ -779,7 +830,7 @@
     "validated": false,
     "hessian": false,
     "nmr": false,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "coupled cluster, singles and doubles, frozen core",
     "aliases": []
@@ -790,7 +841,7 @@
     "validated": true,
     "hessian": false,
     "nmr": false,
-    "d3": false,
+    "dispersions": [],
     "builtinDispersion": null,
     "note": "CCSD with perturbative triples, frozen core",
     "aliases": []

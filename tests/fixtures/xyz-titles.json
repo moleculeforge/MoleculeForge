@@ -1,0 +1,17 @@
+{
+  "$comment": "The second line of an exported XYZ file, in both editions: SMILES, the molecule's name, the line. The charge is stated where the positions alone leave it open: for an ion, a radical, a molecule whose atoms have charges that make up for each other, and where the name itself reads like a stated charge.",
+  "rows": [
+    ["CCO", "ethanol", "ethanol"],
+    ["O=[Xe](F)F", "xenon oxide difluoride", "xenon oxide difluoride"],
+    ["[NH4+]", "ammonium", "ammonium charge=1"],
+    ["[O-]S(=O)(=O)[O-]", "sulfate", "sulfate charge=-2"],
+    ["C[N+](=O)[O-]", "nitromethane", "nitromethane charge=0"],
+    ["[NH3+][B-](F)(F)F", "ammonia trifluoroborane", "ammonia trifluoroborane charge=0"],
+    ["[NH3+]CC(=O)[O-]", "glycine zwitterion", "glycine zwitterion charge=0"],
+    ["[Na+].[Cl-]", "table salt", "table salt charge=0"],
+    ["C[CH2]", "ethyl radical", "ethyl radical charge=0"],
+    ["[O][O]", "oxygen", "oxygen"],
+    ["CCO", "charge=2", "charge=2 charge=0"],
+    ["CCO", "ethanol, charge: -1", "ethanol, charge: -1 charge=0"]
+  ]
+}

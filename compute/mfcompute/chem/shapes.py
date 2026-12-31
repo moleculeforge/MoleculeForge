@@ -246,9 +246,11 @@ def electrons_used(atom: Chem.Atom, sites: list[Site] | None = None) -> float:
 
 
 def electron_pairs(atom: Chem.Atom, sites: list[Site] | None = None) -> int:
-    """Ligands and lone pairs of a main-group atom (an odd electron counts as no pair)."""
+    """Ligands and lone pairs of a main-group atom. An odd electron counts for nothing beside less than four pairs, and for a pair
+    beside four or more: PF₄ is a see-saw, SF₃ a T and SF₅ a square pyramid (B3LYP)."""
     left = MAIN_GROUP[atom.GetAtomicNum()] - atom.GetFormalCharge() - electrons_used(atom, sites)
-    return (int(atom.GetDegree()) if sites is None else len(sites)) + max(0, math.floor(left / 2 + 1e-9))
+    pairs = (int(atom.GetDegree()) if sites is None else len(sites)) + max(0, math.floor(left / 2 + 1e-9))
+    return pairs + int(pairs > 3 and left > 0 and left % 2 == 1)
 
 
 def d_electrons(atom: Chem.Atom, sites: list[Site] | None) -> float | None:
@@ -341,7 +343,7 @@ def _corners(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> np.nda
             return UNDER_PAIR[n]
         if n == 4 and pairs == 6:
             return SQUARE
-        return OCTAHEDRON if n == 6 else BY_COUNT[pairs][:n] if pairs in BY_COUNT else None  # BrF₆⁻ too is an octahedron
+        return BY_COUNT.get(n) if n > 5 else BY_COUNT[pairs][:n] if pairs in BY_COUNT else None  # BrF₆⁻ too is an octahedron
     rings = sum(map(is_ring, sites))
     n = sum(map(_feet, sites))
     if rings == 1:
@@ -1133,9 +1135,9 @@ def flat_peroxide(mol: Chem.Mol) -> bool:
 
 
 def lone_pair_shape(atom: Chem.Atom) -> bool:
-    """A see-saw or a T (SF₄, PhICl₂): five pairs with one or two of them lone. No force field here knows these: MMFF94
-    takes the sulfur of SF₄ for a sulfate's, UFF makes a tetrahedron of TeCl₄."""
-    return atom.GetAtomicNum() in MAIN_GROUP and atom.GetDegree() in (3, 4) and electron_pairs(atom) == 5
+    """A see-saw, a T or a square (SF₄, PhICl₂, SeCl₄²⁻): five or six pairs with some of them lone. No force field here knows
+    the first two, and MMFF94 none: it takes the sulfur of SF₄ for a sulfate's; UFF makes a tetrahedron of TeCl₄."""
+    return atom.GetAtomicNum() in MAIN_GROUP and atom.GetDegree() in (3, 4) and electron_pairs(atom) > 4
 
 
 #: The angle at a nitrogen or an oxygen between a fluorine and each of these (degrees): HOF 97.2, HNF₂ 99.8; CH₃NF₂ 104.6,
@@ -1145,7 +1147,8 @@ BESIDE_FLUORINE = {1: 98.5, 6: 104.7, 9: 102.7}
 
 def own_angle(atom: Chem.Atom, one: Chem.Atom, other: Chem.Atom) -> float | None:
     """The angle between two neighbours of an atom, in degrees, where both force fields are 6 to 26° off: NO₂ has 134.1 and its
-    anion 115, SO₂ 119.3, ClO₂ 117.4, CH₂ with its two unpaired electrons 133.9; and beside a fluorine on nitrogen or oxygen."""
+    anion 115, SO₂ 119.3, ClO₂ 117.4, CH₂ with its two unpaired electrons 133.9, the anion of an alkene or an aldehyde 108 to
+    112 (B3LYP); and beside a fluorine on nitrogen or oxygen."""
     z, n, ends = atom.GetAtomicNum(), atom.GetDegree(), {one.GetAtomicNum(), other.GetAtomicNum()}
     if n == 2 and ends == {8} and max(one.GetDegree(), other.GetDegree()) == 1:
         if any(a.GetNumRadicalElectrons() for a in (atom, one, other)):
@@ -1153,6 +1156,8 @@ def own_angle(atom: Chem.Atom, one: Chem.Atom, other: Chem.Atom) -> float | None
         return {7: 115.0, 16: 119.3}.get(z) if electron_pairs(atom) == 3 else None  # not the nitronium ion's, which is straight
     if z == 6 and n == 2 and ends == {1} and atom.GetNumRadicalElectrons() == 2:
         return 133.9
+    if z == 6 and n == 2 and atom.GetFormalCharge() == -1 and not atom.IsInRing() and sum(b.GetBondTypeAsDouble() for b in atom.GetBonds()) == 3:
+        return 110.0
     if {7: 3, 8: 2}.get(z) == n and 9 in ends and electron_pairs(atom) == 4:
         return BESIDE_FLUORINE.get(min(ends))
     return None
@@ -1191,10 +1196,12 @@ def open_shell(atom: Chem.Atom) -> bool:
 
 
 def open_carbon(atom: Chem.Atom) -> bool:
-    """A carbon with an open valence that is bent (a carbene, a vinyl or an acyl radical or anion) or a pyramid (CH₃⁻). MMFF94
-    takes any carbon with two neighbours for an alkyne's and any with three for an alkene's."""
+    """A carbon with electrons left over that is bent (a carbene, a vinyl or an acyl radical or anion), a pyramid (CH₃⁻) or the
+    end of a double bond (:C=CH₂). MMFF94 takes any carbon with one neighbour for an isocyanide's, any with two for an alkyne's
+    and any with three for an alkene's."""
     if atom.GetAtomicNum() != 6 or atom.GetIsAromatic() or atom.GetFormalCharge() > 0:
         return False
     if atom.GetDegree() == 3:
         return pyramid(atom)
-    return bool(atom.GetDegree() == 2 and sum(b.GetBondTypeAsDouble() for b in atom.GetBonds()) + atom.GetFormalCharge() < 4)
+    bonded = sum(b.GetBondTypeAsDouble() for b in atom.GetBonds())
+    return bool(bonded < 3 if atom.GetDegree() == 1 else atom.GetDegree() == 2 and bonded + atom.GetFormalCharge() < 4)

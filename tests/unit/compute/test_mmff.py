@@ -8,6 +8,9 @@ MMFF94's table lacks got the sum of two radii: 1.54 Å for the 1.38 Å in the mi
 Audit loop 59: nothing held the ends of an allene, a carbodiimide or a butatriene (``chem/torsions.py``). 1,3-Dichloroallene
 came out flat, 2,3-pentadiene twisted by 21° instead of 90°. And MMFF94 turned conjugated groups out of the plane they share
 where it has no parameters for the bond between them but a rule: azobenzene's rings by 60° (``sim/mmff_torsions.py``).
+
+Audit loop 60: rings of three with silicon, phosphorus or sulfur atoms that have four neighbours were torn: the P–C bonds of a
+phosphirane oxide 2.27 and 1.73 Å, the Si–Si bond of disiloxirane 2.82 Å.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ from test_shapes import ROOT, job, places, read
 
 from mfcompute.chem import convert, geometry, torsions
 from mfcompute.models import MdParams, MinimizeParams, Molecule
-from mfcompute.sim import forcefield, md, minimize, mmff, openmm_mmff
+from mfcompute.sim import dock, forcefield, md, minimize, mmff, openmm_mmff
 from mfcompute.sim.mmff_bonds import BONDS
 from mfcompute.sim.mmff_torsions import ANGLES, TORSIONS
 
@@ -208,7 +211,49 @@ def test_the_bonds_of_an_unsaturated_ring_of_three(name: str, smiles: str, expec
             assert length(molecule, int(i), int(j)) == pytest.approx(measured, abs=0.015), (i, j)
 
 
-@pytest.mark.parametrize("smiles", ["C1CC1", "C=C1CC1", "O=C1CC1", "C1CO1", "C1CN1", "C1=CCC1", "O=C1C=C1", "C1=CO1", "C=CC"])
+def opened_by_rdkit(smiles: str) -> Molecule:
+    """The form RDKit's own MMFF94 gives, which earlier versions opened such a molecule with, and saved."""
+    mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    AllChem.EmbedMolecule(mol, randomSeed=7)
+    AllChem.MMFFOptimizeMolecule(mol, maxIters=5000)
+    return convert.from_rdkit(mol)
+
+
+@pytest.mark.parametrize(("name", "smiles", "expected"), TABLES["heavyThrees"]["rows"])
+def test_a_ring_of_three_with_a_crowded_heavy_atom_stays_whole(name: str, smiles: str, expected: list[list[float]]) -> None:
+    """Opened, minimised, and minimised from the torn form: MMFF94 had P–C bonds of 2.27 and 1.73 Å, and Si–Si 2.82 Å."""
+    before = opened_by_rdkit(smiles)
+    assert max(abs(length(before, int(i), int(j)) - wanted) for i, j, wanted in expected) > 0.085
+    for molecule in (read(smiles), minimised(read(smiles)), minimised(before), minimised(before, "MMFF94s")):
+        found = [length(molecule, int(i), int(j)) for i, j, _ in expected]
+        for bond, wanted in zip(found, expected, strict=True):
+            assert bond == pytest.approx(wanted[2], abs=0.085)
+        for (one, first), (two, second) in itertools.combinations(zip(found, expected, strict=True), 2):
+            assert first[2] != second[2] or one == pytest.approx(two, abs=0.01)  # alike in truth
+
+
+@pytest.mark.parametrize(("smiles", "coupled"), [
+    ("CP1(=O)CC1", False), ("C[Si]1(C)CC1", False), ("O=S1(=O)CC1", False), ("CP1CC1", True), ("C1CS1", True), ("O=S1CC1", True), ("CP1(=O)CCC1", True), ("C[Si](C)(C)C1CC1", True), ("CC1CC1", True),
+])  # fmt: skip
+def test_where_angles_are_not_coupled_to_bonds(smiles: str, coupled: bool) -> None:
+    seen, properties = mmff.typed(Chem.AddHs(Chem.MolFromSmiles(smiles)))
+    assert mmff.couples(seen) is coupled
+    beside = {mmff.bend(seen, properties, i, atom.GetIdx(), k)[2] for atom in seen.GetAtoms() if atom.GetAtomicNum() > 13
+              for i, k in itertools.combinations([n.GetIdx() for n in atom.GetNeighbors()], 2)}
+    assert (mmff.BESIDE_HEAVY_THREE in beside) is not coupled
+
+
+def test_such_a_ring_leaves_the_energy_between_molecules_alone() -> None:
+    """Docking takes the energies of both molecules from that of the pair. The coupling is left out of all three or of none: the
+    receptor's own, some kcal/mol, would count as attraction otherwise."""
+    ring, receptor = (convert.embed_3d(Chem.MolFromSmiles(s), most=1) for s in ("CP1(=O)CC1", "CC(C)Cc1ccc(cc1)C(C)C(=O)O"))
+    ring.GetConformer().SetPositions(ring.GetConformer().GetPositions() + 500.0)
+    found = dock._interaction_energy(receptor, ring)
+    assert found is not None
+    assert found["value"] == pytest.approx(0, abs=0.01)
+
+
+@pytest.mark.parametrize("smiles", ["C1CC1", "C=C1CC1", "O=C1CC1", "C1CO1", "C1CN1", "C1=CCC1", "O=C1C=C1", "C1=CO1", "C=CC", "C1CS1", "CP1(=O)CC1"])
 def test_other_rings_of_three_keep_mmff94s_lengths(smiles: str) -> None:
     seen, properties = mmff.typed(Chem.AddHs(Chem.MolFromSmiles(smiles)))
     for bond in seen.GetBonds():
@@ -467,7 +512,7 @@ def test_a_wave_of_any_folds(folds: int, height: float) -> None:
 # The corrected field
 # ---------------------------------------------------------------------------
 
-CORRECTED = ["CC=C=CC", "CN=C=NC", "CC=C=C=CC", "C1=C=CCCCCCC1", "O=C=O", "C#CC#C", "CN(N=O)C(N)=O", "CC=NNS(C)(=O)=O", "CS(=O)(=O)Nc1nccs1", "CS(C)(=O)=NC#N", "c1cc[o+]cc1", AZULENE, TROPYLIUM, PORPHIN, "FC1=C(F)C1(F)F", "CC1=CC1", "O=C1C=C1", "C=C1CC1",
+CORRECTED = ["CP1(=O)CC1", "[SiH2]1[SiH2]O1", "CC=C=CC", "CN=C=NC", "CC=C=C=CC", "C1=C=CCCCCCC1", "O=C=O", "C#CC#C", "CN(N=O)C(N)=O", "CC=NNS(C)(=O)=O", "CS(=O)(=O)Nc1nccs1", "CS(C)(=O)=NC#N", "c1cc[o+]cc1", AZULENE, TROPYLIUM, PORPHIN, "FC1=C(F)C1(F)F", "CC1=CC1", "O=C1C=C1", "C=C1CC1",
              "c1ccccc1/N=N/c1ccccc1", "CN(C)N=O", "CN(C)[N+](=O)[O-]", "C=CSC", "C/C=N/N(C)C", "Cc1ccccc1[N+](=O)[O-]", "[N-]=[N+]=Nc1ccccc1", "O=C=Nc1ccccc1"]
 
 
@@ -486,7 +531,7 @@ def test_it_is_mmff94_with_those_bonds(smiles: str) -> None:
     assert mol.GetConformer().GetPositions() - at == pytest.approx(0, abs=0.05)
 
 
-@pytest.mark.parametrize("smiles", ["C#CC#C", "CN(N=O)C(N)=O", AZULENE, "COC1=CC1", "CC=C=CC", "CC=C=C=CC", "C=CSC", "CN(C)N=O", "C/C=N/N(C)C"])
+@pytest.mark.parametrize("smiles", ["C#CC#C", "CN(N=O)C(N)=O", AZULENE, "COC1=CC1", "CP1(=O)CC1", "CC=C=CC", "CC=C=C=CC", "C=CSC", "CN(C)N=O", "C/C=N/N(C)C"])
 def test_its_gradient_is_that_of_its_energy(smiles: str) -> None:
     mol = convert.embed_3d(Chem.MolFromSmiles(smiles), most=1)
     at = mol.GetConformer().GetPositions() + np.random.default_rng(2).normal(scale=0.03, size=(mol.GetNumAtoms(), 3))

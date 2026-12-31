@@ -162,10 +162,12 @@ export function electronsUsed(g: Graph, i: number, sites: Site[]): number {
   }, 0);
 }
 
-/** Neighbours and lone pairs of a main-group atom (an odd electron counts as no pair). */
+/** Neighbours and lone pairs of a main-group atom. An odd electron counts for nothing beside less than four pairs, and for a
+ * pair beside four or more: PF₄ is a see-saw, SF₃ a T and SF₅ a square pyramid (B3LYP). */
 export function electronPairs(g: Graph, i: number, sites = single(g, i)): number {
   const left = MAIN_GROUP.get(g.z[i]!)! - g.charge[i]! - electronsUsed(g, i, sites);
-  return sites.length + Math.max(0, Math.floor(left / 2 + 1e-9));
+  const pairs = sites.length + Math.max(0, Math.floor(left / 2 + 1e-9));
+  return pairs + (pairs > 3 && left > 0 && left % 2 === 1 ? 1 : 0);
 }
 
 /** The d electrons a transition metal keeps; null for the f elements. */
@@ -180,8 +182,8 @@ export function dElectrons(g: Graph, i: number, sites: Site[]): number | null {
 const BESIDE_FLUORINE = new Map([[1, 98.5], [6, 104.7], [9, 102.7]]);
 
 /** The angle between two neighbours of an atom, in degrees, where MMFF94 and the usual shapes are 6 to 26° off: NO₂ has 134.1
- * and its anion 115, SO₂ 119.3, ClO₂ 117.4, CH₂ with its two unpaired electrons 133.9; and beside a fluorine on nitrogen or
- * oxygen. Null at any other atom. */
+ * and its anion 115, SO₂ 119.3, ClO₂ 117.4, CH₂ with its two unpaired electrons 133.9, the anion of an alkene or an aldehyde
+ * 108 to 112 (B3LYP); and beside a fluorine on nitrogen or oxygen. Null at any other atom. */
 export function ownAngle(g: Graph, i: number, a: number, b: number): number | null {
   const [z, n, ends] = [g.z[i]!, g.near[i]!.length, [g.z[a]!, g.z[b]!]];
   const only = (z: number) => n === 2 && ends.every((end) => end === z);
@@ -192,6 +194,7 @@ export function ownAngle(g: Graph, i: number, a: number, b: number): number | nu
     return electronPairs(g, i) !== 3 ? null : z === 7 ? 115 : z === 16 ? 119.3 : null; // not the nitronium ion's, which is straight
   }
   if (z === 6 && only(1) && !g.charge[i]) return 133.9;
+  if (z === 6 && n === 2 && g.charge[i] === -1 && !g.rings.some((ring) => ring.includes(i)) && g.near[i]!.reduce((sum, b) => sum + b.order, 0) === 3) return 110;
   const saturated = (z === 7 ? 3 : z === 8 ? 2 : 0) === n && electronPairs(g, i) === 4;
   return saturated && ends.includes(9) ? (BESIDE_FLUORINE.get(Math.min(...ends)) ?? null) : null;
 }
@@ -214,10 +217,11 @@ export function besidePair(g: Graph, i: number, a: number, b: number): number | 
   return (room(a) + room(b)) / 2;
 }
 
-/** A see-saw or a T (SF₄, PhICl₂): five pairs with one or two of them lone. MMFF94 takes the sulfur of SF₄ for a sulfate's. */
+/** A see-saw, a T or a square (SF₄, PhICl₂, SeCl₄²⁻): five or six pairs with some of them lone. MMFF94 knows none of them: it
+ * takes the sulfur of SF₄ for a sulfate's. */
 export function lonePairShape(g: Graph, i: number): boolean {
   const n = g.near[i]!.length;
-  return MAIN_GROUP.has(g.z[i]!) && (n === 3 || n === 4) && electronPairs(g, i) === 5;
+  return MAIN_GROUP.has(g.z[i]!) && (n === 3 || n === 4) && electronPairs(g, i) > 4;
 }
 
 /** A sulfur, phosphorus or silicon with three neighbours and no electrons left (SO₃, PO₃⁻, a silyl cation), which lies in one
@@ -237,12 +241,22 @@ export function pyramid(g: Graph, i: number): boolean {
   return left === 2 && !shared && near.every((b) => HALOGENS.has(g.z[b.atom]!) || [1, 6, 7, 8].includes(g.z[b.atom]!));
 }
 
-/** A carbon with an open valence that is bent (a carbene, a vinyl or an acyl radical or anion) or a pyramid (CH₃⁻). MMFF94
- * takes any carbon with two neighbours for an alkyne's and any with three for an alkene's. */
+/** A carbon with electrons left over that is bent (a carbene, a vinyl or an acyl radical or anion), a pyramid (CH₃⁻) or the end
+ * of a double bond (:C=CH₂). MMFF94 takes any carbon with one neighbour for an isocyanide's, any with two for an alkyne's and
+ * any with three for an alkene's. */
 export function openCarbon(g: Graph, i: number): boolean {
   const near = g.near[i]!;
   if (g.z[i] !== 6 || g.charge[i]! > 0) return false;
-  return near.length === 3 ? pyramid(g, i) : near.length === 2 && near.reduce((sum, b) => sum + b.order, 0) + g.charge[i]! < 4;
+  if (near.length === 3) return pyramid(g, i);
+  const bonded = near.reduce((sum, b) => sum + b.order, 0);
+  return near.length === 1 ? bonded < 3 : near.length === 2 && bonded + g.charge[i]! < 4;
+}
+
+/** A silicon, phosphorus or sulfur atom with four neighbours in a ring of three: MMFF94, which has the angles of a chain there and
+ * couples them to the bonds, tears the ring (P–C 2.27 and 1.73 Å in a phosphirane oxide, 1.80 by B3LYP). */
+export function tears(g: Graph, i: number): boolean {
+  const near = g.near[i]!.map((b) => b.atom);
+  return [14, 15, 16].includes(g.z[i]!) && near.length === 4 && near.some((a) => g.near[a]!.some((b) => near.includes(b.atom)));
 }
 
 /** An atom with more neighbours than any MMFF94 has a type for: OpenChemLib takes silicon with five or six. */
@@ -376,7 +390,7 @@ function cornersOf(g: Graph, i: number, sites: Site[], chelation: Chelation): Ve
     if (count <= 4 && !METALS.has(z)) return trigonal(g, i) ? TRIANGLE : null; // any other is an ordinary atom
     if (count <= 4 && count > n && n > 1) return UNDER_PAIR[n]!;
     if (n === 4 && count === 6) return SQUARE;
-    return n === 6 ? OCTAHEDRON : (BY_COUNT[count]?.slice(0, n) ?? null);
+    return (n > 5 ? BY_COUNT[n] : BY_COUNT[count]?.slice(0, n)) ?? null; // BrF₆⁻ too is an octahedron
   }
   const rings = sites.filter(isRing).length;
   const n = sites.reduce((sum, site) => sum + feet(site), 0);

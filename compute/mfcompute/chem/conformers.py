@@ -18,6 +18,8 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdMolTransforms
 
+from . import reference
+
 #: A torsion angle to hold: its four atoms and the angle in degrees.
 Turn = tuple[tuple[int, int, int, int], float]
 #: Takes the molecule downhill in place, the given torsion angles held, and returns the energy in kcal/mol: infinity where
@@ -45,9 +47,10 @@ def compared(atoms: int) -> int:
 
 def flat_lone_pairs(mol: Chem.Mol) -> list[int]:
     """The oxygen, nitrogen and sulfur atoms whose lone pair fills the empty orbital of a boron (or aluminium) with three
-    neighbours: they lie flat with it, though RDKit has them as in an ether or an amine. (The hydrogens must be atoms.)"""
+    neighbours, or of a carbene: they lie flat with it, though RDKit has them as in an ether or an amine. (The hydrogens must be
+    atoms.)"""
     def is_open(atom: Chem.Atom) -> bool:
-        return atom.GetAtomicNum() in (5, 13, 31, 49) and atom.GetDegree() == 3 and atom.GetFormalCharge() == 0
+        return reference.is_carbene(atom) or (atom.GetAtomicNum() in (5, 13, 31, 49) and atom.GetDegree() == 3 and atom.GetFormalCharge() == 0)
 
     return [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() in (7, 8, 16) and a.GetFormalCharge() == 0
             and a.GetHybridization() == Chem.HybridizationType.SP3 and any(map(is_open, a.GetNeighbors()))]

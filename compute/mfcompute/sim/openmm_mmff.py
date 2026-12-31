@@ -71,6 +71,7 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94", *, between_molecules: b
     )
     for name in ("kijk", "kkji", "r0ij", "r0kj", "theta0"):
         sb_force.addPerBondParameter(name)
+    coupled = mmff.couples(mol)
     for atom in mol.GetAtoms():
         j = atom.GetIdx()
         nbrs = sorted(n_.GetIdx() for n_ in atom.GetNeighbors())
@@ -84,7 +85,7 @@ def build_system(mol: Chem.Mol, variant: str = "MMFF94", *, between_molecules: b
                 linear_force.addAngle(i, j, kk, [ka])
             else:
                 angle_force.addAngle(i, j, kk, [ka, theta0 / RAD_TO_DEG])
-                sb = props.GetMMFFStretchBendParams(mol, i, j, kk)
+                sb = props.GetMMFFStretchBendParams(mol, i, j, kk) if coupled else None
                 if sb is not None:
                     _, kba_ijk, kba_kji = sb
                     sb_force.addBond([i, j, kk], [kba_ijk, kba_kji, r0_of[(i, j)], r0_of[(kk, j)], theta0 / RAD_TO_DEG])

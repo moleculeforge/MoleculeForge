@@ -11,6 +11,8 @@ from typing import Any
 
 from rdkit import Chem
 
+from . import valence
+
 METHOD = "Functional-group lookup of parent-compound aqueous pKa (CRC Handbook); ±1.5 units"
 
 # (name, kind, SMARTS, pKa, parent compound). "kind": acid = pKa of the neutral/acidic form;
@@ -113,7 +115,7 @@ def ionised(mol: Chem.Mol, charge: int) -> Chem.Mol:
         Chem.Kekulize(mol, clearAromaticFlags=True)
         atom = mol.GetAtomWithIdx(at)
         atom.SetFormalCharge(atom.GetFormalCharge() + (1 if missing > 0 else -1))
-        Chem.SanitizeMol(mol)
+        valence.perceive(mol)
         mol = mol.GetMol()
     return mol
 

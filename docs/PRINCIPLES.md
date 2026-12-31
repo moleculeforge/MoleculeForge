@@ -279,8 +279,11 @@ farthest from the atoms around it, which gives, for example, the staggered confo
 A transition metal's d electrons do not count as lone pairs here, so the number of ligands alone decides.
 
 RDKit, which checks every structure, allows chlorine and bromine one bond, iodine one, three or five, xenon up to six and the
-other noble gases none, unless the atom has a charge, as in perchlorate. ClF₃, BrF₅, IF₇ and KrF₂ exist all the same, but
-the app cannot build or open them. The same holds for carboranes and other cages of boron, whose atoms have five or six neighbours.
+other noble gases none, unless the atom has a charge, as in perchlorate. ClF₃, BrF₅, IF₇, KrF₂, Br₃⁻ and PbI₆⁴⁻ exist all the
+same: a heavier atom of the main groups can use its lone pairs for more bonds, two for each pair. The desktop app counts them so,
+and opens and builds such molecules from a SMILES or a file. The 3D builder keeps to RDKit's numbers, and Lite, whose RDKit
+checks them itself, refuses these molecules. Neither edition opens carboranes and other cages of boron, whose atoms have five or
+six neighbours.
 
 VSEPR gives a sound starting structure, not an optimised one. **Live physics** relaxes the structure
 with a force field after each edit; a quantum-chemistry optimisation gives an accurate one.
@@ -371,7 +374,8 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
 
 * **MMFF94** is not used where an atom has five electron pairs with lone pairs among them (SF₄, PhICl₂) or
   more than four neighbours (SF₆), for the flat sulfur of SO₃ and phosphorus of PO₃⁻, which it folds into
-  pyramids, or for carbanions such as CH₃⁻, carbenes, and vinyl and acyl anions and radicals.
+  pyramids, or for carbanions such as CH₃⁻, carbenes, and vinyl and acyl radicals and anions, whose carbon it
+  takes for an alkyne's.
 * **Bonds missing from MMFF94's table** get the sum of two radii from RDKit: 1.41 Å for the double bonds of
   CO₂ (measured 1.16 Å) and 1.54 Å for the middle bond of a diyne (1.38 Å). Here some 200 kinds of bond have
   the lengths measured or computed for them: double and triple ones (N₂, SO₂, CS₂, cyanide, phosphazenes),
@@ -394,6 +398,13 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
   the rings of azulene, the tropylium ion and porphyrins the bonds are in truth alike: the desktop app gives
   each the mean of a single and a double bond over the ring's Kekulé structures, which is within 0.02 Å of
   GFN2-xTB. In Lite, single and double bonds alternate there, up to 0.05 Å off.
+* **Rings of three atoms.** What is bound to the double bond of a cyclopropene or a 1H-azirine lies in the ring's
+  plane, and an atom of silicon, phosphorus or sulfur with four neighbours has 118° between the ring and what is
+  bound to it. MMFF94 has neither angle and takes those of a chain, which folded the first by 60° and tore the
+  second: the P–C bonds of a phosphirane oxide were 2.27 and 1.73 Å (B3LYP/def2-SVP: both 1.80 Å). Here both
+  editions have the first angle. The desktop app has the second as well, and leaves out MMFF94's coupling of angles
+  to bonds for a molecule with such a ring; its bonds are then within 0.08 Å of B3LYP's. Lite builds these without
+  MMFF94 and cannot minimise them.
 * **Double bonds one after the other** hold the groups at their two ends: at right angles in an allene, a ketenimine
   or a carbodiimide, in one plane in a butatriene. Neither MMFF94 nor UFF has a term for this, as the atoms between
   the ends lie in a straight line. Here both have one, V₂/2 · (1 ∓ cos 2φ) for each pair of groups, as strong as
@@ -403,9 +414,10 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
   heavier atoms with lone pairs to about 91° ((CH₃)₂Se has 96°). Here the bonds of boron, silicon,
   phosphorus and the heavier elements have their usual lengths and those of metals follow the rule above,
   atoms that share an ion's charge are equally far from the atom between them (1.28 Å in carbonate, where
-  UFF has 1.21 and 1.39 Å), the lone pairs of O, N and S next to boron lie flat with it, and the angles
-  beside lone pairs are the usual ones. UFF energies of such molecules therefore differ from those of other
-  programs.
+  UFF has 1.21 and 1.39 Å), the bonds of a carbene to atoms that lend it a lone pair are partly double (1.30 Å
+  in CF₂, 1.36 Å in an N-heterocyclic carbene, where UFF has 1.38 and 1.46 Å), the lone pairs of O, N and S
+  next to boron or a carbene lie flat with it, and the angles beside lone pairs are the usual ones. UFF
+  energies of such molecules therefore differ from those of other programs.
 * Around a metal, UFF is used only where the angles it prefers are those of the metal's shape. It would
   fold a square or an octahedron of some metals.
 * **An unpaired electron** is outside both force fields where it sits on nitrogen, oxygen or a halogen: they

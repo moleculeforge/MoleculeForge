@@ -31,7 +31,7 @@ from rdkit import Chem
 from ..data import elements
 from ..models import Atom, Bond, BondOrder, Issue, Molecule
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import convert, donors, large, reference, spin
+from . import convert, donors, large, reference, spin, valence
 from .issues import describe_fix, display_params, make_issue
 from .shapes import MAIN_GROUP
 
@@ -52,16 +52,6 @@ FIXABLE = {"SELF_BOND", "DUPLICATE_BOND", "ISOTOPE_UNKNOWN", "VALENCE_EXCEEDED",
 # ---------------------------------------------------------------------------
 # Detection
 # ---------------------------------------------------------------------------
-
-
-def _max_valence(symbol: str, charge: int) -> int | None:
-    z = PT.GetAtomicNumber(symbol)
-    effective = z - charge if PT.GetNOuterElecs(z) >= 3 or charge < 0 else z
-    effective = max(1, min(118, effective))
-    valences = [v for v in PT.GetValenceList(effective)]
-    if not valences or -1 in valences:
-        return None
-    return max(valences)
 
 
 def graph_issues(molecule: Molecule) -> list[Issue]:
@@ -130,13 +120,17 @@ def chemistry_issues(molecule: Molecule, stated: Container[int] | None = None) -
         degree[bond.b] += 1
         valence_sum[bond.a] += weights[bond.order]
         valence_sum[bond.b] += weights[bond.order]
-    for problem in Chem.DetectChemistryProblems(mol):
+    problems = Chem.DetectChemistryProblems(mol)
+    crowded = valence.exceeded(mol) if any(p.GetType() == "AtomValenceException" for p in problems) else []
+    for problem in problems:
         kind = problem.GetType()
         if kind == "AtomValenceException":
             idx = problem.GetAtomIdx()
+            if idx not in crowded:
+                continue
             atom = molecule.atoms[idx]
             explicit = round(valence_sum[idx]) + (atom.hCount or 0)
-            allowed = _max_valence(atom.el, atom.charge)
+            allowed = valence.most(mol.GetAtomWithIdx(idx))
             issues.append(
                 make_issue(
                     "VALENCE_EXCEEDED",
@@ -178,7 +172,7 @@ def chemistry_issues(molecule: Molecule, stated: Container[int] | None = None) -
         if (default > 0 and rd_atom.GetFormalCharge() == 0 and total > default
                 and PT.GetNOuterElecs(rd_atom.GetAtomicNum()) >= 5 and rd_atom.GetAtomicNum() > 10):
             issues.append(make_issue("HYPERVALENT", atoms=[idx], element=atom.el, atom=idx, valence=total))
-        if abs(atom.charge) >= 3 and rd_atom.GetAtomicNum() <= 54 and not elements.is_metal(atom.el):
+        if abs(atom.charge) >= 3 and rd_atom.GetAtomicNum() <= 54 and not elements.is_metal(atom.el) and degree[idx] < 4:  # not SbCl₆³⁻
             issues.append(make_issue("CHARGE_UNUSUAL", atoms=[idx], element=atom.el, atom=idx, charge=atom.charge))
     fragments = len(Chem.GetMolFrags(mol)) if mol.GetNumAtoms() else 0
     if fragments > 1:

@@ -188,20 +188,27 @@ function pairUp(g: Structure, given: Set<string>, count: number[]): void {
   }
 }
 
-/** Whether all atoms hang together. */
-function inOnePiece(g: Structure): boolean {
-  const seen = [0];
-  for (const i of seen) for (const b of g.near[i]!) if (!seen.includes(b.atom)) seen.push(b.atom);
-  return seen.length === g.z.length;
+/** The atoms of the molecules with two or three atoms. */
+function smallPieces(g: Structure): number[][] {
+  const pieces: number[][] = [];
+  g.near.forEach((list, i) => {
+    if (list.length < 1 || list.length > 2) return;
+    const piece = [i];
+    for (const k of piece) {
+      for (const b of g.near[k]!) if (!piece.includes(b.atom)) piece.push(b.atom);
+      if (piece.length > 3) return;
+    }
+    if (Math.min(...piece) === i) pieces.push(piece);
+  });
+  return pieces;
 }
 
-/** Two electrons left for two orbitals of the same energy: two atoms with the valence electrons of B₂ or O₂, three with
- * those of CCO. */
-function small(g: Structure): number | null {
-  const n = g.z.length;
-  if (n > 3 || n < 2 || !g.z.every((z) => MAIN_GROUP.get(z)! >= 3 && MAIN_GROUP.get(z)! <= 7) || g.hs.some(Boolean) || !inOnePiece(g)) return null;
-  const electrons = g.z.reduce((sum, z, i) => sum + MAIN_GROUP.get(z)! - g.charge[i]!, 0);
-  return (n === 2 && (electrons === 6 || electrons === 12)) || (n === 3 && electrons === 14) ? 2 : null;
+/** Whether two electrons are left for two orbitals of the same energy: two atoms with the valence electrons of B₂ or O₂, three
+ * with those of CCO. */
+function small(g: Structure, piece: number[]): boolean {
+  if (piece.some((i) => g.hs[i] || !(MAIN_GROUP.get(g.z[i]!)! >= 3 && MAIN_GROUP.get(g.z[i]!)! <= 7))) return false;
+  const electrons = piece.reduce((sum, i) => sum + MAIN_GROUP.get(g.z[i]!)! - g.charge[i]!, 0);
+  return piece.length === 2 ? electrons === 6 || electrons === 12 : electrons === 14;
 }
 
 /** The unpaired electrons of each atom by itself. */
@@ -217,11 +224,12 @@ export function unpaired(p: Perception): number {
     f += count[i]!;
     count[i] = 0;
   });
-  let rest = small(g);
-  if (rest === null) {
-    pairUp(g, new Set([...p.dative].flatMap((k) => [`${p.ends[k]![0]} ${p.ends[k]![1]}`, `${p.ends[k]![1]} ${p.ends[k]![0]}`])), count);
-    rest = count.reduce((sum, n) => sum + n, 0);
+  pairUp(g, new Set([...p.dative].flatMap((k) => [`${p.ends[k]![0]} ${p.ends[k]![1]}`, `${p.ends[k]![1]} ${p.ends[k]![0]}`])), count);
+  for (const piece of smallPieces(g).filter((atoms) => small(g, atoms))) {
+    for (const i of piece) count[i] = 0;
+    count[piece[0]!] = 2;
   }
+  let rest = count.reduce((sum, n) => sum + n, 0);
   const electrons = g.z.reduce((sum, z, i) => sum + z + g.hs[i]! - g.charge[i]!, 0);
   if (odd(rest + f - electrons)) rest += rest ? -1 : 1; // a cluster's, or one with a one-electron bond
   return rest + f;

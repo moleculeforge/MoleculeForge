@@ -429,7 +429,8 @@ export function chemistryIssues(m: Molecule, stated?: Set<number>): ChemistryRes
     if (dv > 0 && rd.charge === 0 && rd.totalValence > dv && (OUTER_ELECTRONS[rd.z] ?? 0) >= 5 && rd.z > 10) {
       issues.push(makeIssue("HYPERVALENT", { atoms: [idx] }, { element: atom.el, atom: idx, valence: rd.totalValence }));
     }
-    if (Math.abs(atom.charge) >= 3 && rd.z <= 54 && !elements.isMetal(atom.el)) {
+    const crowd = m.bonds.filter((b) => b.a === idx || b.b === idx).length > 3; // SbCl₆³⁻
+    if (Math.abs(atom.charge) >= 3 && rd.z <= 54 && !elements.isMetal(atom.el) && !crowd) {
       issues.push(makeIssue("CHARGE_UNUSUAL", { atoms: [idx] }, { element: atom.el, atom: idx, charge: atom.charge }));
     }
   });

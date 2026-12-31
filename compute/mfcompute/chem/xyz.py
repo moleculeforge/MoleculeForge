@@ -36,8 +36,8 @@ from rdkit.Chem import rdDetermineBonds
 
 from ..data import elements
 from ..rpc import CHEMISTRY_ERROR, RpcError
-from . import donors, large, lookalikes, radicals
-from .lewis import CHALCOGENS, HALOGENS, TRIPLE, Lewis, Pair, Shape, Skeleton
+from . import donors, large, lookalikes, radicals, valence
+from .lewis import CENTRAL, CHALCOGENS, HALOGENS, OUTER, TRIPLE, USED, Lewis, Pair, Shape, Skeleton
 from .lewis import pair as _pair
 
 PNICTOGENS = {7, 15, 33}
@@ -56,6 +56,7 @@ VALENCE_ELECTRONS = {
     **dict.fromkeys((44, 76), 8),
 }
 S_BLOCK = {3, 11, 19, 37, 55, 4, 12, 20, 38, 56}
+P_BLOCK = {13, 31, 49, 81, 50, 82, 83}
 GROUP_13 = {5, 13, 31, 49}
 MOST_BONDS = 8  # for each atom of a structure: seven where every one has fourteen neighbours, as in solid iron or sodium
 BRIDGE = 2.0  # Å: the longest bond of a bridging hydrogen (B-H 1.33, Al-H 1.75, Ga-H 1.71)
@@ -90,6 +91,7 @@ CARBON_BOUND = {3, 4, 12}  # the s-block metals with bonds of their own to carbo
 #: them; and with more. The metals left out show too many oxidation numbers to tell.
 ALWAYS = {
     47: (1, 1), **dict.fromkeys((30, 48, 80), (2, 2)), **dict.fromkeys((13, 31, 49, 21, 39, *range(57, 72)), (3, 3)), 58: (3, 4), **dict.fromkeys((40, 72), (4, 4)),
+    81: (1, 3), **dict.fromkeys((50, 82), (2, 4)), 83: (3, 5),
 }
 FEW = {25: (2, 2), 26: (2, 3), 27: (2, 2), 28: (2, 2), 29: (1, 2), 45: (1, 1), 46: (2, 2), 77: (1, 1), 78: (2, 2), 79: (3, 3)}
 MANY = {
@@ -112,6 +114,33 @@ CYANIDE = 1.25  # the same for the bond between them (0: single, 1: double)
 UNEVEN = 0.075
 NITRITE, NITRONIUM = 125.0, 160.0  # degrees: O–N–O is 115 in nitrite, 134 in nitrogen dioxide, 180 in the nitronium ion
 STEEP = 0.25  # Å, how far an atom with three neighbours is at least from their plane where it has a lone pair (sulfite 0.5)
+#: Two neighbours are across an atom from each other at more than this angle (degrees): at 150 to 180 in seesaws, 145 or less in a pentagon.
+OPPOSITE = 147.0
+#: The lone pairs of an atom by the number of its neighbours, and how many pairs of them are across from each other.
+SHAPES = {(2, 0): 2, (2, 1): 3, (3, 0): 1, (3, 1): 2, (4, 0): 0, (4, 1): 1, (4, 2): 2, (5, 0): 2, (5, 1): 0, (5, 2): 1}
+#: The mean angle (degrees) between three bonds of silicon, germanium, tin and lead, below which there is a lone pair as well: 91 to 101
+#: in anions, 106 to 111 in radicals by B3LYP. GFN2-xTB has 101 to 104 in those of hydrides and alkyls (the second limit).
+STEEPER, STEEPER_CARBON = 104.0, 101.0
+#: Four bonds that point to one side leave the other to a lone pair: the length of the sum of the unit vectors along them. By B3LYP it is
+#: 1.2 to 1.6 in seesaws (1.0 with an unpaired electron), 0.5 at most around the sulfur and phosphorus of 300 sulfones and phosphates.
+LEANING = 0.56
+#: By how much (Å) an atom's bonds to halogens are longer than single ones, on average, where it has kept a lone pair and its shape
+#: does not tell: by its neighbours, then by its element or its outer electrons, to fluorine and to the others. In crystals SnCl₆²⁻
+#: has 0.03, SnCl₆⁴⁻ 0.39; SbCl₆⁻ -0.03, SbCl₆³⁻ 0.26; IF₆⁺ -0.21, IF₆⁻ 0.01. Calculated, PbCl₄ has 0.05 and PbBr₄²⁻, a tetrahedron too,
+#: 0.26; SbCl₄⁺ -0.10 and BiCl₄⁻ 0.13. A square pyramid of five is also the way of PF₅ (-0.18) and SnCl₅⁻ (0.05) from one trigonal
+#: bipyramid to another; SbF₅²⁻ has 0.01, SbCl₅²⁻ 0.18, PbCl₅³⁻ 0.28. In group 16 six of the others always leave a pair: there is SeCl₆²⁻
+#: and no SeCl₆. Silicon and phosphorus never have one beside five halogens, nor they and sulfur beside six: SF₆⁻ is a radical.
+KEPT: dict[int, dict[int, tuple[float, float]]] = {
+    4: {4: (0.15, 0.15), 5: (0.06, 0.06), 15: (math.inf, math.inf)},
+    5: {4: (math.inf, 0.245), 5: (-0.06, 0.11), 14: (math.inf, math.inf), 15: (math.inf, math.inf), 83: (-0.06, -1.0)},
+    6: {
+        4: (math.inf, 0.305), 5: (0.0, 0.17), 6: (0.0, -1.0), 7: (0.03, -1.0), 53: (-0.05, -1.0), 83: (0.0, -1.0),
+        **dict.fromkeys((14, 15, 16), (math.inf, math.inf)),
+    },
+}
+#: The same for seesaws of phosphorus and arsenic and square pyramids of sulfur and selenium, which are radicals below it (PCl₄ -0.01 to
+#: 0.03, PF₄ -0.19 to -0.12, SF₅ -0.07 to -0.04) and anions above it (0.06 to 0.18, -0.08 to -0.04, 0.03 to 0.06).
+PAIRED = {(4, 15): (-0.11, 0.045), (4, 33): (-0.05, 0.045), (5, 16): (0.0, -1.0), (5, 34): (0.0, -1.0)}
 
 BOND_TYPES = {1: Chem.BondType.SINGLE, 2: Chem.BondType.DOUBLE, 3: Chem.BondType.TRIPLE}
 
@@ -124,7 +153,7 @@ def _read_off(mol: Chem.Mol, atoms: list[int]) -> Lewis | None:
     """The structure RDKit holds, in the file's numbering; None where a valence is impossible."""
     donors.oxides(mol)
     try:
-        Chem.SanitizeMol(mol, CHECKS)
+        valence.perceive(mol, CHECKS)
         Chem.Kekulize(mol, clearAromaticFlags=True)
     except Exception:
         return None
@@ -294,6 +323,7 @@ class Reader:
             _part_ions(bonds)
         self.numbers, self.near = bonds.numbers, bonds.near
         self.centres: dict[int, Centre] = defaultdict(Centre)
+        self.kept: dict[int, int | None] = {}  # what ``lone_pairs`` found
         self.pieces: list[list[int]] = [sorted(piece) for piece in Chem.GetMolFrags(bonds.graph())]
         skeleton = bonds.graph(across_metal=False)  # rings through solid metal are none of a ligand's, and to find them takes minutes
         large.refuse_networks(skeleton)
@@ -322,13 +352,13 @@ class Reader:
         rw.UpdatePropertyCache(strict=False)
         return rw.GetMol()
 
-    def solve(self, atoms: list[int], charge: int | None, prefer: Collection[int] = ()) -> Lewis | None:
+    def solve(self, atoms: list[int], charge: int | None, prefer: Collection[int] = (), *, seldom: bool = False) -> Lewis | None:
         """The structure with this total charge, or with the likeliest, its unpaired electrons on atoms of ``prefer`` if it can have
-        them there."""
+        them there. ``seldom``: whether structures count that are hardly ever met."""
         mol, inside = self.part(atoms), {idx: k for k, idx in enumerate(atoms)}
         Chem.FastFindRings(mol)
         skeleton = Skeleton([self.numbers[i] for i in atoms], [[inside[n] for n in self.near[i] if n in inside] for i in atoms], mol.GetRingInfo().AtomRings(),
-                            {inside[i] for i in atoms if self.steep(i)})
+                            {inside[i] for i in atoms if self.steep(i)}, {inside[i]: n for i in atoms if (n := self.lone_pairs(i)) is not None}, seldom=seldom)
         lewis = skeleton.solve(charge, {inside[i] for i in prefer if i in inside})
         if lewis is None:
             return None
@@ -353,10 +383,13 @@ class Reader:
 
         def worth(form: Lewis) -> tuple[float, ...]:
             seldom = sum(n for i, n in form.unpaired.items() if self.of_nitro(i) or self.of_nitrile(i))
-            triple = sum(order == 3 for order in form.orders.values()) if form.radical else 0  # HC≡C–CH₂•, not HC•=C=CH₂
+            # HC≡C–CH₂•, not HC•=C=CH₂; but O=S=O⁺• in a sulfone's radical cation, not O•–S≡O⁺
+            triple = sum(order == 3 and max(self.numbers[i], self.numbers[j]) < 9 for (i, j), order in form.orders.items()) if form.radical else 0
             onium = [i for i, q in form.charges.items() if q > 0 and self.numbers[i] > 6]
             ylide = sum(any(form.charges.get(n, 0) > 0 for n in self.near[i]) for i, q in form.charges.items() if q < 0)  # N⁺–O⁻ and O•, not N⁺–O• and O⁻
-            ringed, joined = self.aromatics(form, atoms) or (set(), set())
+            if (found := self.aromatics(form, atoms)) is None:
+                return (-1.0,)  # B=C=O for the B⁻–C≡O⁺ of borane carbonyl
+            ringed, joined = found
             return (len(ringed) + len(joined), -sum(q * q for q in form.charges.values()), -seldom - sum(self.unusual(form, i) for i, q in form.charges.items() if q < 0), triple,
                     sum(form.orders[bond] > 1 for bond in joined), -sum(self.numbers[i] == 7 and len(self.near[i]) < 3 for i in onium), -sum(self.numbers[n] > 1 for i in onium for n in self.near[i]), ylide)
 
@@ -364,7 +397,7 @@ class Reader:
         while tried < TRIES:  # one move can make way for another: nitrotetrazolate's
             before = lewis
             starts = [(i, 0) for i, n in lewis.unpaired.items() if n]
-            starts += [(i, 1 if q > 0 else -1) for i, q in lewis.charges.items() if q < 0 or (q > 0 and self.numbers[i] == 6)]
+            starts += [(i, 1 if q > 0 else -1) for i, q in lewis.charges.items() if (self.numbers[i] == 6 if q > 0 else len(self.near[i]) < 4)]
             lacking = {self.numbers[i] for i, q in lewis.charges.items() if q > 0} & {7, 8, 16}  # which another such atom may do, giving its lone pair
             starts += [(i, -1) for i in atoms if self.numbers[i] in lacking and not lewis.charges.get(i) and not lewis.unpaired.get(i)]
             for start, sign in starts:
@@ -450,7 +483,8 @@ class Reader:
             Chem.Cleanup(mol)
             mol.UpdatePropertyCache(strict=True)
         except Exception:
-            return None
+            if valence.exceeded(mol):
+                return None
         Chem.AssignRadicals(mol)
         many = mol.GetRingInfo().NumRings() > MANY_RINGS
         Chem.SetAromaticity(mol, Chem.AromaticityModel.AROMATICITY_SIMPLE if many else Chem.AromaticityModel.AROMATICITY_RDKIT)
@@ -665,13 +699,13 @@ class Reader:
         if self.bare and not (len(atoms) == 1 and self.numbers[atoms[0]] in HALOGENS):
             return self.heavy(atoms, contacts)
         single = _read_off(self.part(atoms), atoms)
-        if single is not None and (single.plain or len(atoms) == 1):
+        if single is not None and (single.plain or len(atoms) == 1) and (contacts or all(self.lone_pairs(i) is None for i in atoms)):
             return single
         if contacts and (neutral := self.solve(atoms, 0, contacts)) is not None and not any(q < 0 and self.numbers[i] == 6 for i, q in neutral.charges.items()):
             return self.with_bonds(atoms, contacts, neutral)
         if not contacts and (usual := self.small_ion(atoms)) is not None and (found := self.solve(atoms, usual)) is not None:
             return found
-        return self.solve(atoms, None) or single or Lewis({_pair(i, j): 1 for i in atoms for j in self.near[i] if j in atoms})
+        return self.solve(atoms, None) or self.solve(atoms, None, seldom=True) or single or Lewis({_pair(i, j): 1 for i in atoms for j in self.near[i] if j in atoms})
 
     def with_bonds(self, atoms: list[int], contacts: Collection[int], lewis: Lewis) -> Lewis:
         """A ligand with a bond of its own to the metal from two atoms more, if that makes more of it aromatic: a porphyrin, a
@@ -814,9 +848,94 @@ class Reader:
                 centre.nitrosyls += nitrosyl
                 centre.classical &= self.numbers[i] in {7, *CHALCOGENS, *HALOGENS} or (self.numbers[i] == 6 and i not in beside and (cyanide or aryl))
 
+    def lone_pairs(self, i: int) -> int | None:
+        """How many lone pairs a heavier atom of groups 14 to 18 has kept, by its shape, for they take places as neighbours do: a
+        tetrahedron shows none, a seesaw one, a square two; -1 stands for an unpaired electron. None if it has as many as is usual for
+        such an atom, or if its shape does not tell."""
+        z, near = self.numbers[i], self.near[i]
+        outer, count = OUTER.get(z, 0), len(near)
+        if not outer or not CENTRAL[outer] <= count < 9:
+            return None
+        if i not in self.kept:
+            pairs = self.pairs_shown(i, outer)
+            fits = pairs is not None and (pairs < 0 or (-4 <= outer - count - 2 * pairs <= 1 and outer - 2 * pairs >= USED[outer]))
+            even = count % 2 == 0 and not HALOGENS.issuperset(self.numbers[n] for n in near)  # an iodonium ion
+            usual = {4: 0 if count > 3 else None, 5: 0, 6: int(count < 6), 7: (8 - count) // 2 - even, 8: None if count % 2 else (8 - count) // 2}[outer]
+            self.kept[i] = pairs if fits and (pairs != usual or z in METALS) else None
+        return self.kept[i]
+
+    def pairs_shown(self, i: int, outer: int) -> int | None:
+        """What the shape itself says, for ``lone_pairs``."""
+        z, near = self.numbers[i], self.near[i]
+        count, halogens = len(near), sum(self.numbers[n] in HALOGENS for n in near)
+        kinds = {self.numbers[n] for n in near} - HALOGENS
+        angles = [self.angle(a, i, b) for a, b in combinations(near, 2)]
+        pairs = SHAPES.get((count, sum(angle > OPPOSITE for angle in angles)))
+        if outer == 4 and count == 3:  # GeCl₃⁻ and SnMe₃⁻ are steeper pyramids than the radicals
+            return 1 if sum(angles) / 3 < (STEEPER_CARBON if kinds & {1, 6} else STEEPER) else None
+        donors = sum(self.gives(n, i) for n in near)
+        if count == 4 and pairs != 2 and not any(self.near_too(a, b, i) for a, b in combinations(near, 2)):
+            pairs = int(self.leaning(i) > LEANING)
+            if not (kinds or pairs) and outer < 6:
+                pairs = int(self.longer(i, KEPT[4], outer))
+        if outer == 4 and 6 in kinds and count > 4:
+            return 0
+        if count == 5 and pairs == 1 and outer < 6 and halogens and not donors:
+            pairs = int(self.longer(i, KEPT[5], outer))
+        if not kinds and pairs == 1 and (count, z) in PAIRED and not self.longer(i, {z: PAIRED[count, z]}, z):
+            return -1
+        if count == 6:
+            if donors and donors % 2 == outer % 2:  # SbCl₃ with three molecules of ammonia, IF₅ with one
+                return (outer - count + donors) // 2
+            if kinds and halogens < 4:
+                return None
+            return 1 if outer == 8 else int((outer < 6 or not kinds) and self.longer(i, KEPT[6], outer))
+        if not kinds:
+            return pairs if count < 7 else int(outer == 8)
+        if (outer, count) == (7, 2):  # ammonia's nitrogen, iodine and chlorine are in a line, the carbon atoms of an iodonium ion not
+            return pairs if kinds <= {6, 7, 8, 15, 16, 34} else None
+        if (outer, count) == (5, 4) and z == 15 and not halogens:  # a phosphoranyl radical
+            return -1 if pairs == 1 else None
+        if count == 4:
+            return pairs if outer != 4 or sum(self.numbers[n] in {1, 6} for n in near) < 3 else None
+        if (outer, count) == (6, 3):
+            return pairs if halogens else None
+        return pairs if (outer, count) == (5, 5) and halogens and count - halogens - donors < 2 else None
+
+    def gives(self, n: int, i: int) -> bool:
+        """Whether an atom beside another has its valence without that bond, so that it has given a lone pair for it: the nitrogen of
+        ammonia or pyridine."""
+        z, count = self.numbers[n], len(self.near[n])
+        if z == 7 and count == 3:
+            for ring in self.rings:
+                if n in ring and i not in ring and len(ring) in {5, 6} and all(len(self.near[x]) < 4 for x in ring):
+                    return len(ring) == 6 or any(x != n and len(self.near[x]) == {7: 3, 8: 2, 16: 2}.get(self.numbers[x]) for x in ring)
+        return count > {7: 3, 8: 2, 15: 3, 16: 2, 34: 2}.get(z, 9)
+
+    def near_too(self, a: int, b: int, i: int) -> bool:
+        """Whether two neighbours of an atom are in a ring of three or four with it, which draws them to one side."""
+        return b in self.near[a] or bool(set(self.near[a]) & set(self.near[b]) - {i})
+
+    def leaning(self, i: int) -> float:
+        along = self.positions[self.near[i]] - self.positions[i]
+        return float(np.linalg.norm((along / np.linalg.norm(along, axis=1)[:, None]).sum(axis=0)))
+
+    def beyond_single(self, i: int, n: int) -> float:
+        return float(np.linalg.norm(self.positions[n] - self.positions[i])) - single_bond(self.numbers[i], self.numbers[n])
+
+    def longer(self, i: int, limits: dict[int, tuple[float, float]], outer: int) -> bool:
+        """Whether an atom's bonds to halogens, taken together, are longer than these limits, one of which is for fluorine."""
+        fluorine, others = limits.get(self.numbers[i], limits.get(outer, (math.inf, math.inf)))
+        return sum(self.beyond_single(i, n) - (fluorine if self.numbers[n] == 9 else others) for n in self.near[i] if self.numbers[n] in HALOGENS) > 0
+
     def usual_charge(self, m: int) -> int:
         """What a metal must have besides the charges of its bonds for its oxidation number to be a usual one."""
         centre, z, kinds = self.centres[m], self.numbers[m], {self.numbers[n] for n in self.near[m]}
+        if (pairs := self.lone_pairs(m)) is not None and centre.state + centre.pairs == len(self.near[m]) and (pairs or not centre.pairs or 6 in kinds):
+            return OUTER[z] - 2 * pairs - centre.state  # tin, lead, bismuth
+        if z in P_BLOCK and 0 < centre.state < VALENCE_ELECTRONS[z] and (VALENCE_ELECTRONS[z] - centre.state) % 2 and not (kinds & METALS or centre.classical):
+            # (CH₃)₃Sn(OH₂)₂⁺ and (CH₃)₂Tl⁺, which is straight, are ions; (CH₃)₃Sn is a radical.
+            return int(bool(centre.pairs) or (VALENCE_ELECTRONS[z] == 3 and self.in_line(m)))
         over = min(0, VALENCE_ELECTRONS.get(z, 99) - centre.used)
         if (over and z not in ALWAYS) or kinds & METALS or (centre.ligands < 2 and z not in ALWAYS):
             return over
@@ -824,7 +943,7 @@ class Reader:
             return max(0, OXO.get(z, 0) - centre.state) if centre.pairs else 0
         table = ALWAYS if z in ALWAYS else MANY if centre.ligands > 4 else FEW
         least, most = table.get(z, (0, VALENCE_ELECTRONS.get(z, 99)))
-        if centre.carbonyls == centre.ligands and z != 23:  # they have 18 electrons: Co(CO)₄⁻, Mn(CO)₆⁺; but V(CO)₆ is a radical
+        if centre.carbonyls == centre.ligands and z not in P_BLOCK | {23}:  # they have 18 electrons: Co(CO)₄⁻, Mn(CO)₆⁺; but V(CO)₆ is a radical
             return {17: -1, 19: 1}.get(z - next(core for core in (68, 36, 18) if z > core) + 2 * centre.carbonyls, 0)
         if kinds == {9}:
             most = MOST_TO_FLUORINE.get(z, most) if (z, centre.ligands) != (24, 6) else most
@@ -864,7 +983,7 @@ class Reader:
             elif charge < 0 or (charge == 0 and self.numbers[i] in HALOGENS | CHALCOGENS | PNICTOGENS):
                 given = True
                 partner = next((n for n in self.near[i] if lewis.charges.get(n) == 1 and lewis.orders.get(_pair(i, n)) == 3), None)
-                if charge == -1 and partner is not None:  # carbon monoxide, an isocyanide: M=C=O
+                if charge == -1 and partner is not None and self.numbers[m] not in P_BLOCK:  # carbon monoxide, an isocyanide: M=C=O
                     out.orders[_pair(i, m)] = lewis.orders[_pair(i, partner)] = 2
                     lewis.charges[i] = lewis.charges[partner] = 0
                     centre.carbonyls += 1
@@ -883,7 +1002,7 @@ class Reader:
         others = [(atoms, lewis) for atoms, lewis in parts if atoms[0] not in lone or len(atoms) > 1]
         if not (metals and halogens) and not any(len(atoms) > 1 or (metals and self.numbers[atoms[0]] in CHALCOGENS | PNICTOGENS) for atoms, _ in others):
             return
-        loose = any(n for _, lewis in others for n in lewis.unpaired.values())
+        loose = any(n % 2 for _, lewis in others for n in lewis.unpaired.values())  # not a lone pair, as in GeCl₂
         for i, lewis in metals:
             lewis.charges, lewis.unpaired = {i: VALENCE_ELECTRONS[self.numbers[i]]}, {}
         if not loose or sum(lewis.charge for atoms, lewis in parts if atoms[0] not in {i for i, _ in halogens}) > 0:
@@ -955,20 +1074,21 @@ class Reader:
         if not missing or not stated:
             return
         ions = [len(atoms) == 1 and self.numbers[atoms[0]] in S_BLOCK for atoms, _ in parts]
-        for k in sorted(range(len(parts)), key=lambda k: (ions[k], not parts[k][1].radical)):
-            if (found := self.with_charge(parts[k][0], parts[k][1].charge + missing)) is not None:
-                parts[k] = (parts[k][0], found)
-                return
+        for seldom in (False, True):
+            for k in sorted(range(len(parts)), key=lambda k: (ions[k], not parts[k][1].radical)):
+                if (found := self.with_charge(parts[k][0], parts[k][1].charge + missing, seldom=seldom)) is not None:
+                    parts[k] = (parts[k][0], found)
+                    return
         for atoms, lewis in parts:
             for i in atoms:
                 if self.numbers[i] in METALS:
                     lewis.charges[i] = lewis.charges.get(i, 0) + missing
                     return
 
-    def with_charge(self, atoms: list[int], total: int) -> Lewis | None:
+    def with_charge(self, atoms: list[int], total: int, *, seldom: bool = False) -> Lewis | None:
         if any(self.numbers[i] in METALS for i in atoms) and len(atoms) > 1:
             return None
-        found = self.solve(atoms, total) if len(atoms) > 1 else _read_off(self.part(atoms, {0: total}), atoms)
+        found = self.solve(atoms, total, seldom=seldom) if len(atoms) > 1 else _read_off(self.part(atoms, {0: total}), atoms)
         return found if found is not None and found.charge == total else None
 
     def pair_up(self, parts: list[tuple[list[int], Lewis]], missing: int, stated: bool) -> int:
@@ -979,7 +1099,10 @@ class Reader:
         def places(k: int) -> set[int]:
             return {self.numbers[i] for i, n in parts[k][1].unpaired.items() if n}
 
-        for k in sorted((k for k in range(len(parts)) if parts[k][1].radical), key=lambda k: places(k) <= {6}):
+        def paired(k: int) -> bool:  # GeCl₂, a carbene
+            return not any(n % 2 for n in parts[k][1].unpaired.values())
+
+        for k in sorted((k for k in range(len(parts)) if parts[k][1].radical), key=lambda k: (paired(k), places(k) <= {6})):
             atoms, lewis = parts[k]
             if not stated and any(n and self.numbers[i] == 8 and [len(self.near[x]) for x in self.near[i] if self.numbers[x] == 7] == [3] for i, n in lewis.unpaired.items()):
                 continue
@@ -1146,10 +1269,11 @@ def frames(text: str, check: Callable[[int], None]) -> Iterator[Frame]:
         at += 2 + size
 
 
-def title_line(name: str, charge: int, *, odd: bool = False) -> str:
+def title_line(name: str, charge: int, *, unsure: bool = False) -> str:
     """The second line of an XYZ file: the name, and the charge. One of 0 is left out unless the name says something of the kind
-    or the number of electrons is ``odd``: from positions alone a radical can be read as an ion (see ``radicals``)."""
-    return f"{name} charge={charge}" if charge or odd or stated_charge(name)[0] is not None else name
+    or positions alone leave it ``unsure``: a radical can be read as an ion (see ``radicals``), and so can a molecule whose atoms
+    have charges that make up for each other (the ammonia adduct of XeF₂)."""
+    return f"{name} charge={charge}" if charge or unsure or stated_charge(name)[0] is not None else name
 
 
 def perceive(block: str, charge: int | None = None, *, complete: bool | None = None) -> Chem.Mol | None:

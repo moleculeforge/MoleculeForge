@@ -13,6 +13,7 @@
   middle bond of butatriene as short as an alkyne's. ``_own_length`` has the measured lengths of these.
 * It has only a rule for turning some conjugated single bonds, which is too weak: azobenzene, aryl azides and nitrosamines
   would not be flat. mmff_torsions.py has values for them.
+* It tears rings of three with silicon, phosphorus or sulfur atoms that have four neighbours: ``BESIDE_HEAVY_THREE``, ``couples``.
 * It has no term for the groups at the ends of C=C=C and the like, which are at right angles: ``torsions.across``.
 """
 
@@ -39,6 +40,10 @@ FLAT = 12.0  # kcal/mol; how strongly MMFF94 resists turning a C=C, for each of 
 #: which made the C–C bonds of cyclopropene 0.08 Å too short and folded the fluorine atoms of fluorocyclopropene, and the chains of
 #: sterculic acid, out of the ring's plane by 60°.
 BESIDE_THREE = 148.0
+#: The same for a silicon, phosphorus or sulfur atom with four neighbours in such a ring. MMFF94 has it for a carbon atom (117.9°), and
+#: for these the 98 to 110° of a chain, which it couples to the ring's bonds: the ring of a phosphirane oxide opened with P–C bonds of
+#: 2.27 and 1.73 Å (1.80 by B3LYP), and that of disiloxirane was torn (Si–Si 2.82 Å, not 2.22).
+BESIDE_HEAVY_THREE = 118.0
 #: The bonds in the rings of cyclopropene and 2H-azirine (Å), by the elements of the double bond and their own.
 IN_THREE = {("CC", "="): 1.296, ("CC", "CC"): 1.509, ("CN", "="): 1.260, ("CN", "CC"): 1.443, ("CN", "CN"): 1.527}
 #: Those of the ring of benzyne: the triple bond, the ones beside it and the others. The ring relaxes to 1.264, 1.390 and 1.403 with
@@ -259,17 +264,30 @@ def torsion(mol: Chem.Mol, properties: Any, h: int, i: int, j: int, k: int) -> t
 
 def bend(mol: Chem.Mol, properties: Any, i: int, j: int, k: int) -> tuple[int, float, float] | None:
     """MMFF94's (angle type, force constant, angle at rest) of the angle at atom j of the copy ``typed`` made."""
-    found = properties.GetMMFFAngleBendParams(mol, i, j, k)
+    found = cast("tuple[int, float, float] | None", properties.GetMMFFAngleBendParams(mol, i, j, k))
+    if found is None:
+        return None
     atom, ring = mol.GetAtomWithIdx(j), mol.GetRingInfo()
-    if found is not None and (own := shapes.own_angle(atom, mol.GetAtomWithIdx(i), mol.GetAtomWithIdx(k))) is not None:
+    if (own := shapes.own_angle(atom, mol.GetAtomWithIdx(i), mol.GetAtomWithIdx(k))) is not None:
         return found[0], found[1], own
-    if found is not None and (middle := properties.GetMMFFAtomType(j)) in BENT:
+    if (middle := properties.GetMMFFAtomType(j)) in BENT:
         first, last = _sorted(properties.GetMMFFAtomType(i), properties.GetMMFFAtomType(k))
         return (found[0], *ANGLES.get((found[0], first, middle, last), found[1:]))
-    if found is None or atom.GetAtomicNum() != 6 or atom.GetDegree() != 3 or atom.GetHybridization() != Chem.HybridizationType.SP2:
-        return cast("tuple[int, float, float] | None", found)
+    flat = atom.GetAtomicNum() == 6 and atom.GetDegree() == 3 and atom.GetHybridization() == Chem.HybridizationType.SP2
+    if not flat and not _heavy_in_three(atom):
+        return found
     in_three = [ring.IsBondInRingOfSize(mol.GetBondBetweenAtoms(j, n).GetIdx(), 3) for n in (i, k)]
-    return (found[0], found[1], BESIDE_THREE) if in_three[0] != in_three[1] else found
+    return (found[0], found[1], BESIDE_THREE if flat else BESIDE_HEAVY_THREE) if in_three[0] != in_three[1] else found
+
+
+def _heavy_in_three(atom: Chem.Atom) -> bool:
+    return atom.GetAtomicNum() in (14, 15, 16) and atom.GetDegree() == 4 and atom.IsInRingSize(3)
+
+
+def couples(mol: Chem.Mol) -> bool:
+    """Whether the angles of the copy ``typed`` made are to be coupled to their bonds, as MMFF94 has it. It takes a wide angle in
+    a ring of three with silicon for a reason to shorten two of its bonds and gives up the third (disiloxirane, disilirane)."""
+    return not any(_heavy_in_three(atom) for atom in mol.GetAtoms())
 
 
 def _sorted(a: int, b: int) -> tuple[int, int]:
@@ -295,15 +313,15 @@ class Field:
     bonds alone, holds them as MMFF94 would."""
 
     def __init__(self, mol: Chem.Mol, variant: str = "MMFF94", *, between_molecules: bool = True, reach: float = 100.0,
-                 lengths: Mapping[tuple[int, int], float] | None = None) -> None:
+                 lengths: Mapping[tuple[int, int], float] | None = None, coupled: bool | None = None) -> None:
         """``lengths`` (Å): of the bonds to a heavier element that an atom here stands in for, each by its two atoms, the lower
         index first. The coupling of bonds and angles would take them for strained ones and close every angle beside them
-        (H–C–Bi to 99°): it is left out."""
+        (H–C–Bi to 99°): it is left out. ``coupled``: whether to have it otherwise, as ``couples`` has it if not given."""
         self._mol = mol
         self._seen, properties = typed(mol, variant)
-        field = None
+        field, with_coupling = None, not lengths and (couples(self._seen) if coupled is None else coupled)
         if properties is not None:
-            if lengths:
+            if not with_coupling:
                 properties.SetMMFFStretchBendTerm(False)
             field = rdForceFieldHelpers.MMFFGetMoleculeForceField(self._seen, properties, nonBondedThresh=reach, ignoreInterfragInteractions=not between_molecules)
         if field is None:
@@ -312,9 +330,9 @@ class Field:
         self._ff.Initialize()
         self._at_rest = 0.0
         too_long = self._correct_bonds(properties, lengths or {})
-        if too_long and not lengths:
+        if too_long and with_coupling:
             self._correct_coupling(properties, too_long)
-        self._correct_angles(properties, coupled=not lengths)
+        self._correct_angles(properties, with_coupling=with_coupling)
         self._correct_torsions(properties)
         for atoms, v2 in torsions.across(self._seen):
             for bound, force in torsions.wave(v2):
@@ -356,15 +374,15 @@ class Field:
             for i, k in itertools.combinations(sorted(n.GetIdx() for n in atom.GetNeighbors()), 2):
                 if (i, j) not in too_long and (k, j) not in too_long:
                     continue
-                coupled, bend = properties.GetMMFFStretchBendParams(self._seen, i, j, k), properties.GetMMFFAngleBendParams(self._seen, i, j, k)
-                if coupled is None or bend is None:
+                shares, bend = properties.GetMMFFStretchBendParams(self._seen, i, j, k), properties.GetMMFFAngleBendParams(self._seen, i, j, k)
+                if shares is None or bend is None:
                     continue
-                slope = STRETCH_BEND_K * (coupled[1] * too_long.get((i, j), 0.0) + coupled[2] * too_long.get((k, j), 0.0))
+                slope = STRETCH_BEND_K * (shares[1] * too_long.get((i, j), 0.0) + shares[2] * too_long.get((k, j), 0.0))
                 self._ff.MMFFAddAngleConstraint(i, j, k, False, 0.0, 0.0, slope / 360)
                 self._ff.MMFFAddAngleConstraint(i, j, k, False, 180.0, 180.0, -slope / 360)
                 self._at_rest += slope * (bend[2] - 90)
 
-    def _correct_angles(self, properties: Any, *, coupled: bool) -> None:
+    def _correct_angles(self, properties: Any, *, with_coupling: bool) -> None:
         """Give an angle another place to rest: what that adds to its energy is a parabola, as the cubic terms cancel out, and what
         it adds to its coupling with its two bonds is a straight line for each of them."""
         for atom in self._seen.GetAtoms():
@@ -382,7 +400,7 @@ class Field:
                 self._ff.MMFFAddAngleConstraint(i, j, k, False, 0.0, 0.0, square - far)
                 self._ff.MMFFAddAngleConstraint(i, j, k, False, 180.0, 180.0, far)
                 self._at_rest += far * 180**2 - half * (new**2 - old**2 - CUBIC_BEND * (new**3 - old**3))
-                shares = properties.GetMMFFStretchBendParams(self._seen, i, j, k) if coupled else None
+                shares = properties.GetMMFFStretchBendParams(self._seen, i, j, k) if with_coupling else None
                 for share, n in zip(shares[1:], (i, k), strict=True) if shares is not None else ():
                     rest = stretch(self._seen, properties, n, j)
                     if rest is None:

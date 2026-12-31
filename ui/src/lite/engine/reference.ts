@@ -4,7 +4,7 @@
  */
 import { expectedBondLength, isMetal, record } from "./elements";
 import { pyRound } from "./rdkit";
-import { BOND_REFERENCES, CUMULATED_BONDS, FOUR_ON_BORON, OXIDES, SHARED_BONDS, VSEPR_ANGLES } from "./tables.generated";
+import { BOND_REFERENCES, CARBENE_BONDS, CUMULATED_BONDS, FOUR_ON_BORON, OXIDES, SHARED_BONDS, VSEPR_ANGLES } from "./tables.generated";
 
 export interface BondRef {
   typical: number;
@@ -106,13 +106,25 @@ function sharedLength(atoms: Bonded[], around: Neighbour[][], x: number, end: nu
   return ref([r3(length), r3(double * 0.96), r3(single * 1.06)]);
 }
 
+/**
+ * The length of the single bond of a carbene (`x`), a carbon with two of them and nothing else, to an atom whose lone pair
+ * fills its empty orbital, which makes the bond partly double.
+ */
+function toCarbene(atoms: Bonded[], around: Neighbour[][], x: number, other: number): BondRef | null {
+  const lends = (i: number) => atoms[i]!.el in CARBENE_BONDS && !atoms[i]!.charge;
+  const carbene = atoms[x]!.el === "C" && !atoms[x]!.charge && around[x]!.length + (atoms[x]!.hs ?? 0) === 2 && around[x]!.every((n) => n.order === "single");
+  if (!lends(other) || !carbene) return null;
+  const length = CARBENE_BONDS[atoms[other]!.el]![around[x]!.filter((n) => lends(n.atom)).length > 1 ? 0 : 1];
+  return ref([length, r3(length * 0.95), r3(length * 1.08)]);
+}
+
 /** An atom's neighbours are both doubly bonded to it, as at the middle of X=C=Y. */
 export const twoDoubles = (nbrs: Neighbour[]) => nbrs.length === 2 && nbrs.every((n) => n.order === "double");
 
 /**
  * How a report names the bond between two atoms, and its expected length. A double bond of an atom with two shows that
  * (`=C=O`); one drawn single to an anion whose charge is shared shows the charge (`N–O⁻` in a nitro group). `alike`: it is
- * as long as others of its atom because they share a charge.
+ * as long as others of its atom because they share a charge, or a carbene's empty orbital.
  */
 export function typeOfBond(atoms: Bonded[], around: Neighbour[][], [i, j]: [number, number], order: string): { type: string; aromatic: boolean; reference: BondRef; alike: boolean } {
   // By symbol, in the bond's own order where both are the same element (Python's stable sort).
@@ -123,7 +135,7 @@ export function typeOfBond(atoms: Bonded[], around: Neighbour[][], [i, j]: [numb
   if (order === "double" && middle !== undefined && cumulates(a, b)) {
     return { type: `=${atoms[middle]!.el}=${atoms[other(middle)]!.el}`, aromatic: false, reference: bondReference(a, b, order, { cumulated: true }), alike: false };
   }
-  const shared = oxide(atoms, around, i, j) ?? oxide(atoms, around, j, i) ?? sharedLength(atoms, around, i, j) ?? sharedLength(atoms, around, j, i);
+  const shared = oxide(atoms, around, i, j) ?? oxide(atoms, around, j, i) ?? sharedLength(atoms, around, i, j) ?? sharedLength(atoms, around, j, i) ?? toCarbene(atoms, around, i, j) ?? toCarbene(atoms, around, j, i);
   const anions = ends.filter((k) => atoms[k]!.charge < 0 && around[k]!.length === 1);
   if (order === "single" && anions.length === 1) {
     const centre = other(anions[0]!);

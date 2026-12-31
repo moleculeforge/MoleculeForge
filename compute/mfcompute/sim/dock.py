@@ -122,7 +122,9 @@ def _interaction_energy(rec: Chem.Mol, lig: Chem.Mol) -> dict[str, Any] | None:
     complex_ = Chem.CombineMols(rec, lig)
     Chem.SanitizeMol(complex_)
 
-    e = mmff.Field(complex_).CalcEnergy() - mmff.Field(rec).CalcEnergy() - mmff.Field(lig).CalcEnergy()
+    coupled = mmff.couples(complex_)  # in all three or in none of them
+    together, receptor, ligand = (mmff.Field(mol, coupled=coupled).CalcEnergy() for mol in (complex_, rec, lig))
+    e = together - receptor - ligand
     return {"value": round(e, 3), "unit": "kcal/mol", "method": "MMFF94 single point: E(complex) − E(receptor) − E(ligand), gas phase"}
 
 

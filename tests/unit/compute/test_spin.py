@@ -70,7 +70,7 @@ def test_which_metals_can_have_several_spin_states(smiles: str, several: bool) -
 @pytest.mark.parametrize(("smiles", "words"), [
     ("[CH3]", [("RADICAL", 1)]), ("[CH2]", [("RADICAL", 2)]), ("[CH]", [("RADICAL", 1)]), ("[N]", [("RADICAL", 3)]), ("[C]", [("RADICAL", 2)]),
     (IME, [("LONE_PAIR", None)]), ("F[C]F", [("LONE_PAIR", None)]), ("Cl[Sn]Cl", [("LONE_PAIR", None)]), ("[BH]", [("LONE_PAIR", None)]),
-    ("[O][O]", [("RADICAL", 1), ("RADICAL", 1)]), ("O=O", []), ("Cl[Fe](Cl)Cl", []), ("Cl[Cu]Cl", []), ("[C-]#[O+]", []), ("CCO", []),
+    ("[CH2]C[CH2]", [("RADICAL", 1), ("RADICAL", 1)]), ("[O][O]", []), ("O=O", []), ("Cl[Fe](Cl)Cl", []), ("Cl[Cu]Cl", []), ("[C-]#[O+]", []), ("CCO", []),
 ])
 def test_the_check_tells_a_lone_pair_from_unpaired_electrons(smiles: str, words: list[tuple[str, int | None]]) -> None:
     assert reported(smiles) == words

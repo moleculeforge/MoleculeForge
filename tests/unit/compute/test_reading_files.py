@@ -64,7 +64,7 @@ RADICALS = [
     ("mol", mol_file([("C", 0, 0, 0), ("C", 1.5, 0, 0.1)], [(1, 2, 1)]), "C2H6", 0),  # without the line: ethane
     ("smiles", "[CH3]", "CH3", 1),
     ("smiles", "CC1(C)CCCC(C)(C)N1[O]", "C9H18NO", 1),
-    ("smiles", "[O][O]", "O2", 2),
+    ("smiles", "[CH2]C[CH2]", "C3H6", 2),
     ("inchi", "InChI=1S/CH3/h1H3", "CH3", 1),
     ("xyz", "4\nmethyl\nC 0 0 0\nH 1.08 0 0\nH -0.54 0.935 0\nH -0.54 -0.935 0\n", "CH3", 1),
     ("xyz", "3\nnitrogen dioxide\nN 0 0 0\nO 1.19 0 0\nO -0.83 0.86 0\n", "NO2", 1),
@@ -326,12 +326,14 @@ def test_the_charge_on_an_xyz_files_second_line(title: str, charge: int | None, 
 @pytest.mark.parametrize(("smiles", "name"), [
     ("O=S(=O)([O-])[O-]", "sulfate"), ("[NH4+]", "ammonium"), ("[OH-]", "hydroxide"), ("[Fe+2]", "Fe2+"), ("CC(=O)[O-]", "acetate, charge=3 in its name"),
     ("N#[O+]", "NO+"), ("[O][O-]", "superoxide"), ("[cH-]1cccc1", "cyclopentadienide"), ("[Cl][Au-][Cl]", "AuCl2-"), ("[NH3+][Cu-2]([NH3+])([NH3+])[NH3+]", "Cu(NH3)4 2+"),
-    ("O", "water, charge=1 (not so)"), ("[NH3+]CC(=O)[O-]", "glycine"),
+    ("O", "water, charge=1 (not so)"), ("[NH3+]CC(=O)[O-]", "glycine"), ("[BH3-]C#[O+]", "borane carbonyl"), ("[BH3-]C#[N+]C", "its isocyanide relative"),
+    ("[NH3+][Xe-](F)F", "XeF2 and ammonia"),
 ])
 def test_an_ion_written_as_xyz_comes_back(smiles: str, name: str) -> None:
     molecule = convert.parse("smiles", smiles, name=name)[0]
     text = convert.write("xyz", [molecule])
-    assert text.splitlines()[1] == title_line(name, net(molecule))
+    assert text.splitlines()[1] == title_line(name, net(molecule), unsure=any(atom.charge for atom in molecule.atoms))
+    assert ("charge=" in text.splitlines()[1].replace(name, "")) == (smiles != "O" or "charge" in name)
     back = read("xyz", text)
     assert (back.name, net(back), back.meta.smiles) == (name, net(molecule), molecule.meta.smiles)
 

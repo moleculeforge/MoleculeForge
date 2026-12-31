@@ -40,7 +40,7 @@ describe("unpaired electrons", () => {
   it.each([
     ["[CH3]", [["RADICAL", 1]]], ["[CH2]", [["RADICAL", 2]]], ["[CH]", [["RADICAL", 1]]], ["[N]", [["RADICAL", 3]]], ["[C]", [["RADICAL", 2]]],
     [IME, [["LONE_PAIR", undefined]]], ["F[C]F", [["LONE_PAIR", undefined]]], ["Cl[Sn]Cl", [["LONE_PAIR", undefined]]], ["[BH]", [["LONE_PAIR", undefined]]],
-    ["[O][O]", [["RADICAL", 1], ["RADICAL", 1]]], ["O=O", []], ["Cl[Fe](Cl)Cl", []], ["Cl[Cu]Cl", []], ["[C-]#[O+]", []], ["CCO", []],
+    ["[CH2]C[CH2]", [["RADICAL", 1], ["RADICAL", 1]]], ["[O][O]", []], ["O=O", []], ["Cl[Fe](Cl)Cl", []], ["Cl[Cu]Cl", []], ["[C-]#[O+]", []], ["CCO", []],
   ])("are told from a lone pair by the check: %s", (smiles, words) => {
     const issues = sanitize(read(smiles)).issues.filter((i) => ["RADICAL", "LONE_PAIR", "UNDERSATURATED"].includes(i.code));
     expect(issues.map((i) => [i.code, i.params?.radicals])).toEqual(words);

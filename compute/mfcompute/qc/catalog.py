@@ -262,10 +262,15 @@ def gaussian_frozen_core(charges: list[int], basis_keyword: str = "") -> int:
 @dataclass(frozen=True)
 class Solvent:
     name: str  # display name, as in the Minnesota solvent descriptor database
+    key: str  # PySCF's own name for it in that table, which its solvent models are set to
     epsilon: float
     gaussian: str  # Gaussian SCRF solvent keyword ("" when Gaussian has none: written as Generic)
     descriptors: tuple[float, ...] = field(default=())
 
+
+#: Three of PySCF's table names have lost their spaces (``formicacid``); shown as the database writes them.
+SOLVENT_NAMES = {"formicacid": "formic acid", "hexanoicacid": "hexanoic acid",
+                 "N-methylformamide(E/Zmixture)": "N-methylformamide (E/Z mixture)"}
 
 # Gaussian's SCRF solvent keywords for the database names that differ (case-insensitive match otherwise).
 GAUSSIAN_SOLVENT_NAMES = {
@@ -289,15 +294,16 @@ def solvents() -> list[Solvent]:
     for name, desc in sorted(_solvent_data.solvent_db.items(), key=lambda kv: kv[0].lower()):
         if not name:
             continue
-        out.append(Solvent(name=name, epsilon=float(desc[5]), gaussian=GAUSSIAN_SOLVENT_NAMES.get(name, ""),
-                           descriptors=tuple(float(v) for v in desc)))
+        out.append(Solvent(name=SOLVENT_NAMES.get(name, name), key=name, epsilon=float(desc[5]),
+                           gaussian=GAUSSIAN_SOLVENT_NAMES.get(name, ""), descriptors=tuple(float(v) for v in desc)))
     return out
 
 
 def solvent(name: str) -> Solvent:
     key = name.strip().lower()
     for s in solvents():
-        if s.name.lower() == key or s.gaussian.lower() == key:
+        # Its own name, the name PySCF's table has (settings saved before the spaces were put back), or Gaussian's keyword.
+        if key in (s.name.lower(), s.key.lower()) or s.gaussian.lower() == key:
             return s
     raise ValueError(f"unknown solvent {name!r}")
 

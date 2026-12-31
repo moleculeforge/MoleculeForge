@@ -190,7 +190,7 @@ def make_scf(mol: Any, s: Settings) -> Any:
     elif s.solvent_model == "smd":
         solvent = catalog.solvent(s.solvent)
         mf = mf.SMD()
-        mf.with_solvent.solvent = solvent.name
+        mf.with_solvent.solvent = solvent.key
     return mf
 
 

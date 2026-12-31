@@ -1779,12 +1779,12 @@
     "gaussian": "Formamide"
    },
    {
-    "name": "formicacid",
+    "name": "formic acid",
     "epsilon": 51.1,
     "gaussian": ""
    },
    {
-    "name": "hexanoicacid",
+    "name": "hexanoic acid",
     "epsilon": 2.6,
     "gaussian": ""
    },
@@ -1904,7 +1904,7 @@
     "gaussian": ""
    },
    {
-    "name": "N-methylformamide(E/Zmixture)",
+    "name": "N-methylformamide (E/Z mixture)",
     "epsilon": 181.56,
     "gaussian": ""
    },

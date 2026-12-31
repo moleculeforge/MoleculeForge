@@ -591,12 +591,14 @@ def test_the_end_of_an_sdf_file(end: str) -> None:
 
 @pytest.mark.parametrize("smiles", ["C/C=C\\[C@H](C)O", "CC/C(C)=C/[C@@H](N)C(=O)O", "O[C@@H]1CC/C=C/CCC1", "C/C=C1/CCC[C@H](C)C1", "CC=C[C@H](C)O"])
 def test_a_drawing_keeps_its_wedges_and_double_bonds(smiles: str) -> None:
-    """A bond has one direction in RDKit. A wedge beside a double bond took the place of what says cis or trans there."""
+    """A bond has one direction in RDKit. A wedge beside a double bond took the place of what says cis or trans there. A double
+    bond drawn as either is one of the two once the molecule has a shape, and is named so, as when it is typed."""
     drawn = Chem.MolFromSmiles(smiles)
     AllChem.Compute2DCoords(drawn)
     block = Chem.MolToMolBlock(drawn)
     flat, built = convert.parse("mol", block, embed3d=False)[0], convert.parse("mol", block)[0]
-    assert flat.meta.smiles == built.meta.smiles == Chem.CanonSmiles(smiles)
+    assert flat.meta.smiles == Chem.CanonSmiles(smiles)
+    assert built.meta.smiles == read("smiles", smiles).meta.smiles == Chem.CanonSmiles(smiles.replace("CC=C[", "C/C=C/["))
     assert sum(b.stereo in ("wedge", "hash") for b in flat.bonds) == 1
     assert all(b.stereo not in ("wedge", "hash") for b in built.bonds)
     if "/" in smiles:
@@ -685,7 +687,7 @@ def test_labels_that_say_nothing_are_left_out(label: str, plain: str) -> None:
 
 
 def test_labels_that_tell_isomers_apart_are_kept() -> None:
-    texts = ["Cl[Pt@SP1-2](Cl)([NH3+])[NH3+]", "Cl[Pt@SP2-2](Cl)([NH3+])[NH3+]", "F[S@OH1](F)(F)(F)(Cl)Cl", "F[S@OH3](F)(F)(F)(Cl)Cl"]
+    texts = ["Cl[Pt@SP1-2](Cl)([NH3+])[NH3+]", "Cl[Pt@SP2-2](Cl)([NH3+])[NH3+]", "F[S@OH1](F)(F)(F)(Cl)Cl", "F[S@OH12](F)(F)(F)(Cl)Cl"]
     names = [read("smiles", text).meta.smiles for text in texts]
     assert len(set(names)) == 4 and all("@" in name for name in names)
 

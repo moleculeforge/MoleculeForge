@@ -29,11 +29,14 @@ export const formsOf = (atoms: number): number => Math.max(1, Math.min(MOST_FORM
 export const turnsOf = (atoms: number): number => (formsOf(atoms) > 1 ? formsOf(atoms) : 0);
 
 /** The oxygen, nitrogen and sulfur atoms whose lone pair fills the empty orbital of a boron (or aluminium) with three
- * neighbours, or of a carbene: they lie flat with it, though RDKit has them as in an ether or an amine. */
+ * neighbours, or of a carbene, or goes to a sulfur that holds a metal (a dithiocarbamate's, a thiourea's): they lie flat with
+ * it, though RDKit has them as in an ether or an amine. */
 export function flatLonePairs(g: Graph, hybrid: string[]): Set<number> {
   const carbene = (i: number) => g.z[i] === 6 && g.near[i]!.length === 2 && g.near[i]!.every((b) => b.order === 1);
   const open = (i: number) => g.charge[i] === 0 && (carbene(i) || ([5, 13, 31, 49].includes(g.z[i]!) && g.near[i]!.length === 3));
-  return new Set(g.z.flatMap((z, i) => ([7, 8, 16].includes(z) && g.charge[i] === 0 && hybrid[i] === "sp3" && g.near[i]!.some((b) => open(b.atom)) ? [i] : [])));
+  const heavierOxygen = (i: number) => [16, 34, 52].includes(g.z[i]!) && g.near[i]!.length > 1; // with one neighbour more than in a thioamide
+  const passing = (i: number) => g.z[i] === 6 && g.near[i]!.some((b) => b.order === 2 && heavierOxygen(b.atom));
+  return new Set(g.z.flatMap((z, i) => ([7, 8, 16].includes(z) && g.charge[i] === 0 && hybrid[i] === "sp3" && g.near[i]!.some((b) => open(b.atom) || passing(b.atom)) ? [i] : [])));
 }
 
 /** A bond to turn about: the atoms at its ends, those beyond the second, and the angles (degrees) from one of its minima to

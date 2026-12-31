@@ -10,7 +10,7 @@ import { geometryTables, quickRelax, repair } from "@/lite/engine/geometry";
 import { perceive, withMol } from "@/lite/engine/rdkit";
 import { crowded, isDrawing, misshapen, openCarbon, pyramid, trigonal } from "@/lite/engine/shapes";
 import { geometryIssues } from "@/lite/engine/validate";
-import { centroid, cross, distance, dot, eigen, norm, sub, unit, type Vec3 } from "@/lite/engine/vectors";
+import { centroid, cross, dihedral, distance, dot, eigen, norm, sub, unit, type Vec3 } from "@/lite/engine/vectors";
 import { angle, anglesAt, atomsOf, centreOf, job, lengths, loadEngine, mean, near, open, places, readJson, relaxed, sketch } from "./helpers";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -22,6 +22,7 @@ const SHAPES = readJson<{
   middles: Rows<[smiles: string, el: string, low: number, high: number]>;
   chelates: Rows<[name: string, smiles: string, el: string, lengths: [number, number]]>;
   bites: Rows<[name: string, smiles: string, el: string, measured: number]>;
+  fours: Rows<[name: string, smiles: string, el: string, measured: number, off: number, form: string]>;
   sideOn: Rows<[name: string, smiles: string, el: string, sizes: number[], expected: number[]]>;
   metalBonds: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
   actinides: Rows<[smiles: string, metal: string, ligand: string, length: number]>;
@@ -112,6 +113,42 @@ describe("complexes", () => {
     const carbon = m.bonds.filter((b) => m.atoms[b.a]!.el === "C" && m.atoms[b.b]!.el === "C").map((b) => distance(at[b.a]!, at[b.b]!));
     if (carbon.length) expect([Math.min(...carbon) > 1.36, Math.max(...carbon) < 1.57]).toEqual([true, true]);
     expect(faults(m)).toEqual([]);
+  });
+  it.each(SHAPES.fours.rows)("%s: a ring of four leaves the other ligands in place", (_, smiles, el, measured, off, form) => {
+    const m = open(smiles);
+    const at = places(m);
+    const rings = withMol(toRDKitStrict(m), (mol) => perceive(mol).rings).filter((ring) => ring.length === 4);
+    for (const i of atomsOf(m, el)) {
+      const arms = near(m, i).map((a) => unit(sub(at[a]!, at[i]!)));
+      const own: number[] = [];
+      const others: number[] = [];
+      for (const [a, b] of pairsOf(near(m, i))) (rings.some((ring) => [i, a, b].every((k) => ring.includes(k))) ? own : others).push(angle(at[a]!, at[i]!, at[b]!));
+      expect(own.length).toBeGreaterThan(0);
+      for (const found of own) expect(Math.abs(found - measured), `${found}`).toBeLessThanOrEqual(off);
+      if (form === "tetrahedron") {
+        for (const found of others) expect(Math.abs(found - 112.5), `${found}`).toBeLessThan(7.5);
+        continue;
+      }
+      const flat = Math.sqrt(Math.max(0, Math.min(...eigen([0, 1, 2].map((x) => [0, 1, 2].map((y) => arms.reduce((s, w) => s + w[x]! * w[y]!, 0)))).map((e) => e.value)))) < 0.12;
+      expect(flat).toBe(form === "square");
+      expect(others.filter((found) => found > 164)).toHaveLength(Math.floor(arms.length / 2));
+      for (const found of others) expect(found > 164 || (found > 84 && found < 108), others.map(Math.round).join()).toBe(true);
+    }
+    expect(faults(m)).toEqual([]);
+  });
+  it("two ligands opposite each other in a ring of four come together", () => {
+    expect(Math.abs(anglesAt(open("O=C1O[Zn]O1"), "Zn")[0]! - 82)).toBeLessThanOrEqual(5);
+  });
+  it.each(["CN(C)C1=[S+][Ni-2]2(S1)SC(N(C)C)=[S+]2", "CN(C)C=[S+][Pt-](Cl)(Cl)Cl", "CN(C)C=[Se+][Pt-](Cl)(Cl)Cl"])("%s: nitrogen beside the carbon of a sulfur donor lies flat", (smiles) => {
+    const m = open(smiles);
+    const at = places(m);
+    for (const n of atomsOf(m, "N")) {
+      const carbon = near(m, n).find((k) => near(m, k).length === 3)!;
+      const methyl = near(m, n).find((k) => k !== carbon)!;
+      const beyond = near(m, carbon).find((k) => k !== n)!;
+      const turned = Math.abs(dihedral(at[methyl]!, at[n]!, at[carbon]!, at[beyond]!));
+      expect(Math.min(turned, 180 - turned)).toBeLessThan(25);
+    }
   });
   it("macrocycles and pincers hold their metal in a plane, a crown its potassium in the middle", () => {
     for (const [name, el] of [["zinc porphine", "Zn"], ["magnesium porphine", "Mg"], ["nickel salen", "Ni"], ["chloro(terpyridine)palladium", "Pd"]] as const) {

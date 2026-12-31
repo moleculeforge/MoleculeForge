@@ -95,6 +95,15 @@ compared with what they were given. A force field that cannot hold an isomer (MM
 cis azo compounds over) is reported, and the isomer is not changed. A stereoisomer that cannot exist,
 such as camphor with its bridge across the outside of the cage, is refused with that as the reason.
 
+At a metal, or a main-group atom with lone pairs, the SMILES has a label with a number, such as the
+`@SP2` of cisplatin and the `@SP1` of transplatin, for how the ligands are arranged: at the corners of a
+square (SP), a trigonal bipyramid (TB) or an octahedron (OH), which of them are opposite each other, and
+which of two mirror images it is. The numbers count the ligands in the order of the text, and where some of
+them are alike, several say the same. The program writes the smallest, so that a structure has one SMILES
+wherever it comes from. A label that the ligands do not allow, with both nitrogen atoms of one
+ethylenediamine opposite each other, is not followed, and the SMILES then says what was built. The InChI
+has no such labels: cisplatin and transplatin share one InChIKey.
+
 ### Structures that come without bonds
 
 An XYZ file, a quantum-chemistry output file and most of a PDB file give positions and elements only, with
@@ -212,6 +221,10 @@ out from that distance and the lengths of the two bonds to the metal: 87° in [C
 [Ru(bpy)₃]²⁺, where crystals have 85° and 79°, and 65 to 75° around the large calcium ion of Ca(EDTA)²⁻. The
 other ligands move into the room this leaves. In a porphyrin or a crown ether, which closes around the metal, it
 is the ring that sets the angles.
+
+A ring of four atoms leaves still less: 65° in a platinum carbonate, 81° in a nickel dithiocarbamate (79° in
+crystals) and 85° where two platinum or palladium atoms share two chlorides (86°). The square or the octahedron
+around the metal stays one, with only its angles changed.
 
 **Ligands opposite each other.** Around a main-group atom with more than four pairs of electrons, two
 ligands opposite each other share one pair. Each has half a bond, which is up to 0.26 Å longer than a

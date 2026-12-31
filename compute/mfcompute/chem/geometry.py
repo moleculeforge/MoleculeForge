@@ -413,7 +413,7 @@ def repair(molecule: Molecule, *, refine: str, force_field: str, ctx: JobContext
         """New coordinates, whatever the present ones are."""
         nonlocal rd_h, embedded, added
         ctx.progress(15, "embed", say("embed", method="ETKDGv3"), force=True)
-        rd_h = convert.embed_3d(rd_h, keep_existing=False)
+        rd_h = convert.embed_3d(rd_h)
         embedded = True
         added = list(range(n_before, rd_h.GetNumAtoms()))
         forms = conformers.compared(rd_h.GetNumAtoms())

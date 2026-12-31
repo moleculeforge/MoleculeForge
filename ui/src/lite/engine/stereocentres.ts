@@ -4,7 +4,7 @@
  */
 import { moleculesOf } from "./generate";
 import { fromJson, rdkit, readJson, withMol, type JsonAtom, type RDMol } from "./rdkit";
-import { METALS, sitesOf, toGraph } from "./shapes";
+import { electronPairs, FORMS, MAIN_GROUP, METALS, sitesOf, toGraph } from "./shapes";
 import { bracketed, readSmiles, type Smiles, type SmilesAtom } from "./smiles";
 
 /** Which way round the neighbours of an atom go, in the order of its bonds. A hydrogen that is no atom, or a lone pair, is the
@@ -38,7 +38,7 @@ const MARKS = { cis: 400, trans: 800, "": 0 };
 const upwards = (p: number, q: number) => p - q;
 
 /** Each atom's neighbours in the order of its bonds, and of what kind the bond is. */
-function besideOf(count: number, bonds: { a: number; b: number; kind: number }[]): { atom: number; order: number }[][] {
+export function besideOf(count: number, bonds: { a: number; b: number; kind: number }[]): { atom: number; order: number }[][] {
   const beside = Array.from({ length: count }, (): { atom: number; order: number }[] => []);
   for (const { a, b, kind: order } of bonds) {
     beside[a]!.push({ atom: b, order });
@@ -156,10 +156,10 @@ function kindsOf(own: string[], s: Structure): number[] {
 }
 
 /** The kinds of the atoms by the bonds alone. */
-const plainKinds = (s: Structure): number[] => kindsOf(s.atoms.map((a) => [a.z, a.charge, a.isotope, a.hs, a.radicals].join()), s);
+export const plainKinds = (s: Structure): number[] => kindsOf(s.atoms.map((a) => [a.z, a.charge, a.isotope, a.hs, a.radicals].join()), s);
 
 /** The same with what the labels say: two groups that are each other's mirror images are of two kinds. */
-function labelledKinds(s: Structure): number[] {
+export function labelledKinds(s: Structure): number[] {
   for (let kinds = plainKinds(s); ; ) {
     const ways = s.atoms.map(({ chirality }, i) => {
       const around = [...s.near[i]!.map((n) => kinds[n]!), -1].slice(0, 4);
@@ -482,14 +482,35 @@ export function stated(mol: RDMol, hands?: Map<number, Hand>): "defined" | "part
 /** The atoms of a molecule in the order in which its SMILES has them, once it has been written. */
 export const textOrder = (mol: RDMol) => JSON.parse(mol.get_prop("_smilesAtomOutputOrder").replace(",]", "]")) as number[];
 
-/** Sites around a square-planar, trigonal-bipyramidal and octahedral centre. */
-const SITES: Record<string, number> = { SP: 4, TB: 5, OH: 6 };
-const corners = (atom: SmilesAtom) => SITES[atom.label.slice(1, 3)];
+/** The form of a label for a square, a trigonal bipyramid or an octahedron. */
+export const formOf = (atom: SmilesAtom): string | undefined => /^@(SP|TB|OH)/.exec(atom.label)?.[1];
+
+/** Those of these atoms, by their forms, whose labels say nothing: where the ligands can be arranged in one way only, though a
+ * chelate's keep an order, where one is held side on, and where the label is a square's and the main-group atom has not the two
+ * lone pairs of one, as in a sulfate drawn flat or the T of PhICl₂. */
+export function idleForms(s: Structure, forms: Map<number, string>): number[] {
+  if (!forms.size) return [];
+  const [kinds, idle, inRing, g] = [labelledKinds(s), idleIn(s), new Set(s.rings.flat()), toGraph(s.atoms, s.bonds)];
+  return [...forms].flatMap(([i, form]) => {
+    const ligands = [...s.near[i]!.map((n) => kinds[n]!), ...new Array<number>(s.atoms[i]!.hs).fill(-1)];
+    const most = Math.max(...ligands.map((kind) => ligands.filter((other) => other === kind).length));
+    const oneWay = !inRing.has(i) && (most >= ligands.length || (FORMS[form]!.length - most === 1 && form !== "TB"));
+    const noSquare = form === "SP" && MAIN_GROUP.has(s.atoms[i]!.z) && !(s.near[i]!.length === 4 && electronPairs(g, i) === 6);
+    return idle.has(i) || oneWay || noSquare ? [i] : [];
+  });
+}
+
+/** An atom of a text in brackets, where its hydrogen stands behind the atom before it. */
+export function enclose(atom: SmilesAtom, k: number, hydrogens: number): void {
+  if (atom.bracket) return;
+  atom.neighbours.splice(atom.neighbours[0]! < k ? 1 : 0, 0, ...new Array<number>(hydrogens).fill(-1));
+  Object.assign(atom, { bracket: true, hydrogens });
+}
 
 /** The label for this way round the bonds of an atom of a text, whose neighbours, by their places in the text, are in the order
  * of the bonds. The text counts them in the order in which it has them. Not so where RDKit reads or writes it: of an atom with
  * three single bonds and no hydrogen, one of them a ring's to be closed, that bond is the last. */
-function labelFor(smiles: Smiles, k: number, hand: Hand, near: { atom: number; order: number }[]): "@" | "@@" {
+export function labelFor(smiles: Smiles, k: number, hand: Hand, near: { atom: number; order: number }[]): "@" | "@@" {
   const atom = smiles.atoms[k]!;
   const places = [...near.map((n) => atom.neighbours.indexOf(n.atom)), atom.neighbours.indexOf(-1)].filter((place) => place >= 0);
   const closing = smiles.bonds.filter((bond) => bond.digits.length && (bond.a === k || bond.b === k)).length;
@@ -505,10 +526,7 @@ export function relabelled(mol: RDMol, smiles: Smiles, { atoms, bonds }: Structu
   places.forEach((i, k) => {
     const [atom, hand] = [smiles.atoms[k]!, labels.get(i)];
     if (hand === undefined || (!hand && !atom.label)) return;
-    if (!atom.bracket) { // its hydrogen stands behind the atom before it
-      atom.neighbours.splice(atom.neighbours[0]! < k ? 1 : 0, 0, ...new Array<number>(atoms[i]!.hs).fill(-1));
-      Object.assign(atom, { bracket: true, hydrogens: atoms[i]!.hs });
-    }
+    enclose(atom, k, atoms[i]!.hs);
     atom.label = hand && labelFor(smiles, k, hand, beside[i]!.map((bond) => ({ ...bond, atom: inText.get(bond.atom)! })));
     smiles.tokens[atom.token] = bracketed(atom);
   });
@@ -528,14 +546,7 @@ export function withSettledLabels(mol: RDMol, text: string): string {
   const s = structureOf(mol);
   const labels = settledCages(s);
   for (const i of idleIn(s)) labels.set(i, "");
-  const kinds = smiles.atoms.some(corners) ? labelledKinds(s) : [];
-  const inRing = new Set(s.rings.flat());
-  textOrder(mol).forEach((i, k) => {
-    const sites = corners(smiles.atoms[k]!);
-    if (!sites || inRing.has(i)) return; // a chelate's ligands keep an order
-    const ligands = [...s.near[i]!.map((n) => kinds[n]!), ...new Array<number>(s.atoms[i]!.hs).fill(-1)];
-    const most = Math.max(...ligands.map((kind) => ligands.filter((other) => other === kind).length));
-    if (most >= ligands.length || (sites - most === 1 && sites !== SITES["TB"])) labels.set(i, "");
-  });
+  const forms = smiles.atoms.some(formOf) ? textOrder(mol).flatMap((i, k) => [[i, formOf(smiles.atoms[k]!)] as const]) : [];
+  for (const i of idleForms(s, new Map(forms.filter((pair): pair is [number, string] => pair[1] !== undefined)))) labels.set(i, "");
   return relabelled(mol, smiles, s, labels);
 }

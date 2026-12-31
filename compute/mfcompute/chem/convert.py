@@ -38,6 +38,7 @@ from ..models import (
 )
 from ..rpc import CHEMISTRY_ERROR, RpcError
 from . import (
+    arrangements,
     conformers,
     donors,
     large,
@@ -229,6 +230,10 @@ def _aside(mol: Chem.Mol) -> Chem.Mol:
 def label_as_placed(mol: Chem.Mol) -> None:
     """Label the double bonds and stereocentres as the 3D coordinates have them: RDKit's AssignStereochemistryFrom3D, and
     the centres it leaves out."""
+    for bond in large.bonds(mol):  # one drawn crossed, for "either": here it is one of the two
+        if bond.GetStereo() == Chem.BondStereo.STEREOANY or bond.GetBondDir() == Chem.BondDir.EITHERDOUBLE:
+            bond.SetStereo(Chem.BondStereo.STEREONONE)
+            bond.SetBondDir(Chem.BondDir.NONE)
     read_double_bonds(mol)
     try:
         Chem.AssignAtomChiralTagsFromStructure(mol)
@@ -236,8 +241,16 @@ def label_as_placed(mol: Chem.Mol) -> None:
         seen = _aside(mol)
         Chem.AssignAtomChiralTagsFromStructure(seen)
         for atom, tag in zip(mol.GetAtoms(), [a.GetChiralTag() for a in seen.GetAtoms()], strict=True):
-            atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED if tag in SITES else tag)
+            atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED if tag in shapes.FORMS else tag)
     conf = mol.GetConformer()
+    at = conf.GetPositions()
+    for atom in mol.GetAtoms():
+        if atom.GetChiralTag() in shapes.FORMS:
+            arms = at[[n.GetIdx() for n in atom.GetNeighbors()]] - at[atom.GetIdx()]
+            arms /= np.linalg.norm(arms, axis=1, keepdims=True)
+            shapes.four_of_six(atom, arms)
+            if arrangements.is_centre(atom):  # RDKit takes some see-saws for their mirror image
+                atom.SetUnsignedProp(shapes.NUMBER, shapes.nearest(atom.GetChiralTag(), arms))
     for atom in filter(_pyramid, mol.GetAtoms()):
         centre = conf.GetAtomPosition(atom.GetIdx())
         a, b, c = (conf.GetAtomPosition(n.GetIdx()) - centre for n in atom.GetNeighbors())
@@ -330,32 +343,23 @@ def assign_stereo(mol: Chem.Mol) -> None:
 #: Below this volume of the directions of an atom's three bonds it is flat (a phosphine's is 0.95, an aziridine's 0.6).
 FLAT_VOLUME = 0.1
 
-#: Sites around a square-planar, trigonal-bipyramidal and octahedral centre.
-SITES = {Chem.ChiralType.CHI_SQUAREPLANAR: 4, Chem.ChiralType.CHI_TRIGONALBIPYRAMIDAL: 5, Chem.ChiralType.CHI_OCTAHEDRAL: 6}
 
-
-#: Which of the ways of arranging five or six ligands an atom has (RDKit's own numbering).
-ARRANGEMENT = "_chiralPermutation"
-
-
-def arrangements(mol: Chem.Mol) -> list[tuple[Chem.ChiralType, int | None]]:
+def labels(mol: Chem.Mol) -> list[tuple[Chem.ChiralType, int | None]]:
     """What each atom's label says, to be put back after a structure has been built from it."""
-    return [(atom.GetChiralTag(), atom.GetUnsignedProp(ARRANGEMENT) if atom.HasProp(ARRANGEMENT) else None) for atom in mol.GetAtoms()]
+    number = shapes.NUMBER
+    return [(atom.GetChiralTag(), atom.GetUnsignedProp(number) if atom.HasProp(number) else None) for atom in mol.GetAtoms()]
 
 
 def label_as_built(mol: Chem.Mol, stated: list[tuple[Chem.ChiralType, int | None]]) -> None:
     """Label a structure built from a text as the isomer that was built, where the text leaves that open: butan-2-ol typed flat is
-    the (R) one it becomes, and is named as that. ``stated`` holds the labels of the text, before the structure was built. How the
-    ligands of an atom with five or six of them are arranged (a metal's, a hypervalent atom's) is left as the text has it: RDKit
-    spells such a label from the order of the atoms, so one read back from a file would be spelt otherwise."""
+    the (R) one it becomes, and is named as that, and [Co(NH₃)₄Cl₂]⁺ is the cis one. ``stated`` holds the labels of the text, before
+    the structure was built: how the text arranges four to six ligands around an atom stays where the coordinates are too far from
+    any such form for RDKit."""
     label_as_placed(mol)
     for atom, (tag, order) in zip(mol.GetAtoms(), stated, strict=False):
-        if atom.GetChiralTag() in SITES or tag in SITES:
+        if tag in shapes.FORMS and atom.GetChiralTag() not in shapes.FORMS and order is not None:
             atom.SetChiralTag(tag)
-            if order is None:
-                atom.ClearProp(ARRANGEMENT)
-            else:
-                atom.SetUnsignedProp(ARRANGEMENT, order)
+            atom.SetUnsignedProp(shapes.NUMBER, order)
     _clear_idle_tags(mol)  # a phosphate's phosphorus and the like are no centres, whatever the coordinates say
 
 
@@ -373,9 +377,9 @@ def _clear_idle_tags(mol: Chem.Mol) -> None:
         if atom.GetChiralTag() in stereocentres.TETRAHEDRAL and stereocentres.exchanges(atom):
             atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
         square = atom.GetChiralTag() == Chem.ChiralType.CHI_SQUAREPLANAR and atom.GetAtomicNum() in shapes.MAIN_GROUP
-        if (square or (flat and atom.GetChiralTag() in SITES)) and not shapes.arrangement_shown(atom):
+        if (square or (flat and atom.GetChiralTag() in shapes.FORMS)) and not shapes.arrangement_shown(atom):
             atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
-    tagged = [a for a in mol.GetAtoms() if a.GetChiralTag() in SITES and not a.IsInRing()]  # a chelate's ligands keep an order
+    tagged = [a for a in mol.GetAtoms() if a.GetChiralTag() in shapes.FORMS and not a.IsInRing()]  # a chelate's ligands keep an order
     if not tagged:
         return
     bare = Chem.Mol(mol)
@@ -384,7 +388,7 @@ def _clear_idle_tags(mol: Chem.Mol) -> None:
     ranks = Chem.CanonicalRankAtoms(bare, breakTies=False)
     for atom in tagged:
         ligands = [ranks[n.GetIdx()] for n in atom.GetNeighbors()] + [-1] * atom.GetTotalNumHs()
-        others = SITES[atom.GetChiralTag()] - max(map(ligands.count, ligands), default=0)
+        others = len(shapes.FORMS[atom.GetChiralTag()].corners) - max(map(ligands.count, ligands), default=0)
         if len(set(ligands)) <= 1 or (others == 1 and atom.GetChiralTag() != Chem.ChiralType.CHI_TRIGONALBIPYRAMIDAL):
             atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
 
@@ -467,7 +471,7 @@ def from_rdkit(
 
 def calculated(mol: Chem.Mol, molecule: Molecule) -> Molecule:
     """``molecule`` as a calculation left it in ``mol``, named by where its atoms are now: forces can make another isomer of it."""
-    label_as_built(mol, arrangements(mol))
+    label_as_built(mol, labels(mol))
     return from_rdkit(mol, mol_id=molecule.id, name=molecule.name, source=molecule.meta.source, props=molecule.props, category=molecule.meta.category)
 
 
@@ -492,7 +496,7 @@ def _named(mol: Chem.Mol) -> Chem.Mol:
 
 def canonical_smiles(mol: Chem.Mol) -> str:
     """The SMILES of a structure, without hydrogens, the same wherever it comes from."""
-    return large.smiles(_named(mol))
+    return arrangements.smiles(_named(mol))
 
 
 def standard_inchi(mol: Chem.Mol, options: str = "") -> str:
@@ -576,7 +580,8 @@ class _Embedding:
         return self._found(seed, MORE_TRIES, self.ways[0])
 
 
-#: One in two comes out right for each wedge drawing, and for each ring or chain held side on whose labels say which way round.
+#: One in two comes out right for each wedge drawing or label (@OH3), and for each ring or chain held side on whose labels say
+#: which way round.
 HANDEDNESS_ATTEMPTS = 40
 
 
@@ -596,7 +601,7 @@ def _with_shapes(mol: Chem.Mol, special: list[shapes.Shape], seed: int) -> Calla
         for attempt in range(HANDEDNESS_ATTEMPTS if bounds is not None else 0):  # distances are the same in a mirror image
             at = seed + n * HANDEDNESS_ATTEMPTS + attempt
             placed = embedding.another(at) if n else embedding.first(at)
-            right = placed and not (shapes.turned_over(mol, loose, special) or any(shapes.mirrored(loose, s) for s in special))
+            right = placed and not (shapes.turned_over(mol, loose, special) or any(shapes.misplaced(loose, s) for s in special))
             if right or not placed:
                 break
         if n and not right:
@@ -630,27 +635,32 @@ def _no_form(mol: Chem.Mol) -> RpcError:
     return RpcError(CHEMISTRY_ERROR, "Could not generate 3D coordinates for this structure", {"code": "EMBED_FAILED"})
 
 
-def embed_3d(mol: Chem.Mol, *, seed: int = EMBED_SEED, keep_existing: bool = False, most: int = conformers.MOST_FORMS) -> Chem.Mol:
+def embed_3d(mol: Chem.Mol, *, seed: int = EMBED_SEED, most: int = conformers.MOST_FORMS) -> Chem.Mol:
     """Return a hydrogen-complete molecule in the lowest of several 3D forms (ETKDGv3 and a short force-field minimisation of
-    each; ``most``: how many at most)."""
+    each; ``most``: how many at most), labelled as the isomer that it is now."""
     has_coords = mol.GetNumConformers() > 0
     mol_h = place_hydrogens(mol) if has_coords else Chem.AddHs(mol)
-    if keep_existing and has_coords and mol_h.GetConformer().Is3D():
-        return mol_h
     if mol_h.GetNumAtoms() > LARGEST_BUILT:
         raise RpcError(CHEMISTRY_ERROR, f"3D structures of at most {LARGEST_BUILT:,} atoms are built, hydrogens included",
                        {"code": "TOO_LARGE_TO_BUILD", "limit": LARGEST_BUILT})
+    stated = labels(mol_h)
     if len(Chem.GetMolFrags(mol_h)) == 1:
         _build(mol_h, seed, most)
-        return mol_h
+    else:
+        _build_each(mol_h, seed, most, has_coords)
+    label_as_built(mol_h, stated)
+    return mol_h
+
+
+def _build_each(mol_h: Chem.Mol, seed: int, most: int, has_coords: bool) -> None:
+    """Give separate molecules their 3D form, those that are alike the same one, and set them side by side."""
     numbers: list[tuple[int, ...]] = []
     built: dict[str, np.ndarray] = {}
     positions = np.zeros((mol_h.GetNumAtoms(), 3))
     pieces = Chem.GetMolFrags(mol_h, asMols=True, sanitizeFrags=False, fragsMolAtomMapping=numbers)
     for piece, atoms in zip(pieces, numbers, strict=True):
         Chem.GetSymmSSSR(piece)  # a piece comes without its rings
-        smiles = Chem.MolToSmiles(piece)
-        order = large.written_order(piece)
+        smiles, order = arrangements.written(piece)
         if smiles not in built or (has_coords and shapes.shapes(piece)):  # only a drawing tells cisplatin from transplatin
             _build(piece, seed, most)
             built[smiles] = piece.GetConformer().GetPositions()[order]
@@ -660,7 +670,6 @@ def embed_3d(mol: Chem.Mol, *, seed: int = EMBED_SEED, keep_existing: bool = Fal
     mol_h.RemoveAllConformers()
     mol_h.AddConformer(conformer, assignId=True)
     packing.set_apart(mol_h)
-    return mol_h
 
 
 def _build(mol: Chem.Mol, seed: int, most: int) -> None:
@@ -668,7 +677,8 @@ def _build(mol: Chem.Mol, seed: int, most: int) -> None:
     point, two that are alike atom on atom, from where a force field that knows of both shoots them apart."""
     from ..sim import forcefield
 
-    special = shapes.shapes(mol)
+    drawing = mol.GetNumConformers() > 0 and not mol.GetConformer().Is3D()  # its labels are read from flat coordinates
+    special = shapes.shapes(mol, labelled=not drawing)
     if special and all(mol.GetAtomWithIdx(s.atom).GetAtomicNum() == 17 and len(s.neighbours) == 4 for s in special) and forcefield.covers(mol, "MMFF94s"):
         special = []  # the one halogen with more than one neighbour that MMFF94 knows is that of perchlorates
     forms = conformers.count(mol.GetNumAtoms(), most)
@@ -729,9 +739,7 @@ def _finish(mol: Chem.Mol, name: str, embed3d: bool, records: int = 1) -> Molecu
     origin = stereo_origin(mol)
     if mol.GetNumConformers() == 0 or not mol.GetConformer().Is3D():
         if embed3d:
-            stated = arrangements(mol)
             mol = embed_3d(mol, most=conformers.MOST_FORMS if records <= MANY_RECORDS else 1)
-            label_as_built(mol, stated)
         elif mol.GetNumConformers() == 0:
             from . import depict
 
@@ -889,6 +897,8 @@ def parse(fmt: str, data: str, *, charge: int = 0, embed3d: bool = True, name: s
             smiles = lookalikes.smiles(parts[0])
             known = smiles.isascii() and smiles.isprintable()  # RDKit takes any other character for the end
             mol = _sanitized(Chem.MolFromSmiles(smiles, sanitize=False) if smiles and known else None, "SMILES")
+            for atom in mol.GetAtoms():
+                shapes.four_of_six(atom)
             out.append(_finish(mol, parts[1] if len(parts) > 1 else name, embed3d, len(lines)))
     elif fmt == "inchi":
         lines = _limited(_lines(text), fmt)

@@ -47,10 +47,15 @@ def compared(atoms: int) -> int:
 
 def flat_lone_pairs(mol: Chem.Mol) -> list[int]:
     """The oxygen, nitrogen and sulfur atoms whose lone pair fills the empty orbital of a boron (or aluminium) with three
-    neighbours, or of a carbene: they lie flat with it, though RDKit has them as in an ether or an amine. (The hydrogens must be
-    atoms.)"""
+    neighbours, or of a carbene, or goes to a sulfur that holds a metal (a dithiocarbamate's, a thiourea's): they lie flat with
+    it, though RDKit has them as in an ether or an amine. (The hydrogens must be atoms.)"""
     def is_open(atom: Chem.Atom) -> bool:
+        if atom.GetAtomicNum() == 6 and any(b.GetBondType() == Chem.BondType.DOUBLE and _heavier_oxygen(b.GetOtherAtom(atom)) for b in atom.GetBonds()):
+            return True
         return reference.is_carbene(atom) or (atom.GetAtomicNum() in (5, 13, 31, 49) and atom.GetDegree() == 3 and atom.GetFormalCharge() == 0)
+
+    def _heavier_oxygen(atom: Chem.Atom) -> bool:  # with one neighbour more than in a thioamide
+        return atom.GetAtomicNum() in (16, 34, 52) and atom.GetDegree() > 1
 
     return [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() in (7, 8, 16) and a.GetFormalCharge() == 0
             and a.GetHybridization() == Chem.HybridizationType.SP3 and any(map(is_open, a.GetNeighbors()))]

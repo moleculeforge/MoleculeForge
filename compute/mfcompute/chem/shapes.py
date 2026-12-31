@@ -21,14 +21,17 @@ out with fluorines 1 Å apart, XeF₄ as a tetrahedron, cisplatin as something i
 
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import numpy as np
 from rdkit import Chem, DistanceGeometry
 from rdkit.Chem import rdDistGeom
+from rdkit.Geometry import Point3D
 
 from ..data import elements
 from . import large, reference
@@ -101,11 +104,31 @@ CHELATE = 8
 STRAINED = 4
 #: What a chelate ring of so many atoms looks like: the angle (degrees) at an atom of the ligand's chain that is flat, that at
 #: any other, and the turn about a bond between two of the others.
-IN_RING = {5: (115.0, 109.0, 48.0), 6: (124.0, 112.0, 67.0)}
+IN_RING = {4: (113.0, 101.0, 0.0), 5: (115.0, 109.0, 48.0), 6: (124.0, 112.0, 67.0)}
+#: How far off (degrees) the angles beside a ring of four atoms may be, and those at a square with a diene.
+NEARLY = 10.0
+#: The angle (degrees) between two atoms that join a metal to another one, in a square or an octahedron ([PdCl₂]₂, NbCl₅) and in
+#: a tetrahedron (AlCl₃).
+BRIDGED = 85.0, 92.0
 #: How much wider those angles are beside sulfur, selenium or tellurium in a ring of five, whose own angle is narrow.
 BESIDE_SULFUR = 4.0
-#: Arrangements a SMILES or a file can state for an atom.
-STATED = {Chem.ChiralType.CHI_SQUAREPLANAR, Chem.ChiralType.CHI_TRIGONALBIPYRAMIDAL, Chem.ChiralType.CHI_OCTAHEDRAL}
+
+
+class Form(NamedTuple):
+    """A form whose arrangements of ligands have labels: its name in SMILES (@SP1), and its corners."""
+
+    name: str
+    corners: np.ndarray
+
+
+FORMS = {
+    Chem.ChiralType.CHI_SQUAREPLANAR: Form("SP", SQUARE),
+    Chem.ChiralType.CHI_TRIGONALBIPYRAMIDAL: Form("TB", BIPYRAMID),
+    Chem.ChiralType.CHI_OCTAHEDRAL: Form("OH", OCTAHEDRON),
+}
+#: In which RDKit keeps the number of an atom's arrangement, by the order of its bonds. A ligand that is missing from the form
+#: (that of a square pyramid, a see-saw or a T) comes after them.
+NUMBER = "_chiralPermutation"
 
 
 #: A ligand's atoms at the metal: one, or those of a double bond, chain or ring held side on, in their order along it.
@@ -123,15 +146,15 @@ class Shape:
     lengths: tuple[float, ...]
     #: The angle the shape sets for a pair of neighbours (by place).
     held: dict[tuple[int, int], float]
-    #: Those a chelate ring of four atoms bends out of it, or that hang on how a ligand held side on in two places turns.
+    #: Those in and beside a ring of four atoms, or that hang on how a ligand held side on in two places turns, and by how much
+    #: (degrees) they may differ from it.
     loose: dict[tuple[int, int], float]
-    #: The widest angle that the ligand itself leaves two neighbours in a chelate ring of five or six atoms.
+    slack: dict[tuple[int, int], float]
+    #: The widest angle that the ligand itself leaves two neighbours in a chelate ring of four to six atoms.
     bites: dict[tuple[int, int], float]
-    #: The source states which neighbour goes where (``@SP1``, ``@OH3``), and RDKit's generator follows it.
-    stated: bool = False
     #: The ligands held side on.
     side_on: tuple[Site, ...] = ()
-    #: A drawing's wedges show which of two mirror images it is.
+    #: A label (``@OH3``) or a drawing's wedges say which of two mirror images it is.
     handed: bool = False
 
     def rings(self) -> list[list[int]]:
@@ -154,7 +177,7 @@ class Shape:
 
 
 def _donors_apart(mol: Chem.Mol, chain: Sequence[int]) -> float:
-    """How far apart (Å) the two donors of a chelate ring of five or six atoms are where the ligand has the lengths and angles
+    """How far apart (Å) the two donors of a chelate ring of four to six atoms are where the ligand has the lengths and angles
     that it has by itself. ``chain``: the ring without its metal, from donor to donor."""
     five, atoms = len(chain) == 4, [mol.GetAtomWithIdx(i) for i in chain]
     flat = [True, *(a.GetAtomicNum() in (5, 6, 7) and a.GetDegree() < 4 for a in atoms[1:-1]), True]
@@ -162,6 +185,8 @@ def _donors_apart(mol: Chem.Mol, chain: Sequence[int]) -> float:
     # Bonds between flat atoms are between single and double, but for the one in the middle of a ring of five (bipyridine, oxalate).
     length = [elements.expected_bond_length(a.GetSymbol(), b.GetSymbol(), "aromatic" if flat[k] and flat[k + 1] and not (five and k == 1) else "single")
               for k, (a, b) in enumerate(itertools.pairwise(atoms))]
+    if len(chain) == 3:
+        return third_side(length[0], length[1], at_flat if flat[1] else at_other)
     corner = [math.radians(at_flat if f else at_other) for f in flat]
     for k, donor in ((1, atoms[0]), (-2, atoms[-1])):
         corner[k] += math.radians(BESIDE_SULFUR if five and donor.GetAtomicNum() in (16, 34, 52) else 0.0)
@@ -181,6 +206,30 @@ def _bite(atom: Chem.Atom, chain: Sequence[int]) -> float:
     a, b = (bond_length(atom, chain[k]) for k in (0, -1))
     cosine = (a**2 + b**2 - _donors_apart(atom.GetOwningMol(), chain) ** 2) / (2 * a * b)
     return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
+
+
+def _held_together(atom: Chem.Atom, chain: Sequence[int], corners: tuple[np.ndarray, np.ndarray]) -> float:
+    """The angle (degrees) at an atom between two neighbours in a ring of four atoms, narrower than that between their corners."""
+    wide = math.degrees(math.acos(max(-1.0, min(1.0, float(corners[0] @ corners[1])))))
+    bridged = _has_corners(atom.GetOwningMol().GetAtomWithIdx(chain[1]))
+    return min(wide, BRIDGED[wide > 100.0] if bridged else _bite(atom, chain))
+
+
+def _has_corners(atom: Chem.Atom) -> bool:
+    """A metal, or a main-group atom with more than four pairs of electrons: what is around it has places of its own."""
+    return atom.GetAtomicNum() in METALS or (atom.GetAtomicNum() in MAIN_GROUP and electron_pairs(atom) > 4)
+
+
+def _drawn_together(corners: list[np.ndarray], bites: dict[tuple[int, int], float]) -> list[np.ndarray]:
+    """The corners of an atom's ligands, two each at these angles (degrees) from each other: both move by as much."""
+    out = [own.copy() for own in corners]
+    for (p, q), bite in bites.items():
+        one, other = corners[p][0], corners[q][0]
+        middle = one + other if one @ other > -0.999 else np.cross(one, np.eye(3)[np.argmin(np.abs(one))])  # opposite: any way
+        turn = math.tan((math.acos(max(-1.0, min(1.0, float(one @ other)))) - math.radians(bite)) / 2)
+        for place, own in ((p, one), (q, other)):
+            out[place] += turn * _unit(middle - own * (own @ middle))
+    return [own / np.linalg.norm(own, axis=1, keepdims=True) if k in {k for pair in bites for k in pair} else own for k, own in enumerate(out)]
 
 
 def _angles(directions: np.ndarray) -> np.ndarray:
@@ -432,6 +481,81 @@ def _volumes(directions: np.ndarray) -> np.ndarray:
     return np.asarray(np.einsum("ai,bci->abc", directions, np.cross(directions[:, None], directions[None])))
 
 
+@functools.cache
+def numbers(tag: Chem.ChiralType) -> dict[tuple[int, ...], int]:
+    """RDKit's number for each way of placing an atom's neighbours on the corners of a form: a corner for each, in the order of
+    the atom's bonds."""
+    corners = FORMS[tag].corners
+    first, *rest = ["F", "Cl", "Br", "I", "[NH2]", "[OH]"][:len(corners)]
+    mol = Chem.MolFromSmiles(f"{first}[Pt]" + "".join(f"({ligand})" for ligand in rest), sanitize=False)
+    found: dict[tuple[int, ...], int] = {}
+    for places in itertools.permutations(range(len(corners))):
+        conformer = Chem.Conformer(mol.GetNumAtoms())
+        for atom, place in zip(mol.GetAtomWithIdx(1).GetNeighbors(), places, strict=True):
+            conformer.SetAtomPosition(atom.GetIdx(), Point3D(*(float(2 * v) for v in corners[place])))
+        mol.RemoveAllConformers()
+        mol.AddConformer(conformer)
+        Chem.AssignStereochemistryFrom3D(mol)
+        found[places] = mol.GetAtomWithIdx(1).GetIntProp(NUMBER)
+    return found
+
+
+@functools.cache
+def ways(tag: Chem.ChiralType) -> dict[int, tuple[int, ...]]:
+    """One of the ways for each number."""
+    out: dict[int, tuple[int, ...]] = {}
+    for places, number in numbers(tag).items():
+        out.setdefault(number, places)
+    return out
+
+
+@functools.cache
+def _ideal(tag: Chem.ChiralType, n: int) -> tuple[list[int], np.ndarray, np.ndarray]:
+    """For each number, the cosines between the first n neighbours, and the volumes that each three of them span."""
+    order = sorted(ways(tag))
+    at = np.array([FORMS[tag].corners[list(ways(tag)[number][:n])] for number in order])
+    return order, at @ at.transpose(0, 2, 1), np.array([_volumes(directions) for directions in at])
+
+
+def nearest(tag: Chem.ChiralType, directions: np.ndarray) -> int:
+    """The number of the arrangement that an atom's neighbours come nearest to, in these directions from it."""
+    order, cosines, volumes = _ideal(tag, len(directions))
+    off = ((cosines - directions @ directions.T) ** 2).sum(axis=(1, 2)) + ((volumes - _volumes(directions)) ** 2).sum(axis=(1, 2, 3))
+    return order[int(np.argmin(np.round(off, 6)))]
+
+
+def four_of_six(atom: Chem.Atom, directions: np.ndarray | None = None) -> None:
+    """Label four ligands at corners of an octahedron as the see-saw or the square that they are, by their directions from the
+    atom or else by its label. RDKit calls a see-saw an octahedron where the two at its equator are less than 100 degrees apart:
+    (CH₃)₂SeBr₂, with 97, changed its name with every calculation."""
+    if atom.GetChiralTag() != Chem.ChiralType.CHI_OCTAHEDRAL or not atom.GetDegree() == atom.GetTotalDegree() == 4:
+        return
+    if directions is None:
+        corners = ways(atom.GetChiralTag()).get(atom.GetUnsignedProp(NUMBER) if atom.HasProp(NUMBER) else 0)
+        if corners is None:
+            return
+        directions = OCTAHEDRON[list(corners[:4])]
+    square = np.count_nonzero(np.triu(directions @ directions.T < -0.5)) == 2
+    atom.SetChiralTag(Chem.ChiralType.CHI_SQUAREPLANAR if square else Chem.ChiralType.CHI_TRIGONALBIPYRAMIDAL)
+    atom.SetUnsignedProp(NUMBER, nearest(atom.GetChiralTag(), directions))
+
+
+def _as_labelled(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> list[np.ndarray] | None:
+    """The corner of each ligand where a label says it. RDKit's generator follows such labels only as far as the distances go: it
+    builds either mirror image, and has no rule for a form that a ligand is missing from. None where there is no such label, or
+    one that puts a lone pair on a pole of a bipyramid, or the two ends of a chelate ring opposite each other."""
+    form = FORMS.get(atom.GetChiralTag())
+    if form is None or not atom.HasProp(NUMBER) or not len(form.corners) - 1 <= len(sites) == atom.GetDegree():
+        return None
+    places = ways(atom.GetChiralTag()).get(atom.GetUnsignedProp(NUMBER), ())
+    if not places or (len(sites) < len(form.corners) and form.name == "TB" and places[-1] < 2):
+        return None
+    near = [a.GetIdx() for a in atom.GetNeighbors()]
+    corners = [form.corners[[places[near.index(site[0])]]] for site in sites]
+    across = any(size <= CHELATE and corners[p][0] @ corners[q][0] < -0.9 for (p, q), size in chelation.ring.items())
+    return None if across else corners
+
+
 def _multiply(atom: Chem.Atom, site: Site) -> bool:
     return len(site) == 1 and multiple_bond(atom, atom.GetOwningMol().GetAtomWithIdx(site[0]))
 
@@ -513,20 +637,24 @@ def _side_on_directions(metal: Chem.Atom, site: Site, axis: np.ndarray, way: np.
     return np.array([e3 * cosine + e1 * sine * math.cos(a) + e2 * sine * math.sin(a) for a in angles])
 
 
-def shape_of(atom: Chem.Atom) -> Shape | None:
+def shape_of(atom: Chem.Atom, *, labelled: bool = False) -> Shape | None:
     """The ideal shape around ``atom``, or None where RDKit's own rules do or no rule holds. A metal with one neighbour has
-    one for its bond's length."""
+    one for its bond's length. ``labelled``: the shape is the one its label names (@OH3), where it has such a label."""
     if atom.GetDegree() < (1 if atom.GetAtomicNum() in METALS else 2):
         return None
     sites = sites_of(atom) if atom.GetAtomicNum() in METALS or atom.GetAtomicNum() in MAIN_GROUP else None
     if sites is None or len(sites) > 8:
         return None
     chelation = Chelation.of(atom, sites)
-    corners = _corners(atom, sites, chelation) if len(sites) > 1 else LINE[:1]
+    stated = _as_labelled(atom, sites, chelation) if labelled else None
+    corners = np.concatenate(stated) if stated else _corners(atom, sites, chelation) if len(sites) > 1 else LINE[:1]
     if corners is None:
         return None
-    drawn = _drawn(atom, sites) if len(sites) > 3 and _shown_flat(atom, sites, corners) else None
-    taken = _arranged(atom, sites, corners, chelation, drawn) if len(sites) > 1 else [corners]
+    drawn = _drawn(atom, sites) if not stated and len(sites) > 3 and _shown_flat(atom, sites, corners) else None
+    taken = stated or (_arranged(atom, sites, corners, chelation, drawn) if len(sites) > 1 else [corners])
+    narrow = {(p, q): _held_together(atom, between, (taken[p][0], taken[q][0])) for (p, q), between in chelation.chain.items()
+              if len(between) + 1 == STRAINED and len(sites[p]) == len(sites[q]) == 1 and _has_corners(atom)}
+    taken = _drawn_together(taken, narrow)
     directions: list[np.ndarray] = []
     places = []
     for site, own in zip(sites, taken, strict=True):
@@ -538,27 +666,32 @@ def shape_of(atom: Chem.Atom) -> Shape | None:
     tight = 6 if trigonal(atom) else STRAINED  # the largest ring that sets its own angle
     strained = {k for p, size in chelation.ring.items() if size <= tight for k in p}
     tied = {k for p in chelation.same_ligand for k in p if len(sites[k]) > 1}
+    square = stated is None and corners is SQUARE and all(len(site) < 3 for site in sites)  # a double bond lies across it
     held: dict[tuple[int, int], float] = {}
     loose: dict[tuple[int, int], float] = {}
+    slack: dict[tuple[int, int], float] = {}
     bites = {} if chelation.closed() else {
         (places[p][0], places[q][0]): _bite(atom, between) for (p, q), between in chelation.chain.items()
         if tight < len(between) + 1 in IN_RING and len(sites[p]) == len(sites[q]) == 1}
+    bites |= {(places[p][0], places[q][0]): bite for (p, q), bite in narrow.items()}
     for place in places:
         held.update({(a, b): float(angle[a, b]) for a, b in itertools.combinations(place, 2)})
     for p, q in itertools.combinations(range(len(sites)), 2):
-        size = chelation.ring.get((p, q), CHELATE + 1)
-        if size > tight:
-            (loose if {p, q} & (strained | tied) else held).update(
-                {(a, b): min(bites.get((a, b), 180.0), float(angle[a, b])) for a, b in itertools.product(places[p], places[q])})
+        if (p, q) in narrow or chelation.ring.get((p, q), CHELATE + 1) > tight:
+            between = {(a, b): min(bites.get((a, b), 180.0), float(angle[a, b])) for a, b in itertools.product(places[p], places[q])}
+            (loose if {p, q} & (strained | tied) else held).update(between)
+            if {p, q} & (strained | tied):
+                known = {p, q} & strained <= {k for pair in narrow for k in pair} and (square or not {p, q} & tied)
+                slack.update(dict.fromkeys(between, NEARLY if known else 45.0 if len(sites[p]) > 1 or len(sites[q]) > 1 else 30.0))
     neighbours = tuple(a for site in sites for a in site)
     side_on = tuple(site for site in sites if len(site) > 1)
-    return Shape(int(atom.GetIdx()), neighbours, towards, tuple(bond_length(atom, a) for a in neighbours), held, loose, bites,
-                 stated=not side_on and atom.GetChiralTag() in STATED, side_on=side_on, handed=drawn is not None and bool(drawn[:, 2].any()))
+    handed = bool(np.abs(_volumes(towards)).max() > 0.1) if stated else drawn is not None and bool(drawn[:, 2].any())
+    return Shape(int(atom.GetIdx()), neighbours, towards, tuple(bond_length(atom, a) for a in neighbours), held, loose, slack, bites, side_on, handed)
 
 
-def shapes(mol: Chem.Mol) -> list[Shape]:
+def shapes(mol: Chem.Mol, *, labelled: bool = False) -> list[Shape]:
     """The shapes of the atoms that need one stated (see ``shape_of``)."""
-    return [s for s in map(shape_of, mol.GetAtoms()) if s is not None]
+    return [s for atom in mol.GetAtoms() if (s := shape_of(atom, labelled=labelled)) is not None]
 
 
 # ---------------------------------------------------------------------------
@@ -875,8 +1008,6 @@ def distance_bounds(mol: Chem.Mol, found: list[Shape]) -> np.ndarray | None:
     contradict each other."""
     matrix = _bounds(mol)
     for shape in found:
-        if shape.stated:
-            continue
         middle = (matrix + matrix.T) / 2
         flat = {a for site in shape.side_on for a in site}
         turned = _angles(shape.directions)
@@ -898,9 +1029,9 @@ def distance_bounds(mol: Chem.Mol, found: list[Shape]) -> np.ndarray | None:
                 across = math.sqrt(length**2 + arm**2 - 2 * length * arm * cosine)
                 _bound(matrix, shape.atom, x, across - 0.05, across + 0.05)
         for (a, b), angle in shape.loose.items():
-            slack = 45.0 if flat & {shape.neighbours[a], shape.neighbours[b]} else 30.0
-            _bound(matrix, shape.neighbours[a], shape.neighbours[b], third_side(shape.lengths[a], shape.lengths[b], max(60.0, angle - slack)),
-                   third_side(shape.lengths[a], shape.lengths[b], min(180.0, angle + 45)))
+            less = shape.slack[a, b]
+            _bound(matrix, shape.neighbours[a], shape.neighbours[b], third_side(shape.lengths[a], shape.lengths[b], max(min(60.0, angle), angle - less)),
+                   third_side(shape.lengths[a], shape.lengths[b], min(180.0, angle + (less if less == NEARLY else 45.0))))
             for here, there in ((a, b), (b, a)):
                 for n, x in reach:
                     if n == shape.neighbours[there] and mol.GetBondBetweenAtoms(x, shape.neighbours[here]) is None:
@@ -949,12 +1080,21 @@ def as_embedded(mol: Chem.Mol, shape: Shape) -> Shape:
     return shape.moved(orders[int(np.argmin(np.round(off, 9)))])
 
 
-def mirrored(mol: Chem.Mol, shape: Shape) -> bool:
-    """Whether the molecule's coordinates have the mirror image of a shape that a drawing shows the handedness of."""
-    if not shape.handed or shape.stated:
-        return False
+#: By how much an angle between two ligands differs at most from the shape's when both are where they belong (degrees). Two that
+#: have changed places make a difference of 60° or 90°.
+IN_PLACE = 40.0
+
+
+def misplaced(mol: Chem.Mol, shape: Shape) -> bool:
+    """Whether the molecule's coordinates have the mirror image of a shape whose handedness is stated, or a ligand at another corner
+    than the shape has it: RDKit's generator now and then leaves two in each other's place."""
     position = mol.GetConformer().GetPositions()
-    return bool((_volumes(shape.directions) * _volumes(position[list(shape.neighbours)] - position[shape.atom])).sum() < 0)
+    arms = position[list(shape.neighbours)] - position[shape.atom]
+    if shape.handed and (_volumes(shape.directions) * _volumes(arms)).sum() < 0:
+        return True
+    seen = _angles(arms / np.linalg.norm(arms, axis=1, keepdims=True))
+    known = shape.held | {pair: angle for pair, angle in shape.loose.items() if shape.slack[pair] == NEARLY}
+    return not shape.side_on and any(abs(seen[pair] - angle) > IN_PLACE for pair, angle in known.items())
 
 
 def _in_plane(points: np.ndarray) -> bool:

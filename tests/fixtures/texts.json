@@ -1,5 +1,5 @@
 {
-  "$comment": "Texts both engines read alike: scripts/gen_lite_parity.py records what the desktop engine makes of each, and tests/unit/lite/parity.test.ts compares the web edition. Coordinate bonds as files write them, radicals, salts, aromatic rings, labels for squares and octahedra, ligands held side on, bond types 0 to 10, titles left out, line ends, flat drawings with wedges, stereoisomers, atoms of no element.",
+  "$comment": "Texts both engines read alike: scripts/gen_lite_parity.py records what the desktop engine makes of each, and tests/unit/lite/parity.test.ts compares the web edition. Coordinate bonds as files write them, radicals, salts, aromatic rings, labels for squares, see-saws and octahedra, ligands held side on, bond types 0 to 10, titles left out, line ends, flat drawings with wedges, stereoisomers, atoms of no element.",
   "rows": [
     ["cisplatin plain", "smiles", "[H]N([H])([H])[Pt](Cl)(Cl)N([H])([H])[H]"],
     ["cisplatin dative", "smiles", "N->[Pt](Cl)(Cl)<-N"],
@@ -448,6 +448,18 @@
     ["MOL file: methanimine is none", "mol", "x\n     MF              2D\n\n  3  2  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n    1.3000    0.0000    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0\n    2.0000    1.2000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n  1  2  2  0\n  2  3  1  0\nM  END\n"],
     ["MOL file: nor is hydrogen peroxide oxygen", "mol", "x\n     MF              2D\n\n  2  1  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n    1.3000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n  1  2  1  0\nM  END\n"],
     ["MOL file: a radical with one electron on that carbon is none", "mol", "x\n     MF              2D\n\n  3  2  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n    1.3000    0.0000    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0\n    2.0000    1.2000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n  1  2  2  0\n  2  3  1  0\nM  RAD  1   1   2\nM  END\n"],
-    ["MOL file: nor is the hydroperoxyl radical", "mol", "x\n     MF              2D\n\n  2  1  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n    1.3000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n  1  2  1  0\nM  RAD  1   1   2\nM  END\n"]
+    ["MOL file: nor is the hydroperoxyl radical", "mol", "x\n     MF              2D\n\n  2  1  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n    1.3000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n  1  2  1  0\nM  RAD  1   1   2\nM  END\n"],
+    ["labelled T", "smiles", "C[Pt@SP1](Cl)Br"],
+    ["labelled T, the ligands otherwise", "smiles", "C[Pt@SP2](Cl)Br"],
+    ["labelled see-saw", "smiles", "C[Se@TB3](F)(Cl)Br"],
+    ["a see-saw labelled as on an octahedron", "smiles", "C[Se@OH3](F)(Cl)Br"],
+    ["the T of iodine has no label", "smiles", "ClI(Cl)c1ccccc1"],
+    ["trans square of tellurium(II)", "smiles", "NC(N)=[S+][Te@SP1-2](Cl)(Cl)[S+]=C(N)N"],
+    ["cis square of tellurium(II)", "smiles", "NC(N)=[S+][Te@SP3-2](Cl)(Cl)[S+]=C(N)N"],
+    ["Fe(EDTA), left-handed", "smiles", "O=C1C[N@+]23CC[N@+]45CC(=O)[O][Fe@OH30-3]24([O]1)([O]C(=O)C3)[O]C(=O)C5"],
+    ["Fe(EDTA), right-handed", "smiles", "O=C1C[N@+]23CC[N@+]45CC(=O)[O][Fe@OH5-3]24([O]1)([O]C(=O)C3)[O]C(=O)C5"],
+    ["platinum carbonate", "smiles", "O=C1O[Pt-2]([NH3+])([NH3+])O1"],
+    ["nickel dithiocarbamate", "smiles", "CN(C)C1=[S+][Ni-2]2(S1)SC(N(C)C)=[S+]2"],
+    ["three alkenes held side on by nickel", "smiles", "[CH2]1[CH2][Ni]123([CH2][CH2]2)[CH2][CH2]3"]
   ]
 }

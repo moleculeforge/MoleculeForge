@@ -1,4 +1,4 @@
-"""Audit round 59: chemistry typed on a Russian keyboard, or pasted from a page.
+"""Audit round 60: chemistry typed on a Russian keyboard, or pasted from a page.
 
 * RDKit takes the first letter of another script for the end of a SMILES: ethanol typed with a Cyrillic O was opened as ethane, phenyl
   acetate with a Cyrillic c as acetic acid.

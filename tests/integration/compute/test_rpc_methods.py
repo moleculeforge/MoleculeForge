@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 import pytest
+from conftest import RpcFailure
 
 
 def test_capabilities_report_hardware(sidecar: Any) -> None:
@@ -71,6 +72,43 @@ def test_properties_fast_level(sidecar: Any) -> None:
     props = result["properties"]
     assert props["totalEnergy"]["unit"] == "Eh" and "GFN2-xTB" in props["totalEnergy"]["method"]
     assert props["dipoleMoment"]["unit"] == "D"
+
+
+def test_properties_weigh_labelled_isotopes(sidecar: Any) -> None:
+    """GFN2-xTB weighs atoms by element. For heavy water its Hessian is diagonalised again with deuterium's mass:
+    the frequencies drop by the Teller–Redlich ratio from water's, and IR intensities, which would need dipole
+    derivatives xtb does not give, are left out with a note. Before audit loop 52 D₂O had water's frequencies."""
+    import math
+
+    import numpy as np
+
+    def run(smiles: str) -> dict[str, Any]:
+        return sidecar.call("sim.properties", {"molecule": sidecar.molecule(smiles, smiles), "level": "standard",
+                                               "include": ["nocache"]}, timeout=900)
+
+    water, heavy = run("O"), run("[2H]O[2H]")
+    h2o = np.sort(water["properties"]["vibrationalFrequencies"]["value"])
+    d2o = np.sort(heavy["properties"]["vibrationalFrequencies"]["value"])
+    assert "irIntensities" in water["properties"] and "irIntensities" not in heavy["properties"]
+    assert heavy["data"]["normalModes"]["intensities"] == []
+    assert {"code": "isotopeIntensities", "params": {}} in heavy["warningCodes"]
+    assert "isotope masses" in heavy["properties"]["vibrationalFrequencies"]["method"]
+    # Masses RDKit gives (standard atomic weights, deuterium's own), moments of inertia (amu Å²) from each result.
+    light, deuterated = np.array([15.999, 1.008, 1.008]), np.array([15.999, 2.014101778, 2.014101778])
+    moments = [np.prod(r["properties"]["principalMoments"]["value"]) for r in (water, heavy)]
+    rule = math.sqrt(float(np.prod((light / deuterated) ** 3)) * (deuterated.sum() / light.sum()) ** 3 * moments[1] / moments[0])
+    assert float(np.prod(d2o / h2o)) == pytest.approx(rule, rel=2e-3)
+    zpe = [r["data"]["thermochemistry"]["zeroPointEnergy"]["value"] for r in (water, heavy)]
+    assert zpe[1] < 0.75 * zpe[0]
+
+
+def test_properties_refuse_an_unknown_isotope(sidecar: Any) -> None:
+    molecule = sidecar.molecule("O", "water")
+    molecule["atoms"][0]["isotope"] = 99
+    for method, params in (("sim.properties", {"level": "fast"}), ("sim.md", {"steps": 100})):
+        with pytest.raises(RpcFailure) as err:
+            sidecar.call(method, {"molecule": molecule, **params})
+        assert err.value.error["data"] == {"code": "UNKNOWN_ISOTOPE", "atom": 1, "element": "O", "isotope": 99}, method
 
 
 def test_docking_host_guest(sidecar: Any) -> None:

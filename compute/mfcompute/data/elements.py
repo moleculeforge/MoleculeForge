@@ -30,6 +30,21 @@ def all_elements() -> list[dict[str, Any]]:
     return list(dataset()["elements"])
 
 
+def known_symbol(symbol: str) -> str | None:
+    """The symbol of the element ``symbol`` names, in its usual capitalisation ("cl" -> "Cl"), or None."""
+    sym = symbol.strip().capitalize()
+    return sym if sym in _by_symbol() else None
+
+
+SPELLINGS = {"aluminium": "Al", "caesium": "Cs", "sulphur": "S"}
+
+
+def named(text: str) -> dict[str, Any] | None:
+    """The element with this symbol, atomic number or English name, IUPAC's spellings included."""
+    name = text.strip().lower()
+    return next((e for e in dataset()["elements"] if name in (e["symbol"].lower(), e["nameEn"].lower(), str(e["Z"])) or SPELLINGS.get(name) == e["symbol"]), None)
+
+
 def get(z: int | None = None, symbol: str | None = None) -> dict[str, Any]:
     if z is not None:
         if 1 <= z <= 118:
@@ -38,7 +53,15 @@ def get(z: int | None = None, symbol: str | None = None) -> dict[str, Any]:
         sym = symbol.strip().capitalize()
         if sym in _by_symbol():
             return dict(_by_symbol()[sym])
-    raise RpcError(NOT_FOUND, "Element not found", {"z": z, "symbol": symbol})
+    raise RpcError(NOT_FOUND, "Element not found", {"code": "ELEMENT_NOT_FOUND", "z": z, "symbol": symbol})
+
+
+@lru_cache(maxsize=128)
+def atomic_weight(symbol: str) -> float:
+    """The standard atomic weight as the periodic table shows it, the mass number of the longest-lived isotope for an element without
+    one, and 0 for no element."""
+    record = _by_symbol().get(symbol)
+    return float(record["atomicMass"]["value"]) if record else 0.0
 
 
 @lru_cache(maxsize=512)
@@ -70,6 +93,14 @@ def expected_bond_length(symbol_a: str, symbol_b: str, order: str) -> float:
         return 0.5 * (expected_bond_length(symbol_a, symbol_b, "single") + expected_bond_length(symbol_a, symbol_b, "double"))
     n = {"single": 1, "double": 2, "triple": 3}.get(order, 1)
     return covalent_radius(symbol_a, n) + covalent_radius(symbol_b, n)
+
+
+METAL_CATEGORIES = {"alkali-metal", "alkaline-earth-metal", "transition-metal", "post-transition-metal", "lanthanide", "actinide"}
+
+
+def is_metal(symbol: str) -> bool:
+    record = _by_symbol().get(symbol)
+    return record is not None and record["category"] in METAL_CATEGORIES
 
 
 def cpk_color(symbol: str) -> str:

@@ -23,3 +23,39 @@ id = "RUSTSEC-2024-0370"
 ignoreUntil = 2027-06-30
 reason = """'proc-macro-error is unmaintained' (informational). A compile-time procedural macro used by the
 GTK3 bindings; it is not part of the shipped binary's runtime and no fixed version exists."""
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-03-31
+reason = """Pillow (CVE-2026-137940): dividing by -1 with ImageMath crashes on a crafted 32-bit image. Pillow is here
+for RDKit and ReportLab, and neither they nor MoleculeForge call ImageMath; the app opens no image files.
+No release has the fix yet. Resolved by the first Pillow release after 13.0.0."""
+
+[[IgnoredVulns]]
+id = "GHSA-p9q2-3w37-w9wr"
+ignoreUntil = 2027-01-08
+reason = """minimatch 11.0.10 (CVE-2026-162207): a crafted file pattern takes seconds to compile. A development tool,
+not shipped: typescript-eslint's parser compiles patterns with it for allowDefaultProject alone, an option of typed
+linting that ui/eslint.config.js does not set. Resolved by 11.0.25 (2026-12-25), which is a week old
+(pnpm-workspace.yaml: minimumReleaseAge) on 2027-01-01 at 21:29 UTC. The four below go with it."""
+
+[[IgnoredVulns]]
+id = "GHSA-2mvf-44v5-7m6v"
+ignoreUntil = 2027-01-08
+reason = "minimatch 11.0.10 (CVE-2026-162249): options from outside poison its cache. See GHSA-p9q2-3w37-w9wr."
+
+[[IgnoredVulns]]
+id = "GHSA-49wm-jrhm-7jr8"
+ignoreUntil = 2027-01-08
+reason = "minimatch 11.0.10 (CVE-2026-162211): options from outside poison its cache. See GHSA-p9q2-3w37-w9wr."
+
+[[IgnoredVulns]]
+id = "GHSA-x3pc-7mcg-p4r2"
+ignoreUntil = 2027-01-08
+reason = "minimatch 11.0.10 (CVE-2026-162209): crafted patterns fill the memory. See GHSA-p9q2-3w37-w9wr."
+
+[[IgnoredVulns]]
+id = "GHSA-69rp-mmxg-f33g"
+ignoreUntil = 2027-01-08
+reason = """minimatch 11.0.10 and its matcher, @isaacs/nonrecursive-glob-match 1.1.0 (CVE-2026-162208): file names from
+outside fill the memory. See GHSA-p9q2-3w37-w9wr."""

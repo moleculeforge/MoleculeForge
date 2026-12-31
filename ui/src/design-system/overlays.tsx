@@ -2,6 +2,7 @@ import * as RadixDialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Info, OctagonAlert, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { keepOpenWhileComposing } from "@/lib/keys";
 import { useTranslation } from "react-i18next";
 import { type Toast, useApp } from "@/state/app";
 import { cx } from "./primitives";
@@ -39,7 +40,8 @@ export function Dialog({
                 transition={{ duration: 0.16 }}
               />
             </RadixDialog.Overlay>
-            <RadixDialog.Content asChild>
+            {/* Escape that drops an input method's conversion in a field of the dialog does not close it. */}
+            <RadixDialog.Content asChild onEscapeKeyDown={keepOpenWhileComposing}>
               <motion.div
                 className={cx(
                   "fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl bg-surface-1 shadow-3 hairline",
@@ -84,17 +86,28 @@ const TONE_ICON = {
   danger: <OctagonAlert className="size-4 text-danger" aria-hidden />,
 };
 
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+
+/** How long a notice stays, in ms: as long as reading it takes, at about 15 letters or 5 Chinese, Japanese or Korean characters a second, and never less than 5.2 s (9 s for a failure). */
+export function readingTime({ tone, title, body = "" }: Omit<Toast, "id">): number {
+  const wide = (title + body).match(WIDE)?.length ?? 0;
+  return Math.max(tone === "danger" ? 9000 : 5200, 200 * wide + 65 * (title.length + body.length - wide));
+}
+
 function ToastCard({ toast }: { toast: Toast }) {
   const { t } = useTranslation();
   const dismiss = useApp((s) => s.dismissToast);
   const [expanded, setExpanded] = useState(false);
+  const [held, setHeld] = useState(false); // by the pointer on it, or the focus in it
+  const stay = readingTime(toast);
   useEffect(() => {
-    if (expanded) return;
-    const timer = window.setTimeout(() => dismiss(toast.id), toast.tone === "danger" ? 9000 : 5200);
+    if (expanded || held) return;
+    const timer = window.setTimeout(() => dismiss(toast.id), stay);
     return () => window.clearTimeout(timer);
-  }, [dismiss, expanded, toast.id, toast.tone]);
+  }, [dismiss, expanded, held, stay, toast.id]);
+  // Not a list item: each toast is a status (or alert) region of its own, which a list item cannot be.
   return (
-    <motion.li
+    <motion.div
       layout
       initial={{ opacity: 0, y: 16, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -103,6 +116,10 @@ function ToastCard({ toast }: { toast: Toast }) {
       className="pointer-events-auto w-[360px] rounded-lg bg-surface-1 p-3 shadow-3 hairline max-md:w-full"
       role={toast.tone === "danger" ? "alert" : "status"}
       data-testid={`toast-${toast.tone}`}
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
     >
       <div className="flex items-start gap-2.5">
         <div className="mt-0.5">{TONE_ICON[toast.tone]}</div>
@@ -141,19 +158,19 @@ function ToastCard({ toast }: { toast: Toast }) {
           <X className="size-3.5" />
         </button>
       </div>
-    </motion.li>
+    </motion.div>
   );
 }
 
 export function Toaster() {
   const toasts = useApp((s) => s.toasts);
   return (
-    <ol className="pointer-events-none fixed bottom-4 end-4 z-50 flex flex-col gap-2 max-md:inset-x-3 max-md:bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-4 end-4 z-50 flex flex-col gap-2 max-md:inset-x-3 max-md:bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" aria-live="polite">
       <AnimatePresence initial={false}>
         {toasts.map((toast) => (
           <ToastCard key={toast.id} toast={toast} />
         ))}
       </AnimatePresence>
-    </ol>
+    </div>
   );
 }

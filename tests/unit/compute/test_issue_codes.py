@@ -44,6 +44,40 @@ def test_geometry_codes() -> None:
     assert "BOND_TOO_LONG" in _codes(_mol([("C", 0, 0, 0), ("C", 3.0, 0, 0)], [(0, 1, "single")]))
 
 
+def test_decimal_parameters_are_the_declared_ones() -> None:
+    """The catalogues write DECIMAL_PARAMS with the reader's decimal mark ({length, number}), and check-i18n.mjs
+    holds every language to that; so every decimal an issue or a fix sends must be among them, and only those."""
+    seen: dict[str, set[type]] = {}
+    codes: set[str] = set()
+
+    def note(params: dict[str, object]) -> None:
+        for name, value in params.items():
+            seen.setdefault(name, set()).add(type(value))
+
+    structures = [
+        _mol([("C", 0, 0, 0), ("O", 0.1, 0, 0)], [(0, 1, "single")]),  # a bond 0.1 Å long
+        _mol([("C", 0, 0, 0), ("O", 0.1, 0, 0)], []),  # two atoms in one place
+        _mol([("C", 0, 0, 0), ("O", 0.5, 0, 0)], []),  # a clash
+        _mol([("C", 0, 0, 0), ("C", 3.0, 0, 0)], [(0, 1, "single")]),
+        _mol([("C", 0, 0, 0), ("C", 0.9, 0, 0)], [(0, 1, "single")]),
+    ]
+    for m in structures:
+        found, _ = validate.detect(m)
+        for issue in found:
+            codes.add(issue.code)
+            note(issue.params)
+    # A hydrogen 1.6 Å from its oxygen is moved back to the bond length: the moveAtom fix and the issue behind it.
+    stretched = _mol([("O", 0, 0, 0), ("H", 1.6, 0, 0), ("H", -0.24, 0.93, 0)], [(0, 1, "single"), (0, 2, "single")])
+    for fix in validate.validate(stretched, [0, 1], [0], True)["fixes"]:
+        codes.add(fix["fix"]["op"])
+        note(fix["fix"]["params"])
+        note(fix["reasonParams"])
+    assert {"ATOMS_OVERLAP", "CLASH", "BOND_TOO_LONG", "BOND_TOO_SHORT", "moveAtom"} <= codes
+    decimals = {name for name, types in seen.items() if float in types}
+    assert decimals == set(issues.DECIMAL_PARAMS)
+    assert all(types <= {int, float} for name, types in seen.items() if name in issues.DECIMAL_PARAMS)
+
+
 def test_messages_use_one_based_atom_numbers() -> None:
     five = _mol([("C", 0, 0, 0)] + [("H", x, y, z) for x, y, z in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1)]],
                 [(0, i, "single") for i in range(1, 6)])

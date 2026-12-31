@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import re
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -30,6 +30,18 @@ def single_line(text: str) -> str:
     text = " ".join(_CONTROL.sub(" ", text).split())
     return "_" + text if text.startswith("$$$$") else text
 
+
+MAX_NAME = 256
+
+
+def molecule_name(text: str) -> str:
+    """A molecule's name as kept: one line (single_line) of at most MAX_NAME characters, a longer one
+    cut short with "…". A file's title line can be longer (extended XYZ puts its metadata there; a
+    docked complex is named after both molecules), and refusing it would refuse the whole file."""
+    text = single_line(text)
+    return text if len(text) <= MAX_NAME else text[: MAX_NAME - 1].rstrip() + "…"
+
+
 BondOrder = Literal["single", "double", "triple", "aromatic"]
 BondStereo = Literal["none", "wedge", "hash", "cis", "trans"]
 
@@ -38,15 +50,19 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
+#: The most an atom has of a charge, of either sign, of a mass number, and of hydrogens that are no atoms of their own.
+MAX_CHARGE, MAX_ISOTOPE, MAX_HYDROGENS = 8, 350, 12
+
+
 class Atom(Strict):
     i: int = Field(ge=0)
     el: str = Field(min_length=1, max_length=3)
     x: float
     y: float
     z: float
-    charge: int = Field(default=0, ge=-8, le=8)
-    isotope: int | None = Field(default=None, ge=1, le=350)
-    hCount: int | None = Field(default=None, ge=0, le=8)
+    charge: int = Field(default=0, ge=-MAX_CHARGE, le=MAX_CHARGE)
+    isotope: int | None = Field(default=None, ge=1, le=MAX_ISOTOPE)
+    hCount: int | None = Field(default=None, ge=0, le=MAX_HYDROGENS)
 
     @field_validator("el")
     @classmethod
@@ -85,14 +101,19 @@ class MoleculeMeta(Strict):
 
 class Molecule(Strict):
     id: str = Field(min_length=1, max_length=128, pattern=NO_CONTROL_CHARACTERS)
-    name: str = Field(default="", max_length=256)
+    name: str = Field(default="", max_length=MAX_NAME)
     formula: str = Field(default="", max_length=256)
     atoms: list[Atom] = Field(default_factory=list, max_length=MAX_ATOMS)
     bonds: list[Bond] = Field(default_factory=list, max_length=MAX_ATOMS * 4)
     props: dict[str, Any] = Field(default_factory=dict)
     meta: MoleculeMeta = Field(default_factory=MoleculeMeta)
 
-    @field_validator("name", "formula")
+    @field_validator("name", mode="before")
+    @classmethod
+    def _name(cls, value: object) -> object:
+        return molecule_name(value) if isinstance(value, str) else value
+
+    @field_validator("formula")
     @classmethod
     def _single_line(cls, value: str) -> str:
         return single_line(value)
@@ -178,6 +199,13 @@ class WedgesParams(Strict):
         if not all(math.isfinite(x) and math.isfinite(y) for x, y in self.layout2d):
             raise ValueError("layout2d contains non-finite coordinates")
         return self
+
+
+class SymmetrizeParams(Strict):
+    molecule: Molecule
+    #: The furthest (Å) an atom may be from where the symmetry puts it.
+    tolerance: float = Field(default=0.05, gt=0, le=0.3)
+    jobId: str | None = None
 
 
 class ConvertParams(Strict):
@@ -326,3 +354,172 @@ class AiConfigParams(Strict):
     useDefault: bool = False
     contextSize: int = Field(default=8192, ge=2048, le=131072)
     gpuLayers: int | None = None
+
+
+# ---------------------------------------------------------------------------
+# Quantum workspace (qc.*)
+# ---------------------------------------------------------------------------
+
+QC_MAX_ATOMS = 500
+
+
+class QcSettings(Strict):
+    """Level of theory, with Gaussian's keywords (see mfcompute/qc/catalog.py)."""
+
+    method: str = Field(default="B3LYP", min_length=1, max_length=32)
+    basis: str = Field(default="6-31G(d)", min_length=1, max_length=48)
+    charge: int = Field(default=0, ge=-20, le=20)
+    multiplicity: int = Field(default=1, ge=1, le=11)
+    reference: Literal["auto", "restricted", "unrestricted", "restricted-open"] = "auto"
+    grid: Literal["fine", "ultrafine", "superfine"] = "ultrafine"
+    scf: Literal["tight", "verytight"] = "tight"
+    dispersion: Literal["none", "gd3", "gd3bj"] = "none"
+    solventModel: Literal["none", "pcm", "cpcm", "smd"] = "none"
+    solvent: str = Field(default="water", min_length=1, max_length=64)
+    frozenCore: bool = True
+    stable: bool = True
+    maxMemoryMb: int = Field(default=4000, ge=256, le=2_000_000)
+
+    @model_validator(mode="after")
+    def _known(self) -> QcSettings:
+        from .qc import catalog
+
+        catalog.method(self.method)
+        catalog.basis(self.basis)
+        if self.solventModel != "none":
+            catalog.solvent(self.solvent)
+        return self
+
+
+class QcCoordinate(Strict):
+    """A distance, angle or dihedral (or an atom's position, "xyz") by 1-based atom numbers."""
+
+    type: Literal["distance", "angle", "dihedral", "xyz"]
+    atoms: list[int] = Field(min_length=1, max_length=4)
+
+    @model_validator(mode="after")
+    def _count(self) -> QcCoordinate:
+        need = {"distance": 2, "angle": 3, "dihedral": 4, "xyz": 1}[self.type]
+        if len(self.atoms) != need or len(set(self.atoms)) != need or min(self.atoms) < 1:
+            raise ValueError(f"a {self.type} needs {need} different atoms (numbered from 1)")
+        return self
+
+
+class QcOptimization(Strict):
+    convergence: Literal["loose", "normal", "tight", "verytight"] = "normal"
+    maxSteps: int = Field(default=100, ge=1, le=2000)
+    calcfc: bool = False
+    frozen: list[QcCoordinate] = Field(default_factory=list, max_length=200)
+
+
+class QcIrc(Strict):
+    direction: Literal["both", "forward", "backward"] = "both"
+    maxPoints: int = Field(default=30, ge=1, le=500)
+    stepSize: float = Field(default=0.1, gt=0, le=1.0)
+
+
+class QcScan(Strict):
+    coordinate: QcCoordinate
+    start: float = Field(ge=-360, le=360)
+    stop: float = Field(ge=-360, le=360)
+    steps: int = Field(default=10, ge=1, le=200)
+
+    @model_validator(mode="after")
+    def _scannable(self) -> QcScan:
+        if self.coordinate.type == "xyz":
+            raise ValueError("a scan needs a distance, angle or dihedral")
+        if self.coordinate.type == "distance" and (self.start <= 0 or self.stop <= 0):
+            raise ValueError("distances must be positive")
+        return self
+
+
+class QcExcitedStates(Strict):
+    states: int = Field(default=10, ge=1, le=100)
+    triplets: bool = False
+    tda: bool = False
+
+
+class QcThermo(Strict):
+    temperature: float = Field(default=298.15, gt=0, le=10_000)
+    pressure: float = Field(default=1.0, gt=0, le=10_000)
+    scale: float = Field(default=1.0, gt=0, le=2)
+
+
+QcPopulation = Literal["mulliken", "lowdin", "npa", "chelpg", "mk"]
+
+
+def _default_population() -> list[QcPopulation]:
+    return ["mulliken", "npa"]
+
+
+class QcTask(Strict):
+    type: Literal["energy", "opt", "ts", "irc", "scan"] = "energy"
+    frequencies: bool = False
+    raman: bool = False
+    nmr: bool = False
+    excitedStates: QcExcitedStates | None = None
+    population: list[QcPopulation] = Field(default_factory=_default_population, max_length=5)
+    polarizability: bool = False
+    optimization: QcOptimization = Field(default_factory=QcOptimization)
+    irc: QcIrc = Field(default_factory=QcIrc)
+    scan: QcScan | None = None
+    thermo: QcThermo = Field(default_factory=QcThermo)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> QcTask:
+        if self.type == "scan" and self.scan is None:
+            raise ValueError("a scan needs a coordinate, a start, an end and a number of steps")
+        if self.raman and not self.frequencies:
+            raise ValueError("Raman activities come with a frequency calculation")
+        return self
+
+
+class QcCalculation(Strict):
+    """A structure, a level of theory and a task: what qc.run runs and qc.exportInput writes for Gaussian.
+    Both refuse the same structures, so an export never holds a calculation a run would refuse."""
+
+    molecule: Molecule
+    settings: QcSettings = Field(default_factory=QcSettings)
+    task: QcTask = Field(default_factory=QcTask)
+
+    @model_validator(mode="after")
+    def _size(self) -> Self:
+        # More than QC_MAX_ATOMS atoms is refused by the handlers with a code the interface translates
+        # (handlers._qc_structure); a Molecule holds at most MAX_ATOMS.
+        if not self.molecule.atoms:
+            raise ValueError("the molecule has no atoms")
+        for coord in [*self.task.optimization.frozen, *([self.task.scan.coordinate] if self.task.scan else [])]:
+            if max(coord.atoms) > len(self.molecule.atoms):
+                raise ValueError(f"atom {max(coord.atoms)} does not exist (the molecule has {len(self.molecule.atoms)})")
+        return self
+
+
+class QcRunParams(QcCalculation):
+    threads: int | None = Field(default=None, ge=1, le=1024)
+    keepWavefunction: bool = True
+    jobId: str | None = None
+
+
+class QcExportParams(QcCalculation):
+    title: str = Field(default="", max_length=200)
+    processors: int | None = Field(default=None, ge=1, le=1024)
+    memoryMb: int | None = Field(default=None, ge=64, le=10_000_000)
+
+    @field_validator("title")
+    @classmethod
+    def _single_line(cls, value: str) -> str:
+        return single_line(value)
+
+
+class QcImportParams(Strict):
+    text: str = Field(min_length=1, max_length=200_000_000)
+    name: str = Field(default="output.log", max_length=256)
+
+
+class QcVolumeParams(Strict):
+    checkpoint: str = Field(pattern=r"^[0-9a-f]{32}$")
+    kind: Literal["orbital", "density", "potential"]
+    orbital: int | None = Field(default=None, ge=0, le=100_000)
+    spin: Literal["alpha", "beta"] = "alpha"
+    spacing: float = Field(default=0.2, ge=0.05, le=1.0)
+    jobId: str | None = None

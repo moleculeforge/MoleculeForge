@@ -1,0 +1,42 @@
+ Entering Gaussian System, Link 0=g16
+ Input=b2plyp.gjf
+ This file is written in Gaussian 16's layout for MoleculeForge's tests; no Gaussian run produced it.
+ ******************************************
+ Gaussian 16:  ES64L-G16RevC.01  3-Jul-2019
+                18-Dec-2026 
+ ******************************************
+ Copyright (c) 1988-2019, Gaussian, Inc.  All Rights Reserved.
+ ---------------------
+ #P B2PLYPD3/6-31G(d)
+ ---------------------
+ water B2PLYP-D3
+ ---------------
+ Symbolic Z-matrix:
+ Charge =  0 Multiplicity = 1
+ O                 0.0000    0.0000    0.1173 
+ H                 0.0000    0.7572   -0.4692 
+ H                 0.0000   -0.7572   -0.4692 
+ 
+                         Standard orientation:                         
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.117300
+      2          1           0        0.000000    0.757200   -0.469200
+      3          1           0        0.000000   -0.757200   -0.469200
+ ---------------------------------------------------------------------
+ Standard basis: 6-31G(d) (5D, 7F)
+    19 basis functions,    36 primitive gaussians,    19 cartesian basis functions
+     5 alpha electrons        5 beta electrons
+ IExCor=  419 DFT=T Ex+Corr=B2PLYP ExCW=0 ScaHFX=  0.530000
+ ScaDFX=  0.470000  0.470000  0.730000  0.730000 ScalE2=  0.270000  0.270000
+ SCF Done:  E(RB2PLYPD3) =  -76.2855124360     A.U. after   11 cycles
+ E2(B2PLYPD3) =    -0.7042651350D-01 E(B2PLYPD3) =    -0.76355938949500D+02
+ 1\1\GINC-TESTHOST\SP\RB2PLYPD3-FC\6-31G(d)\H2O1\TESTER\18-Dec-2026\0\\
+ #P B2PLYPD3/6-31G(d)\\water B2PLYP-D3\\0,1\O,0,0,0.1173\H,0,0.7572,-0.
+ 4692\H,0,-0.7572,-0.4692\\Version=ES64L-G16RevC.01\State=1-A1\HF=-76.2
+ 855124\MP2=-76.3559389\RMSD=3.1e-09\PG=C02V [C2(O1),SGV(H2)]\\@
+
+ Job cpu time:       0 days  0 hours  0 minutes  1.2 seconds.
+ Normal termination of Gaussian 16 at Fri Dec 18 10:00:00 2026.

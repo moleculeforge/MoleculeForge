@@ -11,7 +11,7 @@ const result: SimulationResult = {
   durationMs: 1200,
   geometry: emptyMolecule(),
   properties: {
-    molecularWeight: { value: 18.015, unit: "g/mol", method: "IUPAC standard atomic weights (RDKit MolWt)" },
+    molecularWeight: { value: 18.015, unit: "g/mol", method: "IUPAC standard atomic weights (CIAAW 2024)" },
     dipoleVector: { value: [0, 1.848, 0], unit: "D", method: "B3LYP/def2-SVPD (PySCF)" },
     heatOfFormation: { value: -241.83, unit: "kJ/mol", method: 'PM7 "heat of formation"', uncertainty: 4.2 },
   },
@@ -24,7 +24,7 @@ describe("simulation raw-data export (§7.8)", () => {
     const rows = resultToCsv(result).split("\n");
     expect(rows[0]).toBe('"property","value","unit","method","uncertainty"');
     expect(rows).toHaveLength(4);
-    expect(rows[1]).toBe('"molecularWeight","18.015","g/mol","IUPAC standard atomic weights (RDKit MolWt)",""');
+    expect(rows[1]).toBe('"molecularWeight","18.015","g/mol","IUPAC standard atomic weights (CIAAW 2024)",""');
     expect(rows[2]).toBe('"dipoleVector","[0,1.848,0]","D","B3LYP/def2-SVPD (PySCF)",""');
     expect(rows[3]).toBe('"heatOfFormation","-241.83","kJ/mol","PM7 ""heat of formation""","4.2"');
   });

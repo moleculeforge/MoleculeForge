@@ -6,13 +6,14 @@ import type { Molecule } from "@/ipc/schema";
 import { parse } from "@/lite/engine/convert";
 import { setElements, type ElementsPayload } from "@/lite/engine/elements";
 import { loadOCL } from "@/lite/engine/ocl";
-import { loadRDKit, perceive, toRDKit } from "@/lite/engine/rdkit";
+import { perceive, toRDKit } from "@/lite/engine/rdkit";
 import { validate } from "@/lite/engine/validate";
+import { startRDKit } from "./helpers";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
 beforeAll(async () => {
-  await loadRDKit();
+  await startRDKit();
   await loadOCL();
   setElements(JSON.parse(readFileSync(`${ROOT}data/elements.json`, "utf8")) as ElementsPayload);
 });

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type CDPSession, type Page, test } from "@playwright/test";
+import { LOCALES, accessibilityProblems, layoutProblems, startIn } from "./languages";
 
 /**
  * MoleculeForge Lite on a phone (Pixel 7 emulation, the Android app's WebView renders the same
@@ -11,8 +12,10 @@ type Point = [number, number];
 async function start(page: Page): Promise<void> {
   await page.addInitScript(() => {
     try {
-      localStorage.setItem("moleculeforge.onboarding", "done");
+      localStorage.setItem("moleculeforge.onboarding", "done-3d");
       localStorage.setItem("moleculeforge.locale", "en");
+      // These tests draw in the 2D sketch, so they start with it beside the 3D view.
+      localStorage.setItem("moleculeforge.canvasLayout", "split");
     } catch {
       /* storage unavailable: defaults apply */
     }
@@ -84,6 +87,18 @@ test("touch drawing, pinch zoom and the inspector sheet", async ({ page, context
   await expect(page.getByRole("radio", { name: "Split view" })).toHaveCount(0);
 });
 
+test("a molecule left open is there again after Android ends the app in the background", async ({ page, context }) => {
+  await start(page);
+  await page.getByTestId("template-benzene").tap();
+  await expect(page.getByTestId("phone-formula")).toHaveText("C6H6");
+  // Ended at once (the system reclaiming the memory of an app in the background), then opened again.
+  await page.close();
+  const again = await context.newPage();
+  await again.goto("");
+  await expect(again.getByTestId("engine-status")).toHaveClass(/success/, { timeout: 120_000 });
+  await expect(again.getByTestId("phone-formula")).toHaveText("C6H6");
+});
+
 test("every view fits the screen and properties run", async ({ page }) => {
   await start(page);
   await page.getByTestId("template-benzene").tap();
@@ -116,3 +131,19 @@ test("phone views pass an accessibility scan", async ({ page }) => {
     expect(serious.map((v) => `${view}: ${v.id} (${v.nodes.length})`)).toEqual([]);
   }
 });
+
+// Every interface language fits the tab bar and the screen, and passes axe (languages.spec.ts: a laptop).
+for (const locale of LOCALES) {
+  test(`every phone view fits and passes an accessibility scan in ${locale}`, async ({ page }) => {
+    await startIn(page, locale);
+    await page.getByTestId("template-benzene").tap();
+    const problems: string[] = [];
+    for (const view of ["build", "elements", "library", "simulate", "quantum"] as const) {
+      await page.getByTestId(`nav-${view}`).tap();
+      await expect(page.getByTestId(`nav-${view}`)).toHaveAttribute("aria-current", "page");
+      await page.waitForTimeout(500);
+      problems.push(...(await layoutProblems(page, view)), ...(await accessibilityProblems(page, view)));
+    }
+    expect(problems).toEqual([]);
+  });
+}

@@ -3,6 +3,8 @@
  * WebView, a Map in tests. Everything stays on the device.
  */
 export interface Store {
+  /** Whether what is stored outlives the page (IndexedDB), or is lost when the tab is closed (memory). */
+  readonly persistent: boolean;
   get<T>(key: string): Promise<T | undefined>;
   set(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
@@ -11,6 +13,7 @@ export interface Store {
 
 export class MemoryStore implements Store {
   private data = new Map<string, unknown>();
+  constructor(readonly persistent = false) {}
   async get<T>(key: string): Promise<T | undefined> {
     return this.data.get(key) as T | undefined;
   }
@@ -26,6 +29,7 @@ export class MemoryStore implements Store {
 }
 
 export class IndexedDbStore implements Store {
+  readonly persistent = true;
   private db: Promise<IDBDatabase>;
 
   constructor(
@@ -66,7 +70,10 @@ export class IndexedDbStore implements Store {
   }
 }
 
-/** IndexedDB when the platform has it (and it opens), otherwise memory for this session. */
+/**
+ * IndexedDB when the platform has it (and it opens), otherwise memory for this session: a browser that blocks site
+ * data refuses IndexedDB. The store says which (`persistent`), and the interface warns that nothing saved will last.
+ */
 export async function openStore(name: string): Promise<Store> {
   if (typeof indexedDB === "undefined") return new MemoryStore();
   try {

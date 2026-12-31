@@ -1,6 +1,6 @@
 [package]
 name = "moleculeforge"
-version = "1.0.1"
+version = "2.0.0"
 description = "MoleculeForge: offline molecular building, validation and simulation"
 authors = ["MoleculeForge contributors"]
 license = "MIT"

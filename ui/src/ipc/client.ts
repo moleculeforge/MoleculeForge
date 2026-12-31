@@ -1,7 +1,7 @@
 /**
  * Typed JSON-RPC 2.0 client with progress streaming and cancellation (spec 4.2 / 6.3).
  */
-import type { z } from "zod";
+import type { z } from "@/lib/zod";
 import { type Progress, ProgressSchema, RpcMessageSchema } from "./schema";
 import { createTransport, type Transport } from "./transport";
 
@@ -117,7 +117,8 @@ export class RpcClient {
             timer = setTimeout(() => {
               this.pending.delete(id);
               this.progress.delete(jobId);
-              reject(new RpcError(-32001, `${method} timed out after ${options.timeoutMs} ms`));
+              const seconds = Math.ceil((options.timeoutMs ?? 0) / 1000);
+              reject(new RpcError(-32001, `${method} timed out after ${options.timeoutMs} ms`, { code: "REQUEST_TIMEOUT", seconds }));
             }, options.timeoutMs);
           });
     try {
@@ -158,13 +159,17 @@ export class RpcClient {
       );
       await Promise.race([notified, Promise.all([attempt, new Promise((r) => setTimeout(r, 400))])]);
     }
-    if (!done) throw new Error("The compute engine did not start within 60 seconds.");
+    if (!done) {
+      const seconds = Math.round(timeoutMs / 1000);
+      throw new RpcError(-32001, `The compute engine did not start within ${seconds} seconds`, { code: "ENGINE_START_TIMEOUT", seconds });
+    }
   }
 
+  /** Ask the engine to stop a job. An engine that cannot be reached has no job left to stop: nothing to report. */
   async cancel(jobId: string): Promise<void> {
-    await this.transport.send(
-      JSON.stringify({ jsonrpc: "2.0", id: `cancel-${jobId}`, method: "job.cancel", params: { jobId } }),
-    );
+    await this.transport
+      .send(JSON.stringify({ jsonrpc: "2.0", id: `cancel-${jobId}`, method: "job.cancel", params: { jobId } }))
+      .catch(() => undefined);
   }
 }
 

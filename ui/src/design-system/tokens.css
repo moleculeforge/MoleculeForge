@@ -2,8 +2,9 @@
  * MoleculeForge design tokens.
  * Every colour, radius, shadow, duration and font in the UI comes from these variables
  * (consumed through tailwind.config.ts). Contrast pairs were checked against WCAG 2.1 AA:
- * ink/bg >= 15:1, ink-3/bg >= 4.5:1, accent text/bg >= 4.8:1, on-accent/accent >= 5.4:1
- * (asserted by tests/unit/ui/tokens.test.ts).
+ * ink/bg >= 15:1, ink-3/bg >= 4.5:1, on-accent/accent >= 5.4:1, and every status colour (accent,
+ * success, warning, danger, info) >= 4.5:1 as small text on every surface and on its own soft
+ * colour (asserted by tests/unit/ui/tokens.test.ts).
  */
 
 :root {
@@ -23,15 +24,15 @@
   --ink-3: 228 6% 41%;         /* #62646D: 4.9:1 on --bg (WCAG AA) */
 
   /* Brand: forge ember */
-  --accent: 16 75% 39%;        /* #AE4119; ≥ 4.5:1 as small text on --accent-soft */
+  --accent: 16 75% 38.5%;      /* #AC4019 */
   --accent-soft: 18 80% 92%;
   --on-accent: 0 0% 100%;
   --focus: 16 85% 50%;
 
   /* Semantic */
-  --success: 170 62% 28%;
+  --success: 170 62% 27%;      /* #1A7061 */
   --success-soft: 165 45% 90%;
-  --warning: 40 100% 30%;
+  --warning: 40 100% 26.5%;    /* #875A00 */
   --warning-soft: 44 90% 89%;
   --danger: 4 77% 40%;
   --danger-soft: 4 80% 94%;
@@ -89,9 +90,29 @@
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-emphasized: cubic-bezier(0.3, 0, 0, 1.15);
 
-  /* Typography */
+  /* Typography. IBM Plex Sans covers Latin (Vietnamese included), Greek and Cyrillic; Thai has its own
+     Plex. Chinese, Japanese and Korean use the system's fonts, chosen below by the page's language so
+     that shared Han characters take each language's own forms. */
   --font-sans: "IBM Plex Sans", "IBM Plex Sans Thai", "Noto Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", "IBM Plex Sans Thai", ui-monospace, monospace;
+}
+
+:root:lang(zh) {
+  --font-sans: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", ui-monospace, monospace;
+}
+:root:lang(ja) {
+  --font-sans: "IBM Plex Sans", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "Meiryo", "Noto Sans CJK JP", "Noto Sans JP", "Source Han Sans JP", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", ui-monospace, monospace;
+  /* Kinsoku: no line may start with a small kana or the long-vowel mark (シミュレー|ション, not シミュレ|ーション). */
+  line-break: strict;
+}
+:root:lang(ko) {
+  --font-sans: "IBM Plex Sans", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", "Source Han Sans KR", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", ui-monospace, monospace;
+  /* Korean wraps between words, never between the syllables of one word; a word longer than its line still breaks. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 :root[data-theme="dark"] {

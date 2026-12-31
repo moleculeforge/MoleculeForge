@@ -11,6 +11,8 @@ from typing import Any
 
 from rdkit import Chem
 
+from . import valence
+
 METHOD = "Functional-group lookup of parent-compound aqueous pKa (CRC Handbook); ±1.5 units"
 
 # (name, kind, SMARTS, pKa, parent compound). "kind": acid = pKa of the neutral/acidic form;
@@ -101,3 +103,37 @@ def _anchor(mol: Chem.Mol, atoms: tuple[int, ...], kind: str) -> int:
         return carbons[0] if carbons else atoms[0]
     nitrogens = [i for i in atoms if mol.GetAtomWithIdx(i).GetSymbol() == "N"]
     return nitrogens[0] if nitrogens else atoms[0]
+
+
+def ionised(mol: Chem.Mol, charge: int) -> Chem.Mol:
+    """A molecule with the total charge its file states, where the file leaves the hydrogens out: its strongest acids have lost a
+    proton each, or its strongest bases have taken one up. One with all its hydrogens, or without such groups, stays as it is."""
+    while (missing := charge - Chem.GetFormalCharge(mol)) and any(a.GetNumImplicitHs() for a in mol.GetAtoms()):
+        if (at := _next(mol, 1 if missing > 0 else -1)) is None:
+            return mol
+        mol = Chem.RWMol(mol)
+        Chem.Kekulize(mol, clearAromaticFlags=True)
+        atom = mol.GetAtomWithIdx(at)
+        atom.SetFormalCharge(atom.GetFormalCharge() + (1 if missing > 0 else -1))
+        valence.perceive(mol)
+        mol = mol.GetMol()
+    return mol
+
+
+def _next(mol: Chem.Mol, sign: int) -> int | None:
+    """The atom that takes up a proton first (``sign`` 1), an anion's before a base's, or loses one first (-1)."""
+    atoms = list(mol.GetAtoms())
+    for atom in atoms if sign > 0 else ():  # not tetrafluoroborate's boron, a nitro group's oxygen or chloride
+        if atom.GetFormalCharge() < 0 and atom.GetAtomicNum() in {6, 7, 8, 16} and not any(n.GetFormalCharge() > 0 for n in atom.GetNeighbors()):
+            return int(atom.GetIdx())
+
+    def strength(site: dict[str, Any]) -> float:  # a phosphate's second proton leaves after the other phosphates' first
+        beside: int = sum(o.GetFormalCharge() < 0 for n in atoms[site["site"]].GetNeighbors() for o in n.GetNeighbors())
+        return -sign * float(site["pKa"]) + 5 * beside
+
+    sites = [site for site in estimate(mol) if site["kind"] == ("base" if sign > 0 else "acid")]
+    if not sites:
+        return None
+    best = min(sites, key=strength)
+    imines = [i for i in best["atoms"] if atoms[i].GetAtomicNum() == 7 and atoms[i].GetTotalDegree() == 2]  # a guanidine's basic one
+    return int(imines[0] if sign > 0 and imines else best["site"])

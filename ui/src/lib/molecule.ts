@@ -200,6 +200,41 @@ export function applyCorrected(doc: Doc, molecule: Molecule, atomMap: number[]):
   return { molecule: { ...molecule, id: doc.molecule.id, name: doc.molecule.name || molecule.name }, layout };
 }
 
+/**
+ * Whether two molecules are the same structure: the same atoms (element, charge, isotope, hydrogen count) in
+ * the same order, joined by the same bonds (order and stereo). Coordinates, name and properties may differ.
+ * What was computed for the one (a check, a calculation's geometry, properties) holds for the other.
+ */
+export function sameStructure(a: Molecule, b: Molecule): boolean {
+  if (a === b) return true;
+  if (a.atoms.length !== b.atoms.length || a.bonds.length !== b.bonds.length) return false;
+  for (let i = 0; i < a.atoms.length; i++) {
+    const p = a.atoms[i]!;
+    const q = b.atoms[i]!;
+    if (p.el !== q.el || p.charge !== q.charge || p.isotope !== q.isotope || p.hCount !== q.hCount) return false;
+  }
+  const key = (x: number, y: number) => (x < y ? `${x}-${y}` : `${y}-${x}`);
+  const bonds = new Map(a.bonds.map((bond) => [key(bond.a, bond.b), `${bond.order}/${bond.stereo}`]));
+  return bonds.size === b.bonds.length && b.bonds.every((bond) => bonds.get(key(bond.a, bond.b)) === `${bond.order}/${bond.stereo}`);
+}
+
+/** What a molecule's charge and spin follow from: its atoms with their charges and hydrogens, and the bonds between them. */
+export function electronsKey(m: Molecule): string {
+  const bonds = m.bonds.map((b) => `${Math.min(b.a, b.b)}-${Math.max(b.a, b.b)}${b.order}`).sort();
+  return [...m.atoms.map((a) => `${a.el}${a.charge}/${a.hCount ?? ""}`), ...bonds].join(" ");
+}
+
+/**
+ * The geometry a calculation offers the open structure, or null: `coords` (the result's geometry, or a chosen
+ * point of its profile) are offered only to the structure they were computed for (see sameStructure), and only
+ * when they differ from the coordinates it has (by more than 1e-4 Å for some atom).
+ */
+export function geometryOffered(computed: Molecule | null, coords: number[][] | null | undefined, open: Molecule): number[][] | null {
+  if (!computed || !coords || coords.length !== open.atoms.length || !sameStructure(computed, open)) return null;
+  const moved = coords.some((c, i) => Math.hypot(c[0]! - open.atoms[i]!.x, c[1]! - open.atoms[i]!.y, c[2]! - open.atoms[i]!.z) > 1e-4);
+  return moved ? coords : null;
+}
+
 /** Replace 3D coordinates (e.g. streamed minimisation frames) without touching the graph. */
 export function withCoordinates(doc: Doc, coords: number[][]): Doc {
   if (coords.length !== doc.molecule.atoms.length) return doc;
@@ -320,4 +355,10 @@ export function stereoKnown(m: Molecule): boolean {
 export function forgetStereo(doc: Doc): Doc {
   if (!doc.molecule.meta.stereo) return doc;
   return { ...doc, molecule: { ...doc.molecule, meta: { ...doc.molecule.meta, stereo: "" } } };
+}
+
+/** An edited molecule need not belong to the family its library entry or file named: saving finds its own. */
+export function forgetFamily(doc: Doc): Doc {
+  if (!doc.molecule.meta.category) return doc;
+  return { ...doc, molecule: { ...doc.molecule, meta: { ...doc.molecule.meta, category: "" } } };
 }

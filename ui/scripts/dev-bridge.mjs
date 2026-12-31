@@ -82,13 +82,18 @@ http.on("upgrade", (req, socket, head) => {
     ws.on("message", (data) => {
       const line = String(data).replace(/\n/g, " ");
       let method = "";
+      let id = null;
       try {
-        method = JSON.parse(line).method ?? "";
+        ({ method = "", id = null } = JSON.parse(line));
       } catch {
         return;
       }
       if (!ALLOWED.has(method)) {
+        // Answer as the desktop shell does (its invoke fails), so the caller sees an error instead of waiting.
         console.error(`[bridge] rejected method ${method}`);
+        if (typeof id === "string" || typeof id === "number") {
+          ws.send(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: `method not allowed: ${method}` } }));
+        }
         return;
       }
       sidecar.stdin.write(line + "\n");

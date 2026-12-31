@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { openFile, waterBox } from "./structures";
 
 /** §9.4: build water from blank → validate → repair → simulate → read the dashboard → save to the
  * library → switch language → ask the assistant to explain the result and confirm it used tools. */
@@ -7,9 +8,11 @@ import { expect, type Page, test } from "@playwright/test";
 async function start(page: Page, theme: "light" | "dark" = "light", locale: "en" | "th" = "en"): Promise<void> {
   await page.addInitScript(([t, l]) => {
     try {
-      localStorage.setItem("moleculeforge.onboarding", "done");
+      localStorage.setItem("moleculeforge.onboarding", "done-3d");
       localStorage.setItem("moleculeforge.locale", l);
       localStorage.setItem("moleculeforge.theme", t);
+      // These tests draw in the 2D sketch, so they start with it beside the 3D view.
+      localStorage.setItem("moleculeforge.canvasLayout", "split");
     } catch {
       /* storage unavailable: defaults apply */
     }
@@ -88,10 +91,10 @@ test("a ring template dragged onto the sketch is inserted where it is dropped", 
   await page.getByTestId("template-benzene").dragTo(sketch, { targetPosition: { x: 180, y: 140 } });
   await expect(page.getByTestId("formula")).toHaveText("C6H6");
   // 2D and 3D show one document: the 3D view follows the sketch.
-  await expect(page.getByRole("img", { name: "3D view of C6H6, 6 atoms" })).toBeVisible();
+  await expect(page.getByRole("application", { name: "3D view of C6H6, 6 atoms" })).toBeVisible();
   await page.keyboard.press("Control+z");
   await expect(page.getByTestId("formula")).not.toHaveText("C6H6");
-  await expect(page.getByRole("img", { name: /3D view of C6H6/ })).toHaveCount(0);
+  await expect(page.getByRole("application", { name: /3D view of C6H6/ })).toHaveCount(0);
 });
 
 test("periodic table: all elements, search, detail with units, heat map and trends", async ({ page }) => {
@@ -131,6 +134,70 @@ test("library: sort by molecular weight and by name", async ({ page }) => {
   await expect(first).toContainText("Adrenaline");
 });
 
+test("quantum: a structure larger than a calculation takes is stopped before Run, with the reason", async ({ page }) => {
+  await start(page);
+  await openFile(page, { name: "water-167.pdb", mimeType: "chemical/x-pdb", buffer: Buffer.from(waterBox(167)) });
+  await expect(page.getByTestId("formula")).toHaveText("H334O167", { timeout: 300_000 });
+
+  await page.keyboard.press("Control+5");
+  await expect(page.getByTestId("quantum-setup")).toBeVisible({ timeout: 60_000 });
+  const reason = "A quantum calculation takes at most 500 atoms. This structure has 501.";
+  await expect(page.getByTestId("qc-blocker")).toHaveText(reason);
+  await expect(page.getByTestId("qc-run")).toBeDisabled();
+  // The engine refuses the same structure with a code, which the route preview shows in the reader's language.
+  await expect(page.getByTestId("qc-route")).toHaveText(reason);
+});
+
+test("quantum: optimise water with frequencies, then read energies, vibrations and orbitals", async ({ page }) => {
+  await start(page);
+  await drawWater(page);
+  await expect(page.getByTestId("formula")).toHaveText("H2O");
+  await page.getByTestId("repair-button").click();
+  await expect(page.getByTestId("repair-report")).toBeVisible({ timeout: 180_000 });
+  await page.getByRole("button", { name: "Done" }).click();
+
+  await page.keyboard.press("Control+5");
+  await expect(page.getByTestId("quantum-setup")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("radio", { name: "Optimise" }).click();
+  await page.getByTestId("qc-method").selectOption("B3LYP");
+  await page.getByTestId("qc-basis").selectOption("6-31G(d)");
+  await page.getByRole("switch", { name: "Vibrational frequencies and thermochemistry" }).click();
+  await expect(page.getByTestId("qc-electrons")).toHaveText("10 electrons · singlet");
+  // The same calculation as a Gaussian 16 route, as it will be exported.
+  const route = page.getByTestId("qc-route");
+  await expect(route).toContainText("B3LYP/6-31G(d)");
+  await expect(route).toContainText("Opt");
+  await expect(route).toContainText("Freq");
+
+  await page.getByTestId("qc-run").click();
+  await expect(page.getByTestId("qc-result")).toBeVisible({ timeout: 900_000 });
+  // Gaussian 16's B3LYP/6-31G(d) minimum of water is −76.4089533 Eh, with the bend at 1713 cm⁻¹.
+  await expect(page.getByTestId("qc-total-energy")).toContainText("-76.40895");
+  await page.getByTestId("qc-tab-vibrations").click();
+  await expect(page.locator('[data-testid^="qc-mode-"]')).toHaveCount(3);
+  const bend = Number((await page.getByTestId("qc-mode-0").locator("td").nth(1).innerText()).replace(/,/g, ""));
+  expect(bend).toBeGreaterThan(1700);
+  expect(bend).toBeLessThan(1725);
+  await expect(page.getByTestId("qc-ir")).toBeVisible();
+  await expect(page.getByTestId("qc-imaginary")).toHaveCount(0);
+  await page.getByTestId("qc-tab-thermo").click();
+  await expect(page.getByText("Zero-point correction")).toBeVisible();
+  // The entropy as Gaussian prints it, in cal mol⁻¹ K⁻¹ (45.1 for this water): the table once showed the engine's
+  // J mol⁻¹ K⁻¹ (188.8) under that label (audit loop 55).
+  const entropy = Number((await page.getByTestId("qc-thermo-total").locator("td").nth(3).innerText()).replace(/,/g, ""));
+  expect(entropy).toBeGreaterThan(44.5);
+  expect(entropy).toBeLessThan(46);
+
+  // The HOMO's two lobes are drawn as surfaces in the viewer.
+  await page.getByTestId("qc-tab-orbitals").click();
+  await page.getByTestId("qc-surface-toggle").click();
+  await expect(page.getByTestId("qc-viewer")).toHaveAttribute("data-surfaces", "2", { timeout: 120_000 });
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+  expect(serious.map((v) => `quantum results: ${v.id} (${v.nodes.length})`)).toEqual([]);
+});
+
 for (const [theme, locale] of [["light", "en"], ["dark", "en"], ["light", "th"]] as const) {
   test(`every main view passes an accessibility scan (${theme}, ${locale})`, async ({ page }) => {
     await start(page, theme, locale);
@@ -140,7 +207,7 @@ for (const [theme, locale] of [["light", "en"], ["dark", "en"], ["light", "th"]]
       const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
       expect(serious.map((v) => `${name}: ${v.id} (${v.nodes.length})`)).toEqual([]);
     };
-    for (const [shortcut, name] of [["Control+1", "build"], ["Control+2", "elements"], ["Control+3", "library"], ["Control+4", "simulate"]] as const) {
+    for (const [shortcut, name] of [["Control+1", "build"], ["Control+2", "elements"], ["Control+3", "library"], ["Control+4", "simulate"], ["Control+5", "quantum"]] as const) {
       await page.keyboard.press(shortcut);
       await page.waitForTimeout(800);
       await scan(name);
@@ -160,5 +227,15 @@ for (const [theme, locale] of [["light", "en"], ["dark", "en"], ["light", "th"]]
     await expect(page.getByTestId("assistant-panel")).toHaveCSS("opacity", "1");
     await page.waitForTimeout(300);
     await scan("assistant");
+    await page.keyboard.press("Control+j");
+    // Again with a molecule, which enables the controls that need one (Repair and its shortcut, Run).
+    await page.keyboard.press("Control+1");
+    await page.getByTestId("template-benzene").click();
+    await expect(page.getByTestId("repair-button")).toBeEnabled();
+    for (const [shortcut, name] of [["Control+1", "build"], ["Control+4", "simulate"], ["Control+5", "quantum"]] as const) {
+      await page.keyboard.press(shortcut);
+      await page.waitForTimeout(800);
+      await scan(`${name} with a molecule`);
+    }
   });
 }

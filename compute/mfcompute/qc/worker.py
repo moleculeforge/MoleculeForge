@@ -387,6 +387,8 @@ class Job:
         else:
             coords = self.last[0] if self.last is not None else self.coords
             self.notes.add("optNotConverged", steps=max_steps)
+        if self.kind == "opt" and (bond := optimize.parted(self.symbols, self.coords, coords)):
+            self.notes.add("bondBroken", bond=bond)
         out["optimization"] = info
         return coords
 

@@ -14,7 +14,7 @@ QcWarning = Literal[
     "basisUnchecked", "basisCartesianF", "spinContamination", "optNotConverged", "freqNotConverged",
     "notStationary", "scanPointFailed", "tsImaginary", "imaginaryFrequencies", "nmrReferenceFailed",
     "chargesFailed", "importNotConverged", "importIncomplete", "importStepEnergiesScf", "scfUnstable",
-    "tdUnstable", "excitedBelow", "excitedNotConverged",
+    "tdUnstable", "excitedBelow", "excitedNotConverged", "bondBroken",
 ]
 
 TEXT: dict[QcWarning, str] = {
@@ -36,6 +36,7 @@ TEXT: dict[QcWarning, str] = {
     "tdUnstable": "TD has no real solution for these states because the wavefunction is unstable against one of the excitations; the states listed come from the Tamm-Dancoff approximation (TDA) instead",
     "excitedBelow": "{count} of the excited states lie below the state the calculation started from (negative energy), which is therefore not the ground state; compute the molecule with another spin multiplicity or an unrestricted wavefunction and compare the energies",
     "excitedNotConverged": "{count} of the excited states did not converge; their energies are approximate",
+    "bondBroken": "the bond {bond} broke during the optimisation: the results belong to what the structure has turned into, not to the one drawn; ions that only a solvent keeps as they are, such as an amino acid's zwitterion, need a solvent model",
 }
 
 # Charge schemes as chargesFailed names them: proper names, the same in every language.

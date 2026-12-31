@@ -49,9 +49,11 @@ def run(params: MinimizeParams, ctx: JobContext) -> dict[str, Any]:
         res = xtb.optimize(mol, ctx, gfn="ff" if method == "GFN-FF" else "2", stage="minimize")
         engine, converged = f"xtb {res.version}", res.converged
         if res.energy_hartree is not None:
-            properties["potentialEnergy"] = {"value": round(res.energy_hartree, 8), "unit": "Eh", "method": method}
+            properties["potentialEnergy"] = {"value": round(res.energy_hartree, 8), "unit": "Eh", "method": res.method}
         properties.update({k: v for k, v in xtb.as_properties(res).items() if k not in ("totalEnergy",)})
-        properties["optimizationCycles"] = {"value": res.cycles, "unit": "", "method": f"{method} ANC optimiser"}
+        properties["optimizationCycles"] = {"value": res.cycles, "unit": "", "method": f"{res.method} ANC optimiser"}
+        if res.parted:
+            notes.add("inWater" if res.solvent else "parted", method=method, bond=res.parted[0])
         if method == "GFN2-xTB" and spin.uncertain(mol):
             notes.add("metalSpin", unpaired=spin.unpaired(mol))
         for bond in res.held[:1]:

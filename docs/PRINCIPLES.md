@@ -254,9 +254,10 @@ sensible correction (a hydrogen too many, a misplaced charge), it is applied as 
 3. Keep the coordinates if they are usable. Otherwise (a flat drawing, atoms on top of each other, a
    sulfur of SF₄ squeezed flat) generate new ones, as described above.
 4. Minimise the energy with the MMFF94 force field, or with UFF where MMFF94 does not apply.
-5. Refine: molecules up to 300 atoms with the semi-empirical method GFN2-xTB; the hydrides of a single
-   heavy atom up to krypton (water, ammonia, methane and the like) and hydrogen peroxide with
-   density-functional theory, B3LYP/def2-TZVPD.
+5. Refine: molecules up to 300 atoms with the semi-empirical method GFN2-xTB, without a solvent, or in
+   water where a molecule falls apart without one (an amino acid's zwitterion, ammonium chloride); the
+   hydrides of a single heavy atom up to krypton (water, ammonia, methane and the like) and hydrogen
+   peroxide with density-functional theory, B3LYP/def2-TZVPD.
 6. Check the result. It must be the same isomer. GFN2-xTB's is not used where the method is known to fail
    (see [Semi-empirical quantum chemistry](#semi-empirical-quantum-chemistry)), and the list of methods
    says so. For up to 60 atoms its vibrations are computed too: a structure at a saddle point is moved
@@ -494,6 +495,16 @@ they describe electrons.
 * **PM7** (run by MOPAC) uses the neglect of diatomic differential overlap approximation, with
   parameters fitted to experimental heats of formation and structures. It reports the **heat of
   formation** of the molecule directly.
+
+A calculation without a solvent describes one molecule in empty space. Some molecules do not exist there:
+the zwitterions of amino acids, and salts of ammonium ions with small anions, give a proton of the
+N–H bonds back to the anion as soon as they are optimised, and become the neutral acid and amine.
+MoleculeForge looks at every bond after an optimisation. Where one has come apart (longer than 1.4 times
+the covalent radii of its atoms add up to), it repeats the GFN2-xTB calculation in water, with the ALPB
+model of a continuous solvent; the geometry and all values are then those in water, and the results say
+so. Where the bond breaks in water too (the 1-propyl cation, which rearranges to the 2-propyl one),
+Repair keeps the force field's geometry, and Minimise and Properties name the bond. PM7's heat of formation
+is left out where its own optimisation breaks a bond, since it would be that of another molecule.
 
 GFN2-xTB is fitted to many molecules, and some come out wrong. What MoleculeForge does about those it knows:
 

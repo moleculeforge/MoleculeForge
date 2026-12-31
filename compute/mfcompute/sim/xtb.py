@@ -80,6 +80,9 @@ class XtbResult:
     from_saddle: bool = False
     # The bonds held flat (``HOLD``), as the app names them (C2–C4).
     held: list[str] = field(default_factory=list)
+    # The bonds that came apart (``shapes.parted``), and the solvent that holds them, in which the calculation was then done again.
+    parted: list[str] = field(default_factory=list)
+    solvent: str | None = None
     version: str = ""
     raw_tail: str = ""
 
@@ -213,7 +216,9 @@ def run(
             tail = "".join(output.splitlines(True)[-25:])
             raise RpcError(ENGINE_UNAVAILABLE, "xtb calculation failed",
                            {"code": "ENGINE_FAILED", "engine": "xtb", "exitCode": code, "log": tail, "program": method})
-        result.cycles = cycles
+        result.cycles, result.solvent = cycles, solvent
+        if solvent:
+            result.method += f"/ALPB({solvent})"
         result.converged = "FAILED TO CONVERGE" not in output.upper() and "NOT CONVERGED" not in output.upper()
         return result
     finally:
@@ -230,6 +235,39 @@ def optimize(
     percent_to: float = 100.0,
     stage: str = "xtb",
 ) -> XtbResult:
+    """Optimise ``mol``, in place, until it is at a minimum (``_to_minimum``). Nothing is around it there, and some molecules turn
+    into others then: a proton of glycine's zwitterion goes over to the carboxylate, one of NH₄Cl to the chloride. Where a bond
+    comes apart, the calculation starts anew in water (ALPB), where those exist. What water does not hold either (the 1-propyl
+    cation, which becomes the 2-propyl one) stays as it came out, its broken bonds named in ``parted``."""
+    start = mol.GetConformer().GetPositions()
+    result = _to_minimum(mol, ctx, gfn=gfn, checked=checked, percent_from=percent_from, percent_to=percent_to, stage=stage)
+    result.parted = shapes.parted(mol)
+    if not result.parted or gfn != "2":
+        return result
+    place(mol, start.tolist())
+    try:
+        wet = _to_minimum(mol, ctx, gfn=gfn, checked=checked, percent_from=(percent_from + percent_to) / 2, percent_to=percent_to, stage=stage, solvent="water")
+        if not shapes.parted(mol):
+            wet.parted = result.parted
+            return wet
+    except RpcError as exc:
+        if (exc.data or {}).get("code") != "ENGINE_FAILED":  # cancelled
+            raise
+    place(mol, result.coordinates)
+    return result
+
+
+def _to_minimum(
+    mol: Chem.Mol,
+    ctx: JobContext,
+    *,
+    gfn: str,
+    checked: int,
+    percent_from: float,
+    percent_to: float,
+    stage: str,
+    solvent: str | None = None,
+) -> XtbResult:
     """Optimise ``mol``, in place, until it is at a minimum. The forces vanish on a saddle point as well, where a structure
     stays that symmetry holds there (biphenyl drawn flat, the flat NH₂ groups of urea), so one of up to ``checked`` atoms is
     looked at by its vibrations: where one is imaginary, the next round starts a little further along it, and where that ends on
@@ -240,7 +278,7 @@ def optimize(
     ahead, reach, resting = np.zeros(0), 1, False
     cycles, start, width = 0, percent_from, (percent_to - percent_from) / 2
     for left in reversed(range(MAX_ROUNDS)):
-        result = run(mol, ctx, task=task, gfn=gfn, opt_level="tight", percent_from=start, percent_to=start + width, stage=stage, held=held)
+        result = run(mol, ctx, task=task, gfn=gfn, opt_level="tight", percent_from=start, percent_to=start + width, stage=stage, held=held, solvent=solvent)
         cycles, start, width = cycles + result.cycles, start + width, width / 2
         place(mol, result.coordinates)
         if not result.converged:
@@ -273,7 +311,8 @@ def optimize(
     if found:
         result = found[-1]
         place(mol, result.coordinates)
-    result.cycles, result.from_saddle = cycles, len(found) > 1
+        result.from_saddle = (found[0].energy_hartree or 0.0) - (result.energy_hartree or 0.0) > LEVEL
+    result.cycles = cycles
     if held and result.energy_hartree is not None:
         result.energy_hartree -= _holding(mol, held)  # GFN2-xTB's own
     result.held = ["–".join(f"{mol.GetAtomWithIdx(i).GetSymbol()}{i + 1}" for i in sorted(four[1:3])) for four in held]
@@ -337,8 +376,6 @@ def _parse(work: Path, output: str, gfn: str, unpaired: int = 0) -> XtbResult | 
         return None
     result = XtbResult(method=method_name(gfn), version=str(data.get("xtb version", "")))
     result.energy_hartree = float(data["total energy"]) if "total energy" in data else None
-    if "HOMO-LUMO gap / eV" in data:
-        result.gap_ev = float(data["HOMO-LUMO gap / eV"])
     dip = data.get("dipole / a.u.")
     if dip:
         vec = [float(x) * AU_DIPOLE_TO_DEBYE for x in dip]
@@ -358,6 +395,8 @@ def _parse(work: Path, output: str, gfn: str, unpaired: int = 0) -> XtbResult | 
             result.homo, result.homo_ev = filled - 1, energies[filled - 1]
         if filled < len(energies):
             result.lumo_ev = energies[filled]
+        if result.homo is not None and result.lumo_ev is not None and "HOMO-LUMO gap / eV" in data:  # H has no LUMO, Na⁺ no HOMO: xtb says 0
+            result.gap_ev = float(data["HOMO-LUMO gap / eV"])
     match = re.search(r"Mol\.\s+α\(0\)\s+/au\s+:\s+([-\d.Ee+]+)", output)
     if match:
         result.polarizability_au = float(match.group(1))

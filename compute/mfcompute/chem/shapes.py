@@ -1220,6 +1220,10 @@ def _out_of_shape(mol: Chem.Mol, shape: Shape, angle: np.ndarray, apart: list[tu
 #: GFN2-xTB's angles about an atom with more than four electron pairs are within 12° of VSEPR's (IF₅ 12.0, SF₄ 8.3), but for
 #: three molecules it folds into square pyramids: SOF₄ (17°), SeF₄ (21°) and TeF₄ (23°), all measured to have VSEPR's shape.
 STRAYED = 15.0
+#: A bond this many times as long as the covalent radii of its atoms add up to is none any more. Of 266 molecules minimised with
+#: GFN2-xTB the bonds that hold reach 1.29 (Fe–N in [Fe(EDTA)]⁻); a proton that has gone over to another atom is at 1.49
+#: (NH₄NO₃) or more.
+PARTED = 1.4
 
 
 def _hypervalent(atom: Chem.Atom) -> bool:
@@ -1261,6 +1265,18 @@ def strayed(mol: Chem.Mol) -> list[str]:
         if off > STRAYED:
             out.append(f"{atom.GetSymbol()}{shape.atom + 1}")
     return out
+
+
+def parted(mol: Chem.Mol, limit: float = PARTED) -> list[str]:
+    """The bonds that have come apart, the furthest first, as the app names them (N1–H8)."""
+    table, at = Chem.GetPeriodicTable(), mol.GetConformer().GetPositions()
+    apart = []
+    for bond in large.bonds(mol):
+        a, b = sorted((bond.GetBeginAtom(), bond.GetEndAtom()), key=lambda atom: (atom.GetAtomicNum() == 1, atom.GetIdx()))
+        times = float(np.linalg.norm(at[a.GetIdx()] - at[b.GetIdx()])) / (table.GetRcovalent(a.GetAtomicNum()) + table.GetRcovalent(b.GetAtomicNum()))
+        if times > limit:
+            apart.append((-times, f"{a.GetSymbol()}{a.GetIdx() + 1}–{b.GetSymbol()}{b.GetIdx() + 1}"))
+    return [name for _, name in sorted(apart)]
 
 
 def furthest_off(mol: Chem.Mol) -> float:

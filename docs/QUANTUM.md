@@ -38,7 +38,10 @@ have exactly one imaginary frequency and the results say so when it does not. Fr
 stationary point: when they are asked for at a geometry that was not optimised and its largest force is
 above Gaussian's default Max Force (0.00045 hartree/bohr), they are still computed, but the results warn
 that they and the thermochemistry are approximate. Warnings, and the reasons a calculation is refused or
-stops, appear in the interface's language; exports and the assistant keep them in English. A scan starts from the
+stops, appear in the interface's language; exports and the assistant keep them in English. An optimisation
+that breaks a bond of the structure it started from ends in another molecule, and the results name the bond.
+Without a solvent model that is what happens to the zwitterion of an amino acid, whose proton returns
+to the carboxylate; with one (PCM, C-PCM or SMD in water) it stays as drawn. A scan starts from the
 coordinate's present value in the structure being built (1 Å longer for a distance, 30° for an angle, a
 full turn in 30° steps for a dihedral) and its result holds the last point's structure, as Gaussian's
 checkpoint does. Each point's structure can be shown and applied to the molecule.

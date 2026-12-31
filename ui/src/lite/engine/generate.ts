@@ -5,7 +5,7 @@
  */
 import * as OCL from "openchemlib";
 import { formsOf, lonePairs, placeHydrogens, rotors, saturatedRings, toChairs, turnBonds, turnsOf, type Form, type Settle } from "./conformers";
-import { asDrawn, asItself, embed, rules, shapesOf, withTurns, type Drawn } from "./embed";
+import { asDrawn, asItself, downhill, embed, rules, shapesOf, sound, withTurns, type Drawn } from "./embed";
 import { build, closeValences, enough, ForceField, LARGE, mmffCovers, minimiseFully, positions, ROUGHLY, type Variant } from "./ocl";
 import { setApart } from "./packing";
 import { METALS, NONE, typicalLengths } from "./shapes";
@@ -163,7 +163,9 @@ function generateOne(d: Drawn, partial: number[], seed: number): Vec3[] | null {
   const like = standIns.size && covered(relative) ? lowest(relative, seed) : null;
   const at = like && asItself(d, like, standIns);
   if (at && asDrawn(d, rules(d, []), at)) return at;
-  return embed(d, seed, d.z.some((z) => METALS.has(z)) ? undefined : partial) ?? conformers(d, seed, 1).next().value ?? null;
+  const own = embed(d, seed, d.z.some((z) => METALS.has(z)) ? undefined : partial);
+  const r = own ? null : rules(d, shapesOf(d));
+  return own ?? [...conformers(d, seed, 1)].map((from) => downhill(r!, from).at).find((form) => sound(r!, n, form) && asDrawn(d, r!, form)) ?? null;
 }
 
 /** Of how many forms, at most, the lowest is taken. */

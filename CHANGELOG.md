@@ -396,14 +396,28 @@ entry for its version (`scripts/release_assets.py`).
   and the lowest is kept, the same one every time. Fused rings drawn flat no longer relax into tangles, and
   helicenes, cages and fullerenes open in seconds instead of a minute or not at all.
 * Molecules with unusual centres were built wrong: SF₄, XeF₄, PhICl₂, SO₃ (a pyramid), carbenes and vinyl radicals
-  (straight), and most metal complexes, whose bonds were 0.12 Å off on average (now 0.05 Å against 348 measured
-  lengths), whose ligands could lie in one another, and whose side-on rings (ferrocene) came out broken. Their
+  (straight), and most metal complexes, whose bonds were more than 0.1 Å off on average (now 0.03 Å, for 243 measured
+  ones), whose ligands could lie in one another, and whose side-on rings (ferrocene) came out broken. Their
   shapes now follow VSEPR and the metal's d electrons, and the angles of chelate rings (EDTA, bipyridine) the ligand's
   own size. The web edition opens complexes too. The bonds of XeF₂, triiodide, PhI(OAc)₂ and others with ligands
   opposite each other were up to 0.3 Å too short, and NO₂, SO₂, ClO₂, NF₃ and OF₂ had angles 6 to 26° off.
 * Square and octahedral metals in a ring of four atoms opened much like tetrahedra: the chloride-bridged dimers of
   platinum, palladium, rhodium and gold, carbonates, dithiocarbamates, xanthates. They have the shape and the angles of
   their crystal structures now, and the nitrogen and oxygen atoms beside such a ring lie in the ligand's plane.
+* Ligands that hold a metal at two places and share out their double bonds (acetylacetonate, acetate, dithiocarbamate,
+  tropolonate) had long and short bonds in turn, C–O 1.23 and 1.38 Å in copper(II) acetylacetonate. They are alike now
+  (1.27 Å), and four carboxylates stand around two metals as the paddles of a wheel, as in copper(II) acetate.
+  (This dates from 1.0.0.)
+* An oxygen between two metals, or between a metal and a carbon or hydrogen, was bent to 105° and up to 0.45 Å too far
+  from the metal: dichromate, manganese heptoxide, titanium isopropoxide. The lengths and angles are now those of crystal
+  structures and of quantum chemistry (120 to 150°); a thiolate's sulfur has 105° instead of 91°, and the rings of
+  dithiolates lie flat. (This dates from 1.0.0.)
+* Small molecules of boron, silicon and metals that no force field covers opened in the wrong shape: metaboric acid
+  (HO–B=O) bent, with bonds of 1.29 and 1.65 Å instead of 1.21 and 1.33, silicon disulfide bent, titanium dioxide straight
+  and 0.4 Å too long, the oxides of chromium, molybdenum and vanadium up to 0.6 Å too long. And a molecule of two atoms has
+  the length measured for it, where that of lithium fluoride was 1.81 instead of 1.56 Å. (This dates from 1.0.0.)
+* The *tert*-butyl and isopropyl groups of silyl ethers (TBDMS, TIPS) sat up to 0.17 Å too far from their silicon.
+  (This dates from 1.0.0.)
 * Oxygen on chlorine, bromine, iodine and xenon was built too far away: 1.79 to 1.85 Å in chlorate (measured 1.49), 2.5 Å
   in bromate (1.65), 2.05 Å in iodate (1.81), up to 1.84 Å in perchloryl compounds and perchlorates bound to a metal
   (1.40 to 1.45). Perchloryl and chloryl fluoride, xenon tetroxide, perchlorylbenzene, iodine oxide pentafluoride and
@@ -456,7 +470,8 @@ entry for its version (`scripts/release_assets.py`).
   (This dates from 1.0.0.)
 * Repair refused every structure with atoms on top of each other, crashed for IF₅, called a structure resting on a
   saddle point "already optimal", and its check of bond lengths and angles marked correct ones (nitro groups,
-  carboxylates, five-membered rings, H₂S, PF₅) and was in English in every language.
+  carboxylates, five-membered rings, H₂S, PF₅), in a third of 400 right structures (now in none of these), and was in
+  English in every language.
 * GFN2-xTB is wrong for some molecules, and Repair, Minimise and Properties took its word. Bonds to mercury,
   thallium and lead come out up to 0.27 Å too long (dimethylmercury 2.35 Å, measured 2.08),
   oxalic acid and similar molecules twisted, SeF₄ and SOF₄ in the wrong shape. Repair no longer uses such a

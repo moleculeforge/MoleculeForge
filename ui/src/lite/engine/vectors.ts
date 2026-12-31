@@ -6,6 +6,10 @@ export const DEGREE = Math.PI / 180;
 /** The third side of a triangle, from two and the angle (degrees) between them. */
 export const thirdSide = (a: number, b: number, degrees: number) => Math.sqrt(Math.max(0, a * a + b * b - 2 * a * b * Math.cos(degrees * DEGREE)));
 
+/** The angle (degrees) between two sides of a triangle, from the lengths of all three. */
+export const cornerBetween = (a: number, b: number, opposite: number) =>
+  Math.acos(Math.max(-1, Math.min(1, (a * a + b * b - opposite * opposite) / (2 * a * b)))) / DEGREE;
+
 export const sub = (p: Vec3, q: Vec3): Vec3 => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
 export const add = (p: Vec3, q: Vec3): Vec3 => [p[0] + q[0], p[1] + q[1], p[2] + q[2]];
 export const scale = (p: Vec3, s: number): Vec3 => [p[0] * s, p[1] * s, p[2] * s];

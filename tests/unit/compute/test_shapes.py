@@ -164,7 +164,7 @@ def test_a_ring_of_four_leaves_a_metals_other_ligands_in_place(name: str, smiles
 
 def test_two_ligands_opposite_each_other_in_a_ring_of_four_come_together() -> None:
     """Of a metal with two neighbours, whose corners are opposite: the angle that the ring leaves, on either side."""
-    assert angles(read("O=C1O[Zn]O1"), "Zn")[0] == pytest.approx(82, abs=5)
+    assert angles(read("O=C1O[Zn]O1"), "Zn")[0] == pytest.approx(76, abs=5)  # 74 by B3LYP/def2-TZVP
 
 
 @pytest.mark.parametrize("smiles", ["CN(C)C1=[S+][Ni-2]2(S1)SC(N(C)C)=[S+]2", "CN(C)C=[S+][Pt-](Cl)(Cl)Cl", "CN(C)C=[Se+][Pt-](Cl)(Cl)Cl"])
@@ -252,7 +252,8 @@ def test_ethene_lies_across_the_plane_of_a_square() -> None:
 # ---------------------------------------------------------------------------
 
 def test_metal_bond_lengths_are_near_the_measured_ones() -> None:
-    """They were 0.13 Å off on average: the sum of two radii, whatever the metal's charge and number of ligands."""
+    """They were 0.13 Å off on average: the sum of two radii, whatever the metal's charge and number of ligands; then 0.06 for
+    those of chromium to nickel, whose electrons most ligands leave unpaired, and for the small ions of the main groups."""
     off = {}
     for smiles, metal, ligand, measured in rows("metalBonds"):
         molecule = read(smiles)
@@ -261,7 +262,40 @@ def test_metal_bond_lengths_are_near_the_measured_ones() -> None:
         off[f"{metal}-{ligand} {measured}"] = float(np.mean(found)) - measured
         assert max(found) - min(found) < 0.05, smiles
     assert {name: round(d, 2) for name, d in off.items() if abs(d) > 0.17} == {}
-    assert np.mean(np.abs(list(off.values()))) < 0.06
+    assert np.mean(np.abs(list(off.values()))) < 0.035
+
+
+def test_iron_ii_holds_unsaturated_nitrogens_closely() -> None:
+    """With its electrons paired: Fe–N is 1.97 Å in Fe(bpy)₃²⁺ and 2.2 in Fe(NH₃)₆²⁺."""
+    molecule = read("[Fe-4]123([n+]4ccccc4-c4cccc[n+]14)([n+]1ccccc1-c1cccc[n+]12)[n+]1ccccc1-c1cccc[n+]13")
+    p, i = places(molecule), centre_of(molecule, "Fe")
+    assert [float(np.linalg.norm(p[a] - p[i])) for a in neighbours(molecule, i)] == pytest.approx([1.97] * 6, abs=0.06)
+
+
+@pytest.mark.parametrize(("smiles", "element", "ligand", "expected"), rows("calculated"))
+def test_small_molecules_outside_mmff94(smiles: str, element: str, ligand: str, expected: float) -> None:
+    """Silicon dioxide opened bent, with bonds of 1.6 Å, and metaboric acid as an ordinary boronic acid's."""
+    molecule = read(smiles)
+    p, i = places(molecule), centre_of(molecule, element)
+    found = [float(np.linalg.norm(p[a] - p[i])) for a in neighbours(molecule, i) if molecule.atoms[a].el == ligand]
+    assert np.mean(found) == pytest.approx(expected, abs=0.045)
+
+
+@pytest.mark.parametrize(("smiles", "measured"), rows("twoAtoms"))
+def test_a_molecule_of_two_atoms_has_its_measured_length(smiles: str, measured: float) -> None:
+    """The rules are for larger ones: sodium fluoride's bond was 0.18 Å too short, sodium hydride's 0.4."""
+    first, second = places(read(smiles))
+    assert np.linalg.norm(first - second) == pytest.approx(measured, abs=0.006)
+
+
+@pytest.mark.parametrize(("smiles", "carbons", "expected"), rows("silyl"))
+def test_carbon_on_silicon(smiles: str, carbons: int, expected: float) -> None:
+    """MMFF94's softest bond gives way to a crowd: the tert-butyl group of every TBDMS ether stood 2.08 Å from its silicon."""
+    molecule = read(smiles)
+    p, i = places(molecule), centre_of(molecule, "Si")
+    beside = [a for a in neighbours(molecule, i) if molecule.atoms[a].el == "C" and sum(molecule.atoms[k].el == "C" for k in neighbours(molecule, a)) == carbons]
+    assert beside
+    assert [float(np.linalg.norm(p[a] - p[i])) for a in beside] == pytest.approx([expected] * len(beside), abs=0.015)
 
 
 @pytest.mark.parametrize(("smiles", "metal", "ligand", "measured"), rows("actinides"))
@@ -291,9 +325,9 @@ def test_bonds_beside_an_oxo_or_a_nitrido_ligand_are_longer() -> None:
     for smiles, metal, ligand, measured in rows("besideOxo"):
         molecule = read(smiles)
         p, i = places(molecule), centre_of(molecule, metal)
-        found = [float(np.linalg.norm(p[b.a] - p[b.b])) for b in molecule.bonds
-                 if i in (b.a, b.b) and b.order == "single" and molecule.atoms[b.a + b.b - i].el == ligand]
-        off[f"{smiles} {measured}"] = float(np.mean([d for d in found if d > 1.8])) - measured  # permanganate's kind of O⁻ left out
+        found = [float(np.linalg.norm(p[b.a] - p[b.b])) for b in molecule.bonds  # permanganate's kind of O⁻ left out
+                 if i in (b.a, b.b) and b.order == "single" and molecule.atoms[b.a + b.b - i].el == ligand and molecule.atoms[b.a + b.b - i].charge >= 0]
+        off[f"{smiles} {measured}"] = float(np.mean(found)) - measured
     assert {name: round(d, 2) for name, d in off.items() if abs(d) > 0.13} == {}
     assert np.mean(np.abs(list(off.values()))) < 0.06
 
@@ -342,13 +376,40 @@ def test_oxygen_on_a_halogen_or_on_xenon(smiles: str, element: str, measured: li
 
 @pytest.mark.parametrize(("smiles", "element", "end", "measured"), rows("sharing"))
 def test_atoms_that_share_a_charge_are_equally_far(smiles: str, element: str, end: str, measured: float) -> None:
-    """Carbonate opened with one C–O bond of 1.21 Å and two of 1.39, ozone with bonds of 1.21 and 1.36."""
+    """Carbonate opened with one C–O bond of 1.21 Å and two of 1.39, ozone with bonds of 1.21 and 1.36, and the two halves of
+    copper's acetylacetonate, which could change places, with C–O bonds of 1.21 and 1.39."""
     molecule, p = read(smiles), places(read(smiles))
     found = [float(np.linalg.norm(p[b.a] - p[b.b])) for b in molecule.bonds if sorted((molecule.atoms[b.a].el, molecule.atoms[b.b].el)) == sorted((element, end))]
     assert len(found) > 1
     assert max(found) - min(found) < 0.02
     assert found == pytest.approx([measured] * len(found), abs=0.03)
     assert all(row["withinRange"] for row in geometry.geometry_tables(convert.to_rdkit(molecule))["bondTable"])
+
+
+@pytest.mark.parametrize(("name", "smiles", "metal", "measured", "apart"), rows("wheels"), ids=[row[0] for row in rows("wheels")])
+def test_carboxylates_hold_two_metals_like_a_paddle_wheel(name: str, smiles: str, metal: str, measured: float, apart: list[float]) -> None:
+    """Rhodium acetate opened with its metals 3.7 Å apart and angles of 80 to 132° between its oxygens."""
+    molecule = read(smiles)
+    p = places(molecule)
+    one, other = (i for i, a in enumerate(molecule.atoms) if a.el == metal)
+    assert apart[0] < np.linalg.norm(p[one] - p[other]) < apart[1]
+    for i in (one, other):
+        around = [a for a in neighbours(molecule, i) if molecule.atoms[a].charge == 0 or any(molecule.atoms[k].el == "C" for k in neighbours(molecule, a))]
+        assert [float(np.linalg.norm(p[a] - p[i])) for a in around] == pytest.approx([measured] * 4, abs=0.06)
+        assert sorted(angle(p[a] - p[i], p[b] - p[i]) for a, b in itertools.combinations(around, 2)) == pytest.approx(SQUARE, abs=12)
+    for b in molecule.bonds:
+        ends = {molecule.atoms[b.a].el, molecule.atoms[b.b].el}
+        if ends in ({"C", "O"}, {"C", "H"}):
+            assert np.linalg.norm(p[b.a] - p[b.b]) == pytest.approx(1.27 if "O" in ends else 1.10, abs=0.04), ends
+
+
+@pytest.mark.parametrize("smiles", [row[0] for row in rows("dithiolates")])
+def test_the_rings_of_dithiolates_lie_flat(smiles: str) -> None:
+    """UFF turns whatever stands on an unsaturated carbon's sulfur out of the plane, and folded them by 35°."""
+    rd = convert.to_rdkit(read(smiles))
+    turns = [abs(rdMolTransforms.GetDihedralDeg(rd.GetConformer(), *match)) for match in rd.GetSubstructMatches(Chem.MolFromSmarts("[S,C,c]~[C,c;X3]-[S;X2]-[!#6]"))]
+    assert turns
+    assert max(min(t, 180 - t) for t in turns) < 16
 
 
 @pytest.mark.parametrize(("smiles", "end", "expected"), rows("carbenes"))

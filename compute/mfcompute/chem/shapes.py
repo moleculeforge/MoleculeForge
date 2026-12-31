@@ -24,7 +24,7 @@ from __future__ import annotations
 import functools
 import itertools
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
@@ -34,7 +34,7 @@ from rdkit.Chem import rdDistGeom
 from rdkit.Geometry import Point3D
 
 from ..data import elements
-from . import large, reference
+from . import diatomics, large, reference
 from .lewis import HALOGENS
 from .xyz import METALS
 
@@ -86,6 +86,12 @@ def _spread(n: int, degrees: float) -> np.ndarray:
 #: Two or three ligands of a heavy metal under a lone pair, which takes no part in the bonds: SnCl₂ has 99°, PbCl₂ 98°,
 #: BiCl₃ and Bi(CH₃)₃ 97°.
 UNDER_PAIR = {2: _spread(2, 98.5), 3: _spread(3, 97.0)}
+#: The angle (degrees) between two oxo or sulfido ligands that are all a metal holds, by the d electrons it keeps: TiO₂ 112, ZrO₂ 108, VO₂
+#: 118, TaO₂ 106, CrO₂ 128, WO₂ 114, MnO₂ 135, ReO₂ 127, FeO₂ and RuO₂ 150; CoO₂, NiO₂ and IrO₂ are straight. Three of them make a
+#: pyramid where no d electron is left (CrO₃ 115, MoO₃ and WO₃ 109), and one lies in a plane with two single bonds (TiOCl₂).
+DIOXIDES = (110.0, 113.0, 121.0, 131.0, 150.0)
+#: The same for cerium(IV) and thorium(IV), which keep no electrons either. Uranium's are straight.
+F_DIOXIDES = {58: 132.0, 90: 121.0}
 #: One to five legs under a ring, the ring first: those of CpMn(CO)₃ are at right angles, 125° from the ring.
 STOOL = [np.array([(0, 0, 1), *_ring(k + 1, math.cos(math.radians(degrees)))]) for k, degrees in enumerate((180, 133, 125.3, 117, 112))]
 
@@ -105,11 +111,15 @@ STRAINED = 4
 #: What a chelate ring of so many atoms looks like: the angle (degrees) at an atom of the ligand's chain that is flat, that at
 #: any other, and the turn about a bond between two of the others.
 IN_RING = {4: (113.0, 101.0, 0.0), 5: (115.0, 109.0, 48.0), 6: (124.0, 112.0, 67.0)}
+#: And that at the carbon of a carboxylate between the two oxygens by which it holds a metal.
+AT_CARBOXYLATE = 118.0
+#: Between the two sulfurs of a dithiocarbamate or a xanthate: 109.8 in nickel's.
+AT_DITHIO = 110.0
 #: How far off (degrees) the angles beside a ring of four atoms may be, and those at a square with a diene.
 NEARLY = 10.0
-#: The angle (degrees) between two atoms that join a metal to another one, in a square or an octahedron ([PdCl₂]₂, NbCl₅) and in
-#: a tetrahedron (AlCl₃).
-BRIDGED = 85.0, 92.0
+#: The angle (degrees) between two atoms that join a metal to another one, in a square ([PdCl₂]₂), an octahedron (78.7 in NbCl₅)
+#: and a tetrahedron (AlCl₃).
+IN_SQUARE, IN_OCTAHEDRON, IN_TETRAHEDRON = 85.0, 82.0, 92.0
 #: How much wider those angles are beside sulfur, selenium or tellurium in a ring of five, whose own angle is narrow.
 BESIDE_SULFUR = 4.0
 
@@ -176,6 +186,17 @@ class Shape:
         return out
 
 
+def _between_two(mol: Chem.Mol, chain: Sequence[int]) -> float:
+    """The angle (degrees) that a ligand has between the two donors of a ring of four, from donor to donor."""
+    one, middle, other = (mol.GetAtomWithIdx(i) for i in chain)
+    if middle.GetAtomicNum() not in (5, 6, 7) or middle.GetDegree() > 3:
+        return IN_RING[STRAINED][1]
+    if {one.GetAtomicNum(), other.GetAtomicNum()} <= {16, 34}:
+        return AT_DITHIO
+    oxygens = sum(n.GetAtomicNum() == 8 for n in middle.GetNeighbors())
+    return AT_CARBOXYLATE if middle.GetAtomicNum() == 6 and one.GetAtomicNum() == other.GetAtomicNum() == 8 and oxygens == 2 else IN_RING[STRAINED][0]
+
+
 def _donors_apart(mol: Chem.Mol, chain: Sequence[int]) -> float:
     """How far apart (Å) the two donors of a chelate ring of four to six atoms are where the ligand has the lengths and angles
     that it has by itself. ``chain``: the ring without its metal, from donor to donor."""
@@ -186,7 +207,10 @@ def _donors_apart(mol: Chem.Mol, chain: Sequence[int]) -> float:
     length = [elements.expected_bond_length(a.GetSymbol(), b.GetSymbol(), "aromatic" if flat[k] and flat[k + 1] and not (five and k == 1) else "single")
               for k, (a, b) in enumerate(itertools.pairwise(atoms))]
     if len(chain) == 3:
-        return third_side(length[0], length[1], at_flat if flat[1] else at_other)
+        ends = [reference.BETWEEN_DONORS.get(min((x := a.GetSymbol(), y := b.GetSymbol()), (y, x))) for a, b in itertools.pairwise(atoms)]
+        alike = flat[1] or atoms[1].GetAtomicNum() in (15, 16, 33, 34)  # a phosphate's or a sulfate's
+        one, other = (known.typical if known and alike else usual for known, usual in zip(ends, length, strict=True))
+        return third_side(one, other, _between_two(mol, chain))
     corner = [math.radians(at_flat if f else at_other) for f in flat]
     for k, donor in ((1, atoms[0]), (-2, atoms[-1])):
         corner[k] += math.radians(BESIDE_SULFUR if five and donor.GetAtomicNum() in (16, 34, 52) else 0.0)
@@ -204,15 +228,51 @@ def _bite(atom: Chem.Atom, chain: Sequence[int]) -> float:
     """The angle (degrees) at a metal between the two donors of a chelate ring, from the ligand's own shape and the lengths of
     the metal's bonds: the longer these, the narrower."""
     a, b = (bond_length(atom, chain[k]) for k in (0, -1))
-    cosine = (a**2 + b**2 - _donors_apart(atom.GetOwningMol(), chain) ** 2) / (2 * a * b)
-    return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
+    return _corner(a, b, _donors_apart(atom.GetOwningMol(), chain))
 
 
 def _held_together(atom: Chem.Atom, chain: Sequence[int], corners: tuple[np.ndarray, np.ndarray]) -> float:
     """The angle (degrees) at an atom between two neighbours in a ring of four atoms, narrower than that between their corners."""
     wide = math.degrees(math.acos(max(-1.0, min(1.0, float(corners[0] @ corners[1])))))
-    bridged = _has_corners(atom.GetOwningMol().GetAtomWithIdx(chain[1]))
-    return min(wide, BRIDGED[wide > 100.0] if bridged else _bite(atom, chain))
+    if not _has_corners(atom.GetOwningMol().GetAtomWithIdx(chain[1])):
+        return min(wide, _bite(atom, chain))
+    return min(wide, IN_TETRAHEDRON if wide > 100.0 else IN_OCTAHEDRON if atom.GetDegree() > 4 else IN_SQUARE)
+
+
+def _at_bridge(mol: Chem.Mol, metals: Iterable[int]) -> float:
+    """The angle (degrees) at a halogen that joins two metals to each other with another one: the ring lies flat, so it is what
+    the angles at the metals leave (95 in Pd₂Cl₆²⁻)."""
+    def between(metal: Chem.Atom) -> float:
+        sites = sites_of(metal)
+        if sites is not None and len(sites) > 4:
+            return IN_OCTAHEDRON
+        return IN_SQUARE if sites is not None and is_square(metal, sites) else IN_TETRAHEDRON
+
+    return 180.0 - max(between(mol.GetAtomWithIdx(i)) for i in metals)
+
+
+def in_chelate_of_four(atom: Chem.Atom) -> Iterator[tuple[int, int, float]]:
+    """The angles (degrees) of an atom in a ring of four that holds one metal, each by its two ends: at the metal and between the
+    donors those the ligand sets, at the donors what is left, and beside them at a flat atom half of the rest each."""
+    mol, i = atom.GetOwningMol(), atom.GetIdx()
+    for ring in mol.GetRingInfo().AtomRings():
+        metals = [k for k in ring if _has_corners(mol.GetAtomWithIdx(k))]
+        if len(ring) != STRAINED or i not in ring or len(metals) != 1:
+            continue
+        at = ring.index(metals[0])
+        chain = ring[at + 1:] + ring[:at]
+        metal, (one, middle, other) = mol.GetAtomWithIdx(metals[0]), chain
+        if i == metal.GetIdx():
+            yield one, other, _bite(metal, chain)
+            continue
+        wide = _between_two(mol, chain)
+        ends = (one, other) if i == middle else (middle, metal.GetIdx())
+        inside = wide if i == middle else (360.0 - wide - _bite(metal, chain)) / 2
+        yield *ends, inside
+        for outside in (n.GetIdx() for n in atom.GetNeighbors() if n.GetIdx() not in ring):
+            if atom.GetDegree() == 3 and atom.GetAtomicNum() in (5, 6, 7):
+                yield ends[0], outside, (360.0 - inside) / 2
+                yield ends[1], outside, (360.0 - inside) / 2
 
 
 def _has_corners(atom: Chem.Atom) -> bool:
@@ -387,7 +447,7 @@ def _corners(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> np.nda
         if z in HALOGENS | NOBLE_GASES and pairs <= 4:
             return BY_COUNT[pairs][:n]
         if pairs <= 4 and z not in METALS:
-            return TRIANGLE if trigonal(atom) else None  # any other is an ordinary atom
+            return TRIANGLE if trigonal(atom) else LINE if in_line(atom) else None  # any other is an ordinary atom
         if pairs <= 4 and pairs > n > 1:
             return UNDER_PAIR[n]
         if n == 4 and pairs == 6:
@@ -399,11 +459,17 @@ def _corners(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> np.nda
         return LINE[:1] if n == 1 else STOOL[n - 2] if n - 2 < len(STOOL) else None
     if rings == 2 and n > 2:
         return JAW[n - 3] if n - 3 < len(JAW) else None
+    if n == len(sites) and _paddle_wheel(atom):
+        return SQUARE if n == 4 else OCTAHEDRON[:n]
     d = d_electrons(atom, sites)
     multiple = sum(_multiply(atom, site) for site in sites)
+    if multiple == n == 2 and z in F_DIOXIDES:
+        return _spread(2, F_DIOXIDES[z])
     if d is not None:
-        if n <= 3 and d <= 0 and multiple:
-            return None  # VO₂⁺ is bent, CrO₃ a pyramid
+        if multiple and n == 2 and (multiple == 2 or d <= 0):
+            return _spread(2, DIOXIDES[max(0, int(d))]) if d < len(DIOXIDES) else LINE
+        if multiple and n == 3 and d <= 0:
+            return TRIANGLE if multiple == 1 else _spread(3, 115.0 if z < 39 else 109.0)
         if n == 3 and d == 8:
             return OCTAHEDRON[:3]
         weak = z in (28, 29) and all(a.GetAtomicNum() in HALOGENS for a in atom.GetNeighbors())  # NiCl₄²⁻ is a tetrahedron, CuCl₄²⁻ nearly
@@ -412,6 +478,28 @@ def _corners(atom: Chem.Atom, sites: list[Site], chelation: Chelation) -> np.nda
     if n == 5 and multiple == 1:
         return OCTAHEDRON[:5]
     return LINE[:1] if n == 1 else BY_COUNT.get(n)
+
+
+def _paddle_wheel(metal: Chem.Atom) -> list[int] | None:
+    """Of a metal that four ligands hold beside a second one, each by two donors with an atom between them (Rh₂(CH₃CO₂)₄, with
+    or without a water at either end): which corner of an octahedron each neighbour takes, so that the donors of a ligand lie
+    side by side at the two metals. None for any other metal."""
+    neighbours = [a.GetIdx() for a in metal.GetNeighbors()]
+    mol, blades = metal.GetOwningMol(), dict[int, dict[int, int]]()  # by the second metal: the atom beside each donor
+    if metal.GetAtomicNum() not in METALS or not 4 <= len(neighbours) <= 6:
+        return None
+    for donor in neighbours:
+        for between in mol.GetAtomWithIdx(donor).GetNeighbors():
+            for other in between.GetNeighbors() if between.GetIdx() != metal.GetIdx() else ():
+                for second in other.GetNeighbors() if other.GetIdx() != donor else ():
+                    if second.GetAtomicNum() in METALS and second.GetIdx() != metal.GetIdx():
+                        blades.setdefault(second.GetIdx(), {})[donor] = between.GetIdx()
+    for held in blades.values():
+        if len(held) == 4 == len(set(held.values())):
+            order = sorted(held, key=lambda donor: held[donor])
+            ends = iter((4, 5))
+            return [order.index(k) if k in held else next(ends) for k in neighbours]
+    return None
 
 
 def is_square(atom: Chem.Atom, sites: list[Site]) -> bool:
@@ -564,6 +652,9 @@ def _arranged(atom: Chem.Atom, sites: list[Site], corners: np.ndarray, chelation
     """The corners each of the atom's ligands takes: the arrangement that suits its chelate rings, multiple bonds and the
     neighbours' electronegativities best, then the drawing, and their own order where nothing speaks against it."""
     n, mol = len(corners), atom.GetOwningMol()
+    if n == len(sites) and (wheel := _paddle_wheel(atom)):
+        place = {a.GetIdx(): corner for a, corner in zip(atom.GetNeighbors(), wheel, strict=True)}
+        return [OCTAHEDRON[[place[site[0]]]] for site in sites]
     main = atom.GetAtomicNum() in MAIN_GROUP
     foot = list(range(n)) if n == len(sites) else [k for k, site in enumerate(sites) for _ in range(_feet(site))]
     multiple = [_multiply(atom, sites[k]) for k in foot]
@@ -683,6 +774,9 @@ def shape_of(atom: Chem.Atom, *, labelled: bool = False) -> Shape | None:
             if {p, q} & (strained | tied):
                 known = {p, q} & strained <= {k for pair in narrow for k in pair} and (square or not {p, q} & tied)
                 slack.update(dict.fromkeys(between, NEARLY if known else 45.0 if len(sites[p]) > 1 or len(sites[q]) > 1 else 30.0))
+        elif atom.GetAtomicNum() in HALOGENS and chelation.ring[p, q] == STRAINED:
+            pair = places[p][0], places[q][0]
+            loose[pair], slack[pair] = _at_bridge(atom.GetOwningMol(), (*sites[p], *sites[q])), 30.0
     neighbours = tuple(a for site in sites for a in site)
     side_on = tuple(site for site in sites if len(site) > 1)
     handed = bool(np.abs(_volumes(towards)).max() > 0.1) if stated else drawn is not None and bool(drawn[:, 2].any())
@@ -710,6 +804,15 @@ def bent(atom: Chem.Atom) -> bool:
 #: Ligand atoms whose bonds to a metal are mostly ionic; those of carbon, phosphorus, sulfur and hydrogen are covalent.
 IONIC = {7, 8, 9, 17, 35, 53}
 PLATINUM_GROUP = {44, 45, 46, 76, 77, 78, 79}
+#: How strongly (Å) a metal's bonds lengthen as they become more than the electrons it has for them, and for the small ions that
+#: hold their ligands by charge: Mg–O is 2.07 in Mg(H₂O)₆²⁺, Al–F 1.63 in AlF₃ and 1.80 in AlF₆³⁻.
+LONGER, LONGER_LIGHT, LIGHT = 0.37, 0.25, {3, 4, 12, 13, 20}
+#: How much shorter (Å) than the rule has them the halides of beryllium and aluminium are, and aluminium's bonds to up to three
+#: oxygens (1.69 in Al(OH)₃ and 1.67 in O=AlOH by B3LYP).
+HALIDES_SHORTER = {4: 0.06, 13: 0.06}
+OXYGEN_ON_ALUMINIUM = 0.04
+#: By how much of the full polar term a double bond to a main-group metal is shorter than its radii (O=AlOH 1.60, SnO₂ 1.81).
+DOUBLY_BOUND = 0.5
 #: How much longer (Å) the bonds of these metals are when a lone pair stays on them (TlCl, SnCl₂, PbCl₂), as the mean over 30
 #: gaseous molecules; bismuth's radius is already that of such an atom.
 UNDER_PAIR_LONGER = {31: 0.09, 49: 0.10, 81: 0.17, 50: 0.07, 82: 0.13}
@@ -718,7 +821,7 @@ UNDER_PAIR_LONGER = {31: 0.09, 49: 0.10, 81: 0.17, 50: 0.07, 82: 0.13}
 #: How much shorter (Å) the six bonds of UF₆, NpF₆, PuF₆ and UCl₆ are than the rule for the others says.
 HEXAVALENT_SHORTER = 0.12
 #: How many of a metal's electrons an oxo ligand (V=O) and a nitrido ligand (Os≡N) keep from its other bonds, by the measured
-#: lengths of 50 such bonds.
+#: lengths of 50 such bonds. One drawn with a charge keeps half of that.
 TAKEN = {Chem.BondType.DOUBLE: 1.75, Chem.BondType.TRIPLE: 2.6}
 #: The atoms of oxo, sulfido and imido ligands, which can lend a metal another pair of electrons on top of a double bond.
 LENDING = {7, 8, 16, 34}
@@ -739,7 +842,7 @@ def _multiple_bonds(metal: Chem.Atom) -> dict[int, float]:
             found[other.GetIdx()] = TAKEN[mol.GetBondBetweenAtoms(metal.GetIdx(), other.GetIdx()).GetBondType()]
     for other in metal.GetNeighbors() if found else ():
         if other.GetAtomicNum() in LENDING and other.GetFormalCharge() == -1 and other.GetDegree() == 1:
-            found[other.GetIdx()] = TAKEN[Chem.BondType.DOUBLE]
+            found[other.GetIdx()] = TAKEN[Chem.BondType.DOUBLE] / 2
     return found
 
 
@@ -756,16 +859,54 @@ def _true_order(metal: Chem.Atom, sites: list[Site] | None, multiple: dict[int, 
     return 1.0 + min(2.0, max(1.0, empty / lending))
 
 
-def metal_bond(metal: Chem.Atom, other: Chem.Atom) -> float:
-    """The expected length (Å) of a metal's bond, within 0.05 on average for some 350 measured ones.
+def _saturated(atom: Chem.Atom) -> bool:
+    return all(b.GetBondType() == Chem.BondType.SINGLE for b in atom.GetBonds())
 
-    Pyykkö's radii add up to a single bond of one electron each. The more polar a bond, the shorter (Schomaker and
-    Stevenson): Ti–Cl in TiCl₄ is 2.17, 0.18 below the radii. And a metal that has more bonds than electrons for them
-    shares these out, and every bond is longer (Pauling; the 0.37 is Brown's): Ni–O in Ni(H₂O)₆²⁺ is 2.05 instead of 1.59.
-    So is each beside a lone pair (``UNDER_PAIR_LONGER``), and beside oxo ligands, which leave fewer electrons to the others
-    (``TAKEN``): U–O in UO₂(H₂O)₅²⁺ is 2.42.
-    Carbonyls lie between single and double bonds, and ligands held side on as far off as crystals' radii say.
+
+def _unpaired(metal: Chem.Atom, bonds: int, d: float | None) -> bool:
+    """Whether a metal from chromium to nickel keeps its electrons unpaired: beside halides, oxygen and ammonia, but not in a
+    square (nickel's four other ligands) nor as cobalt(III) with more than three, fluoride apart."""
+    z, near = metal.GetAtomicNum(), {a.GetAtomicNum() for a in metal.GetNeighbors()}
+    if not 24 <= z <= 28 or d is None or not 4 <= d <= 8 or not near <= {7, 8, 9, 16, 17, 35, 53}:
+        return False
+    if z == 27 and d == 6 and bonds > 3:
+        return 9 in near
+    if z == 28 and bonds == 4:
+        return near <= HALOGENS
+    return z == 25 or near != {7} or (bonds > 4 and any(map(_saturated, metal.GetNeighbors())))
+
+
+def _polar(metal: Chem.Atom, other: Chem.Atom, bonds: int, d: float | None, oxo: int) -> float:
+    """How much shorter (Å) a metal's bond is for being polar (Schomaker and Stevenson). It takes empty d orbitals for the
+    ligand's lone pairs: at zinc, cadmium and mercury a bond is 0.09 shorter at most, and beside two or more oxo ligands of
+    chromium(VI), manganese(VII) and rhenium(VII), which fill them, by half (Mn–O–Mn 1.77 in Mn₂O₇). And the radii of chromium
+    to nickel are those of compounds with their electrons paired. Beside ligands that leave them unpaired the bonds are longer,
+    by the whole of this for up to three ligands (Fe–F 1.763 in FeF₃) and by half of it for more (Fe–O 2.00 in Fe(H₂O)₆³⁺)."""
+    z, x = metal.GetAtomicNum(), other.GetAtomicNum()
+    polar = 0.09 * abs(_electronegativity(z) - _electronegativity(x))
+    if z in (30, 48, 80):
+        return min(polar, 0.09)
+    filled = z in (24, 25, 43, 75) and oxo > 1 and d is not None and d <= 0
+    if filled or (z == 29 and d == 9 and x != 7) or (bonds > 3 and _unpaired(metal, bonds, d)):
+        return polar / 2
+    if z == 13 and x == 8 and bonds < 4:
+        return polar + OXYGEN_ON_ALUMINIUM
+    return 0.0 if _unpaired(metal, bonds, d) else polar + (HALIDES_SHORTER.get(z, 0.0) if x in HALOGENS else 0.0)
+
+
+def metal_bond(metal: Chem.Atom, other: Chem.Atom) -> float:
+    """The expected length (Å) of a metal's bond, within 0.04 on average for some 200 measured ones.
+
+    Pyykkö's radii add up to a single bond of one electron each. The more polar a bond, the shorter (``_polar``): Ti–Cl in
+    TiCl₄ is 2.17, 0.18 below the radii. And a metal that has more bonds than electrons for them shares these out, and every
+    bond is longer (Pauling; the 0.37 is Brown's): Ni–O in Ni(H₂O)₆²⁺ is 2.05 instead of 1.59. So is each beside a lone pair
+    (``UNDER_PAIR_LONGER``), and beside oxo ligands, which leave fewer electrons to the others (``TAKEN``): U–O in
+    UO₂(H₂O)₅²⁺ is 2.42. Iron(II) between six unsaturated nitrogens has its electrons paired, and holds them as closely as an
+    iron(III) would (1.97 in Fe(bpy)₃²⁺). Carbonyls lie between single and double bonds, and ligands held side on as far off as
+    crystals' radii say. A molecule of two atoms has its measured length (``diatomics``).
     """
+    if (measured := diatomics.length(metal.GetOwningMol().GetBondBetweenAtoms(metal.GetIdx(), other.GetIdx()))) is not None:
+        return measured
     table = Chem.GetPeriodicTable()
     ends = metal.GetSymbol(), other.GetSymbol()
     crystal = float(table.GetRcovalent(metal.GetAtomicNum()) + table.GetRcovalent(other.GetAtomicNum()))
@@ -782,21 +923,25 @@ def metal_bond(metal: Chem.Atom, other: Chem.Atom) -> float:
     if other.GetIdx() in multiple:
         order = 3.0 if multiple[other.GetIdx()] == TAKEN[Chem.BondType.TRIPLE] else (
             _true_order(metal, sites, multiple) if other.GetAtomicNum() in LENDING else 2.0)
-        return double + (order - 2) * (triple - double)
+        polar = 0.09 * abs(_electronegativity(metal.GetAtomicNum()) - _electronegativity(other.GetAtomicNum())) if metal.GetAtomicNum() in MAIN_GROUP else 0.0
+        return double + (order - 2) * (triple - double) - DOUBLY_BOUND * polar
     if under_pair(metal, sites):
         single += UNDER_PAIR_LONGER.get(metal.GetAtomicNum(), 0.0)
     if other.GetAtomicNum() not in IONIC:
         return single
-    valence = metal.GetFormalCharge() + electrons_used(metal, sites) - sum(multiple.values())
-    bonds = (metal.GetDegree() if sites is None else len(sites)) - len(multiple)
-    longer = 0.37 * math.log(min(3.0, max(1.0, bonds / valence if valence > 0 else 3.0)))
+    valence, d = metal.GetFormalCharge() + electrons_used(metal, sites) - sum(multiple.values()), d_electrons(metal, sites)
+    ligands = metal.GetDegree() if sites is None else len(sites)
+    bonds = ligands - len(multiple)
+    if metal.GetAtomicNum() == 26 and d == 6 and ligands == 6 and not any(a.GetAtomicNum() not in (6, 7) or _saturated(a) for a in metal.GetNeighbors()):
+        valence += 1
+    longer = (LONGER_LIGHT if metal.GetAtomicNum() in LIGHT else LONGER) * math.log(min(3.0, max(1.0, bonds / valence if valence > 0 else 3.0)))
     if metal.GetAtomicNum() in PLATINUM_GROUP:
         return single + longer / 2
     if ends == ("Hg", "O"):  # 2.0 to 2.1 Å, in no way shortened
         return single + longer
     if metal.GetAtomicNum() > 88 and bonds == valence == 6:
         longer -= HEXAVALENT_SHORTER
-    return single + longer - 0.09 * abs(_electronegativity(metal.GetAtomicNum()) - _electronegativity(other.GetAtomicNum()))
+    return single + longer - _polar(metal, other, ligands, d, len(multiple))
 
 
 def held_bond(a: Chem.Atom, b: Chem.Atom) -> float:
@@ -867,6 +1012,11 @@ def _bound(matrix: np.ndarray, a: int, b: int, low: float, high: float) -> None:
 
 def third_side(a: float, b: float, degrees: float) -> float:
     return math.sqrt(a**2 + b**2 - 2 * a * b * math.cos(math.radians(degrees)))
+
+
+def _corner(a: float, b: float, opposite: float) -> float:
+    """The angle (degrees) between two sides of a triangle."""
+    return math.degrees(math.acos(max(-1.0, min(1.0, (a**2 + b**2 - opposite**2) / (2 * a * b)))))
 
 
 def _bounds(mol: Chem.Mol) -> np.ndarray:
@@ -1285,19 +1435,64 @@ def lone_pair_shape(atom: Chem.Atom) -> bool:
 BESIDE_FLUORINE = {1: 98.5, 6: 104.7, 9: 102.7}
 
 
+#: The angle (degrees) at an oxygen between a metal and another atom, by its element (0: any other): where the metal has empty
+#: orbitals for the oxygen's lone pairs, or holds it by charge, and where not. B3LYP has 180 in CH₃OTiF₃ and CH₃OMgCH₃, 142 in
+#: CH₃OAlF₂, 137 in CH₃OVOF₂ and 130 in CH₃OZnCH₃, and 133 in HOAlO and HOTi(O)OH; crystals have 140 to 175 in titanium alkoxides.
+BESIDE_METAL = {1: (130.0, 112.0), 6: (150.0, 124.0), 7: (125.0, 115.0), 8: (115.0, 112.0), 14: (155.0, 135.0), 0: (140.0, 128.0)}
+#: The same for an acyl group's carbon, and for a second metal, with chromium's and its neighbours' (126 in the dichromate ion).
+ACYL_BESIDE_METAL, BETWEEN_METALS, BETWEEN_OXO_METALS = (135.0, 118.0), (150.0, 135.0), 125.0
+#: And in Cu₂(CH₃CO₂)₄ and its like, whose metals are 2.4 to 2.6 Å apart by it.
+IN_PADDLE_WHEEL = 123.0
+
+
+def _wide(metal: Chem.Atom) -> bool:
+    """Whether the oxygen beside a metal spreads its bonds: one of the s-block, aluminium, gallium, an f element, or a
+    transition metal without d electrons."""
+    z = metal.GetAtomicNum()
+    if z in MAIN_GROUP:
+        return z in (13, 31) or (MAIN_GROUP[z] <= 2 and z not in (30, 48, 80))
+    d = d_electrons(metal, sites_of(metal))
+    return d is None or d <= 0
+
+
+def _beside_metal(one: Chem.Atom, other: Chem.Atom) -> float:
+    """The angle at an oxygen between two atoms, one or both of them metals."""
+    metals = [a for a in (one, other) if a.GetAtomicNum() in METALS]
+    narrow = not any(map(_wide, metals))
+    if len(metals) == 2:
+        return BETWEEN_OXO_METALS if not narrow and {one.GetAtomicNum(), other.GetAtomicNum()} <= {23, 24, 25} else BETWEEN_METALS[narrow]
+    end = other if metals[0].GetIdx() == one.GetIdx() else one
+    if end.GetAtomicNum() == 6 and any(b.GetBondType() == Chem.BondType.DOUBLE and b.GetOtherAtom(end).GetAtomicNum() in (7, 8, 16) for b in end.GetBonds()):
+        return ACYL_BESIDE_METAL[narrow]
+    return BESIDE_METAL.get(end.GetAtomicNum(), BESIDE_METAL[0])[narrow]
+
+
 def own_angle(atom: Chem.Atom, one: Chem.Atom, other: Chem.Atom) -> float | None:
     """The angle between two neighbours of an atom, in degrees, where both force fields are 6 to 26° off: NO₂ has 134.1 and its
-    anion 115, SO₂ 119.3, ClO₂ 117.4, CH₂ with its two unpaired electrons 133.9, the anion of an alkene or an aldehyde 108 to
-    112 (B3LYP); and beside a fluorine on nitrogen or oxygen."""
+    anion 115, SO₂ 119.3, ClO₂ 117.4, PO₂ 135.3 and its anion 119 (B3LYP), CH₂ with its two unpaired electrons 133.9, the anion of
+    an alkene or an aldehyde 108 to 112 (B3LYP), ClPO 110 and HPO 104.6, SiF₂ 100.8 and SiH₂ 92.1, the sulfur in B(SCH₃)₃
+    105 (B3LYP) and that beside a metal about as much, for which UFF has 92 and folds flat dithiolates; beside a fluorine on
+    nitrogen or oxygen; and at an oxygen beside a metal, for which UFF has 105 or 120."""
     z, n, ends = atom.GetAtomicNum(), atom.GetDegree(), {one.GetAtomicNum(), other.GetAtomicNum()}
     if n == 2 and ends == {8} and max(one.GetDegree(), other.GetDegree()) == 1:
         if any(a.GetNumRadicalElectrons() for a in (atom, one, other)):
-            return {7: 134.1, 17: 117.4}.get(z)
-        return {7: 115.0, 16: 119.3}.get(z) if electron_pairs(atom) == 3 else None  # not the nitronium ion's, which is straight
+            return {7: 134.1, 15: 135.3, 17: 117.4}.get(z)
+        return {7: 115.0, 15: 119.0, 16: 119.3}.get(z) if electron_pairs(atom) == 3 else None  # not the nitronium ion's, which is straight
     if z == 6 and n == 2 and ends == {1} and atom.GetNumRadicalElectrons() == 2:
         return 133.9
     if z == 6 and n == 2 and atom.GetFormalCharge() == -1 and not atom.IsInRing() and sum(b.GetBondTypeAsDouble() for b in atom.GetBonds()) == 3:
         return 110.0
+    if z == 16 and n == 2 and ((ends & METALS and not atom.IsInRingSize(3) and not atom.IsInRingSize(4)) or (5 in ends and not atom.IsInRing())):
+        return 105.0
+    if z == 8 and n == 2 and ends & METALS and not atom.IsInRing():
+        return _beside_metal(one, other)
+    if z == 8 and n == 2 and any(a.GetAtomicNum() in METALS and _paddle_wheel(a) for a in (one, other)):
+        return IN_PADDLE_WHEEL
+    if z in (14, 15) and n == 2 and electron_pairs(atom) == 3 and not atom.IsInRing():
+        if z == 14:
+            return 92.1 if ends == {1} else 97.5 if ends & {1, 6} else 101.0
+        double = {b.GetOtherAtom(atom).GetAtomicNum() for b in atom.GetBonds() if b.GetBondType() == Chem.BondType.DOUBLE}
+        return None if not double <= {7, 8, 16} else 104.6 if 1 in ends else 109.0 if ends <= {7, 8, 9, 16, 17, 35, 53} else None
     if {7: 3, 8: 2}.get(z) == n and 9 in ends and electron_pairs(atom) == 4:
         return BESIDE_FLUORINE.get(min(ends))
     return None
@@ -1312,12 +1507,32 @@ def crowded(atom: Chem.Atom) -> bool:
     return atom.GetDegree() > (1 if atom.GetAtomicNum() == 1 else 4)
 
 
+def _spent(atom: Chem.Atom) -> bool:
+    """Whether a main-group atom has all its electrons in bonds."""
+    return MAIN_GROUP[atom.GetAtomicNum()] - atom.GetFormalCharge() - electrons_used(atom) == 0
+
+
 def trigonal(atom: Chem.Atom) -> bool:
     """A sulfur, phosphorus or silicon with three neighbours and no electrons left (SO₃, PO₃⁻, a silyl cation), which lies in
     one plane with them. MMFF94 makes a pyramid of it."""
     z = atom.GetAtomicNum()
-    return (z > 10 and z in MAIN_GROUP and z not in METALS and atom.GetDegree() == 3
-            and MAIN_GROUP[z] - atom.GetFormalCharge() - electrons_used(atom) == 0)
+    return z > 10 and z in MAIN_GROUP and z not in METALS and atom.GetDegree() == 3 and _spent(atom)
+
+
+def in_line(atom: Chem.Atom) -> bool:
+    """A boron, silicon or germanium with two neighbours and no electrons left (HOBO, SiS₂), which lies in line with them unless
+    a ring holds it, and the nitrogen of an iminoborane (RB=NR), whose lone pair goes to such a boron. MMFF94 and UFF take
+    silicon's for a silane's, and UFF has no such boron."""
+    if atom.GetDegree() != 2 or atom.IsInRing():
+        return False
+    if atom.GetAtomicNum() == 7:
+        return any(b.GetBondType() == Chem.BondType.DOUBLE and b.GetOtherAtom(atom).GetAtomicNum() == 5 and in_line(b.GetOtherAtom(atom)) for b in atom.GetBonds())
+    return atom.GetAtomicNum() in (5, 14, 32) and _spent(atom)
+
+
+def unsaturated_silicon(atom: Chem.Atom) -> bool:
+    """A silicon with a double or a triple bond (CH₂=Si, CH₂=SiH₂): to MMFF94 every silicon is a silane's, with single bonds."""
+    return atom.GetAtomicNum() == 14 and any(b.GetBondTypeAsDouble() > 1 for b in atom.GetBonds())
 
 
 def pyramid(atom: Chem.Atom) -> bool:

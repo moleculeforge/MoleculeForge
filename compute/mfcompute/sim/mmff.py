@@ -27,7 +27,7 @@ from typing import Any, cast
 from rdkit import Chem
 from rdkit.Chem import rdForceFieldHelpers
 
-from ..chem import large, shapes, torsions
+from ..chem import diatomics, large, shapes, torsions
 from ..rpc import CHEMISTRY_ERROR, RpcError
 from .mmff_bonds import BONDS
 from .mmff_torsions import ANGLES, KIN, TORSIONS
@@ -56,6 +56,9 @@ BETWEEN_DOUBLE = 1.271  # the bond in the middle of butatriene
 THIOCYANATE = 1.643  # the C–S of the ion, however its charge is drawn; that of CS₂ has 1.553
 NITRONATE = {"C": 1.326, "O": 1.271}  # C=N and N–O of the ion of a nitroalkane, for which MMFF94 has a nitro group's
 ON_FOUR = 2.14  # iodine on cyclobutane, azetidine, oxetane: MMFF94 has 2.33, so soft that it came out at 2.80; its bicyclopentanes are right
+#: MMFF94's bond between carbon and silicon is so soft that a bulky group pulls it apart: the tert-butyl of a TBDMS ether came out at
+#: 2.08 Å, where B3LYP and M06-2X have 1.90. Beyond the length (Å) such a bond has at rest a further spring (kcal/mol/Å²) holds it.
+ON_SILICON = 1.875, 600.0
 LARGEST_SYSTEM = 64  # atoms; counting the structures of larger ones could take long
 TURNED = {(j, k) for _, _, j, k, _ in TORSIONS}  # the types of the bonds that have a torsion of their own here
 BENT = {j for _, _, j, _ in ANGLES}  # and those of the atoms that have an angle
@@ -186,7 +189,9 @@ def stretch(mol: Chem.Mol, properties: Any, a: int, b: int) -> tuple[int, float,
 
 
 def _own_length(mol: Chem.Mol, bond: Chem.Bond) -> float | None:
-    """The length of a bond whose atoms have types that MMFF94 gives to those of other bonds as well."""
+    """The length of a bond whose atoms have types that MMFF94 gives to those of other bonds as well, and of a molecule's only one."""
+    if (measured := diatomics.length(bond)) is not None:
+        return measured
     if bond.GetIsAromatic():
         return None
     if bond.IsInRingSize(3):
@@ -344,8 +349,10 @@ class Field:
         too_long: dict[tuple[int, int], float] = {}
         for bond in large.bonds(self._seen):
             i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
-            by_rule, right = properties.GetMMFFBondStretchParams(self._seen, i, j), stretch(self._seen, properties, i, j)
             stated = lengths.get(_sorted(i, j))
+            if stated is None and {bond.GetBeginAtom().GetAtomicNum(), bond.GetEndAtom().GetAtomicNum()} == {6, 14}:
+                self._ff.MMFFAddDistanceConstraint(i, j, False, 0.0, *ON_SILICON)
+            by_rule, right = properties.GetMMFFBondStretchParams(self._seen, i, j), stretch(self._seen, properties, i, j)
             if right is not None and stated is not None:
                 right = right[0], HELD, stated
             if right is None or right == by_rule:

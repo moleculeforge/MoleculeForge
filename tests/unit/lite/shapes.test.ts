@@ -31,7 +31,13 @@ const SHAPES = readJson<{
   opposite: Rows<[smiles: string, atom: string, ligand: string, length: number]>;
   rules: Rows<[rule: string, smiles: string, atom: string, ligand: string, length: number]>;
   oxides: Rows<[smiles: string, atom: string, lengths: number[]]>;
+  calculated: Rows<[smiles: string, atom: string, ligand: string, length: number]>;
+  twoAtoms: Rows<[smiles: string, length: number]>;
+  silyl: Rows<[smiles: string, carbons: number, length: number]>;
+  unmarked: Rows<[name: string, smiles: string]>;
   sharing: Rows<[smiles: string, atom: string, end: string, length: number]>;
+  wheels: Rows<[name: string, smiles: string, metal: string, length: number, apart: [number, number]]>;
+  dithiolates: Rows<[smiles: string]>;
   carbenes: Rows<[smiles: string, end: string, length: number]>;
   arrangements: Rows<[smiles: string, chlorides: number]>;
   drawings: Rows<[name: string, text: string, opposite: [number, number][]]>;
@@ -137,7 +143,7 @@ describe("complexes", () => {
     expect(faults(m)).toEqual([]);
   });
   it("two ligands opposite each other in a ring of four come together", () => {
-    expect(Math.abs(anglesAt(open("O=C1O[Zn]O1"), "Zn")[0]! - 82)).toBeLessThanOrEqual(5);
+    expect(Math.abs(anglesAt(open("O=C1O[Zn]O1"), "Zn")[0]! - 76)).toBeLessThanOrEqual(5); // 74 by B3LYP/def2-TZVP
   });
   it.each(["CN(C)C1=[S+][Ni-2]2(S1)SC(N(C)C)=[S+]2", "CN(C)C=[S+][Pt-](Cl)(Cl)Cl", "CN(C)C=[Se+][Pt-](Cl)(Cl)Cl"])("%s: nitrogen beside the carbon of a sulfur donor lies flat", (smiles) => {
     const m = open(smiles);
@@ -198,7 +204,31 @@ describe("complexes", () => {
       expect(Math.abs(mean(found) - measured), smiles).toBeLessThan(0.17);
       return Math.abs(mean(found) - measured);
     });
-    expect(mean(off)).toBeLessThan(0.06);
+    expect(mean(off)).toBeLessThan(0.035);
+  });
+  it("iron(II) holds unsaturated nitrogens closely", () => {
+    const m = open("[Fe-4]123([n+]4ccccc4-c4cccc[n+]14)([n+]1ccccc1-c1cccc[n+]12)[n+]1ccccc1-c1cccc[n+]13");
+    for (const found of lengths(m, "Fe", "N")) expect(Math.abs(found - 1.97)).toBeLessThan(0.06);
+  });
+  it.each(SHAPES.calculated.rows)("%s: %s–%s of a small molecule outside MMFF94", (smiles, el, ligand, expected) => {
+    expect(Math.abs(mean(lengths(open(smiles), el, ligand)) - expected)).toBeLessThan(0.045);
+  });
+  it.each(SHAPES.twoAtoms.rows)("%s: two atoms and their measured distance", (smiles, measured) => {
+    const at = places(open(smiles));
+    expect(at).toHaveLength(2);
+    expect(Math.abs(distance(at[0]!, at[1]!) - measured)).toBeLessThan(0.006);
+  });
+  it.each(SHAPES.silyl.rows)("%s: silicon and a carbon with %i others", (smiles, carbons, expected) => {
+    const m = open(smiles);
+    const i = centreOf(m, "Si");
+    const beside = near(m, i).filter((a) => m.atoms[a]!.el === "C" && near(m, a).filter((k) => m.atoms[k]!.el === "C").length === carbons);
+    expect(beside.length).toBeGreaterThan(0);
+    for (const a of beside) expect(Math.abs(distance(places(m)[a]!, places(m)[i]!) - expected)).toBeLessThan(0.015);
+  });
+  it.each(SHAPES.unmarked.rows)("%s is not marked in the geometry report", (_, smiles) => {
+    const m = open(smiles);
+    const found = geometryTables(m, withMol(toRDKitStrict(m), (mol) => perceive(mol)));
+    expect([...found.bondTable, ...found.angleTable].filter((row) => !row.withinRange)).toEqual([]);
   });
   it.each(SHAPES.actinides.rows)("%s: %s–%s is %d Å long", (smiles, metal, ligand, measured) => {
     expect(Math.abs(mean(lengths(open(smiles), metal, ligand)) - measured)).toBeLessThan(0.055);
@@ -209,7 +239,13 @@ describe("complexes", () => {
     expect(mean(off.map(Math.abs))).toBeLessThan(0.035);
   });
   it("those beside an oxo or a nitrido ligand are longer", () => {
-    const off = SHAPES.besideOxo.rows.map(([smiles, metal, ligand, measured]) => mean(lengths(open(smiles), metal, ligand, "single").filter((d) => d > 1.8)) - measured);
+    const off = SHAPES.besideOxo.rows.map(([smiles, metal, ligand, measured]) => {
+      const m = open(smiles);
+      const at = places(m);
+      const i = centreOf(m, metal);
+      const single = m.bonds.filter((b) => b.order === "single" && (b.a === i || b.b === i)).map((b) => b.a + b.b - i);
+      return mean(single.filter((x) => m.atoms[x]!.el === ligand && m.atoms[x]!.charge >= 0).map((x) => distance(at[x]!, at[i]!))) - measured; // permanganate's kind of O⁻ left out
+    });
     expect(Math.max(...off.map(Math.abs))).toBeLessThan(0.13);
     expect(mean(off.map(Math.abs))).toBeLessThan(0.06);
   });
@@ -283,6 +319,38 @@ describe("ligands that lie opposite each other on a main-group atom", () => {
     expect(Math.max(...found) - Math.min(...found)).toBeLessThan(0.02);
     for (const length of found) expect(Math.abs(length - measured)).toBeLessThan(0.03);
     expect(geometryTables(m, withMol(toRDKitStrict(m), perceive)).bondTable.every((row) => row.withinRange)).toBe(true);
+  });
+  it.each(SHAPES.wheels.rows)("%s is a paddle wheel", (_, smiles, metal, measured, [least, most]) => {
+    const m = open(smiles);
+    const at = places(m);
+    const metals = atomsOf(m, metal);
+    expect(metals).toHaveLength(2);
+    expect(distance(at[metals[0]!]!, at[metals[1]!]!)).toBeGreaterThan(least);
+    expect(distance(at[metals[0]!]!, at[metals[1]!]!)).toBeLessThan(most);
+    for (const i of metals) {
+      const around = near(m, i).filter((x) => m.atoms[x]!.charge === 0 || near(m, x).some((k) => m.atoms[k]!.el === "C"));
+      expect(around).toHaveLength(4);
+      for (const x of around) expect(Math.abs(distance(at[x]!, at[i]!) - measured)).toBeLessThan(0.06);
+      const found = pairsOf(around).map(([a, b]) => angle(at[a]!, at[i]!, at[b]!)).sort((x, y) => x - y);
+      expect(furthest(found, [90, 90, 90, 90, 180, 180]), found.map(Math.round).join()).toBeLessThan(12);
+    }
+    for (const d of lengths(m, "C", "O")) expect(Math.abs(d - 1.27)).toBeLessThan(0.04); // 1.08 to 1.37 Å before
+    for (const d of lengths(m, "C", "H")) expect(Math.abs(d - 1.1)).toBeLessThan(0.04); // 0.85 to 1.14
+  });
+  it("a structure that cannot be built is refused, and not handed out torn apart", () => {
+    // Three zinc atoms round one oxygen (basic zinc acetate has four). It came with C–H bonds of 0.95 Å and Zn–O of 1.63.
+    expect(() => open("CC1=[O+][Zn-2]23OC(C)=[O+][Zn-2]4(O1)OC(C)=[O+][Zn-2](OC(C)=[O+]2)(OC(C)=[O+]4)[O+2]3")).toThrow("Could not generate 3D coordinates");
+  });
+  it.each(SHAPES.dithiolates.rows)("%s: the rings through sulfur lie flat", (smiles) => {
+    const m = open(smiles);
+    const at = places(m);
+    const bent = atomsOf(m, "S").flatMap((s) => near(m, s).filter((c) => m.atoms[c]!.el === "C" && near(m, c).length === 3).map((c) => {
+      const [one, other] = [near(m, c).find((x) => x !== s)!, near(m, s).find((x) => x !== c)!];
+      const turn = Math.abs(dihedral(at[one]!, at[c]!, at[s]!, at[other]!));
+      return Math.min(turn, 180 - turn);
+    }));
+    expect(bent.length).toBeGreaterThan(3);
+    expect(Math.max(...bent)).toBeLessThan(16);
   });
   it("perchloric acid's long bond is right without its hydrogen, too", () => {
     const m = open("O[Cl+3]([O-])([O-])[O-]");

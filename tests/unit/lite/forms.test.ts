@@ -38,7 +38,7 @@ describe("bond lengths", () => {
       for (const found of lengths(open(smiles), a, b)) expect(Math.abs(found - length), smiles).toBeLessThan(0.03);
     }
     expect(bondReference("F", "B", "single").typical).toBe(1.32);
-    expect(bondReference("F", "B", "single", { four: true }).typical).toBe(1.39);
+    expect(bondReference("F", "B", "single", { onBoron: 4 }).typical).toBe(1.39);
   });
 });
 

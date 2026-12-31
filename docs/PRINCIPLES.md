@@ -202,29 +202,57 @@ d_\text{MX} = r_\text{M} + r_\text{X} - 0.09\, |\chi_\text{M} - \chi_\text{X}| +
 
 The radii $r$ are Pyykkö and Atsumi's for single bonds. The second term makes polar bonds shorter
 (Schomaker and Stevenson; $\chi$ is Pauling's electronegativity), and the last makes those longer that
-share out fewer electrons than there are ligands (Pauling's bond order). Platinum metals have no polar
-term and half of the last one; bonds beside a metal's lone pair (PbCl₂) are up to 0.17 Å longer;
-carbonyls lie between a single and a double bond; and a ligand held side on is as far off as the
-covalent radii of crystals say.
+share out fewer electrons than there are ligands (Pauling's bond order). Both differ between metals:
+
+* **Polar bonds** are short because the ligand's lone pairs reach into empty orbitals of the metal. Zinc,
+  cadmium and mercury have none to spare: there the term is 0.09 Å at most. The platinum metals have no such term, and
+  half of the last one.
+* **Unpaired electrons** in compounds of chromium to nickel take up the space of the ligands. With up to
+  three ligands there is no polar term (Fe–F is 1.76 Å in FeF₃), with more half of it (Fe–O 2.00 Å in Fe(H₂O)₆³⁺).
+  Iron(II) between six unsaturated nitrogens has its electrons paired and holds them as closely as iron(III)
+  would (1.97 Å in Fe(bpy)₃²⁺).
+* **Lithium, beryllium, magnesium, aluminium and calcium** have 0.25 in place of 0.37, and the halides of
+  beryllium and aluminium are 0.06 Å shorter still.
+* **Beside a metal's lone pair** (PbCl₂) bonds are up to 0.17 Å longer. Carbonyls lie between a single and a
+  double bond, and a ligand held side on is as far off as the covalent radii of crystals say.
 
 An oxo ligand is drawn with a double bond (V=O), but it can lend the metal a second pair of electrons.
 For such pairs the metal has three empty orbitals (four in a tetrahedron), less those its d electrons
 fill, and all its oxo, sulfido and imido ligands share them. A lone one is therefore held by a triple
 bond (V–O in VO²⁺ is 1.59 Å long), the four of permanganate by double ones. Each keeps 1.75 of the
-metal's electrons to itself, so the bonds beside it are longer, and is not counted in $n$.
+metal's electrons to itself, or half of that where it is drawn with a charge, so the bonds beside it are longer, and is
+not counted in $n$. Two or more of them also fill the empty orbitals of chromium(VI), manganese(VII) and
+rhenium(VII), and halve the polar term of the bonds beside them (Mn–O–Mn in Mn₂O₇: 1.77 Å). In a main-group
+metal's oxide (SnO₂, O=Al–O–Al=O) a double bond is shorter than its radii by half the polar term.
 
-Against 348 measured lengths all this is 0.05 Å off on average, where the radii alone are 0.12 Å off.
+For 243 measured bonds, among them those the rule was made with, all this is 0.03 Å off on average and 0.16 Å at most,
+where the radii alone are 0.14 Å off on average.
+
+**Two atoms alone.** A molecule of just two atoms (NaCl, SiO, ICl) has its measured length, for 210 pairs of elements
+from NIST's table of diatomic molecules.
+
+**The angle at an oxygen or a sulfur** beside a metal depends on what the metal can take. An alkoxide's oxygen
+gives its lone pairs to the empty orbitals of an early or a light metal and opens to about 150° (Ti(OCH(CH₃)₂)₄),
+but not so to a late one (124° at copper, zinc and mercury). In a carboxylate it has 118°, between two metals 135 or
+150°, and 125° in dichromate. A thiolate's sulfur keeps its lone pairs: 105° at any metal. These angles are from
+crystal structures and from B3LYP.
 
 **Chelate rings.** Two atoms of one ligand that hold the same metal are as far apart as the ligand's own bonds
 and angles put them, so the angle they span at the metal is seldom the 90° of its shape. The program works it
 out from that distance and the lengths of the two bonds to the metal: 87° in [Co(en)₃]³⁺ and 77° in
-[Ru(bpy)₃]²⁺, where crystals have 85° and 79°, and 65 to 75° around the large calcium ion of Ca(EDTA)²⁻. The
+[Ru(bpy)₃]²⁺, where crystals have 85° and 79°, and 66 to 69° around the large calcium ion of Ca(EDTA)²⁻. The
 other ligands move into the room this leaves. In a porphyrin or a crown ether, which closes around the metal, it
 is the ring that sets the angles.
 
-A ring of four atoms leaves still less: 65° in a platinum carbonate, 81° in a nickel dithiocarbamate (79° in
+A ring of four atoms leaves still less: 65° in a platinum carbonate, 83° in a nickel dithiocarbamate (79° in
 crystals) and 85° where two platinum or palladium atoms share two chlorides (86°). The square or the octahedron
-around the metal stays one, with only its angles changed.
+around the metal stays one, with only its angles changed. Four carboxylates that hold the same two metals, as in
+copper(II) acetate, stand around them like the paddles of a wheel, with a square of oxygens on either side.
+
+**Bonds between two donors.** Acetylacetonate, acetate, dithiocarbamate or tropolonate is drawn with single and double
+bonds in turn, one donor charged and the other not. Around a metal both donors are alike, and so are the bonds between
+them: in copper(II) acetylacetonate C–O is 1.28 and C–C 1.41 Å long. The program follows the double bonds from
+one donor to the other and gives such bonds their common length. The ring lies flat with the metal.
 
 **Ligands opposite each other.** Around a main-group atom with more than four pairs of electrons, two
 ligands opposite each other share one pair. Each has half a bond, which is up to 0.26 Å longer than a
@@ -433,8 +461,15 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
   atoms that share an ion's charge are equally far from the atom between them (1.28 Å in carbonate, where
   UFF has 1.21 and 1.39 Å), the bonds of a carbene to atoms that lend it a lone pair are partly double (1.30 Å
   in CF₂, 1.36 Å in an N-heterocyclic carbene, where UFF has 1.38 and 1.46 Å), the lone pairs of O, N and S
-  next to boron or a carbene lie flat with it, and the angles beside lone pairs are the usual ones. UFF
-  energies of such molecules therefore differ from those of other programs.
+  next to boron or a carbene lie flat with it, and the angles beside lone pairs are the usual ones. An ether's C–O
+  is 1.43 Å long (UFF: 1.39), the angles in a ring of four with a metal are the ring's own, and a flat ring no longer
+  turns across a neighbouring sulfur, to which UFF is drawn by 8 kcal/mol: dithiolates lie flat with their metal.
+  UFF energies of such molecules therefore differ from those of other programs.
+* **Boron and silicon with two neighbours** (HO–B=O, CH₃–B=O, O=Si=O) are in neither force field. They are built straight
+  and with their short bonds (B=O 1.21 Å), and the desktop app minimises them with GFN2-xTB.
+* **Carbon on silicon.** MMFF94 lets the bonds of silyl groups slide out where they are crowded: 2.08 Å to the *tert*-butyl
+  group of a TBDMS ether, where M06-2X has 1.91. Here a second spring holds them from 1.875 Å on, which gives
+  1.91 Å.
 * Around a metal, UFF is used only where the angles it prefers are those of the metal's shape. It would
   fold a square or an octahedron of some metals.
 * **An unpaired electron** is outside both force fields where it sits on nitrogen, oxygen or a halogen: they
@@ -996,8 +1031,8 @@ What MoleculeForge itself was checked against:
 * Geometries, dipole moments, molecular weights and descriptors of reference molecules from one-click
   repair and the property battery, against experiment, with the tolerances bond lengths ±0.03 Å, angles
   ±2° and dipole moments ±0.3 D: all pass.
-* Structures as they open, before any calculation, against measured ones: 348 bond lengths at metals
-  (0.05 Å off on average), 117 other bonds of boron and the heavier main-group elements (0.02 Å), those of
+* Structures as they open, before any calculation, against measured ones: 243 bonds at metals
+  (0.03 Å off on average), 117 other bonds of boron and the heavier main-group elements (0.02 Å), those of
   38 atoms with more than four pairs of electrons (0.04 Å), and 67 angles beside the lone pairs of heavier
   atoms (2°).
 * Quantum-chemistry energies against Gaussian 16 for 28 cases, each probing one convention: all within

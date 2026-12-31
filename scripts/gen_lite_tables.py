@@ -29,7 +29,7 @@ from rdkit.Geometry import Point3D
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "compute"))
-from mfcompute.chem import reference, shapes  # noqa: E402
+from mfcompute.chem import diatomics, reference, shapes  # noqa: E402
 from mfcompute.sim.mmff import (  # noqa: E402
     BESIDE_THREE,
     BETWEEN_DOUBLE,
@@ -37,6 +37,7 @@ from mfcompute.sim.mmff import (  # noqa: E402
     IN_THREE,
     NITRONATE,
     ON_FOUR,
+    ON_SILICON,
     THIOCYANATE,
     YLIDES,
 )
@@ -159,16 +160,32 @@ def render() -> str:
         f"export const THIOCYANATE = {THIOCYANATE};",
         f"export const NITRONATE = {json.dumps(NITRONATE)};",
         f"export const ON_FOUR = {ON_FOUR};",
+        "/** Beyond which length (Å) a further spring (kcal/mol/Å²) holds a bond between carbon and silicon. */",
+        f"export const ON_SILICON: [from: number, spring: number] = {json.dumps(ON_SILICON)};",
         "/** Typical, shortest and longest usual length (Å) of a bond, by elements and order; then of the double bonds of an atom with two. "
         "From compute/mfcompute/chem/reference.py, as are the angles. */",
         f"export const BOND_REFERENCES: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.BOND_REFS.items()})};",
         f"export const OXIDES: Record<string, [double: number, single: number, loose: number]> = {json.dumps(reference.OXIDES)};",
         f"export const SHARED_BONDS: Record<string, [double: number, single: number]> = {json.dumps({'|'.join(k): v for k, v in reference.SHARED.items()})};",
+        "/** Those between two donors that could change places at their metals, and of a nitrogen or oxygen beside two such donors. */",
+        f"export const BETWEEN_DONORS: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.BETWEEN_DONORS.items()})};",
+        f"export const BESIDE_DONORS: Record<string, [number, number, number]> = {json.dumps({k: _length(r) for k, r in reference.BESIDE_DONORS.items()})};",
+        f"export const FURTHEST_DONOR = {reference.FURTHEST_DONOR};",
         "/** Those of a carbene's carbon to an atom that lends it a lone pair: where another one does too, and where none does. */",
         f"export const CARBENE_BONDS: Record<string, [shared: number, alone: number]> = {json.dumps(reference.CARBENE)};",
         f"export const CUMULATED_BONDS: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.CUMULATED.items()})};",
-        "/** Those of a boron with four neighbours. */",
+        "/** A single bond between two unsaturated carbon atoms, and one in an aromatic ring at an atom where another ring or a double bond sets out. */",
+        f"export const CONJUGATED: [number, number, number] = {json.dumps(_length(reference.CONJUGATED))};",
+        f"export const AT_A_JUNCTION: [number, number, number] = {json.dumps(_length(reference.AT_A_JUNCTION))};",
+        "/** That of a carbon and a nitrogen with four neighbours, and that between two sulfurs with oxygens. */",
+        f"export const AMMONIUM: [number, number, number] = {json.dumps(_length(reference.AMMONIUM))};",
+        f"export const BETWEEN_THIONYLS: [number, number, number] = {json.dumps(_length(reference.BETWEEN_THIONYLS))};",
+        "/** Those of a boron with four neighbours, the double ones of a boron with two, and how much shorter (Å) its single ones are than usual. */",
         f"export const FOUR_ON_BORON: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.FOUR_ON_BORON.items()})};",
+        f"export const TWO_ON_BORON: Record<string, [number, number, number]> = {json.dumps({'|'.join(k): _length(r) for k, r in reference.TWO_ON_BORON.items()})};",
+        f"export const CLOSER_ON_BORON = {reference.CLOSER};",
+        "/** Measured lengths (Å) of the bonds of molecules of two atoms (compute/mfcompute/chem/diatomics.py). */",
+        f"export const DIATOMICS: Record<string, number> = {json.dumps({'|'.join(k): r for k, r in diatomics.LENGTHS.items()})};",
         "/** VSEPR class: ideal angle, and the usual range up to fluorine and for heavier atoms (degrees). */",
         f"export const VSEPR_ANGLES: Record<string, [number, [number, number], [number, number]]> = {json.dumps(reference.VSEPR_ANGLES)};",
         "/** RDKit's covalent radii (Å), by atomic number. */",

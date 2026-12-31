@@ -76,7 +76,49 @@
       ["[CH3-]", "C", [109.5, 109.5, 109.5], 8],
       ["F[C-](F)F", "C", [109.5, 109.5, 109.5], 12],
       ["FN(F)c1ccccc1", "N", [109.5, 109.5, 109.5], 12],
-      ["[O-][Cl+3]([O-])([O-])O[Cu]Br", "Cl", [109.5, 109.5, 109.5, 109.5, 109.5, 109.5], 4]
+      ["[O-][Cl+3]([O-])([O-])O[Cu]Br", "Cl", [109.5, 109.5, 109.5, 109.5, 109.5, 109.5], 4],
+      ["O=[Ti]=O", "Ti", [112.0], 4],
+      ["O=[Zr]=O", "Zr", [108.0], 5],
+      ["O=[Ce]=O", "Ce", [132.0], 5],
+      ["O=[U+2]=O", "U", [180.0], 2],
+      ["O=[Cr](=O)=O", "Cr", [115.0, 115.0, 115.0], 3],
+      ["O=[Mo](=O)=O", "Mo", [110.0, 110.0, 110.0], 3],
+      ["O=[W](=O)=O", "W", [108.0, 108.0, 108.0], 4],
+      ["O=[Ti](Cl)Cl", "Ti", [116.0, 116.0, 128.0], 9],
+      ["O=[Si]=O", "Si", [180.0], 2],
+      ["S=[Si]=S", "Si", [180.0], 2],
+      ["O=[Ge]=O", "Ge", [180.0], 2],
+      ["OB=O", "B", [177.0], 4],
+      ["[O-]B=O", "B", [180.0], 2],
+      ["CB=O", "B", [180.0], 2],
+      ["C=BC", "B", [178.0], 3],
+      ["CB=NC", "N", [180.0], 2],
+      ["CB=NC", "B", [180.0], 2],
+      ["O=PCl", "P", [110.0], 3],
+      ["O=PF", "P", [110.2], 3],
+      ["O=PO", "P", [111.0], 6],
+      ["O=P[O-]", "P", [119.0], 3],
+      ["O=[P]=O", "P", [135.3], 3],
+      ["F[Si]F", "Si", [100.8], 2],
+      ["Cl[Si]Cl", "Si", [102.0], 2],
+      ["C[Si]C", "Si", [97.5], 3],
+      ["CSB(SC)SC", "S", [105.0], 5],
+      ["[O-][Cr](=O)(=O)O[Cr](=O)(=O)[O-]", "O", [126.0], 4],
+      ["[O-][Mo](=O)(=O)O[Mo](=O)(=O)[O-]", "O", [150.0], 6],
+      ["O=[Mn](=O)(=O)O[Mn](=O)(=O)=O", "O", [120.7], 6],
+      ["CC(C)O[Ti](OC(C)C)(OC(C)C)OC(C)C", "O", [150.0], 8],
+      ["O[Ti](O)(O)O", "O", [130.0], 4],
+      ["O[Al](O)O", "O", [123.0], 8],
+      ["CO[Al](F)F", "O", [142.0], 10],
+      ["CO[Hg]C", "O", [124.0], 4],
+      ["CO[Cu]", "O", [122.0], 4],
+      ["CO[Cd]C", "O", [127.0], 5],
+      ["CO[Zn]C", "O", [130.0], 8],
+      ["CS[Cu]", "S", [103.0], 4],
+      ["CS[Au]", "S", [104.0], 4],
+      ["[Cl][Pd-2]1([Cl])[Cl+][Pd-2]([Cl])([Cl])[Cl+]1", "Cl", [95.0], 4],
+      ["Cl[Al-]1(Cl)[Cl+][Al-](Cl)(Cl)[Cl+]1", "Cl", [90.0], 5],
+      ["[Cl][Au-]1([Cl])[Cl+][Au-]([Cl])([Cl])[Cl+]1", "Cl", [94.0], 5]
     ]
   },
   "middles": {
@@ -242,7 +284,14 @@
       ["N#[Os-](Cl)(Cl)(Cl)Cl", "Os", "Cl", 2.31],
       ["O=[Cr](=O)([O-])Cl", "Cr", "Cl", 2.19],
       ["O=[W](Cl)(Cl)(Cl)Cl", "W", "Cl", 2.28],
-      ["O=[V](Cl)(Cl)Cl", "V", "Cl", 2.142]
+      ["O=[V](Cl)(Cl)Cl", "V", "Cl", 2.142],
+      ["O=[Mn](=O)(=O)F", "Mn", "F", 1.724],
+      ["O=[Re](=O)(=O)F", "Re", "F", 1.859],
+      ["O=[Mn](=O)(=O)O[Mn](=O)(=O)=O", "Mn", "O", 1.77],
+      ["O=[Tc](=O)(=O)O[Tc](=O)(=O)=O", "Tc", "O", 1.84],
+      ["O=[Re](=O)(=O)O[Re](=O)(=O)=O", "Re", "O", 1.89],
+      ["[O-][Cr](=O)(=O)O[Cr](=O)(=O)[O-]", "Cr", "O", 1.79],
+      ["O=[Cr](=O)(Cl)Cl", "Cr", "Cl", 2.126]
     ]
   },
   "metalBonds": {
@@ -293,7 +342,131 @@
       ["O=[Mn](=O)(=O)[O-]", "Mn", "O", 1.629],
       ["O=[Os](=O)(=O)=O", "Os", "O", 1.711],
       ["[CH]12[CH]3[CH]4[CH]5[CH]1[Fe]23451678[CH]2[CH]1[CH]6[CH]7[CH]28", "Fe", "C", 2.064],
-      ["[Cl][Ti]12345678([Cl])([CH]9[CH]1[CH]2[CH]3[CH]94)[CH]1[CH]5[CH]6[CH]7[CH]18", "Ti", "Cl", 2.364]
+      ["[Cl][Ti]12345678([Cl])([CH]9[CH]1[CH]2[CH]3[CH]94)[CH]1[CH]5[CH]6[CH]7[CH]18", "Ti", "Cl", 2.364],
+      ["F[Mn]F", "Mn", "F", 1.811],
+      ["F[Ni]F", "Ni", "F", 1.729],
+      ["Cl[Mn]Cl", "Mn", "Cl", 2.202],
+      ["Cl[Ni]Cl", "Ni", "Cl", 2.076],
+      ["Br[Co]Br", "Co", "Br", 2.241],
+      ["F[Cr](F)F", "Cr", "F", 1.732],
+      ["F[Fe](F)F", "Fe", "F", 1.763],
+      ["F[V](F)(F)(F)F", "V", "F", 1.71],
+      ["F[Sc](F)F", "Sc", "F", 1.847],
+      ["[Fe-3](F)(F)(F)(F)(F)F", "Fe", "F", 1.93],
+      ["[Cr-3](F)(F)(F)(F)(F)F", "Cr", "F", 1.9],
+      ["[Mn-2](F)(F)(F)(F)(F)F", "Mn", "F", 1.8],
+      ["[Mn-4]([OH2+])([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "Mn", "O", 2.175],
+      ["[Fe-4]([OH2+])([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "Fe", "O", 2.12],
+      ["[Cr-3]([OH2+])([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "Cr", "O", 1.965],
+      ["[Zn-4]([OH2+])([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "Zn", "O", 2.085],
+      ["[Ni-4]([NH3+])([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]", "Ni", "N", 2.13],
+      ["[Co-4]([NH3+])([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]", "Co", "N", 2.185],
+      ["I[Cd]I", "Cd", "I", 2.582],
+      ["F[Zr](F)(F)F", "Zr", "F", 1.902],
+      ["Cl[La](Cl)Cl", "La", "Cl", 2.589],
+      ["Cl[Ta](Cl)(Cl)(Cl)Cl", "Ta", "Cl", 2.27],
+      ["F[Be]F", "Be", "F", 1.374],
+      ["[Be-2](Cl)(Cl)(Cl)Cl", "Be", "Cl", 2.03],
+      ["[Li-3]([OH2+])([OH2+])([OH2+])[OH2+]", "Li", "O", 1.95],
+      ["[Mg-4]([NH3+])([NH3+])([NH3+])([NH3+])([NH3+])[NH3+]", "Mg", "N", 2.2],
+      ["[Ca-4]([OH2+])([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "Ca", "O", 2.335],
+      ["[K-5]([OH2+])([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "K", "O", 2.79],
+      ["Cl[Sr]Cl", "Sr", "Cl", 2.63],
+      ["I[Al](I)I", "Al", "I", 2.461],
+      ["Cl[Ga](Cl)Cl", "Ga", "Cl", 2.108],
+      ["[Sn-2](F)(F)(F)(F)(F)F", "Sn", "F", 1.955],
+      ["[In-3]([OH2+])([OH2+])([OH2+])([OH2+])([OH2+])[OH2+]", "In", "O", 2.13]
+    ]
+  },
+  "calculated": {
+    "$comment": "Small molecules whose bonds are given by a rule or a table of their own, and nobody has measured: molecule, atom, ligand atom, and the length of their bonds (Å), as its mean, by B3LYP/def2-TZVP.",
+    "rows": [
+      ["O=[Ti]=O", "Ti", "O", 1.641],
+      ["O=[Zr]=O", "Zr", "O", 1.776],
+      ["O=[Ti](Cl)Cl", "Ti", "Cl", 2.233],
+      ["O=[V](=O)Cl", "V", "O", 1.581],
+      ["O=[W](=O)=O", "W", "O", 1.728],
+      ["O=[Mo](=O)=O", "Mo", "O", 1.706],
+      ["O=[Nb](=O)Cl", "Nb", "O", 1.714],
+      ["S=[Mo]=S", "Mo", "S", 2.091],
+      ["O=[Si]=O", "Si", "O", 1.51],
+      ["S=[Si]=S", "Si", "S", 1.926],
+      ["O=[Ge]=O", "Ge", "O", 1.624],
+      ["S=[Ge]=S", "Ge", "S", 2.011],
+      ["C[Si](C)=O", "Si", "C", 1.865],
+      ["[SiH2]=C", "Si", "C", 1.701],
+      ["[Si]=C", "Si", "C", 1.706],
+      ["[SiH2]=N", "Si", "N", 1.595],
+      ["[SiH2]=P", "Si", "P", 2.071],
+      ["[SiH2]=S", "Si", "S", 1.945],
+      ["[GeH2]=C", "Ge", "C", 1.777],
+      ["[O-]B=O", "B", "O", 1.262],
+      ["FB=O", "B", "F", 1.286],
+      ["FB=O", "B", "O", 1.207],
+      ["ClB=O", "B", "Cl", 1.687],
+      ["CB=O", "B", "C", 1.532],
+      ["S=BC", "B", "S", 1.61],
+      ["CB=NC", "B", "N", 1.238]
+    ]
+  },
+  "twoAtoms": {
+    "$comment": "Molecules of two atoms and the measured length (Å) of their bond (NIST), which rules for larger ones miss by up to 0.4 Å (NaF).",
+    "rows": [
+      ["[H][H]", 0.741],
+      ["F", 0.917],
+      ["[NaH]", 1.887],
+      ["[C-]#[O+]", 1.128],
+      ["N#N", 1.098],
+      ["O=O", 1.208],
+      ["Cl", 1.275],
+      ["[Na]Cl", 2.361],
+      ["F[Na]", 1.926],
+      ["[K]Br", 2.821],
+      ["F[Cu]", 1.745],
+      ["O=[Pb]", 1.922],
+      ["O=[Si]", 1.51],
+      ["P#P", 1.893],
+      ["FCl", 1.628],
+      ["O=[Ti]", 1.62],
+      ["Cl[Ag]", 2.281]
+    ]
+  },
+  "silyl": {
+    "$comment": "Silanes, by how many carbons stand on the carbon beside silicon, and the length of that C–Si bond (Å): tetramethylsilane's measured, the others by M06-2X/def2-SVP less the 0.01 by which that is long for tetramethylsilane. MMFF94 has 2.08 for a TBDMS ether.",
+    "rows": [
+      ["C[Si](C)(C)C", 0, 1.875],
+      ["CC[Si](C)(C)C", 1, 1.881],
+      ["CC(C)[Si](C)(C)C", 2, 1.891],
+      ["CC(C)(C)[Si](C)(C)C", 3, 1.903],
+      ["CO[Si](C)(C)C(C)(C)C", 3, 1.903],
+      ["CO[Si](C(C)C)(C(C)C)C(C)C", 2, 1.891]
+    ]
+  },
+  "unmarked": {
+    "$comment": "Right structures that the geometry report marked.",
+    "rows": [
+      ["2-pyridone", "O=c1cccc[nH]1"],
+      ["uracil", "O=c1cc[nH]c(=O)[nH]1"],
+      ["perylene", "c1cc2cccc3c4cccc5cccc(c(c1)c23)c45"],
+      ["N-nitrosodimethylamine", "CN(C)N=O"],
+      ["borazine", "B1NBNBN1"],
+      ["hexamethyldisilazane", "C[Si](C)(C)N[Si](C)(C)C"],
+      ["hexachlorophosphazene", "ClP1(Cl)=NP(Cl)(Cl)=NP(Cl)(Cl)=N1"],
+      ["an eight-membered phosphazene", "FP1(F)=NP(F)(F)=NP(F)(F)=NP(F)(F)=N1"],
+      ["a TBDMS ether", "CO[Si](C)(C)C(C)(C)C"],
+      ["bicyclo[2.2.1]heptan-7-one", "O=C1C2CCC1CC2"],
+      ["a bridge between two rings of five", "CN1C2C=CC1c1ccccc12"],
+      ["two rings of five side by side", "C1=CC2=CC=CC2=C1"],
+      ["porphin", "C1=CC2=CC3=CC=C(N3)C=C3C=CC(=N3)C=C3C=CC(=CC1=N2)N3"],
+      ["the ethyl radical", "C[CH2]"],
+      ["the vinyl radical", "C=[CH]"],
+      ["dimethylmethanesulfonamide", "CS(=O)(=O)N(C)C"],
+      ["disulfite", "O=S([O-])S(=O)(=O)[O-]"],
+      ["betaine", "C[N+](C)(C)CC(=O)[O-]"],
+      ["a phosphole", "CC1=CC=C(C)P1c1ccccc1"],
+      ["metaboric acid", "OB=O"],
+      ["cyanogermanium oxide", "N#[Ge]O[Ge]#N"],
+      ["silicon dioxide", "O=[Si]=O"]
     ]
   },
   "rules": {
@@ -302,7 +475,7 @@
       ["six bonds are shorter still on an actinide, not on tungsten", "F[W](F)(F)(F)(F)F", "W", "F", 1.832],
       ["d electrons fill the orbitals that oxo ligands lend to", "O=[Re-3](=O)(C#N)(C#N)(C#N)C#N", "Re", "O", 1.777],
       ["a metal with four ligands has four empty orbitals", "O=[Re](=O)(=O)F", "Re", "O", 1.692],
-      ["a main-group metal lends no orbital", "S=[Sn]", "Sn", "S", 2.209],
+      ["a main-group metal lends no orbital", "S=[Sn](C)C", "Sn", "S", 2.221],
       ["ligands drawn with a charge are singly bonded where none has a multiple bond", "[S-][Sn]([S-])([S-])[S-]", "Sn", "S", 2.38],
       ["a shared pair shows less the more electrons the atom has lost", "F[Xe](F)(F)(F)(F)F", "Xe", "F", 1.89],
       ["the least electronegative ligands keep a pair each", "Cl[Te](Cl)(c1ccccc1)c1ccccc1", "Te", "C", 2.12],
@@ -351,7 +524,7 @@
     ]
   },
   "sharing": {
-    "$comment": "Ions (and ozone) whose charge is on several atoms of one element: the atom that holds them, that element, and the length of its bonds to them (Å), all the same: measured, ozone's in the gas and the others' in crystals.",
+    "$comment": "Ions (and ozone) whose charge is on several atoms of one element: the atom that holds them, that element, and the length of its bonds to them (Å), all the same: measured, ozone's in the gas and the others' in crystals. Two chelating ligands that hold their metal by two such atoms, too.",
     "rows": [
       ["O=C([O-])[O-]", "C", "O", 1.284],
       ["O=C([O-])[O-].[Na+].[Na+]", "C", "O", 1.284],
@@ -367,7 +540,26 @@
       ["O=P([O-])([O-])[O-]", "P", "O", 1.537],
       ["O=[As]([O-])([O-])[O-]", "As", "O", 1.69],
       ["O=[Se](=O)([O-])[O-]", "Se", "O", 1.64],
-      ["O=[Se]([O-])[O-]", "Se", "O", 1.69]
+      ["O=[Se]([O-])[O-]", "Se", "O", 1.69],
+      ["CC1=CC(C)=[O+][Cu-2]2(O1)OC(C)=CC(C)=[O+]2", "C", "O", 1.285],
+      ["CN(C)C1=[S+][Ni-2]2(S1)SC(N(C)C)=[S+]2", "C", "S", 1.7]
+    ]
+  },
+  "wheels": {
+    "$comment": "Two metals held together by four carboxylates: name, molecule, metal, the measured length of its bonds to them (Å), and the distances allowed between the two metals.",
+    "rows": [
+      ["copper acetate", "CC1=[O+][Cu-2]23OC(C)=[O+][Cu-2](O1)(OC(C)=[O+]2)OC(C)=[O+]3", "Cu", 1.97, [2.1, 2.8]],
+      ["copper acetate with its two waters", "CC1=[O+][Cu-3]23([OH2+])OC(C)=[O+][Cu-3](O1)([OH2+])(OC(C)=[O+]2)OC(C)=[O+]3", "Cu", 1.97, [2.1, 2.8]],
+      ["copper acetate with one water", "CC1=[O+][Cu-3]23([OH2+])OC(C)=[O+][Cu-2](O1)(OC(C)=[O+]2)OC(C)=[O+]3", "Cu", 1.97, [2.1, 2.8]],
+      ["rhodium acetate", "CC1=[O+][Rh-2]23OC(C)=[O+][Rh-2](O1)(OC(C)=[O+]2)OC(C)=[O+]3", "Rh", 2.03, [2.1, 2.8]]
+    ]
+  },
+  "dithiolates": {
+    "$comment": "Metal complexes whose rings through sulfur lie flat.",
+    "rows": [
+      ["c1ccc2c(c1)S[Ni-2]1(S2)Sc2ccccc2S1"],
+      ["c1ccc2c(c1)S[Zn-2]1(S2)Sc2ccccc2S1"],
+      ["C1=CS[Mo]23(S1)(SC=CS2)SC=CS3"]
     ]
   },
   "arrangements": {

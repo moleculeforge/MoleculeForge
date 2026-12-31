@@ -62,7 +62,7 @@ def covers(mol: Chem.Mol, method: str) -> bool:
     silicon of SiF₆²⁻ for a silane's, and its UFF gives a bent iodine (PhICl₂) an energy of 10⁹ kcal/mol."""
     if method == "UFF":
         return uff.has_types(mol) and all(uff.fits(a) for a in mol.GetAtoms())
-    odd = (shapes.lone_pair_shape, shapes.open_carbon, shapes.trigonal, shapes.crowded)
+    odd = (shapes.lone_pair_shape, shapes.open_carbon, shapes.trigonal, shapes.crowded, shapes.in_line, shapes.unsaturated_silicon)
     return bool(AllChem.MMFFHasAllMoleculeParams(mol)) and not any(is_odd(a) for a in mol.GetAtoms() for is_odd in odd)
 
 

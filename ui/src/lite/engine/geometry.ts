@@ -5,7 +5,7 @@
  * listed in the report as skipped.
  */
 import type { Molecule } from "@/ipc/schema";
-import { fused, saturatedRings, toChairs, undecided } from "./conformers";
+import { flatLonePairs, fused, saturatedRings, toChairs, undecided } from "./conformers";
 import { annotate, drawingOf, embedDrawing, heldFlat, moleculeFromExplicit, toRDKitStereo, toRDKitStrict, withExplicitHydrogens, EMBED_SEED, LARGEST_BUILT, type ExplicitH } from "./convert";
 import { asDrawn, rules } from "./embed";
 import { CHEMISTRY_ERROR, RpcFailure } from "./errors";
@@ -15,7 +15,7 @@ import { build, descend, ForceField, GRADIENT_TOLERANCES, LARGE, mmffCovers, pos
 import { isThreeD, perceive, pyRound, unlessCrashed, withMol, type Perception } from "./rdkit";
 import { isMetal } from "./elements";
 import { ANGLE_MARGIN, angleReference, BOND_MARGIN, twoDoubles, typeOfBond, vseprClass, type BondRef, type Neighbour } from "./reference";
-import { expectedBond, misshapen, toGraph } from "./shapes";
+import { electronPairs, expectedBond, misshapen, toGraph, type Graph } from "./shapes";
 import { VSEPR_ANGLES } from "./tables.generated";
 import { detect, geometryIssues, validate } from "./validate";
 import { say } from "./progress";
@@ -147,8 +147,28 @@ export interface HybridRow {
   smallestRing: number | null;
 }
 
-/** Hybridisation (RDKit's), steric number, lone pairs and VSEPR class for every heavy atom (no class for a metal or a terminal atom). */
+const graphOf = (m: Molecule, perception: Perception): Graph =>
+  toGraph(perception.atoms, m.bonds.map((b, k) => ({ a: b.a, b: b.b, order: perception.kekule[k] ?? 1 })), perception.rings);
+
+/**
+ * RDKit's hybridisation, but for three kinds of atom it has as others: a carbon with an unpaired electron is flat (CH₃, benzyl;
+ * CF₃ is a pyramid), and so is a nitrogen or an oxygen whose lone pair fills an empty orbital beside it (`flat`: borazine). The
+ * phosphorus of a phosphole is a pyramid, though its ring counts as aromatic.
+ */
+function hybridization(g: Graph, { atoms }: Perception, flat: Set<number>, i: number): string {
+  const { z, radicals, hybridization: by } = atoms[i]!;
+  const near = g.near[i]!;
+  if (by === "sp3") {
+    const radical = z === 6 && near.length === 3 && radicals === 1 && near.filter((n) => [7, 8, 9, 17].includes(g.z[n.atom]!)).length < 2;
+    return radical || ((z === 7 || z === 8) && flat.has(i)) ? "sp2" : by;
+  }
+  return by === "sp2" && (z === 15 || z === 33) && near.length === 3 && electronPairs(g, i) === 4 ? "sp3" : by;
+}
+
+/** Hybridisation, steric number, lone pairs and VSEPR class for every heavy atom (no class for a metal or a terminal atom). */
 export function perceiveHybridization(m: Molecule, perception: Perception): HybridRow[] {
+  const graph = graphOf(m, perception);
+  const flat = flatLonePairs(graph, perception.atoms.map((a) => a.hybridization));
   const degree = new Array<number>(m.atoms.length).fill(0);
   for (const b of m.bonds) {
     degree[b.a]! += 1;
@@ -159,12 +179,13 @@ export function perceiveHybridization(m: Molecule, perception: Perception): Hybr
     const p = perception.atoms[i]!;
     if (p.z === 1) return;
     const sigma = degree[i]!;
-    const steric = HYBRID_STERIC[p.hybridization] ?? null;
+    const hybrid = hybridization(graph, perception, flat, i);
+    const steric = HYBRID_STERIC[hybrid] ?? null;
     const lonePairs = steric !== null ? Math.max(0, steric - sigma) : 0;
     const vclass = sigma >= 2 && !isMetal(atom.el) ? vseprClass(sigma, lonePairs) : null;
     const ideal = vclass ? VSEPR_ANGLES[vclass] : undefined;
     rows.push({
-      atom: i, element: atom.el, hybridization: p.hybridization || "unspecified", stericNumber: steric, sigmaBonds: sigma,
+      atom: i, element: atom.el, hybridization: hybrid || "unspecified", stericNumber: steric, sigmaBonds: sigma,
       lonePairs, vsepr: vclass, idealAngle: ideal ? ideal[0] : null, aromatic: p.aromatic, smallestRing: p.smallestRing || null,
     });
   });
@@ -252,11 +273,27 @@ export function perceivedOrders(m: Molecule, perception: Perception): string[] {
 const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
 const r3 = (x: number) => pyRound(x, 3);
 
-/** An angle that bends easily: at an oxygen bound to a heavier atom or boron, or at the nitrogen of X=C=N–R. */
+/** These take part of the lone pair of a nitrogen beside them: silicon, phosphorus, sulfur and the elements below. */
+const TAKES_PART = new Set([14, 15, 16, 32, 33, 34, 50, 51, 52]);
+
+/** An angle that bends easily: at an oxygen bound to a heavier atom or boron, at the nitrogen of X=C=N–R or of a phosphazene, or
+ * at one with three neighbours beside silicon, phosphorus or sulfur. */
 function isSoft(perception: Perception, around: Neighbour[][], i: number): boolean {
-  const z = perception.atoms[i]!.z;
-  if (z === 8) return around[i]!.some((n) => perception.atoms[n.atom]!.z > 10 || perception.atoms[n.atom]!.z === 5);
-  return z === 7 && around[i]!.some((n) => twoDoubles(around[n.atom]!));
+  const z = (k: number) => perception.atoms[k]!.z;
+  const near = around[i]!;
+  if (z(i) === 8) return near.some((n) => z(n.atom) > 10 || z(n.atom) === 5);
+  if (z(i) !== 7) return false;
+  return near.some((n) => (near.length === 3 ? TAKES_PART.has(z(n.atom)) : [14, 15].includes(z(n.atom)) || twoDoubles(around[n.atom]!)));
+}
+
+/**
+ * The least and the widest angle that rings of five leave between two of an atom's neighbours: 94 to 98° at an atom that bridges
+ * a ring of six (C7 of norbornane), and all that two such rings leave outside them, 144°.
+ */
+function byRings(rings: number[][], neighbours: number, i: number, j: number, k: number): [least: number, widest: number] {
+  const fives = rings.filter((r) => r.length === 5 && r.includes(j));
+  const inside = fives.filter((r) => r.includes(i) && r.includes(k)).length;
+  return [inside > 1 ? 93 : 180, fives.length > 1 && !inside && neighbours === 3 ? 147 : 0];
 }
 
 const byKey = <T>(groups: Map<string, T>) => [...groups.entries()].sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0)).map(([, g]) => g);
@@ -272,7 +309,7 @@ export function geometryTables(m: Molecule, perception: Perception) {
     around[b.a]!.push({ atom: b.b, order: orders[k]! });
     around[b.b]!.push({ atom: b.a, order: orders[k]! });
   });
-  const graph = toGraph(perception.atoms, m.bonds.map((b, k) => ({ a: b.a, b: b.b, order: perception.kekule[k] ?? 1 })), perception.rings);
+  const graph = graphOf(m, perception);
   const atoms = m.atoms.map(({ el, charge }, i) => ({ el, charge, hs: perception.atoms[i]!.hs }));
   const bonds = new Map<string, { type: string; aromatic: boolean; refs: BondRef[]; values: number[] }>();
   for (const bond of data.bonds) {
@@ -295,7 +332,8 @@ export function geometryTables(m: Molecule, perception: Perception) {
     if (!info || info.vsepr === null || (info.smallestRing ?? 9) <= 4) continue; // in small rings the ring sets the angles
     const expected = angleReference(info.element, info.vsepr, isSoft(perception, around, info.atom));
     if (!expected) continue;
-    const [ideal, low, high] = expected;
+    const [least, widest] = byRings(perception.rings, around[info.atom]!.length, atoms[0]!, info.atom, atoms[2]!);
+    const [ideal, low, high] = [expected[0], Math.min(expected[1], least), Math.max(expected[2], widest)];
     const key = `${info.element} ${info.vsepr}`;
     const g = angles.get(key) ?? { element: info.element, class: info.vsepr, ideal, range: [low, high], values: [], withinRange: true };
     g.range = [Math.min(g.range[0], low), Math.max(g.range[1], high)];

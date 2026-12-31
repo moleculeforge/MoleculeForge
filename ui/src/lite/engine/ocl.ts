@@ -6,15 +6,19 @@
  */
 import * as OCL from "openchemlib";
 import { ringsFollow } from "./embed";
-import { crowded, hasOwnAngle, lonePairShape, openCarbon, tears, toGraph, trigonal, type Graph } from "./shapes";
-import { BESIDE_THREE, BETWEEN_DOUBLE, IN_ARYNE, IN_THREE, MMFF_ANGLES, MMFF_BONDS, MMFF_TORSIONS, NITRONATE, ON_FOUR, THIOCYANATE, YLIDES } from "./tables.generated";
+import { twoAtoms } from "./reference";
+import { crowded, inLine, lonePairShape, openCarbon, ownAngle, tears, toGraph, trigonal, unsaturatedSilicon, type Graph } from "./shapes";
+import {
+  BESIDE_THREE, BETWEEN_DOUBLE, IN_ARYNE, IN_THREE, MMFF_ANGLES, MMFF_BONDS, MMFF_TORSIONS, NITRONATE, ON_FOUR, ON_SILICON, SYMBOLS, THIOCYANATE, YLIDES,
+} from "./tables.generated";
 import { chainsOf, restOf, turnedTo, twistEnergy, type Chain } from "./torsions";
 import { add, cross, norm, perpendicular, scale, sub, unit, type Vec3 } from "./vectors";
 
 declare module "openchemlib" {
   /** What the force fields set up from now on take for MMFF94's rest lengths (Å) and angles (°), by the indices of their atoms
-   * ("0,1", "0,1,2", either way round). A bond is as much stiffer as MMFF94's rule for that has it. ui/vite.config.ts adds this. */
-  export function setRests(bonds: Map<string, number>, angles: Map<string, number>): void;
+   * ("0,1", "0,1,2", either way round). A bond is as much stiffer as MMFF94's rule for that has it. `springs`: those that hold a bond
+   * besides, by where they set in (Å) and their force (kcal/mol/Å²). ui/vite.config.ts adds this. */
+  export function setRests(bonds: Map<string, number>, angles: Map<string, number>, springs: Map<string, [from: number, spring: number]>): void;
 }
 
 type OclMolecule = InstanceType<typeof OCL.Molecule>;
@@ -105,6 +109,7 @@ export interface OclBuild {
 interface Rests {
   bonds: Map<string, number>;
   angles: Map<string, number>;
+  springs: Map<string, [from: number, spring: number]>;
 }
 
 const orderOf = (g: Graph, i: number, j: number) => g.near[i]!.find((b) => b.atom === j)?.order ?? 0;
@@ -116,16 +121,19 @@ function restsOf(g: Graph, toOcl: number[], mol: OclMolecule): Rests {
     const rings = mol.getRingSet();
     return [...new Array(rings.getSize()).keys()].filter((r) => rings.isBondMember(r, bond)).length === 1;
   };
-  const rests: Rests = { bonds: new Map(), angles: new Map() };
-  const both = (at: Map<string, number>, atoms: number[], value: number | undefined) => {
+  const rests: Rests = { bonds: new Map(), angles: new Map(), springs: new Map() };
+  const both = <T>(at: Map<string, T>, atoms: number[], value: T | undefined) => {
     if (value === undefined) return;
     const keys = atoms.map((i) => toOcl[i]!);
     at.set(keys.join(), value);
     at.set([...keys].reverse().join(), value);
   };
   const symbols = (...atoms: number[]) => atoms.map((i) => ({ 6: "C", 7: "N" })[g.z[i]!] ?? "?").sort().join("");
+  if (g.z.length === 2 && g.near[0]!.length && g.charge[0]! + g.charge[1]! === 0) both(rests.bonds, [0, 1], twoAtoms(SYMBOLS[g.z[0]!]!, SYMBOLS[g.z[1]!]!));
   for (const [j, near] of g.near.entries()) {
+    if (near.length < 4) near.forEach(({ atom: a }, k) => near.slice(k + 1).forEach(({ atom: b }) => both(rests.angles, [a, j, b], ownAngle(g, j, a, b) ?? undefined)));
     if (g.z[j] !== 6) continue;
+    for (const { atom } of near) if (g.z[atom] === 14) both(rests.springs, [j, atom], ON_SILICON);
     const pairs = near.flatMap((p, k) => near.slice(k + 1).map((q) => [p.atom, q.atom] as const));
     const inThree = new Set(pairs.filter(([p, q]) => orderOf(g, p, q)).flat());
     for (const { atom, order } of near) if (!inThree.has(atom) && !mol.isAromaticBond(bondOf(j, atom))) both(rests.bonds, [j, atom], ownLength(g, j, atom, order));
@@ -213,7 +221,7 @@ export function build(atoms: OclAtom[], bonds: OclBond[]): OclBuild {
   }
   closeValences(mol);
   const graph = toGraph(atoms, bonds);
-  const odd = [crowded, lonePairShape, trigonal, tears, hasOwnAngle];
+  const odd = [crowded, lonePairShape, trigonal, tears, inLine, unsaturatedSilicon];
   const shaped = atoms.every((_, i) => !odd.some((isOdd) => isOdd(graph, i)) && (mol.isAromaticAtom(toOcl[i]!) || !openCarbon(graph, i)));
   hideLargeRings(mol);
   return { mol, toOcl, shaped, graph, chains: chainsOf(graph), rests: restsOf(graph, toOcl, mol) };
@@ -297,7 +305,7 @@ export class ForceField {
   }
 
   private start(): InstanceType<typeof OCL.ForceFieldMMFF94> {
-    OCL.setRests(this.built.rests.bonds, this.built.rests.angles);
+    OCL.setRests(this.built.rests.bonds, this.built.rests.angles, this.built.rests.springs);
     // Throws when MMFF has no atom type for some atom (e.g. most metals).
     return new OCL.ForceFieldMMFF94(this.built.mol, this.variant === "MMFF94s" ? OCL.ForceFieldMMFF94.MMFF94S : OCL.ForceFieldMMFF94.MMFF94);
   }

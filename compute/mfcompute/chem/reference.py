@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from rdkit import Chem
 
 from ..data import elements
+from . import diatomics
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ BOND_REFS: dict[tuple[str, str, str], BondRef] = {
     ("Cl", "H", "single"): BondRef(1.27, 1.26, 1.30),
     ("Br", "H", "single"): BondRef(1.41, 1.40, 1.44),
     ("H", "I", "single"): BondRef(1.61, 1.59, 1.64),
-    ("N", "N", "single"): BondRef(1.43, 1.38, 1.47),
+    ("N", "N", "single"): BondRef(1.43, 1.33, 1.47),
     ("N", "N", "double"): BondRef(1.24, 1.21, 1.27),
     ("N", "N", "triple"): BondRef(1.10, 1.08, 1.12),
     ("N", "N", "aromatic"): BondRef(1.34, 1.30, 1.38),
@@ -183,6 +184,17 @@ BOND_REFS: dict[tuple[str, str, str], BondRef] = {
     ("O", "Te", "double"): BondRef(1.83, 1.79, 1.87),
     ("C", "Se", "double"): BondRef(1.76, 1.69, 1.86),
     ("C", "P", "double"): BondRef(1.67, 1.64, 1.71),
+    # Disilenes have 2.14 to 2.25; the others are B3LYP's (SiO₂ 1.510, H₂SiO 1.520, SiS₂ 1.926, H₂SiCH₂ 1.701, H₂SiNH 1.595, H₂SiPH 2.071,
+    # GeO₂ 1.624, H₂GeO 1.642, GeS₂ 2.011, H₂GeS 2.035).
+    ("O", "Si", "double"): BondRef(1.51, 1.49, 1.55),
+    ("S", "Si", "double"): BondRef(1.94, 1.91, 1.98),
+    ("C", "Si", "double"): BondRef(1.70, 1.68, 1.77),
+    ("N", "Si", "double"): BondRef(1.60, 1.55, 1.63),
+    ("P", "Si", "double"): BondRef(2.07, 2.04, 2.11),
+    ("Si", "Si", "double"): BondRef(2.16, 2.12, 2.26),
+    ("Ge", "O", "double"): BondRef(1.63, 1.61, 1.67),
+    ("Ge", "S", "double"): BondRef(2.03, 2.00, 2.07),
+    ("C", "Ge", "double"): BondRef(1.79, 1.76, 1.84),
 }
 
 #: A boron with four neighbours has no empty orbital left that the lone pairs of these could fill: its bonds are longer.
@@ -199,6 +211,27 @@ FOUR_ON_BORON: dict[tuple[str, str], BondRef] = {
     ("B", "I"): BondRef(2.24, 2.19, 2.29),
     ("B", "B"): BondRef(1.77, 1.70, 1.84),
 }
+
+#: The double bonds of a boron with two neighbours, by B3LYP: CH₃BO 1.205, HOBO 1.212, CH₃BS 1.610, CH₃BNCH₃ 1.238, CH₃BCH₂ 1.379.
+TWO_ON_BORON: dict[tuple[str, str], BondRef] = {
+    ("B", "O"): BondRef(1.21, 1.19, 1.24),
+    ("B", "S"): BondRef(1.61, 1.58, 1.64),
+    ("B", "N"): BondRef(1.24, 1.22, 1.29),
+    ("B", "C"): BondRef(1.38, 1.35, 1.42),
+}
+#: And how much shorter its single bonds are than those of one with three (Å): HO–BO 1.324, F–BO 1.286, CH₃–BO 1.532.
+CLOSER = 0.04
+
+#: A carbon–carbon bond drawn single between two unsaturated atoms: 1.46 in butadiene, 1.49 in biphenyl, 1.38 in butadiyne, 1.36 to
+#: 1.44 round a corrin or a porphyrin.
+CONJUGATED = BondRef(1.46, 1.37, 1.51)
+#: One in an aromatic ring, at an atom where another ring or a double bond sets out: 1.42 in naphthalene, 1.45 in 2-pyridone, 1.47
+#: in perylene.
+AT_A_JUNCTION = BondRef(1.42, 1.36, 1.48)
+#: A carbon's bond to a nitrogen with four neighbours: 1.49 beside NH₃⁺, 1.50 beside the others, 1.51 in N(CH₃)₄⁺ (crystals).
+AMMONIUM = BondRef(1.50, 1.47, 1.53)
+#: The S–S bond between two sulfurs with oxygens: 2.14 in dithionate, 2.19 in disulfones, 2.21 in disulfite, 2.39 in dithionite.
+BETWEEN_THIONYLS = BondRef(2.20, 2.12, 2.42)
 
 #: Double bonds of a carbon or nitrogen that has two: those of CO₂, a carbodiimide or an azide are shorter than others.
 CUMULATED: dict[tuple[str, str], BondRef] = {
@@ -217,11 +250,25 @@ OXIDES: dict[str, tuple[float, float, float]] = {"Cl": (1.41, 1.64, 1.70), "Br":
 
 #: The same for other atoms, by the centre and what shares its ion's charge, and with all their bonds alike: CO₃²⁻ 1.28 and RCO₂⁻
 #: 1.26, a nitro group 1.22 and NO₃⁻ 1.24, O₃ 1.28, RSO₃⁻ 1.45 and SO₄²⁻ 1.47, R₂PO₂⁻ 1.51 and PO₄³⁻ 1.54, SeO₄²⁻ 1.65, AsO₄³⁻ 1.69,
-#: R₂NCS₂⁻ 1.70, (RO)₂PS₂⁻ 1.98. A nitrogen's or oxygen's positive charge is a double bond more, that it has no room for.
+#: R₂NCS₂⁻ 1.70, (RO)₂PS₂⁻ 1.98, BO₂⁻ 1.26. A nitrogen's or oxygen's positive charge is a double bond more, that it has no room for.
 SHARED: dict[tuple[str, str], tuple[float, float]] = {
     ("C", "O"): (1.21, 1.31), ("N", "O"): (1.22, 1.29), ("O", "O"): (1.28, 1.35), ("S", "O"): (1.43, 1.51), ("P", "O"): (1.47, 1.56), ("Se", "O"): (1.60, 1.70),
-    ("As", "O"): (1.65, 1.70), ("C", "S"): (1.65, 1.74), ("P", "S"): (1.93, 2.03), ("C", "Se"): (1.79, 1.90),
+    ("As", "O"): (1.65, 1.70), ("C", "S"): (1.65, 1.74), ("P", "S"): (1.93, 2.03), ("C", "Se"): (1.79, 1.90), ("B", "O"): (1.21, 1.32),
 }
+
+#: The bonds (Å) between two donors of a ligand that a metal could hold either way round, by their two elements: drawn single and
+#: double in turn, in truth all alike. C–O is 1.27 and C–C 1.40 in Cu(acac)₂, C–S 1.72 in a dithiocarbamate, C–N 1.33 in an amidinate.
+BETWEEN_DONORS: dict[tuple[str, str], BondRef] = {
+    ("C", "C"): BondRef(1.40, 1.36, 1.46), ("C", "N"): BondRef(1.33, 1.28, 1.40), ("C", "O"): BondRef(1.27, 1.22, 1.34),
+    ("C", "S"): BondRef(1.71, 1.65, 1.77), ("C", "Se"): BondRef(1.87, 1.80, 1.93), ("N", "N"): BondRef(1.31, 1.26, 1.37),
+    ("N", "O"): BondRef(1.30, 1.24, 1.37), ("N", "P"): BondRef(1.60, 1.55, 1.67), ("N", "S"): BondRef(1.60, 1.53, 1.67),
+    ("O", "P"): BondRef(1.51, 1.47, 1.57), ("O", "S"): BondRef(1.49, 1.44, 1.55), ("P", "S"): BondRef(1.99, 1.93, 2.06),
+    ("As", "O"): BondRef(1.69, 1.63, 1.75), ("O", "Se"): BondRef(1.64, 1.59, 1.71),
+}
+#: And those of a nitrogen or an oxygen beside two such donors, whose lone pair takes part: a dithiocarbamate's and a xanthate's.
+BESIDE_DONORS = {"N": BondRef(1.33, 1.30, 1.40), "O": BondRef(1.32, 1.29, 1.38)}
+#: The most bonds from one donor to the other: a tropolonate has eight.
+FURTHEST_DONOR = 8
 
 #: The single bonds (Å) of a carbene's carbon to an atom whose lone pair fills its empty orbital, which makes them partly double:
 #: where a second such atom shares the work, and where none does. CF₂ has 1.300 and CCl₂ 1.716, 1,3,4,5-tetramethylimidazol-2-ylidene
@@ -245,18 +292,23 @@ VSEPR_ANGLES: dict[str, tuple[float, tuple[float, float], tuple[float, float]]] 
     "AX2E2": (104.5, (94.0, 125.0), (84.0, 110.0)),
     "AX2E3": (180.0, (165.0, 180.0), (165.0, 180.0)),
     "AX3": (120.0, (102.0, 138.0), (102.0, 138.0)),
-    "AX3E": (107.0, (98.0, 120.0), (85.0, 112.0)),
+    "AX3E": (107.0, (98.0, 120.0), (85.0, 114.0)),
     "AX4": (109.47, (93.0, 127.0), (93.0, 127.0)),
 }
 
 
-def bond_reference(el_a: str, el_b: str, order: str, *, cumulated: bool = False, anion: bool = False, four: bool = False) -> BondRef:
+def bond_reference(el_a: str, el_b: str, order: str, *, cumulated: bool = False, anion: bool = False, on_boron: int = 3) -> BondRef:
     """The expected length of a bond. ``anion``: a bond drawn single to an anion whose charge is shared, as in a
-    carboxylate, a nitro group or perchlorate; it lies between a double and a single one. ``four``: a bond of a boron
-    with four neighbours."""
+    carboxylate, a nitro group or perchlorate; it lies between a double and a single one. ``on_boron``: how many neighbours
+    the boron has whose bond it is."""
     a, b = sorted((el_a, el_b))
-    if four and (a, b) in FOUR_ON_BORON:
+    if on_boron == 4 and order == "single" and (a, b) in FOUR_ON_BORON:
         return FOUR_ON_BORON[a, b]
+    if on_boron == 2 and order == "double" and (a, b) in TWO_ON_BORON:
+        return TWO_ON_BORON[a, b]
+    if on_boron == 2 and order == "single" and "H" not in (a, b):
+        usual = bond_reference(a, b, order)
+        return BondRef(round(usual.typical - CLOSER, 3), round(usual.low - CLOSER, 3), usual.high, usual.source)
     if cumulated and order == "double" and (a, b) in CUMULATED:
         return CUMULATED[a, b]
     if anion:
@@ -345,10 +397,73 @@ def _to_carbene(carbon: Chem.Atom, other: Chem.Atom) -> BondRef | None:
     return BondRef(length, round(length * 0.95, 3), round(length * 1.08, 3))
 
 
+def _on_a_metal(atom: Chem.Atom) -> bool:
+    return any(elements.is_metal(n.GetSymbol()) for n in atom.GetNeighbors())
+
+
+def _leads(atom: Chem.Atom, met: tuple[int, ...], order: str, charged: bool) -> bool:
+    """Whether single and double bonds in turn lead on from an atom, which a bond of this order leads to, to a donor of a metal:
+    one that holds its ligand by a double bond, drawn with a charge, or one by single bonds only."""
+    if _on_a_metal(atom):
+        return atom.GetAtomicNum() in (7, 8, 16, 34) and order == ("double" if charged else "single") and (atom.GetFormalCharge() > 0) == charged
+    if len(met) > FURTHEST_DONOR:
+        return False
+    turn = "single" if order == "double" else "double"
+    return any(
+        bond_order(b) == turn and b.GetOtherAtomIdx(atom.GetIdx()) not in met and _leads(b.GetOtherAtom(atom), (*met, atom.GetIdx()), turn, charged)
+        for b in atom.GetBonds())
+
+
+def _between_donors(bond: Chem.Bond) -> BondRef | None:
+    """The length of a bond in a ligand whose two ends could change places at their metal or metals."""
+    ends, order = (bond.GetBeginAtom(), bond.GetEndAtom()), bond_order(bond)
+    first, last = sorted(str(end.GetSymbol()) for end in ends)
+    known = BETWEEN_DONORS.get((first, last))
+    if known is None or order not in ("single", "double"):
+        return None
+    return known if any(_leads(a, (b.GetIdx(),), order, False) and _leads(b, (a.GetIdx(),), order, True) for a, b in (ends, ends[::-1])) else None
+
+
+def _beside_donors(bond: Chem.Bond) -> BondRef | None:
+    """The length of the bond of a dithiocarbamate's nitrogen or a xanthate's oxygen to the carbon between the two donors."""
+    for x, carbon in ((bond.GetBeginAtom(), bond.GetEndAtom()), (bond.GetEndAtom(), bond.GetBeginAtom())):
+        known = BESIDE_DONORS.get(str(x.GetSymbol()))
+        if known is None or carbon.GetAtomicNum() != 6 or x.GetFormalCharge() or _on_a_metal(x) or any(b.GetBondType() != Chem.BondType.SINGLE for b in x.GetBonds()):
+            continue
+        others = [b for b in carbon.GetBonds() if b.GetIdx() != bond.GetIdx()]
+        if len(others) == 2 and all(b.GetOtherAtom(carbon).GetAtomicNum() in (8, 16, 34) and _between_donors(b) is not None for b in others):
+            return known
+    return None
+
+
 def shared(bond: Chem.Bond) -> BondRef | None:
-    """The length of a bond that is as long as others of its atom because they share a charge, or a carbene's empty orbital."""
+    """The length of a bond that is as long as others because they share a charge, a metal, or a carbene's empty orbital."""
+    if (known := _between_donors(bond) or _beside_donors(bond)) is not None:
+        return known
     ends = bond.GetBeginAtom(), bond.GetEndAtom()
     return next((found for rule in (_oxide, _shared, _to_carbene) for pair in (ends, ends[::-1]) if (found := rule(*pair))), None)
+
+
+def _to_ammonium(bond: Chem.Bond) -> BondRef | None:
+    """The length of a carbon's bond to a nitrogen that has four neighbours."""
+    ends = {end.GetAtomicNum(): end for end in (bond.GetBeginAtom(), bond.GetEndAtom())}
+    return AMMONIUM if ends.keys() == {6, 7} and ends[7].GetFormalCharge() == 1 and ends[7].GetTotalDegree() == 4 else None
+
+
+def _between_thionyls(bond: Chem.Bond) -> BondRef | None:
+    """The length of the S–S bond of a dithionite, a disulfite or a disulfone."""
+    ends = bond.GetBeginAtom(), bond.GetEndAtom()
+    holding = [any(b.GetBondType() == Chem.BondType.DOUBLE and b.GetOtherAtom(end).GetAtomicNum() == 8 for b in end.GetBonds()) for end in ends]
+    return BETWEEN_THIONYLS if {end.GetAtomicNum() for end in ends} == {16} and all(holding) else None
+
+
+def _between_unsaturated(bond: Chem.Bond) -> BondRef | None:
+    order, around = bond_order(bond), [[bond_order(b) for b in end.GetBonds()] for end in (bond.GetBeginAtom(), bond.GetEndAtom())]
+    if order == "single" and all(set(orders) != {"single"} for orders in around):
+        return CONJUGATED
+    if order == "aromatic" and any(len(orders) == 3 and "single" not in orders for orders in around):
+        return AT_A_JUNCTION
+    return None
 
 
 def bond_type(bond: Chem.Bond) -> tuple[str, bool, BondRef]:
@@ -357,18 +472,23 @@ def bond_type(bond: Chem.Bond) -> tuple[str, bool, BondRef]:
     order = bond_order(bond)
     ends = sorted((bond.GetBeginAtom(), bond.GetEndAtom()), key=lambda a: str(a.GetSymbol()))
     a, b = (str(x.GetSymbol()) for x in ends)
+    if (measured := diatomics.length(bond)) is not None:
+        return f"{a}{BOND_SIGN[order]}{b}", False, BondRef(measured, round(measured - 0.05, 3), round(measured + 0.05, 3), "NIST")
     if order == "double" and (a, b) in CUMULATED:
         for x in ends:
             if x.GetAtomicNum() in (6, 7) and x.GetDegree() == 2 and all(n.GetBondType() == Chem.BondType.DOUBLE for n in x.GetBonds()):
                 return f"={x.GetSymbol()}={bond.GetOtherAtom(x).GetSymbol()}", False, bond_reference(a, b, order, cumulated=True)
     alike = shared(bond)
+    special = {("C", "C"): _between_unsaturated, ("C", "N"): _to_ammonium, ("S", "S"): _between_thionyls}.get((a, b))
+    if alike is None and special is not None and (known := special(bond)) is not None:
+        return f"{a}{BOND_SIGN[order]}{b}", order == "aromatic", known
     anion = [x for x in ends if x.GetFormalCharge() < 0 and x.GetDegree() == 1]
     if order == "single" and len(anion) == 1:
         centre = bond.GetOtherAtom(anion[0])
         if centre.GetFormalCharge() > 0 or any(bond_order(x) != "single" for x in centre.GetBonds()):
             return f"{centre.GetSymbol()}–{anion[0].GetSymbol()}⁻", False, alike or bond_reference(a, b, order, anion=True)
-    four = order == "single" and any(x.GetAtomicNum() == 5 and x.GetDegree() == 4 for x in ends)
-    return f"{a}{BOND_SIGN[order]}{b}", order == "aromatic", alike or bond_reference(a, b, order, four=four)
+    on_boron = {x.GetDegree() for x in ends if x.GetAtomicNum() == 5}
+    return f"{a}{BOND_SIGN[order]}{b}", order == "aromatic", alike or bond_reference(a, b, order, on_boron=4 if 4 in on_boron else min(on_boron, default=3))
 
 
 def vsepr_class(steric_bonds: int, lone_pairs: int) -> str:
@@ -377,10 +497,11 @@ def vsepr_class(steric_bonds: int, lone_pairs: int) -> str:
 
 def angle_reference(element: str, vsepr: str, *, soft: bool = False) -> tuple[float, float, float] | None:
     """Ideal angle and range at an atom, or None for a class with several ideal angles. ``soft``: an oxygen at a heavier
-    atom (a siloxane's) or the nitrogen of an isocyanate, which bend anywhere up to straight."""
+    atom (a siloxane's) or the nitrogen of an isocyanate, which bend anywhere up to straight, or a nitrogen with three
+    neighbours, one of which takes part of its lone pair (a silazane's), which is anything from a pyramid to flat."""
     known = VSEPR_ANGLES.get(vsepr)
     if known is None:
         return None
     ideal, light, heavy = known
     low, high = light if element in FIRST_ROW else heavy
-    return ideal, low, 180.0 if soft else high
+    return ideal, low, (VSEPR_ANGLES["AX3"][1][1] if vsepr == "AX3E" else 180.0) if soft else high

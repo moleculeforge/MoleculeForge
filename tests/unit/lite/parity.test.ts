@@ -13,7 +13,7 @@ import { shapesOf } from "@/lite/engine/embed";
 import { RpcFailure } from "@/lite/engine/errors";
 import { chooseForceField, energyOf, geometryTables } from "@/lite/engine/geometry";
 import { perceive, withMol } from "@/lite/engine/rdkit";
-import { besidePair } from "@/lite/engine/shapes";
+import { besidePair, inChelateOfFour } from "@/lite/engine/shapes";
 import { sanitize, validate } from "@/lite/engine/validate";
 import { loadEngine, readJson } from "./helpers";
 
@@ -62,6 +62,7 @@ interface TextCase {
     drawing: boolean;
     shapes: [number, Angle[]][];
     besidePair: [number, number, number, number][];
+    inChelate: [number, number, number, number][];
   }[];
 }
 
@@ -181,7 +182,11 @@ function shapesIn(m: Molecule) {
       return angle === null ? [] : [[i, a, b, angle]];
     }));
   });
-  return { drawing: heldFlat(m, withExplicitHydrogens(m, perception), perception), shapes, besidePair: beside };
+  const chelate = d.near.flatMap((near, i) => d.rings.filter((ring) => ring.includes(i)).flatMap((ring) => {
+    const angle = inChelateOfFour(d, i, ring); // null at the metal, whose own is among the shapes
+    return angle === null ? [] : [[i, ...near.map((b) => b.atom).filter((x) => ring.includes(x)).sort((p, q) => p - q), Math.round(angle * 10) / 10]];
+  }));
+  return { drawing: heldFlat(m, withExplicitHydrogens(m, perception), perception), shapes, besidePair: beside, inChelate: chelate.sort(byNumber) };
 }
 
 /** Which corner each of its neighbours takes is each engine's own choice, where a text does not say. */
@@ -236,8 +241,6 @@ describe("MMFF94 gives the desktop engine's energies", () => {
   const RECKONED: Record<string, number> = { "C1=CC=C=C=C1": 3.4, "[O-]S(=O)S(=O)[O-]": 0.5, "C/P=P\\C": 0.5, "CN=S=NC": 0.2 };
   it.each([...fixtures.fields.map((c) => [c.smiles, c] as const), ...fixtures.library.map((c) => [c.molecule.name, c] as const)])("%s", (name, { molecule, energies }) => {
     const found = energiesOf(molecule);
-    // Only the desktop can correct MMFF94's angle in it (hasOwnAngle in engine/shapes.ts).
-    if (molecule.formula === "O2S") return expect(found).toBeNull();
     expect(found === null).toBe(energies === null);
     if (!found || !energies) return;
     // The desktop puts a bond right by springs, which are not exactly its own a hundredth of an ångström from its rest.

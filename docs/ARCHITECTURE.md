@@ -422,16 +422,16 @@ that import to a stub, so none of it is in the installers.
   right parameters themselves. `scripts/gen_lite_tables.py` writes the same numbers to
   `tables.generated.ts`: rows by atom type go into OpenChemLib's tables before it reads them
   (`ocl.ts`), and for the bonds and angles that only the structure tells apart, a plugin in
-  `ui/vite.config.ts` lets the engine state length and angle at rest (`setRests`). The plugin changes
-  six short passages of OpenChemLib's code by their exact text, for builds and tests alike, and stops the
-  build if one is not there exactly once; so the library's version is pinned. One of them is a slip in its
+  `ui/vite.config.ts` lets the engine state length and angle at rest, and a further spring where a bond needs one
+  (`setRests`). The plugin changes seven short passages of OpenChemLib's code by their exact text, for builds and
+  tests alike, and stops the build if one is not there exactly once; so the library's version is pinned. One of them is a slip in its
   atom typing (hydrazones), and one keeps the cosine of a straight angle from rounding past −1, where the
   molecule had no energy. `tests/e2e-lite` minimises a hydrazone in the built site to show that the
   browser's copy is the changed one. One difference is left: how stiff an angle is that MMFF94's tables
   lack follows from the lengths of its bonds, and the desktop's comes from those RDKit has. It shows in
   the energy of strained angles beside a corrected bond (3 kcal/mol in benzyne drawn as a cumulene).
 * **Parity.** `scripts/gen_lite_parity.py` runs the sidecar's own functions on 38 scenarios, 400
-  random structures, 409 texts (`tests/fixtures/texts.json`: SMILES, MOL and SDF) and the 187
+  random structures, 460 texts (`tests/fixtures/texts.json`: SMILES, MOL and SDF) and the 187
   library molecules and stores the results; `tests/unit/lite/` checks the browser engine against
   them field by field (messages, fixes, atom maps, formulas, SMILES, InChIKeys, categories, every
   descriptor, the shape each atom is given in 3D and the tables of Repair's geometry check).

@@ -168,12 +168,13 @@ def measure(mol: Chem.Mol, conf_id: int = -1) -> dict[str, list[dict[str, Any]]]
 def perceive(mol: Chem.Mol) -> list[dict[str, Any]]:
     """Hybridisation, steric number, lone pairs and VSEPR class for every heavy atom (no class for a metal or a terminal atom)."""
     ring_info = mol.GetRingInfo()
+    flat = set(conformers.flat_lone_pairs(mol))
     out = []
     for atom in mol.GetAtoms():
         if atom.GetAtomicNum() == 1:
             continue
         sigma = atom.GetDegree()
-        hyb = atom.GetHybridization()
+        hyb = _hybridization(atom, flat)
         steric = HYBRID_STERIC.get(hyb)
         lone_pairs = max(0, steric - sigma) if steric is not None else 0
         vclass = reference.vsepr_class(sigma, lone_pairs) if sigma >= 2 and not elements.is_metal(atom.GetSymbol()) else None
@@ -194,13 +195,42 @@ def perceive(mol: Chem.Mol) -> list[dict[str, Any]]:
     return out
 
 
+def _hybridization(atom: Chem.Atom, flat: set[int]) -> Chem.HybridizationType:
+    """RDKit's, but for three kinds of atom it has as others: a carbon with an unpaired electron is flat (CH₃, benzyl; CF₃ is a
+    pyramid), and so is a nitrogen or an oxygen whose lone pair fills an empty orbital beside it (``flat``: borazine). The
+    phosphorus of a phosphole is a pyramid, though its ring counts as aromatic."""
+    z, hyb = atom.GetAtomicNum(), atom.GetHybridization()
+    if hyb == Chem.HybridizationType.SP3:
+        lending = sum(n.GetAtomicNum() in (7, 8, 9, 17) for n in atom.GetNeighbors())
+        radical = z == 6 and atom.GetDegree() == 3 and atom.GetNumRadicalElectrons() == 1 and lending < 2
+        return Chem.HybridizationType.SP2 if radical or (z in (7, 8) and atom.GetIdx() in flat) else hyb
+    paired = z in (15, 33) and atom.GetDegree() == 3 and (shapes.electron_pairs(atom) == 4 or (atom.GetIsAromatic() and not atom.GetFormalCharge()))
+    return Chem.HybridizationType.SP3 if paired and hyb == Chem.HybridizationType.SP2 else hyb
+
+
+#: These take part of the lone pair of a nitrogen beside them: silicon, phosphorus, sulfur and the elements below.
+TAKES_PART = {14, 15, 16, 32, 33, 34, 50, 51, 52}
+
+
 def _soft(atom: Chem.Atom) -> bool:
-    """An angle that bends easily: at an oxygen bound to a heavier atom or boron, or at the nitrogen of X=C=N–R."""
+    """An angle that bends easily: at an oxygen bound to a heavier atom or boron, at the nitrogen of X=C=N–R or of a phosphazene,
+    or at one with three neighbours beside silicon, phosphorus or sulfur."""
     neighbours = atom.GetNeighbors()
     if atom.GetAtomicNum() == 8:
         return any(n.GetAtomicNum() > 10 or n.GetAtomicNum() == 5 for n in neighbours)
-    return atom.GetAtomicNum() == 7 and any(
-        n.GetDegree() == 2 and all(b.GetBondType() == Chem.BondType.DOUBLE for b in n.GetBonds()) for n in neighbours)
+    if atom.GetAtomicNum() != 7:
+        return False
+    if atom.GetDegree() == 3:
+        return any(n.GetAtomicNum() in TAKES_PART for n in neighbours)
+    return any(n.GetAtomicNum() in (14, 15) or (n.GetDegree() == 2 and all(b.GetBondType() == Chem.BondType.DOUBLE for b in n.GetBonds())) for n in neighbours)
+
+
+def _by_rings(atom: Chem.Atom, i: int, k: int) -> tuple[float, float]:
+    """The least and the widest angle that rings of five leave between two of an atom's neighbours: 94 to 98° at an atom that
+    bridges a ring of six (C7 of norbornane), and all that two such rings leave outside them, 144°."""
+    fives = [set(ring) for ring in atom.GetOwningMol().GetRingInfo().AtomRings() if len(ring) == 5 and atom.GetIdx() in ring]
+    inside = sum({i, k} <= ring for ring in fives)
+    return 93.0 if inside > 1 else 180.0, 147.0 if len(fives) > 1 and not inside and atom.GetDegree() == 3 else 0.0
 
 
 def kabsch_rmsd(a: np.ndarray, b: np.ndarray) -> float:
@@ -299,8 +329,11 @@ def geometry_tables(mol: Chem.Mol) -> dict[str, Any]:
         info = perceived.get(ang["atoms"][1])
         if info is None or info["vsepr"] is None or (info["smallestRing"] or 9) <= 4:
             continue  # in small rings the ring sets the angles
-        expected = reference.angle_reference(info["element"], info["vsepr"], soft=_soft(mol.GetAtomWithIdx(info["atom"])))
+        atom = mol.GetAtomWithIdx(info["atom"])
+        expected = reference.angle_reference(info["element"], info["vsepr"], soft=_soft(atom))
         if expected is not None:
+            least, widest = _by_rings(atom, ang["atoms"][0], ang["atoms"][2])
+            expected = expected[0], min(expected[1], least), max(expected[2], widest)
             angle_groups.setdefault((info["element"], info["vsepr"]), []).append((ang["value"], expected))
     angle_table = []
     for (element, cls), found in sorted(angle_groups.items()):

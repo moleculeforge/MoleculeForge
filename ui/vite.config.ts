@@ -205,12 +205,16 @@ const CHANGES: { text: string; becomes: string }[] = [
   { text: "function d2(t,e,A,n){var P,", becomes: "function d2(t,e,A,n){var own=RESTS.bonds.get(A+','+n);if(own)return own;var P," },
   // And how strongly such a bond is held, which MMFF94's rule has go with the sixth power of its length.
   { text: "s>=0?H0(t.b[s][3]):(", becomes: "s>=0?H0(t.b[s][3])*stiffer(H0(t.b[s][4]),A,n):(" },
+  // A further spring that holds a bond from some length on, which its term adds to its energy and to its forces.
+  { text: "f=71.96625*this.c*r*(1+-2*(i-this.e)+2.3333333333333335*r),f)", becomes: "f=71.96625*this.c*r*(1+-2*(i-this.e)+2.3333333333333335*r)+beyond(this.a,this.b,i,2),f)" },
+  { text: "n=143.9325*this.c*r*(1+-3*r+4.666666666666667*r*r),P>0)", becomes: "n=143.9325*this.c*r*(1+-3*r+4.666666666666667*r*r)+beyond(this.a,this.b,P,1),P>0)" },
   // Rounding can put the cosine of a straight angle beyond -1, where it has no arccosine and the molecule no energy.
   { text: "function ab(t,e){return w.Math.acos(", becomes: "function ab(t,e){return arccos(" },
 ];
 const ADDED = `
-var RESTS={bonds:new Map,angles:new Map};
-export function setRests(bonds,angles){RESTS={bonds,angles}}
+var RESTS={bonds:new Map,angles:new Map,springs:new Map};
+export function setRests(bonds,angles,springs){RESTS={bonds,angles,springs}}
+function beyond(A,n,length,power){var own=RESTS.springs.size&&RESTS.springs.get(A+','+n);return own&&length>own[0]?own[1]*Math.pow(length-own[0],power)/power:0}
 function stiffer(length,A,n){var own=RESTS.bonds.get(A+','+n);return own?Math.pow(length/own,6):1}
 function arccos(cosine){return Math.acos(Math.max(-1,Math.min(1,cosine)))}
 `;

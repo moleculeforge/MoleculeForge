@@ -50,6 +50,13 @@ def test_right_structures_are_not_marked(smiles: str) -> None:
     assert not marked(tables(read(smiles)))
 
 
+@pytest.mark.parametrize(("name", "smiles"), json.loads((ROOT / "tests/fixtures/shapes.json").read_text(encoding="utf-8"))["unmarked"]["rows"])
+def test_nor_are_those_found_in_a_sample_of_pubchem(name: str, smiles: str) -> None:
+    """One in 60 molecules was: bonds between unsaturated atoms and where rings meet, nitrogens beside silicon or phosphorus,
+    radicals, and angles that rings of five set."""
+    assert not marked(tables(read(smiles)))
+
+
 def test_an_oxygen_beside_silicon_bends_easily() -> None:
     """A siloxane's angle is 150° and an ether's 112°."""
     siloxane, ether = (next(row for row in tables(read(smiles))["angleTable"] if row["element"] == "O") for smiles in ("C[Si](C)(C)O[Si](C)(C)C", "COC"))

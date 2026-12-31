@@ -13,7 +13,7 @@ import { COULOMB } from "./packing";
 import { besidePair, heldBond, inChelateOfFour, METALS, shapeOf, typicalBonds, type Graph, type Placed, type Shape, type Shown } from "./shapes";
 import { SYMBOLS } from "./tables.generated";
 import { chainsOf, type Chain } from "./torsions";
-import { centroid, cross, DEGREE, dihedral, dot, rng, sub, thirdSide, unit, type Vec3 } from "./vectors";
+import { centroid, cornerBetween, cross, DEGREE, dihedral, dot, rng, sub, thirdSide, unit, type Vec3 } from "./vectors";
 
 /** A structure with every hydrogen an atom, and a flat drawing of it. */
 export interface Drawn extends Graph {
@@ -36,9 +36,17 @@ const RIGID = 4; // forms of a molecule that has none but its own
 const HOLD = 60; // kcal/mol, of a torsion angle to bring about
 const FILLED = 5; // kcal/mol: half the barrier of a B–O or B–N bond, whose lone pair lies flat with boron
 const HYDROGEN_BOND = 0.8; // of the distance at which two atoms touch
+const METAL_SIZE = 1.5; // Å, a metal's share of that distance to any other atom: the table's 2.4 pushes the far oxygen of an acetate away from zinc
+const TWO_METALS = 2.2; // Å, how near two metals may come that a ligand holds side by side: 2.4 in Rh₂(CH₃CO₂)₄, 2.5 in Al₂(CH₃)₆
+const BESIDE_FLAT = 1.507; // Å, from a saturated carbon to an unsaturated one, as in propene and acetic acid
+const ALKOXIDE = 1.4; // Å, from a saturated carbon to an oxygen on a metal (B3LYP: 1.38 to 1.41)
 const FLAT = 0.2; // the volume that three bonds span by their directions, of an atom that counts as flat: 0.77 at a tetrahedral one
 
 type Pair = [a: number, b: number, value: number, stiffness: number];
+/** Degrees by which two ligands may be drawn aside together before what holds their angle gives way: the outer donors of calcium's EDTA
+ * complex, opposite each other in an octahedron, are some 130° apart, and pulled the rings open (ASIDE in compute/mfcompute/chem/uff.py,
+ * for one ligand). */
+const ASIDE = 20;
 /** Between two atoms, or the middles of two groups of them; `most`: how far off (degrees) it may be in a sound structure. */
 type Angle = [a: number[], middle: number, b: number[], degrees: number, stiffness: number, most: number];
 type Gap = [a: number[], b: number[], value: number, stiffness: number];
@@ -76,10 +84,16 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
   const usual = typicalBonds(d, d.bonds);
   // A single bond between flat atoms is shorter than the table's, 1.48 Å in biphenyl, where that is not an amide's or an ester's already.
   const conjugated = (b: Drawn["bonds"][number]) => b.order === 1 && !b.aromatic && [b.a, b.b].every((i) => [6, 7, 8, 16].includes(d.z[i]!) && d.hybrid[i] === "sp2");
+  const besideFlat = ({ a, b, order, aromatic }: Drawn["bonds"][number]) =>
+    order === 1 && !aromatic && d.z[a] === 6 && d.z[b] === 6 && [d.hybrid[a], d.hybrid[b]].sort().join() === "sp2,sp3";
+  const alkoxide = ({ a, b, order }: Drawn["bonds"][number]) => {
+    const [carbon, oxygen] = d.z[a] === 6 ? [a, b] : [b, a];
+    return order === 1 && d.z[carbon] === 6 && d.hybrid[carbon] === "sp3" && d.z[oxygen] === 8 && d.near[oxygen]!.length === 2 && d.near[oxygen]!.some((x) => METALS.has(d.z[x.atom]!));
+  };
   const bonds = d.bonds.map((b, k): Pair => {
     const together = b.order === 1 && d.near[b.a]!.some((x) => heldBy(x.atom, b.a) && heldBy(x.atom, b.b));
     const { length: typical, alike } = usual[k]!;
-    const value = together ? heldBond(d, b.a, b.b) : conjugated(b) && !alike ? Math.min(typical, (typical + expectedBondLength(SYMBOLS[d.z[b.a]!]!, SYMBOLS[d.z[b.b]!]!, "aromatic")) / 2) : typical;
+    const value = together ? heldBond(d, b.a, b.b) : conjugated(b) && !alike ? Math.min(typical, (typical + expectedBondLength(SYMBOLS[d.z[b.a]!]!, SYMBOLS[d.z[b.b]!]!, "aromatic")) / 2) : besideFlat(b) && !alike ? Math.min(typical, BESIDE_FLAT) : alkoxide(b) ? ALKOXIDE : typical;
     length.set(key(b.a, b.b), value);
     return [b.a, b.b, value, 600];
   });
@@ -99,11 +113,14 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
   const met = new Set(length.keys());
   const contact = new Float64Array(n * n);
   const size = d.z.map((z) => vdwRadius(SYMBOLS[z]!));
+  const metal = d.z.map((z) => METALS.has(z));
+  const room = (i: number, beside: number) => (metal[i] && !metal[beside] ? METAL_SIZE : size[i]!);
   const gives = d.z.map((z, i) => z === 1 && d.near[i]!.some((b) => [7, 8, 9].includes(d.z[b.atom]!)));
   const takes = d.z.map((z) => [7, 8, 9].includes(z));
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
     const bound = (gives[i] && takes[j]) || (gives[j] && takes[i]);
-    contact[i * n + j] = i === j || length.has(key(i, j)) ? 0 : (size[i]! + size[j]!) * (bound ? HYDROGEN_BOND : 1);
+    const tied = metal[i] && metal[j] && d.rings.some((ring) => ring.length <= 8 && ring.includes(i) && ring.includes(j));
+    contact[i * n + j] = i === j || length.has(key(i, j)) ? 0 : tied ? TWO_METALS : (room(i, j) + room(j, i)) * (bound ? HYDROGEN_BOND : 1);
   }
   const opened = (a: number[], b: number[], middle: number, degrees: number, stiffness: number, reachA = 1, reachB = 1, give = 0) => {
     angles.push([a, middle, b, degrees, stiffness, Math.max(stiffness < 60 ? 35 : 20, 20 + give)]);
@@ -118,7 +135,9 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
   }
   for (const shape of shapes) for (const { a, b, degrees, most, loose, give } of shape.angles) {
     const [p, q] = [shape.groups[a]!, shape.groups[b]!];
-    opened(p.atoms, q.atoms, shape.atom, degrees, most === 180 && (loose || give > 2) ? 15 : 120, p.reach, q.reach, give);
+    // Ligands that a narrow chelate ring draws aside share out what it takes, and give way the more the further that is (ASIDE).
+    const shared = most === 180 && (loose || give > 2);
+    opened(p.atoms, q.atoms, shape.atom, degrees, shared ? 15 * Math.min(1, (ASIDE / Math.max(give, 1)) ** 2) : 120, p.reach, q.reach, give);
     const ring = ringOf(p.atoms[0]!, shape.atom, q.atoms[0]!);
     const across = ring?.length === 4 && ring[(ring.indexOf(shape.atom) + 2) % 4]!; // the angle says how far, as between two metals that share chlorides
     if (typeof across === "number") contact[shape.atom * n + across] = contact[across * n + shape.atom] = 0;
@@ -135,7 +154,8 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
       const ring = ringOf(a, i, b);
       if (!ring || ring.some(special)) return null;
       const s = ring.length;
-      if (s <= 4 || (flat[i] && s <= 6) || ring.every((x) => flat[x])) return 180 * (1 - 2 / s);
+      if (s === 3) return cornerBetween(bond(a, i), bond(i, b), bond(a, b)); // 91° at the oxygen between two silicons
+      if (s === 4 || (flat[i] && s <= 6) || ring.every((x) => flat[x])) return 180 * (1 - 2 / s);
       return s === 5 ? 104 : flat[i] ? null : ideal + 1.5;
     });
     const set = inRing.filter((x) => x !== null);
@@ -143,7 +163,7 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
     const rest = !set.length ? ideal : flat[i] && list.length === 3 ? (360 - set.reduce((s, x) => s + x, 0)) / Math.max(1, open) : ideal + set.reduce((s, x) => s + 0.17 * Math.max(0, 109.5 - x), 0);
     pairs.forEach(([a, b], k) => {
       const chelate = !inRing[k] && ringOf(a, i, b);
-      const own = inRing[k] ?? (chelate ? inChelateOfFour(d, i, chelate, flat[i]!) : null) ?? (set.length ? null : besidePair(d, i, a, b)) ?? rest;
+      const own = inRing[k] ?? (chelate ? inChelateOfFour(d, i, chelate) : null) ?? (set.length ? null : besidePair(d, i, a, b)) ?? rest;
       opened([a], [b], i, own, chelate ? 25 : special(a) || special(b) ? 50 : 110);
     });
   });
@@ -175,6 +195,7 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
   // Turns about bonds: rigid ones lie as the rings and the drawing have them, others where their neighbours like it.
   const torsions: Torsion[] = [];
   const pull = (i: number) => near[i]!.some((b) => b.order > 1);
+  const bent = (i: number) => [16, 34, 52].includes(d.z[i]!) && near[i]!.length === 2 && !flat[i]; // it lends the flat atom beside it its lone pair, too
   for (const { a, b, order, aromatic, cis: label } of d.bonds) {
     if (shaped.has(a) || shaped.has(b) || heldBy(a, b) || heldBy(b, a)) continue;
     const left = near[a]!.filter((x) => x.atom !== b).map((x) => x.atom);
@@ -198,6 +219,7 @@ export function rules(d: Drawn, shapes: Shape[]): Rules {
         const shared = (pull(a) && !pull(b)) || (pull(b) && !pull(a)); // an ester's, an amide's
         torsions.push([p, a, b, q, 2, 0, filling.has(a) || filling.has(b) ? FILLED : shared ? 1.5 : 0.4]);
       } else if (!flat[a] && !flat[b]) torsions.push([p, a, b, q, 3, 60, 0.15]);
+      else if (bent(a) || bent(b)) torsions.push([p, a, b, q, 2, 0, 0.4]);
     }
   }
   for (const { first, last, pairs, flat: plane, strength } of chainsOf(d)) {
@@ -448,7 +470,7 @@ function inner(a: Float64Array, b: Float64Array): number {
 
 /** Whether a structure is what the rules ask for: bonds and angles near their values, stereocentres as given, and no two
  * atoms through each other. */
-function sound(r: Rules, n: number, at: Vec3[]): boolean {
+export function sound(r: Rules, n: number, at: Vec3[]): boolean {
   const apart = (a: number, b: number) => Math.hypot(...sub(at[a]!, at[b]!));
   if (r.bonds.some(([a, b, value]) => Math.abs(apart(a, b) - value) > 0.1)) return false;
   if (r.volumes.some(([a, b, c, middle, least]) => {

@@ -38,7 +38,7 @@ BONDS: dict[tuple[int, int, int], tuple[float, float]] = {
     (0, 17, 72): (4.23, 1.880),  # thiosulfoxides
     (0, 18, 42): (10.22, 1.416),  # NSF₃
     (0, 18, 72): (2.83, 2.010),  # thiosulfate
-    (0, 25, 38): (6.23, 1.580),  # cyclic phosphazenes
+    (0, 25, 38): (5.36, 1.620),  # cyclic phosphazenes, whose rings relax to 1.58 with it, as measured
     (0, 25, 62): (6.23, 1.580),  # iminophosphoranes
     (0, 26, 32): (8.62, 1.500),  # metaphosphate ion
     (0, 32, 53): (14.31, 1.150),  # NO₂⁺

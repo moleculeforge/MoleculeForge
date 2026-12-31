@@ -205,8 +205,13 @@ def run_shapes(m: Molecule) -> dict[str, Any]:
         between = {**{p: (d, False) for p, d in shape.held.items()}, **{p: (d, True) for p, d in shape.loose.items()}}
         angles.append([shape.atom, sorted([*sorted((shape.neighbours[p], shape.neighbours[q])), round(d, 1), loose] for (p, q), (d, loose) in between.items()
                                           if not {shape.neighbours[p], shape.neighbours[q]} & tied)])
-    beside = [[a.GetIdx(), *sorted((p, q)), d] for a in mol.GetAtoms() for p, q, d in uff.beside_pair(a)]
-    return {"drawing": drawing, "shapes": angles, "besidePair": sorted(beside)}
+    beside, chelate = [], []
+    fours = [set(ring) for ring in mol.GetRingInfo().AtomRings() if len(ring) == 4]
+    for a in mol.GetAtoms():
+        i, own = a.GetIdx(), list(shapes.in_chelate_of_four(a))
+        beside += [[i, *sorted((p, q)), d] for p, q, d in uff.beside_pair(a) if (p, q, d) not in own]
+        chelate += [[i, *sorted((p, q)), round(d, 1)] for p, q, d in own if any({i, p, q} <= ring for ring in fours) and i not in {s[0] for s in angles}]
+    return {"drawing": drawing, "shapes": angles, "besidePair": sorted(beside), "inChelate": sorted(chelate)}
 
 
 def run_geometry(m: Molecule) -> dict[str, Any]:

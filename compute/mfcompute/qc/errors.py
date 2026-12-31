@@ -12,8 +12,9 @@ from __future__ import annotations
 from typing import Any, Literal
 
 QcErrorCode = Literal[
-    "QC_NO_ATOMS", "QC_UNKNOWN_JOB", "QC_DISPERSION_ELEMENTS", "QC_NO_GRADIENT", "QC_NMR_METHOD", "QC_NMR_OPEN_SHELL",
-    "QC_NMR_SOLVENT", "QC_EXCITED_METHOD", "QC_EXCITED_DOUBLE_HYBRID", "QC_EXCITED_RESTRICTED_OPEN", "QC_EXCITED_SPIN",
+    "QC_NO_ATOMS", "QC_UNKNOWN_JOB", "QC_DISPERSION_ELEMENTS", "QC_DISPERSION_METHOD", "QC_NO_GRADIENT",
+    "QC_GRADIENT_RESTRICTED_OPEN", "QC_TOO_FEW_ATOMS", "QC_BASIS_TOO_SMALL", "QC_NMR_METHOD",
+    "QC_NMR_OPEN_SHELL", "QC_NMR_SOLVENT", "QC_EXCITED_METHOD", "QC_EXCITED_DOUBLE_HYBRID", "QC_EXCITED_RESTRICTED_OPEN", "QC_EXCITED_SPIN",
     "QC_SCAN_INCOMPLETE", "QC_SCAN_COORDINATE", "QC_SCAN_STEPS", "QC_SCAN_FAILED", "QC_SOLVENT_GRADIENT",
     "QC_SCF_NOT_CONVERGED", "QC_NOT_CONVERGED", "QC_IRC_FAILED", "QC_BASIS_ELEMENTS", "QC_CHARGE_MULTIPLICITY",
     "QC_BUILD_FAILED", "QC_INVALID_CONSTRAINT", "QC_OPTIMISER_STOPPED", "QC_UNSUPPORTED", "QC_OUT_OF_MEMORY",
@@ -26,7 +27,11 @@ TEXT: dict[QcErrorCode, str] = {
     "QC_NO_ATOMS": "the molecule has no atoms",
     "QC_UNKNOWN_JOB": "unknown job type {job}",
     "QC_DISPERSION_ELEMENTS": "{dispersion} has no parameters for one of these elements",
+    "QC_DISPERSION_METHOD": "there are no {dispersion} parameters for {method}; choose another dispersion correction, or none",
     "QC_NO_GRADIENT": "{method} has no analytic gradient here: optimise and compute frequencies with a hybrid functional such as B3LYP-D3BJ, then run {method} as a single point",
+    "QC_GRADIENT_RESTRICTED_OPEN": "{method} has no analytic gradient with a restricted open-shell reference: use the unrestricted reference, or run {method} as a single point",
+    "QC_TOO_FEW_ATOMS": "a transition state search and a reaction path need at least three atoms; with two, scan the distance between them instead",
+    "QC_BASIS_TOO_SMALL": "{basis} has too few orbitals for this calculation; choose a larger basis set",
     "QC_NMR_METHOD": "GIAO NMR is available for Hartree–Fock and LDA, GGA and hybrid functionals, not {method}",
     "QC_NMR_OPEN_SHELL": "GIAO NMR needs a closed-shell molecule (multiplicity 1, restricted reference)",
     "QC_NMR_SOLVENT": "GIAO NMR is computed in the gas phase here; turn the solvent model off",

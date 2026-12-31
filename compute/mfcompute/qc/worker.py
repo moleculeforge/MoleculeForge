@@ -114,9 +114,18 @@ class Job:
             raise QcError("QC_UNKNOWN_JOB", job=str(self.kind))
         if self.disp is not None and not dispersion.supported(self.z, self.disp.kind):
             raise QcError("QC_DISPERSION_ELEMENTS", dispersion=dispersion.describe(self.disp))
-        needs_gradient = self.kind != "energy" or self.freq
+        if len(self.symbols) < 3 and self.kind in ("ts", "irc"):
+            # geomeTRIC follows a mode uphill past the others: with one bond it finds the minimum, or stops.
+            raise QcError("QC_TOO_FEW_ATOMS")
+        if len(self.symbols) == 1 and self.kind == "scan":
+            raise QcError("QC_SCAN_COORDINATE")
+        needs_gradient = len(self.symbols) > 1 and (self.kind != "energy" or self.freq)
         if needs_gradient and m.mp2_fraction:
             raise QcError("QC_NO_GRADIENT", method=m.keyword)
+        if needs_gradient and s.reference == "restricted-open" and m.family == "wavefunction" and m.keyword != "HF":
+            # PySCF has none for MP2, stops for CCSD, and its CISD one is off by 4e-3 Eh/bohr for triplet CH2: it
+            # takes the orbitals for unrestricted ones, which answer a displacement differently.
+            raise QcError("QC_GRADIENT_RESTRICTED_OPEN", method=m.keyword)
         if self.nmr:
             if not m.nmr:
                 raise QcError("QC_NMR_METHOD", method=m.keyword)
@@ -179,6 +188,12 @@ class Job:
     def gradient(self, coords_bohr: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
         return self.energy_gradient(coords_bohr)[1]
 
+    def _gradient_of(self, mf: Any, energies: Energies, coords: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+        """The gradient at a point that is computed already, and kept with it."""
+        if self.last is None or self.last[1] is not mf or self.last[3] is None:
+            self.last = (np.array(coords, dtype=float), mf, energies, total_gradient(mf, self.s, energies))
+        return np.asarray(self.last[3])
+
     # -- the job ------------------------------------------------------------------------------------
     def run(self) -> dict[str, Any]:
         t0 = time.perf_counter()
@@ -229,8 +244,8 @@ class Job:
             if not stationary:
                 self.notes.add("freqNotConverged")
             else:
-                if self.kind == "energy":
-                    self._check_stationary(mf, energies)
+                if self.kind == "energy" and len(self.symbols) > 1:
+                    self._check_stationary(self._gradient_of(mf, energies, coords))
                 self.rep.stage(weights[1], weights[2])
                 tick = time.perf_counter()
                 out["vibrations"], out["thermochemistry"] = self._frequencies(mf, energies, coords)
@@ -245,9 +260,19 @@ class Job:
             self.rep.progress(0.4, "excitedStates")
             tick = time.perf_counter()
             td = self.td if isinstance(self.td, dict) else {}
-            out["excitedStates"] = excited.run(mf, int(td.get("states", 10)), bool(td.get("triplets", False)),
-                                               bool(td.get("tda", False)))
-            out["excitedStatesMethod"] = ("TDA" if td.get("tda") else "TD") + ("-HF" if self.s.method.keyword == "HF" else "-DFT")
+            if self.mol0.nelectron and not any(self._occupied_and_empty(mf)):
+                raise QcError("QC_BASIS_TOO_SMALL", basis=self.s.basis.keyword)
+            states, tda = excited.run(mf, int(td.get("states", 10)), bool(td.get("triplets", False)), bool(td.get("tda", False)))
+            if tda and not td.get("tda"):
+                self.notes.add("tdUnstable")
+            below = sum(state["energyHartree"] < 0 for state in states)
+            if below:
+                self.notes.add("excitedBelow", count=below)
+            rough = sum(not state["converged"] for state in states)
+            if rough:
+                self.notes.add("excitedNotConverged", count=rough)
+            out["excitedStates"] = states
+            out["excitedStatesMethod"] = ("TDA" if tda else "TD") + ("-HF" if self.s.method.keyword == "HF" else "-DFT")
             self.timings["excitedStates"] = time.perf_counter() - tick
         if self.polar:
             self.rep.progress(0.7, "polarisability")
@@ -268,10 +293,10 @@ class Job:
         self.rep.progress(1.0, "done")
         return out
 
-    def _check_stationary(self, mf: Any, energies: Energies) -> None:
+    def _check_stationary(self, gradient: np.ndarray[Any, Any]) -> None:
         """Frequencies describe a stationary point: say so when the largest force at the geometry they were
         computed at exceeds Gaussian's default optimisation limit (Max Force 0.00045 hartree/bohr)."""
-        force = float(np.abs(total_gradient(mf, self.s, energies)).max())
+        force = float(np.abs(gradient).max())
         if force > MAX_FORCE:
             self.notes.add("notStationary", force=round(force, 5), limit=MAX_FORCE)
 
@@ -346,9 +371,14 @@ class Job:
         if self.kind == "ts" or opt.get("calcfc"):
             hessian = self._start_hessian(self.coords)
         tick = time.perf_counter()
-        path = optimize.run(self.symbols, self.coords, self.energy_gradient, masses=self.masses, kind="ts" if self.kind == "ts" else "minimum",
-                            convergence=convergence, max_steps=max_steps, hessian=hessian, constraints=constraints,
-                            on_step=self._on_step("Optimization", max_steps, "optimisationStep"))
+        on_step = self._on_step("Optimization", max_steps, "optimisationStep")
+        if len(self.symbols) == 1:  # nothing to move: the point itself, so that an atom takes part in any series of jobs
+            energy = self.evaluate(self.coords, gradient=False)[1].total
+            on_step(self.coords, energy, np.zeros((1, 3)))
+            path = optimize.Path([self.coords * BOHR], [energy], True)
+        else:
+            path = optimize.run(self.symbols, self.coords, self.energy_gradient, masses=self.masses, kind="ts" if self.kind == "ts" else "minimum",
+                                convergence=convergence, max_steps=max_steps, hessian=hessian, constraints=constraints, on_step=on_step)
         self.timings["optimization"] = time.perf_counter() - tick
         info: dict[str, Any] = {"kind": "ts" if self.kind == "ts" else "minimum", "converged": path.converged,
                                 "convergence": convergence, "steps": len(path.energies)}
@@ -423,9 +453,21 @@ class Job:
     # -- frequencies --------------------------------------------------------------------------------
     def _analytic_hessian(self) -> bool:
         m, s = self.s.method, self.s
-        return bool(m.hessian) and not self._correlated() and s.reference != "restricted-open"
+        return (bool(m.hessian) and not self._correlated() and s.reference != "restricted-open"
+                and min(self.mol0.nelec) > 0)  # PySCF's second derivatives stop where a spin has no electrons (H2+)
+
+    @staticmethod
+    def _occupied_and_empty(mf: Any) -> list[bool]:
+        """For each spin, whether it has both occupied and empty orbitals."""
+        return [0 < n < np.shape(mf.mo_coeff)[-1] for n in mf.mol.nelec]
 
     def _hessian(self, mf: Any, energies: Energies, coords: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+        if len(self.symbols) == 1:
+            return np.zeros((1, 1, 3, 3))  # an atom's energy is the same everywhere
+        gradient = self._gradient_of(mf, energies, coords)
+        return vib.invariant(self._second_derivatives(mf, coords), gradient, coords)
+
+    def _second_derivatives(self, mf: Any, coords: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
         if self._analytic_hessian():
             try:
                 hess = moving_grid.hessian(mf)
@@ -450,8 +492,11 @@ class Job:
         self.dm = mf.make_rdm1()
         modes = vib.harmonic(hess, coords, self.masses)
         self.rep.progress(0.6, "derivatives")
-        apt, dalpha = vib.field_gradients(lambda f: self.gradient_in_field(coords, f), self.raman,
-                                          progress=lambda i, n: self.rep.progress(0.6 + 0.4 * i / n, "fieldGradient", done=i, total=n))
+        n = len(self.symbols)
+        apt, dalpha = np.zeros((n, 3, 3)), np.zeros((n, 3, 3, 3)) if self.raman else None
+        if len(modes["frequencies"]):  # an atom has none
+            apt, dalpha = vib.field_gradients(lambda f: self.gradient_in_field(coords, f), self.raman,
+                                              progress=lambda i, n: self.rep.progress(0.6 + 0.4 * i / n, "fieldGradient", done=i, total=n))
         inten = vib.intensities(modes["cartesian"], apt, dalpha)
         freqs = modes["frequencies"]
         mu = modes["reducedMasses"]
@@ -539,7 +584,10 @@ class Job:
 
     # -- other properties ---------------------------------------------------------------------------
     def _polarizability(self, mf: Any, coords: np.ndarray[Any, Any]) -> dict[str, Any]:
-        if self._correlated():
+        # The coupled-perturbed equations here are for doubly occupied or for spin orbitals, some of each spin occupied
+        # and some empty. A restricted open-shell solution taken for one of doubly occupied orbitals gave the fluorine
+        # atom 5.6 bohr³ for 1.6.
+        if self._correlated() or self.s.reference == "restricted-open" or not all(self._occupied_and_empty(mf)):
             alpha = self._polarizability_finite_field(coords)
             how = "finite field (second derivative of the energy)"
         else:

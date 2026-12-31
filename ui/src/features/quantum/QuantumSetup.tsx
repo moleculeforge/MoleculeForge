@@ -76,7 +76,7 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
     if (!method.nmr && task.nmr) patch.nmr = false;
     if (!tdCapable(method) && task.excitedStates) patch.excitedStates = null;
     if (Object.keys(patch).length) setTask(patch);
-    if ((!method.d3 || method.builtinDispersion) && settings.dispersion !== "none") setSettings({ dispersion: "none" });
+    if (settings.dispersion !== "none" && !method.dispersions.includes(settings.dispersion)) setSettings({ dispersion: "none" });
   }, [method, task.nmr, task.excitedStates, settings.dispersion, setTask, setSettings]);
 
   const count = electrons === null ? null : electrons - settings.charge;
@@ -332,10 +332,10 @@ export function QuantumSetup({ catalog, electrons, atomCount, selectedAtoms, mea
         )}
         {method?.builtinDispersion ? (
           <p className="text-2xs text-ink-3">{t("quantum.dispersionBuiltin")}</p>
-        ) : method?.d3 ? (
+        ) : method?.dispersions.length ? (
           <Field label={t("quantum.dispersion")} htmlFor="qc-disp">
             <select id="qc-disp" className={inputClass} value={settings.dispersion} onChange={(e) => setSettings({ dispersion: e.target.value as QcSettings["dispersion"] })}>
-              {QC_CHOICES.dispersion.map((d) => (
+              {QC_CHOICES.dispersion.filter((d) => d === "none" || method.dispersions.includes(d)).map((d) => (
                 <option key={d} value={d}>
                   {t(`quantum.dispersionName.${d}`)}
                 </option>

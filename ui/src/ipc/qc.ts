@@ -16,7 +16,9 @@ export const QcMethodSchema = z.object({
   validated: z.boolean(),
   hessian: z.boolean(),
   nmr: z.boolean(),
-  d3: z.boolean(),
+  /** The empirical dispersion corrections that can be added to it. */
+  dispersions: z.array(z.enum(["gd3", "gd3bj"])),
+  /** The correction that is part of the method, or null. */
   builtinDispersion: z.string().nullable(),
   note: z.string(),
   aliases: z.array(z.string()),

@@ -102,8 +102,8 @@ HESSIANS = [
 def test_the_hessian_is_the_slope_of_the_gradient(molecule: Any, method: str, settings: dict[str, Any]) -> None:
     job = _job(molecule, method, **settings)
     x, d = job.coords.copy(), _direction(job.coords)
-    mf, energies, _ = job.evaluate(x, gradient=False)
-    hessian = job._hessian(mf, energies, x)
+    mf, _, _ = job.evaluate(x, gradient=False)
+    hessian = job._second_derivatives(mf, x)
     along = np.einsum("abxy,ax->by", hessian, d)
     slope = _slope(job.gradient, x, d, 0.01)
     assert along == pytest.approx(slope, abs=3e-6)
@@ -115,9 +115,9 @@ def test_the_hessian_is_the_slope_of_the_gradient(molecule: Any, method: str, se
 
 def test_hartree_fock_has_no_grid() -> None:
     job = _job(WATER, "HF")
-    mf, energies, gradient = job.evaluate(job.coords.copy())
+    mf, _, gradient = job.evaluate(job.coords.copy())
     assert gradient == pytest.approx(np.asarray(mf.nuc_grad_method().kernel()), abs=1e-12)
-    assert job._hessian(mf, energies, job.coords) == pytest.approx(np.asarray(mf.Hessian().kernel()), abs=1e-10)
+    assert job._second_derivatives(mf, job.coords) == pytest.approx(np.asarray(mf.Hessian().kernel()), abs=1e-10)
 
 
 def test_soft_vibrations_do_not_depend_on_how_they_are_worked_out(monkeypatch: pytest.MonkeyPatch) -> None:

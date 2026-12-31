@@ -20,6 +20,7 @@ vi.mock("@/lib/files", async (importOriginal) => ({ ...(await importOriginal<typ
 vi.mock("@/features/canvas/Viewer3D", () => ({ Viewer3D: () => null }));
 
 import { TooltipProvider } from "@/design-system/primitives";
+import { QuantumResults } from "@/features/quantum/QuantumResults";
 import { QuantumView } from "@/features/quantum/QuantumView";
 import { api } from "@/ipc/api";
 import { DEFAULT_SETTINGS, type QcCatalog, QcResultSchema, qcApi } from "@/ipc/qc";
@@ -121,6 +122,32 @@ describe("the Quantum screen's charge and multiplicity", () => {
   });
 });
 
+describe("the dispersion corrections on offer", () => {
+  const menu = () => host.querySelector<HTMLSelectElement>("#qc-disp");
+  const pick = (method: string) => act(async () => useQuantum.getState().setSettings({ method }));
+
+  it("are those the method has parameters for", async () => {
+    useQuantum.setState({ settings: { ...DEFAULT_SETTINGS, method: "B3LYP", dispersion: "gd3bj" } });
+    await open(water, 0);
+    await act(async () => root.render(<TooltipProvider><QuantumView /></TooltipProvider>));
+    expect([...menu()!.options].map((o) => o.value)).toEqual(["none", "gd3", "gd3bj"]);
+    expect(menu()!.value).toBe("gd3bj");
+    // M06-2X was fitted with zero damping alone: Becke-Johnson damping would stop the calculation.
+    await pick("M062X");
+    expect([...menu()!.options].map((o) => o.value)).toEqual(["none", "gd3"]);
+    expect(useQuantum.getState().settings.dispersion).toBe("none");
+    await act(async () => useQuantum.getState().setSettings({ dispersion: "gd3" }));
+    await pick("PBE1PBE");
+    expect(useQuantum.getState().settings.dispersion).toBe("gd3");
+    // Methods without parameters, and those that bring a correction of their own, have no menu.
+    for (const method of ["HF", "wB97XD"]) {
+      await act(async () => useQuantum.getState().setSettings({ method: "PBE1PBE", dispersion: "gd3" }));
+      await pick(method);
+      expect([menu(), useQuantum.getState().settings.dispersion]).toEqual([null, "none"]);
+    }
+  });
+});
+
 describe("the charge and multiplicity of a structure", () => {
   const { follow, adopt, setSettings } = useQuantum.getState();
   const now = () => [useQuantum.getState().settings.charge, useQuantum.getState().settings.multiplicity];
@@ -159,6 +186,30 @@ describe("the charge and multiplicity of a structure", () => {
       { ...water, bonds: water.bonds.map((b, i) => (i ? b : { ...b, order: "double" as const })) },
     ];
     expect(new Set([key, ...changed.map(electronsKey)]).size).toBe(6);
+  });
+});
+
+describe("the results of a single atom", () => {
+  // Audit loop 60: what the engine sends for the frequencies of an oxygen atom.
+  const none = { frequencies: [], reducedMasses: [], forceConstants: [], ir: [], displacements: [], lowFrequencies: [0, 0, 0], imaginary: 0 };
+  const thermochemistry = {
+    temperature: 298.15, pressure: 1, frequencyScale: 1, pointGroup: "Kh", symmetryNumber: 1, rotationalTemperatures: [], linear: false,
+    zeroPointCorrection: 0, thermalEnergyCorrection: 0.001416, thermalEnthalpyCorrection: 0.00236, thermalGibbsCorrection: -0.014952,
+  };
+  async function tabs(vibrations: unknown) {
+    const result = QcResultSchema.parse({
+      level: "UB3LYP/6-31G(d)", symbols: ["O"], coordinates: [[0, 0, 0]], charge: 0, multiplicity: 3, pointGroup: "Kh",
+      energy: { total: -75.060621 }, vibrations, thermochemistry,
+    });
+    const nothing = () => {};
+    await act(async () => root.render(<TooltipProvider><QuantumResults result={result} onSurfaces={nothing} onAnimate={nothing} onGeometry={nothing} /></TooltipProvider>));
+    return [...host.querySelectorAll('[role="tab"]')].map((tab) => tab.getAttribute("data-testid"));
+  }
+
+  it("have thermochemistry but no empty spectrum: an atom does not vibrate", async () => {
+    expect(await tabs(none)).toEqual(["qc-tab-summary", "qc-tab-thermo"]);
+    expect(await tabs({ ...none, frequencies: [1713], ir: [70] })).toContain("qc-tab-vibrations");
+    expect(host.textContent).toContain("Kh");
   });
 });
 

@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from . import dispersion
+
 Family = Literal["hf", "lda", "gga", "meta-gga", "hybrid", "meta-hybrid", "range-separated", "double-hybrid", "wavefunction"]
 
 
@@ -26,6 +28,11 @@ class Method:
     nmr: bool = False  # GIAO shielding available
     note: str = ""
     aliases: tuple[str, ...] = ()
+
+    @property
+    def dispersions(self) -> list[str]:
+        """The empirical corrections that can be added to it: none to a method that brings its own."""
+        return [] if self.builtin_dispersion else dispersion.d3_offered(self.d3)
 
 
 def _m(keyword: str, family: Family, xc: str | None = None, **kw: object) -> Method:
@@ -299,7 +306,7 @@ def as_json() -> dict[str, object]:
     """The catalogue as sent to the interface."""
     return {
         "methods": [{"keyword": m.keyword, "family": m.family, "validated": m.validated, "hessian": m.hessian,
-                     "nmr": m.nmr, "d3": m.d3 is not None, "builtinDispersion": m.builtin_dispersion,
+                     "nmr": m.nmr, "dispersions": m.dispersions, "builtinDispersion": m.builtin_dispersion,
                      "note": m.note, "aliases": list(m.aliases)} for m in METHODS],
         "bases": [{"keyword": b.keyword, "family": b.family, "cartesian": b.cartesian, "ecp": b.ecp,
                    "validated": b.validated, "gaussianExtra": b.gaussian_extra, "aliases": list(b.aliases)} for b in BASES],

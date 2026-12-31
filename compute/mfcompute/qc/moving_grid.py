@@ -3,12 +3,14 @@
 The points of the integration grid sit on the atoms, and a point's weight says how much of the place is its atom's among all the atoms.
 Both change as the atoms move, and the energy with them, so an exact derivative has terms for both (Johnson, Gill and Pople, J. Chem. Phys.
 98, 5612 (1993); Johnson and Frisch, Chem. Phys. Lett. 216, 133 (1993)). PySCF leaves them out. That is of no account for B3LYP, but for
-the M06 and ωB97 families it makes up to 3e-5 Eh/bohr in the forces and 12 cm⁻¹ in soft vibrations, on a larger grid too. PySCF's
-``grid_response`` has the terms for gradients, not for second derivatives, takes the effective charge of an atom with a core potential
-for its atomic number, and its memory grows with the square of the number of atoms.
+the M06 and ωB97 families it makes up to 1e-4 Eh/bohr in the forces and 20 cm⁻¹ in soft vibrations: the forces on CO with ωB97X-D did not
+add up to zero, and an optimisation to very tight criteria went on for a hundred steps, because the forces did not belong to the energy.
+PySCF's ``grid_response`` has the terms for gradients, not for second derivatives, takes the effective charge of an atom with a core
+potential for its atomic number, and its memory grows with the square of the number of atoms (2 GB for fifty).
 
 The points are taken one atom at a time, and seen from that atom: they stand still, and the other atoms move. What the move of the atom
-itself does then follows, because moving the whole molecule changes nothing (``_with_own``)."""
+itself does then follows, because moving the whole molecule changes nothing (``_with_own``). Turning it does change the energy a little,
+as the grid keeps its axes: ``vib.invariant`` takes that out of the second derivatives."""
 
 from __future__ import annotations
 

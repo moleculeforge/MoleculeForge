@@ -74,6 +74,16 @@ here, so they run as single points (optimise with a hybrid such as B3LYP-D3BJ fi
 exist for HF and the functionals; the correlated methods' frequencies come from finite differences of
 analytic gradients.
 
+"Restricted" with unpaired electrons is a restricted open-shell calculation (ROHF, ROB3LYP, ...), and its
+label and the exported Gaussian input say so. With it, HF and the functionals can do everything but NMR
+and excited states, their frequencies by finite differences of gradients; MP2, CISD, CCSD and CCSD(T) are
+single points (as are Gaussian's ROMP2 and ROCCSD(T)). The triples of ROCCSD(T) are computed with the
+canonical orbitals of each spin, as the method is defined.
+
+Single atoms, and ions with one electron such as H₂⁺, are computed like any other molecule, as bond
+energies need them: an atom's optimisation ends at once, and its thermochemistry is that of its translation
+and its spin. A transition state search and an IRC need at least three atoms; for two, scan the distance.
+
 ## Basis sets
 
 | Family | Basis sets |
@@ -95,14 +105,17 @@ Gaussian's names and its aliases (6-31G*, 6-31G**, ...) are accepted.
   the lowest empty one, each named with its spin. The grid of a surface reaches 4 Å beyond the atoms, and up
   to 16 Å where a diffuse orbital or an anion's density does, so that no surface on offer is cut off.
 * **Vibrations.** Harmonic frequencies from the mass-weighted Hessian with translations and rotations
-  projected out, reduced masses and force constants. Atoms have the most abundant isotope's mass, as in
-  Gaussian, or the mass of the isotope they are labelled with (`[2H]` in SMILES, an isotope in a MOL or SDF
-  file), as Gaussian's `Iso=`; the same masses weight the reaction path and the thermochemistry. IR
-  intensities come from dipole derivatives and Raman activities from polarisability derivatives, both from
-  analytic gradients in finite electric fields (±0.001 a.u.), so they include every term of the energy.
-  Spectra are broadened as GaussView does: Lorentzian bands for IR and Raman, Gaussian bands in energy for
-  UV-Vis. Raman intensities for a chosen laser line and temperature follow the usual (ν₀ − ν)⁴/ν
-  Boltzmann-corrected conversion.
+  projected out, reduced masses and force constants. Before that the Hessian is made to obey what holds
+  for every molecule: shifting or turning all of it changes neither the energy nor the forces, which turn
+  with it. An integration grid breaks this a little, and soft vibrations feel it most (see *Integration
+  grid* below). Atoms have the most abundant isotope's mass, as in Gaussian, or the mass of the isotope
+  they are labelled with (`[2H]` in SMILES, an isotope in a MOL or SDF file), as Gaussian's `Iso=`; the
+  same masses weight the reaction path and the thermochemistry. IR intensities come from dipole
+  derivatives and Raman activities from polarisability derivatives, both from analytic gradients in finite
+  electric fields (±0.001 a.u.), so they include every term of the energy. Spectra are broadened as
+  GaussView does: Lorentzian bands for IR and Raman, Gaussian bands in energy for UV-Vis. Raman
+  intensities for a chosen laser line and temperature follow the usual (ν₀ − ν)⁴/ν Boltzmann-corrected
+  conversion.
 * **Thermochemistry.** Ideal gas, rigid rotor, harmonic oscillator, as in J. W. Ochterski,
   "Thermochemistry in Gaussian" (2000), at any temperature, pressure and frequency scale factor, with
   Gaussian's own row names; optionally Grimme's quasi-RRHO free energy (Chem. Eur. J. 18, 9955 (2012)).
@@ -119,13 +132,20 @@ Gaussian's names and its aliases (6-31G*, 6-31G**, ...) are accepted.
   shifts are offset from measured ones by a constant. Spectra can average symmetry-equivalent nuclei.
 * **Excited states.** TD-DFT and TD-HF (Gaussian's `TD`), or their Tamm–Dancoff forms (TDA; CIS for
   Hartree–Fock); singlets and optionally triplets; oscillator strengths in the length gauge; the main
-  orbital contributions normalised as Gaussian prints them.
+  orbital contributions normalised as Gaussian prints them. A state that lies below the one the calculation
+  started from (methylene's triplet, computed from the singlet) has a negative energy, and the result says
+  that the reference is not the ground state. Where the reference is unstable against an excitation, as closed
+  shells often are against triplets (ozone, HNO, formaldehyde with Hartree–Fock), TD has no real energy for
+  it; the states then come from the Tamm–Dancoff form, which does (Peach, Williamson and Tozer, *J. Chem.
+  Theory Comput.* 7, 3578 (2011)), and the result says so. Gaussian prints a negative number for such an
+  energy. In OH, NO and other radicals whose electron hole can lie in either of two equal orbitals, its move
+  into the other one can appear as a state near 0 eV.
 * **Charges and bonds.** Mulliken, Löwdin, natural (NPA), CHelpG and Merz–Kollman electrostatic-potential
   charges (with the number of fitting points and the fit's RMS), Hirshfeld and CM5 for imported results;
   Mayer bond orders.
 * **Multipoles and polarisability.** Dipole and quadrupole moments; the static polarisability tensor by
   coupled-perturbed SCF for HF and functionals, by finite fields (second derivative of the energy) for
-  the correlated methods.
+  the correlated methods and restricted open-shell references.
 
 ## Environment
 
@@ -134,8 +154,9 @@ Gaussian's names and its aliases (6-31G*, 6-31G**, ...) are accepted.
   names them where it has a keyword. NMR is gas-phase only, and correlated-wavefunction gradients have no
   solvent model here.
 * **Dispersion.** Grimme's D3 with zero damping (`EmpiricalDispersion=GD3`) or Becke–Johnson damping
-  (`GD3BJ`) for the functionals that have parameters; B97D carries its own D2 term and ωB97X-D its own
-  damped D2 term (Chai and Head-Gordon). Only two-body terms are included, as in Gaussian.
+  (`GD3BJ`) for the functionals that have parameters; M06, M06L and M062X have them for zero damping
+  only. B97D carries its own D2 term and ωB97X-D its own damped D2 term (Chai and Head-Gordon). Only
+  two-body terms are included, as in Gaussian.
 
 ## Gaussian's conventions, one by one
 
@@ -160,10 +181,16 @@ match Gaussian 16 and is checked by a test:
   β = 0.066725, γ = 0.031091), not the exact-expression values most libraries use.
 * **Integration grid.** (99, 590) atomic grids, as Gaussian 16's default UltraFine; Fine (75, 302) and
   SuperFine (150, 974) are offered. The points go along with their atoms, and their weights change as the
-  atoms move. Forces and second derivatives have the terms for both (Johnson and Frisch, Chem. Phys.
-  Lett. 216, 133 (1993)), so they are exact derivatives of the energy on the grid. PySCF's own leave
-  these terms out, which puts soft vibrations with the M06 and ωB97 functionals off by about 20 cm⁻¹,
-  whatever the grid.
+  atoms move. Forces and second derivatives have the terms for both (Johnson and Frisch, Chem. Phys. Lett.
+  216, 133 (1993)): they are the exact derivatives of the energy on the grid, and the forces add up to
+  zero. What turning the molecule in its grid would still change is taken out of the second derivatives
+  (see *Vibrations*). PySCF's own leave all this out. For functionals as uneven as the M06 and ωB97
+  families that makes 10⁻⁴ Eh/bohr in the forces and up to 20 cm⁻¹ in a soft vibration: the torsion of H₂O₂
+  with ωB97X-D/6-31G(d) came out between 353 and 395 cm⁻¹, by how the molecule lay in the grid. It is 375.7
+  in every position here, and 375.6 on a grid four times as large. Over the 27 frequencies of water,
+  ammonia, hydrogen peroxide and methanol in three positions each, with the same method, the default grid
+  is off by 0.04 cm⁻¹ on average and by 0.3 at most (with PySCF's own derivatives by 1.0 and 13). With
+  functionals less sensitive to the grid, such as B3LYP, nothing visible changes.
 * **Orientation.** The grid, a solvent's cavity and the points where charges are fitted lie along the
   molecule's own axes, the principal axes of its nuclear charge, as in Gaussian's standard orientation. A
   molecule therefore gives the same numbers however it lies in space. All that is reported (coordinates,
@@ -174,7 +201,11 @@ match Gaussian 16 and is checked by a test:
   wavefunction's stability is checked by default, as Gaussian's `Stable=(Opt,Int)`: at the starting
   structure, before every job, a lower solution of the same kind (RHF among RHF, UHF among UHF, ROHF among
   ROHF) is sought and followed, the job starts from it, and the result says how much lower it was.
-  Gaussian tests only when asked; the stability switch turns the test off.
+  Gaussian tests only when asked; the stability switch turns the test off. In radicals such as OH, whose
+  electron hole can lie in either of two equal orbitals, the hole turns towards a direction of the grid for
+  hundreds of cycles, for a few 10⁻⁶ Eh at most: their SCF ends when the energy stands still (to 10⁻⁸ Eh) and
+  the orbital gradient, below 10⁻⁵, no longer falls. Above that the second-order SCF finishes it, as it does
+  where two orbitals keep taking turns.
 * **Frozen core.** As Gaussian's `FC`: `FreezeG2` for the 6-31G and 6-311G families (which keeps, for
   example, Ca 3s3p correlated and freezes Br 3d), `FreezeNobleGasCore` otherwise.
 * **Optimisation criteria, masses and thermochemistry** as described above.

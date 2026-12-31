@@ -408,7 +408,7 @@ entry for its version (`scripts/release_assets.py`).
   tropolonate) had long and short bonds in turn, C–O 1.23 and 1.38 Å in copper(II) acetylacetonate. They are alike now
   (1.27 Å), and four carboxylates stand around two metals as the paddles of a wheel, as in copper(II) acetate.
   (This dates from 1.0.0.)
-* An oxygen between two metals, or between a metal and a carbon or hydrogen, was bent to 105° and up to 0.45 Å too far
+* An oxygen between two metals, or between a metal and a carbon or hydrogen, was bent to 105° and up to 0.5 Å too far
   from the metal: dichromate, manganese heptoxide, titanium isopropoxide. The lengths and angles are now those of crystal
   structures and of quantum chemistry (120 to 150°); a thiolate's sulfur has 105° instead of 91°, and the rings of
   dithiolates lie flat. (This dates from 1.0.0.)

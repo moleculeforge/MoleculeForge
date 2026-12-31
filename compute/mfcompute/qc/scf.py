@@ -40,11 +40,20 @@ class Settings:
     stable: bool = True
     max_memory: int = 4000  # MB
 
+    def __post_init__(self) -> None:
+        if self.reference in ("restricted", "restricted-open"):  # whether there are open shells, the multiplicity says
+            self.reference = "restricted-open" if self.multiplicity > 1 else "restricted"
+
     @classmethod
     def from_payload(cls, p: dict[str, Any]) -> Settings:
-        return cls(method=catalog.method(p["method"]), basis=catalog.basis(p["basis"]), charge=int(p.get("charge", 0)),
+        method, dispersion = catalog.method(p["method"]), p.get("dispersion", "none")
+        if method.builtin_dispersion:  # it brings its own, and that only
+            dispersion = "none"
+        elif dispersion != "none" and dispersion not in method.dispersions:
+            raise QcError("QC_DISPERSION_METHOD", dispersion=dispersion.upper(), method=method.keyword)
+        return cls(method=method, basis=catalog.basis(p["basis"]), charge=int(p.get("charge", 0)),
                    multiplicity=int(p.get("multiplicity", 1)), reference=p.get("reference", "auto"),
-                   grid=p.get("grid", "ultrafine"), scf=p.get("scf", "tight"), dispersion=p.get("dispersion", "none"),
+                   grid=p.get("grid", "ultrafine"), scf=p.get("scf", "tight"), dispersion=dispersion,
                    solvent_model=p.get("solventModel", "none"), solvent=p.get("solvent", "water"),
                    frozen_core=bool(p.get("frozenCore", True)), stable=bool(p.get("stable", True)),
                    max_memory=int(p.get("maxMemoryMb", 4000)))
@@ -67,10 +76,10 @@ class Settings:
     def label(self) -> str:
         """Gaussian-style level of theory, e.g. "UB3LYP-D3BJ/6-31G(d) SCRF(SMD, water)"."""
         m = self.method
-        prefix = ""
-        if m.family != "wavefunction" or m.keyword != "HF":
-            prefix = "U" if self.unrestricted else ("RO" if self.reference == "restricted-open" else "R")
-        name = prefix + m.keyword if m.family not in ("wavefunction",) else m.keyword
+        prefix = "U" if self.unrestricted else "RO" if self.open_shell else "R"
+        if m.family == "wavefunction" and prefix == "R":
+            prefix = ""  # MP2 is what everyone calls it
+        name = prefix + m.keyword
         if self.dispersion == "gd3":
             name += "-D3"
         elif self.dispersion == "gd3bj":
@@ -96,6 +105,8 @@ def build_mol(symbols: list[str], coords_angstrom: np.ndarray[Any, Any], s: Sett
     charges = [pel.charge(sym) for sym in symbols]
     ecp_z = _ecp_elements(s.basis, charges)
     ecp = {pel.ELEMENTS[z]: s.basis.ecp for z in ecp_z} if ecp_z else {}
+    electrons = sum(charges) - s.charge
+    fits = electrons >= s.multiplicity - 1 and (electrons - s.multiplicity) % 2 == 1
     try:
         mol = gto.M(atom=[(sym, tuple(float(v) for v in xyz)) for sym, xyz in zip(symbols, coords_angstrom, strict=True)],
                     unit="Angstrom", basis=basis_for(s.basis, symbols), ecp=ecp, cart=s.basis.cartesian, charge=s.charge,
@@ -105,10 +116,12 @@ def build_mol(symbols: list[str], coords_angstrom: np.ndarray[Any, Any], s: Sett
         missing = sorted({sym for sym in symbols if not _has_basis(sym, s.basis)})
         if missing:
             raise QcError("QC_BASIS_ELEMENTS", basis=s.basis.keyword, elements=", ".join(missing)) from None
-        if isinstance(exc, RuntimeError) and "not consistent" in str(exc):  # odd electron count for the multiplicity
-            raise QcError("QC_CHARGE_MULTIPLICITY", charge=s.charge, multiplicity=s.multiplicity,
-                          electrons=sum(charges) - s.charge) from None
-        raise QcError("QC_BUILD_FAILED", reason=str(exc)) from None
+        if fits:
+            raise QcError("QC_BUILD_FAILED", reason=str(exc)) from None
+    if not fits:
+        raise QcError("QC_CHARGE_MULTIPLICITY", charge=s.charge, multiplicity=s.multiplicity, electrons=electrons)
+    if max(mol.nelec) > mol.nao:  # triplet helium with STO-3G
+        raise QcError("QC_BASIS_TOO_SMALL", basis=s.basis.keyword)
     return mol
 
 
@@ -187,6 +200,10 @@ def make_scf(mol: Any, s: Settings, axes: np.ndarray[Any, Any] | None = None) ->
     return mf
 
 
+#: The integration grid has directions of its own: a radical whose electron hole can lie in either of two equal orbitals (OH, the
+#: fluorine atom) changes its energy by up to about 1e-6 Eh when the hole is turned in the grid. Two solutions closer than this (Eh)
+#: are one state.
+SAME_STATE = 1e-5
 #: Cycles of DIIS over which the orbital gradient has to fall by a fifth, once the energy changes by less than a hundred times its
 #: threshold in each.
 STALLED, CREEPING = 6, 100
@@ -254,6 +271,7 @@ def _converge(mf: Any, dm0: Any, log: Any) -> None:
         log("finishing with second-order SCF (Newton)")
     newton = mf.newton()
     newton.check_convergence = _Watch(last=True)
+    newton.ah_conv_tol = newton.ah_lindep = 1e-20  # with PySCF's own it takes steps of zero below a gradient of 1e-7
     newton.kernel(dm0=mf.make_rdm1())
     mf.mo_coeff, mf.mo_energy, mf.mo_occ = newton.mo_coeff, newton.mo_energy, newton.mo_occ
     mf.e_tot, mf.converged = newton.e_tot, newton.converged
@@ -263,10 +281,10 @@ def run_scf(mf: Any, dm0: Any = None, *, stable: bool = False, log: Any = None, 
     """Converge the SCF, trying harder when DIIS does not get there, then (optionally) make sure the solution is a
     minimum rather than a saddle point of the energy among solutions of the same kind: RHF among RHF, UHF
     among UHF (Gaussian's Stable=(Opt,Int)). ``on_unstable`` is told how far the energy fell (hartree) when an
-    instability was followed."""
+    instability led to another state (see SAME_STATE)."""
     _converge(mf, dm0, log)
     if stable and mf.converged:
-        start, followed = float(mf.e_tot), False
+        start = float(mf.e_tot)
         for _ in range(3):
             try:
                 mo, _, is_stable, _ = mf.stability(return_status=True)
@@ -276,9 +294,11 @@ def run_scf(mf: Any, dm0: Any = None, *, stable: bool = False, log: Any = None, 
                 break
             if log:
                 log("SCF solution was unstable; following the instability to a lower solution")
+            before = float(mf.e_tot)
             _converge(mf, mf.make_rdm1(mo, mf.mo_occ), log)
-            followed = True
-        if followed and on_unstable is not None:
+            if before - float(mf.e_tot) < SAME_STATE:
+                break
+        if start - float(mf.e_tot) > SAME_STATE and on_unstable is not None:
             on_unstable(start - float(mf.e_tot))
     return mf
 
@@ -313,6 +333,28 @@ class Energies:
         return self.scf + self.dispersion + self.correlation + self.triples
 
 
+def _semicanonical(mf: Any) -> Any:
+    """A restricted open-shell solution as an unrestricted one with the same energy, each spin's occupied and empty
+    orbitals canonical among themselves, as ROMP2, ROCCSD(T) and their like are defined (Knowles et al., Chem. Phys.
+    Lett. 186, 130 (1991); Watts, Gauss and Bartlett, J. Chem. Phys. 98, 8718 (1993)). PySCF does so for MP2 only; its
+    triples from the orbitals as they are were off by up to 6e-5 Eh."""
+    from pyscf.mp import romp2
+
+    out = mf.to_uhf()
+    out.mo_coeff, out.mo_energy, out.mo_occ, _ = romp2.semi_canonicalize(mf)
+    return out
+
+
+def _excitations(mf: Any, frozen: int) -> tuple[bool, bool]:
+    """Whether two, and whether three electrons can be excited at once: not in H, H2+ or Li (one electron outside the
+    core), nor where the basis set leaves no empty orbitals (the noble gases with STO-3G). Then a correlation energy,
+    or its triples, is zero, which PySCF's programs do not say: they stop."""
+    electrons = mf.mol.nelec
+    empty = [np.shape(mf.mo_coeff)[-1] - n for n in electrons]
+    most = [min(n - frozen, v) for n, v in zip(electrons, empty, strict=True)]  # per spin
+    return (sum(min(k, 2) for k in most) >= 2, sum(min(k, 3) for k in most) >= 3)
+
+
 def correlated(mf: Any, s: Settings, log: Any = None) -> Energies:
     """The method's energy on top of a converged SCF: dispersion, MP2 share, MP2/CISD/CCSD/CCSD(T)."""
     from pyscf import cc, ci, mp
@@ -325,6 +367,11 @@ def correlated(mf: Any, s: Settings, log: Any = None) -> Energies:
     m = s.method
     nfc = frozen_orbitals(mol, s)
     frozen = nfc or None
+    doubles, triples = _excitations(mf, nfc)
+    if not doubles:
+        return out
+    if m.keyword in ("CISD", "CCSD", "CCSD(T)") and mf.istype("ROHF"):
+        mf = _semicanonical(mf)
     if m.mp2_fraction:
         pt = mp.MP2(mf, frozen=frozen)
         e_corr = pt.kernel()[0]
@@ -352,20 +399,27 @@ def correlated(mf: Any, s: Settings, log: Any = None) -> Energies:
         ccsd = cc.CCSD(mf, frozen=frozen)
         ccsd.conv_tol = 1e-10
         ccsd.conv_tol_normt = 1e-8
-        ccsd.max_cycle = 200
+        ccsd.max_cycle = 60
         if log:
             log("CCSD iterations")
-        ccsd.kernel()
+        integrals = ccsd.ao2mo()
+        ccsd.kernel(eris=integrals)
+        if not ccsd.converged:
+            # The amplitude that turns a hole between two almost equal orbitals (OH in a solvent's cavity) creeps for
+            # hundreds of cycles after the energy stands still: go on, more slowly converging molecules too, to
+            # PySCF's own threshold for the amplitudes.
+            ccsd.conv_tol_normt, ccsd.max_cycle = 1e-6, 140
+            ccsd.kernel(ccsd.t1, ccsd.t2, integrals)
         if not ccsd.converged:
             raise QcError("QC_NOT_CONVERGED", method="CCSD")
         out.correlation = float(ccsd.e_corr)
         out.correlation_label = "CCSD correlation"
         out.correlation_method = "CCSD"
         out.corr_object = ccsd
-        if m.keyword == "CCSD(T)":
+        if m.keyword == "CCSD(T)" and triples:
             if log:
                 log("(T) triples correction")
-            out.triples = float(ccsd.ccsd_t())
+            out.triples = float(ccsd.ccsd_t(eris=integrals))
     return out
 
 
@@ -385,16 +439,16 @@ def total_gradient(mf: Any, s: Settings, energies: Energies) -> np.ndarray[Any, 
     m = s.method
     if m.mp2_fraction:
         raise QcError("QC_NO_GRADIENT", method=m.keyword)
-    if m.keyword in ("MP2", "CISD", "CCSD"):
+    if energies.corr_object is None:
+        grad = moving_grid.gradient(mf)
+    elif m.keyword != "CCSD(T)" or not _excitations(mf, frozen_orbitals(mf.mol, s))[1]:
         grad = energies.corr_object.nuc_grad_method().kernel()
-    elif m.keyword == "CCSD(T)":
+    else:
         if s.unrestricted:
             from pyscf.grad import uccsd_t as grad_t
         else:
             from pyscf.grad import ccsd_t as grad_t
         grad = grad_t.Gradients(energies.corr_object).kernel()
-    else:
-        grad = moving_grid.gradient(mf)
     total: np.ndarray[Any, Any] = np.asarray(grad, dtype=float)
     disp = s.dispersion_parameters()
     if disp is not None:

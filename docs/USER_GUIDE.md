@@ -77,7 +77,8 @@ open-source components and their licences.
 (switch at the bottom of the canvas). Tap an element, then tap the canvas to place an atom; drag
 outward from an atom to bond a new one; with two fingers, drag to move the view and pinch to zoom.
 The bar under the tools shows whether all bonds are valid and the formula: tap it for the full
-inspector (name, weight, selection, settings).
+inspector (name, weight, selection, settings). **Back** (the key, a swipe from the edge, or the browser's button)
+closes what is open, then returns to Build, and from there leaves the app.
 
 **Your saved molecules**, and the molecule open on the canvas, are kept by the browser (or the app)
 on that device. Clearing the site's data, or uninstalling the app, removes them, so use **Library →

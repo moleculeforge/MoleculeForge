@@ -225,6 +225,13 @@ entry for its version (`scripts/release_assets.py`).
   cards their edges, and structures drawn in the theme's ink vanished on a background of the same
   shade. Selections now use the system's selection colours, switches, progress bars and edges are
   outlined, and structures, fragments and labels are drawn in the system's text colour.
+* **Back**, the key or edge swipe of a phone or a browser's button, left the app from anywhere, even with a dialog or an
+  element's details open, and on Android that closed it. It now closes what is open, then returns to Build, and leaves only
+  from there. (This dates from 1.0.0.)
+* Menus, notices, library cards and other panels stood without the thin line along their edge, and the search fields of the
+  library and the periodic table were narrower than meant. In Thai, tone marks and the vowels below a line were cut off in the
+  molecule's name, element names and the build palette. On a touch screen, a button kept the colours of being pointed at
+  after a tap. (This dates from 1.0.0.)
 * On a phone, or in a window narrower than 768 px (a laptop at 200% zoom), the Elements, Library and
   Quantum screens grew past the window instead of scrolling inside it: the tab bar, Quantum's Run
   button and the lower rows of the periodic table could not be reached, and on the Library the
@@ -406,10 +413,12 @@ entry for its version (`scripts/release_assets.py`).
   cyclobutane up to 2.8 Å from the ring (2.15).
   They have the right lengths now. (This dates from 1.0.0.)
 * Azobenzene, aryl azides, N-aryl imines, nitrosamines, nitroguanidines, crowded nitroarenes and hydrazones opened with
-  their groups turned too far out of the plane they share, azobenzene's rings by 60°, and methyl vinyl sulfide in its less
-  stable form: MMFF94 was not fitted for these bonds and holds them too loosely. They now turn as density-functional
-  theory has it. Hydrazones were worst in the web edition, where a slip in OpenChemLib made a pyramid of their nitrogen.
-  (This dates from 1.0.0.)
+  their groups turned too far out of the plane they share, azobenzene's rings by 60°, and methyl vinyl sulfide, alkyl
+  nitrites and S-nitrosothiols in their less stable form: MMFF94 was not fitted for these bonds and holds them too loosely.
+  They now turn as density-functional theory has it. Hydrazones were worst in the web edition, where a slip in OpenChemLib
+  made a pyramid of their nitrogen. (This dates from 1.0.0.)
+* Sulfur diimides (R–N=S=N–R) and N-sulfinylmethylamine could not be opened from SMILES. They open now, in their most stable
+  form. (This dates from 1.0.0.)
 * The carbanions of alkenes and aldehydes (vinyl and acyl anions) opened with a straight chain at the charged atom, which
   has an angle of 110 to 125°. Benzyne written c1ccccc#1 and the naphthalynes could not be opened. (This dates from 1.0.0.)
 * With atoms in one place or all in one line, as in a file that has lost a column, Minimise, Properties, dynamics and

@@ -3,7 +3,7 @@ import * as Select from "@radix-ui/react-select";
 import { ChevronDown, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Segmented, cx, inputClass } from "@/design-system/primitives";
+import { Segmented, cx, inputLook } from "@/design-system/primitives";
 import type { Element } from "@/ipc/api";
 import { formatNumber } from "@/lib/i18n";
 import { composing } from "@/lib/keys";
@@ -68,7 +68,7 @@ export function PeriodicTableView() {
             <div className="relative max-md:w-full">
               <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
               <input
-                className={cx(inputClass, "w-56 ps-8 max-md:w-full")}
+                className={cx(inputLook, "h-9 w-56 ps-8 max-md:w-full")}
                 placeholder={t("periodic.search")}
                 aria-label={t("periodic.search")}
                 value={query}

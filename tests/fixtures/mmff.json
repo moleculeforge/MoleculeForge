@@ -162,11 +162,30 @@
       ["acetaldehyde dimethylhydrazone", "C/C=N/N(C)C", 2, 3, 17],
       ["the hydrazone in rifampicin", "CN1CCN(CC1)/N=C/c1ccccc1", 4, 7, 12],
       ["nitroguanidine", "NC(N)=N[N+](=O)[O-]", 3, 4, 1],
-      ["the nitroguanidine in imidacloprid", "CN1CCNC1=N[N+](=O)[O-]", 6, 7, 4]
+      ["the nitroguanidine in imidacloprid", "CN1CCNC1=N[N+](=O)[O-]", 6, 7, 4],
+      ["isoamyl nitrite", "CC(C)CCON=O", 5, 6, 0],
+      ["S-nitroso-N-acetylpenicillamine", "CC(=O)NC(C(=O)O)C(C)(C)SN=O", 11, 12, 0],
+      ["N-sulfinylaniline", "c1ccccc1N=S=O", 6, 7, 0]
+    ]
+  },
+  "flat": {
+    "$comment": "Such bonds with two flat forms, one below the other: name, SMILES, torsions (four atoms by their places there, hydrogens after the others) with their angle in the lower one. Methyl nitrite: microwave spectroscopy, 0.8 kcal/mol below the other. tert-Butyl thionitrite and bis(tert-butyl)sulfur diimide: electron diffraction (the second one's other form 8.7 kcal/mol up). Nitrous acid: 0.4 kcal/mol, spectroscopy. The others: M06-2X/def2-TZVP.",
+    "rows": [
+      ["methyl nitrite", "CON=O", [[0, 1, 2, 3, 0]]],
+      ["nitrous acid", "ON=O", [[3, 0, 1, 2, 180]]],
+      ["S-nitrosomethanethiol", "CSN=O", [[0, 1, 2, 3, 0]]],
+      ["tert-butyl thionitrite", "CC(C)(C)SN=O", [[1, 4, 5, 6, 180]]],
+      ["N-sulfinylmethylamine", "CN=S=O", [[0, 1, 2, 3, 0]]],
+      ["N-sulfinylaniline", "c1ccccc1N=S=O", [[5, 6, 7, 8, 0]]],
+      ["dimethylsulfur diimide", "CN=S=NC", [[0, 1, 2, 3, 0], [1, 2, 3, 4, 180]]],
+      ["bis(tert-butyl)sulfur diimide", "CC(C)(C)N=S=NC(C)(C)C", [[1, 4, 5, 6, 0], [4, 5, 6, 7, 180]]],
+      ["ethanethial S-oxide", "CC=S=O", [[0, 1, 2, 3, 0]]],
+      ["the irritant of cut onions", "CCC=S=O", [[1, 2, 3, 4, 0]]],
+      ["thiobenzaldehyde S-oxide", "c1ccccc1C=S=O", [[5, 6, 7, 8, 0]]]
     ]
   },
   "curves": {
-    "$comment": "What turning such a bond costs: name, SMILES with the four atoms of the torsion numbered 1 to 4, energies (kcal/mol) with it at 0, 30, 60, 90 (, 120, 150, 180)°, everything else relaxed with GFN2-xTB, by M06-2X/def2-TZVP, and how near MMFF94 comes to them here (kcal/mol, root mean square); by the rule alone it was 0.9 to 7.7 off.",
+    "$comment": "What turning such a bond costs: name, SMILES with the four atoms of the torsion numbered 1 to 4, energies (kcal/mol) with it at 0, 30, 60, 90 (, 120, 150, 180)°, everything else relaxed with GFN2-xTB, by M06-2X/def2-TZVP, and how near MMFF94 comes to them here (kcal/mol, root mean square); by the rule alone it was 0.9 to 7.7 off. null: not to be compared (DFT with paired electrons has a diphosphene 49 kcal/mol up at 90°).",
     "rows": [
       ["phenyldiazene", "[NH:4]=[N:3][c:2]1[cH:1]cccc1", [0.74, 0.0, 1.33, 3.49], 0.4],
       ["N-phenylmethanimine", "[CH2:4]=[N:3][c:2]1[cH:1]cccc1", [1.13, 0.0, 0.17, 1.41], 0.5],
@@ -179,14 +198,27 @@
       ["dimethylnitrosamine", "[CH3:1][N:2](C)[N:3]=[O:4]", [0.0, 3.15, 12.49, 20.45], 1.7],
       ["dimethylnitramine", "[CH3:1][N:2](C)[N+:3](=[O:4])[O-]", [0.48, 0.0, 2.87, 7.76], 0.6],
       ["N-methyl-N-nitrosovinylamine", "[CH3:1][N:2](C=C)[N:3]=[O:4]", [0.0, 3.43, 13.34, 23.44], 0.8],
-      ["N-methyl-N-nitrovinylamine", "[CH3:1][N:2](C=C)[N+:3](=[O:4])[O-]", [0.0, 3.35, 7.84, 11.02], 1.0],
+      ["N-methyl-N-nitrovinylamine", "[CH3:1][N:2](C=C)[N+:3](=[O:4])[O-]", [0.0, 1.57, 6.08, 11.29], 1.5],
       ["nitroguanidine", "N[C:1](N)=[N:2][N+:3](=[O:4])[O-]", [0.0, 0.98, 4.46, 8.44], 0.7],
-      ["methyl vinyl sulfide", "[CH2:1]=[CH:2][S:3][CH3:4]", [0.0, 1.96, 4.8, 4.69, 3.17, 2.2, 2.15], 0.3]
+      ["methyl vinyl sulfide", "[CH2:1]=[CH:2][S:3][CH3:4]", [0.0, 1.96, 4.8, 4.69, 3.17, 2.2, 2.15], 0.3],
+      ["methyl nitrite", "[CH3:1][O:2][N:3]=[O:4]", [0.0, 4.21, 11.12, 12.56, 9.27, 3.95, 1.53], 0.4],
+      ["S-nitrosomethanethiol", "[CH3:1][S:2][N:3]=[O:4]", [0.0, 4.5, 11.8, 12.58, 11.11, 6.07, 3.38], 0.8],
+      ["N-sulfinylmethylamine", "[CH3:1][N:2]=[S:3]=[O:4]", [0.0, 4.7, 12.54, 13.97, 13.68, 11.74, 6.58], 1.3],
+      ["dimethylsulfur diimide", "[CH3:1][N:2]=[S:3]=[N:4]C", [0.0, 3.57, 9.98, 12.7, 12.84, 4.33, 0.0], 0.9],
+      ["P-methyl-N-methyliminophosphane", "[CH3:1]/[P:2]=[N:3]/[CH3:4]", [0.41, 4.7, 10.62, 10.78, 11.54, 5.37, 0.0], 1.4],
+      ["dimethyldiphosphene", "[CH3:1]/[P:2]=[P:3]/[CH3:4]", [3.45, 9.22, 22.98, null, 22.56, 5.64, 0.0], 0.9]
     ]
   },
   "others": {
     "$comment": "Further molecules whose MMFF94 energy both editions have alike: hydrazones, whose first nitrogen OpenChemLib takes for an amine's (ui/vite.config.ts), the other rows of mmff_torsions.py, and unsaturated rings of three.",
-    "rows": ["C/C=N/NC", "NN=C(C)C", "N/N=C/c1ccccc1", "CN(C)N=C", "C1CNN=C1", "C=CSC", "O=C=Nc1ccccc1", "S=C=Nc1ccccc1", "CN(N=O)C(N)=O", "NC(=N)NN=Cc1ccccc1", "CN(C)N=CN", "Oc1ccccc1[N+](=O)[O-]", "C1=NC1", "C=C1CC1", "O=C1CC1", "CC1(C)C=C1", "C1=CC12CC2", "C(C1CC1)=C1CC1"]
+    "rows": ["C/C=N/NC", "NN=C(C)C", "N/N=C/c1ccccc1", "CN(C)N=C", "C1CNN=C1", "C=CSC", "O=C=Nc1ccccc1", "S=C=Nc1ccccc1", "CN(N=O)C(N)=O", "NC(=N)NN=Cc1ccccc1", "CN(C)N=CN", "Oc1ccccc1[N+](=O)[O-]", "C1=NC1", "C=C1CC1", "O=C1CC1", "CC1(C)C=C1", "C1=CC12CC2", "C(C1CC1)=C1CC1",
+      "ON=O",
+      "CON=O",
+      "CC(C)(C)SN=O",
+      "CN=S=O",
+      "CN=S=NC",
+      "C/P=N/C",
+      "C/P=P\\C"]
   },
   "kept": {
     "$comment": "Aromatic by the rule the app draws bonds with, not to MMFF94: name, SMILES.",

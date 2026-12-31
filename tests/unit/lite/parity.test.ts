@@ -233,7 +233,7 @@ describe("MMFF94 gives the desktop engine's energies", () => {
   };
   // MMFF94 reckons how stiff an angle is that its tables lack from the lengths of the two bonds: here with the right lengths, on the
   // desktop with those that RDKit has. They differ by up to an eighth, which shows where such an angle is strained.
-  const RECKONED: Record<string, number> = { "C1=CC=C=C=C1": 3.4, "[O-]S(=O)S(=O)[O-]": 0.5 };
+  const RECKONED: Record<string, number> = { "C1=CC=C=C=C1": 3.4, "[O-]S(=O)S(=O)[O-]": 0.5, "C/P=P\\C": 0.5, "CN=S=NC": 0.2 };
   it.each([...fixtures.fields.map((c) => [c.smiles, c] as const), ...fixtures.library.map((c) => [c.molecule.name, c] as const)])("%s", (name, { molecule, energies }) => {
     const found = energiesOf(molecule);
     // Only the desktop can correct MMFF94's angle in it (hasOwnAngle in engine/shapes.ts).

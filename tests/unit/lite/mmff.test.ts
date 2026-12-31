@@ -34,6 +34,7 @@ const TABLES = readJson<{
   chainsBesideOthers: { rows: [name: string, smiles: string, turn: number][] };
   chainsInRings: { rows: [name: string, smiles: string, turns: number[]][] };
   turned: { rows: [name: string, smiles: string, i: number, j: number, turn: number][] };
+  flat: { rows: [name: string, smiles: string, torsions: [a: number, b: number, c: number, d: number, angle: number][]][] };
 }>("tests/fixtures/mmff.json");
 /** OpenChemLib's own rows: two lines of heading, then the bond's type, its atoms' types, force constant and length. */
 const FIELD = readJson<Record<string, string>>("ui/node_modules/openchemlib/dist/resources.json");
@@ -96,6 +97,14 @@ describe("conjugated bonds MMFF94 has only a rule for", () => {
     for (const m of [open(smiles), (await minimised(open(smiles))).geometry]) {
       const at = places(m);
       expect(Math.abs(turn(at[0]!, at[1]!, at[2]!, at[3]!))).toBeLessThan(12);
+    }
+  });
+  it.each(TABLES.flat.rows)("of the two flat forms of %s the lower one is built", async (_, smiles, torsions) => {
+    for (const m of [open(smiles), (await minimised(open(smiles))).geometry]) {
+      const at = places(m);
+      const found = torsions.map(([a, b, c, d]) => Math.abs(turn(at[a]!, at[b]!, at[c]!, at[d]!))).sort((p, q) => p - q);
+      const expected = torsions.map((row) => row[4]).sort((p, q) => p - q);
+      found.forEach((angle, i) => expect(Math.abs(angle - expected[i]!), `${found} for ${expected}`).toBeLessThan(12));
     }
   });
   it("cis-azobenzene stays itself", async () => {

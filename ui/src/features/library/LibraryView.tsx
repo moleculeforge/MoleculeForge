@@ -5,7 +5,7 @@ import { ArrowUpDown, ChevronDown, Download, FolderOpen, Heart, OctagonAlert, Pa
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Formula } from "@/design-system/formula";
-import { Badge, Button, EmptyState, IconButton, Segmented, cx, inputClass } from "@/design-system/primitives";
+import { Badge, Button, EmptyState, IconButton, Segmented, cx, inputLook } from "@/design-system/primitives";
 import { api, type LibraryItem } from "@/ipc/api";
 import type { Molecule, Wedge } from "@/ipc/schema";
 import { FAMILY_CLASS, LIBRARY_FAMILY } from "@/lib/chemistry";
@@ -299,7 +299,7 @@ export function LibraryView() {
             <div className="relative max-md:w-full">
               <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
               <input
-                className={cx(inputClass, "w-72 ps-8 max-md:w-full")}
+                className={cx(inputLook, "h-9 w-72 ps-8 max-md:w-full")}
                 placeholder={t("library.search")}
                 aria-label={t("library.search")}
                 value={query}

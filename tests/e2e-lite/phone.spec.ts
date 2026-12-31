@@ -87,6 +87,38 @@ test("touch drawing, pinch zoom and the inspector sheet", async ({ page, context
   await expect(page.getByRole("radio", { name: "Split view" })).toHaveCount(0);
 });
 
+test("Back closes what is open, then returns to the builder, and only then leaves", async ({ page }) => {
+  await start(page);
+  const view = (name: string) => expect(page.getByTestId(`nav-${name}`)).toHaveAttribute("aria-current", "page");
+  await page.getByTestId("inspector-toggle").tap();
+  await expect(page.getByTestId("inspector")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("inspector")).toBeHidden();
+
+  await page.getByTestId("nav-elements").tap();
+  await page.getByTestId("element-tile-Fe").tap();
+  await expect(page.getByTestId("element-detail")).toBeInViewport();
+  await page.goBack();
+  await expect(page.getByTestId("element-detail")).toBeHidden();
+  await view("elements");
+
+  await page.getByTestId("nav-library").tap();
+  await page.getByTestId("language-menu").tap();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("menu")).toBeHidden();
+  await page.getByTestId("nav-assistant").tap();
+  await expect(page.getByTestId("assistant-panel")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("assistant-panel")).toBeHidden();
+  await view("library");
+
+  await page.goBack();
+  await view("build");
+  await page.goBack();
+  expect(page.url()).toBe("about:blank"); // where this test came from
+});
+
 test("a molecule left open is there again after Android ends the app in the background", async ({ page, context }) => {
   await start(page);
   await page.getByTestId("template-benzene").tap();

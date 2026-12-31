@@ -305,6 +305,9 @@ export function Field({ label, hint, htmlFor, children }: { label: string; hint?
   );
 }
 
-/** A text field; one whose value it will not take (aria-invalid) shows it in the danger colour, with a ring when not focused. */
-export const inputClass =
-  "h-9 w-full rounded bg-surface-1 px-3 text-sm text-ink hairline placeholder:text-ink-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aria-[invalid=true]:text-danger aria-[invalid=true]:[&:not(:focus-visible)]:ring-2 aria-[invalid=true]:[&:not(:focus-visible)]:ring-danger";
+/** A text field without its size, for one that has its own; one whose value it will not take (aria-invalid) shows it in the danger
+ * colour, with a ring when not focused. */
+export const inputLook =
+  "rounded bg-surface-1 px-3 text-sm text-ink hairline placeholder:text-ink-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aria-[invalid=true]:text-danger aria-[invalid=true]:[&:not(:focus-visible)]:ring-2 aria-[invalid=true]:[&:not(:focus-visible)]:ring-danger";
+/** A text field as wide as its place. Of two classes for one size, the style sheet's order and not the caller's decides. */
+export const inputClass = `h-9 w-full ${inputLook}`;

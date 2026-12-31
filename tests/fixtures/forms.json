@@ -42,7 +42,7 @@
     ]
   },
   "lowest": {
-    "$comment": "The lowest of many forms by MMFF94s: name, molecule, and its energy (kcal/mol; 400 built by chance with RDKit, 120 of artemisinin, and each brought to rest). Each needs one step of the search for the best form: a hydroxyl's hydrogen turned to an oxygen nearby, a chain's bonds turned, a ring tried as both chairs.",
+    "$comment": "The lowest of many forms by MMFF94s: name, molecule, and its energy (kcal/mol; 400 built by chance with RDKit, 120 of artemisinin, and each brought to rest). Each needs one step of the search for the best form: a hydroxyl's hydrogen turned to an oxygen nearby, a chain's bonds turned, a double bond to sulfur turned, a ring tried as both chairs.",
     "rows": [
       ["salicylic acid", "OC(=O)c1ccccc1O", 8.8],
       ["salicylaldehyde", "Oc1ccccc1C=O", 25.7],
@@ -51,7 +51,10 @@
       ["glycine", "NCC(=O)O", 20.9],
       ["serine", "N[C@@H](CO)C(=O)O", 37.8],
       ["cysteine", "N[C@@H](CS)C(=O)O", 34.3],
-      ["artemisinin", "C[C@@H]1C(=O)O[C@H]2O[C@]3(C)CC[C@@H]4[C@@H](C)CC[C@H]1[C@]24OO3", 64.6]
+      ["artemisinin", "C[C@@H]1C(=O)O[C@H]2O[C@]3(C)CC[C@@H]4[C@@H](C)CC[C@H]1[C@]24OO3", 64.6],
+      ["the irritant of cut onions", "CCC=S=O", -7.3],
+      ["N-methyl-N'-phenylsulfur diimide", "CN=S=Nc1ccccc1", 18.5],
+      ["propyl nitrite", "CCCON=O", -4.6]
     ]
   },
   "fused": {

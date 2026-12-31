@@ -60,15 +60,29 @@ def flat_lone_pairs(mol: Chem.Mol) -> list[int]:
 Rotor = tuple[tuple[int, int, int, int], tuple[float, ...]]
 
 
+#: Phosphorus, sulfur and the elements below them.
+_HEAVY = frozenset({15, 16, 33, 34, 51, 52})
+
+
+def _turns(bond: Chem.Bond) -> bool:
+    """Whether turning a bond gives forms of one molecule and no isomers: a single one, or a double one to an atom of
+    ``_HEAVY`` with more than two neighbours, in an ylide or a sulfoximine, or two beside each other as in N=S=N, N=S=O and
+    C=S=O, for which no text has a label."""
+    if bond.GetBondType() == Chem.BondType.DOUBLE:
+        return any(a.GetAtomicNum() in _HEAVY and (a.GetDegree() > 2 or sum(b.GetBondType() == Chem.BondType.DOUBLE for b in a.GetBonds()) > 1)
+                   for a in (bond.GetBeginAtom(), bond.GetEndAtom()))
+    return bool(bond.GetBondType() == Chem.BondType.SINGLE)
+
+
 def rotors(mol: Chem.Mol) -> list[Rotor]:
-    """The single bonds that make another form of the molecule when turned: not those in rings, and not those of a methyl
-    group and the like, whose three ends are the same. (The hydrogens must be atoms.)"""
+    """The bonds that make another form of the molecule when turned: not those in rings, and not those of a methyl group and
+    the like, whose three ends are the same. (The hydrogens must be atoms.)"""
     alike = list(Chem.CanonicalRankAtoms(mol, breakTies=False))
     flat = flat_lone_pairs(mol)
     found: list[Rotor] = []
     for bond in mol.GetBonds():
         ends = bond.GetBeginAtom(), bond.GetEndAtom()
-        if bond.IsInRing() or bond.GetBondType() != Chem.BondType.SINGLE or any(a.GetHybridization() == Chem.HybridizationType.SP for a in ends):
+        if bond.IsInRing() or not _turns(bond) or any(a.GetHybridization() == Chem.HybridizationType.SP for a in ends):
             continue
         near, far = ([n.GetIdx() for n in a.GetNeighbors() if n.GetIdx() != b.GetIdx()] for a, b in (ends, ends[::-1]))
         if near and far and not any(len(side) == 3 and len({alike[i] for i in side}) == 1 for side in (near, far)):

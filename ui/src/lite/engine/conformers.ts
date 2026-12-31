@@ -56,8 +56,16 @@ function kindsOf(g: Graph): number[] {
   }
 }
 
-/** The single bonds that make another form of the molecule when turned: not those in rings, and not those of a methyl group
- * and the like, whose three ends are the same. */
+/** Phosphorus, sulfur and the elements below them. */
+const HEAVY = new Set([15, 16, 33, 34, 51, 52]);
+
+/** Whether a double bond gives forms of one molecule when turned, and no isomers: that to an atom of `HEAVY` with more than two
+ * neighbours, in an ylide or a sulfoximine, and those beside each other in N=S=N, N=S=O and C=S=O, for which no text has a label. */
+const turnsLikeOne = (g: Graph, a: number, b: number) =>
+  [a, b].some((i) => HEAVY.has(g.z[i]!) && (g.near[i]!.length > 2 || g.near[i]!.filter((n) => n.order === 2).length > 1));
+
+/** The bonds that make another form of the molecule when turned: not those in rings, and not those of a methyl group and the
+ * like, whose three ends are the same. */
 export function rotors(g: Graph, hybrid: string[]): Rotor[] {
   const kinds = kindsOf(g);
   const flat = flatLonePairs(g, hybrid);
@@ -67,7 +75,7 @@ export function rotors(g: Graph, hybrid: string[]): Rotor[] {
   const out: Rotor[] = [];
   g.near.forEach((near, a) => near.forEach(({ atom: b, order }) => {
     const [mine, yours] = [others(a, b), others(b, a)];
-    if (b < a || order !== 1 || !mine.length || !yours.length || hybrid[a] === "sp" || hybrid[b] === "sp" || alike(mine) || alike(yours) || inRing(a, b)) return;
+    if (b < a || order > 2 || (order === 2 && !turnsLikeOne(g, a, b)) || !mine.length || !yours.length || hybrid[a] === "sp" || hybrid[b] === "sp" || alike(mine) || alike(yours) || inRing(a, b)) return;
     const beyond = new Set(yours);
     for (const i of beyond) for (const n of g.near[i]!) if (n.atom !== b) beyond.add(n.atom);
     const saturated = [a, b].some((i) => hybrid[i] === "sp3" && !flat.has(i));

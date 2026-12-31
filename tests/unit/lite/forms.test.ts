@@ -147,6 +147,15 @@ describe("bonds that turn", () => {
     expect(list("c1ccccc1-c1ccccc1")).toEqual([{ bond: "CC", degrees: [180] }]);
     expect(list("OB(O)O")).toEqual([1, 2, 3].map(() => ({ bond: "OB", degrees: [180] })).map((x, k) => (k ? { ...x, bond: "BO" } : x)));
   });
+  it("are also double ones to sulfur and phosphorus that no text has a label for", () => {
+    const turned = (smiles: string) => list(smiles).map(({ bond, degrees }) => `${[...bond].sort().join("")} ${degrees}`).sort();
+    expect(turned("CN=S=NC")).toEqual(["NS 180", "NS 180"]);
+    expect(turned("CC=S=O")).toEqual(["CS 180"]);
+    expect(turned("CN=S(C)(C)=O")).toEqual(["NS 120,240"]);
+    expect(turned("CC=P(C)(C)CC")).toEqual(["CP 120,240", "CP 120,240"]);
+    // Two isomers each, or nothing to turn.
+    for (const smiles of ["C/C=C/C", "C/C=N/C", "C/N=N/C", "C/P=N/C", "C/P=P/C", "CC(C)=S", "CS(C)(=O)=O", "O=S=O"]) expect(turned(smiles), smiles).toEqual([]);
+  });
   it("are turned until no turn leads lower, and no more often than allowed", () => {
     const [a, b]: [Rotor, Rotor] = [{ ends: [0, 1], beyond: [2, 3, 4], degrees: [120, 240] }, { ends: [2, 3], beyond: [4], degrees: [120, 240] }];
     const start: Vec3[] = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [2, 1, 0], [2, 1, 1]];

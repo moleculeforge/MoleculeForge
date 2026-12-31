@@ -21,7 +21,7 @@ from test_shapes import OCTAHEDRON, ROOT, TETRAHEDRON, angle, angles, job, neigh
 
 from mfcompute.chem import conformers, convert, geometry, shapes, validate
 from mfcompute.models import MinimizeParams, Molecule
-from mfcompute.sim import forcefield, minimize
+from mfcompute.sim import forcefield, minimize, mmff
 
 #: Molecules and the form they must have, read by the web edition's tests too (tests/unit/lite/rings.test.ts).
 FORMS: dict[str, dict[str, list[list[Any]]]] = json.loads((ROOT / "tests" / "fixtures" / "forms.json").read_text(encoding="utf-8"))
@@ -158,8 +158,8 @@ def test_the_best_known_forms_of_chains(smiles: str, four: list[int], expected: 
 
 def energy(molecule: Molecule) -> float:
     rd = convert.to_rdkit(molecule)
-    AllChem.MMFFOptimizeMolecule(rd, mmffVariant="MMFF94s", maxIters=5000)
-    return float(AllChem.MMFFGetMoleculeForceField(rd, AllChem.MMFFGetMoleculeProperties(rd, mmffVariant="MMFF94s")).CalcEnergy())
+    mmff.Field(rd, "MMFF94s").Minimize(maxIts=5000)
+    return float(mmff.Field(rd, "MMFF94s").CalcEnergy())
 
 
 @pytest.mark.parametrize(("name", "smiles", "lowest"), table("lowest"))
@@ -286,6 +286,17 @@ def test_the_bonds_of_the_best_form_are_turned() -> None:
 
     assert conformers.lowest(rd, build, settle, 20)
     assert abs(rdMolTransforms.GetDihedralDeg(rd.GetConformer(), *four)) == pytest.approx(180, abs=0.1)
+
+
+@pytest.mark.parametrize(("smiles", "expected"), [
+    ("CN=S=NC", ["NS 180", "NS 180"]), ("CC=S=O", ["CS 180"]), ("CN=S(C)(C)=O", ["NS 120,240"]), ("CC=P(C)(C)CC", ["CP 120,240", "CP 120,240"]),
+    # Two isomers each, or nothing to turn.
+    ("C/C=C/C", []), ("C/C=N/C", []), ("C/N=N/C", []), ("C/P=N/C", []), ("C/P=P/C", []), ("CC(C)=S", []), ("CS(C)(=O)=O", []), ("O=S=O", []),
+])
+def test_double_bonds_that_no_text_has_a_label_for_are_turned(smiles: str, expected: list[str]) -> None:
+    mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    found = [("".join(sorted(mol.GetAtomWithIdx(i).GetSymbol() for i in four[1:3])), ",".join(f"{by:.0f}" for by in turns)) for four, turns in conformers.rotors(mol)]
+    assert sorted(f"{ends} {turns}" for ends, turns in found) == expected
 
 
 def between_lone_pairs(molecule: Molecule, one: int, other: int) -> float:

@@ -6,10 +6,12 @@ import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Toaster } from "@/design-system/overlays";
 import { Badge, IconButton, Kbd, TooltipProvider, cx } from "@/design-system/primitives";
+import { useBack, useBackThroughLayers } from "@/lib/back";
 import { IS_LITE } from "@/lib/edition";
 import { errorText } from "@/lib/errors";
 import { changeLanguage, LOCALES } from "@/lib/i18n";
 import { composing, shortcutKey } from "@/lib/keys";
+import { useIsPhone } from "@/lib/useMedia";
 import { useApp, type View } from "@/state/app";
 import { useEditor } from "@/state/editor";
 import { AssistantPanel } from "../features/assistant/AssistantPanel";
@@ -79,6 +81,12 @@ export function App() {
   const setView = useApp((s) => s.setView);
   const docName = useEditor((s) => s.doc.molecule.name);
   const dirty = useEditor((s) => s.dirty);
+  const phone = useIsPhone();
+  const assistantOpen = useApp((s) => s.assistantOpen);
+  useBackThroughLayers();
+  // Phones show the assistant over everything; elsewhere it is a column beside the view.
+  useBack("assistant", phone && assistantOpen ? () => useApp.getState().toggleAssistant(false) : null);
+  useBack("view", view === "build" ? null : () => setView("build"));
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

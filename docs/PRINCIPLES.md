@@ -169,7 +169,8 @@ finds coordinates in steps:
    tetrahedron around others (Ni(CO)₄), and ferrocene's iron lies between its rings.
 3. **The lowest of many forms.** A flexible molecule has many conformers, and each attempt finds one of
    them by chance. Up to 20 are built and relaxed with a force field, saturated six-membered rings are
-   tried as chairs, and then each bond of the best form is turned to its other minima, for up to 20 more.
+   tried as chairs, and then each bond of the best form is turned to its other minima, for up to 20 more: single
+   bonds, and those to sulfur and phosphorus that count as double but give no isomers, as in N=S=N.
    The lowest is kept. How many are tried depends on the molecule's size alone (one form from 112 atoms
    on), so a molecule opens with the same coordinates on every computer. The search can miss the best form
    of a large ring: [18]annulene, which is flat, opens folded.
@@ -391,7 +392,10 @@ kind of atom. MoleculeForge looks for these cases before it chooses a force fiel
   their lone pairs alone. That is too little to keep crowded groups in one plane: it turned the rings of azobenzene 61°
   out of it and folded nitrosamines like amines. Here nitrosamines, nitramines, nitroso- and nitroarenes, azo compounds,
   aryl azides, isocyanates and isothiocyanates, N-aryl imines, hydrazones and vinyl sulfides turn as
-  M06-2X/def2-TZVP has it, within 1 kcal/mol over the whole turn, or 2 for nitrosamines and hydrazones.
+  M06-2X/def2-TZVP has it, within 1 kcal/mol over the whole turn, or 2 for nitrosamines and hydrazones. So do
+  nitrites, S-nitrosothiols, N-sulfinylamines, sulfur diimides, iminophosphanes and diphosphenes, for which the rule also
+  took the higher of the two flat forms for the lower one, by up to 7 kcal/mol, as MMFF94 itself does for the sulfines
+  (C=S=O) of cut onions.
 * **Aromatic rings** have five or six atoms in MMFF94. RDKit extends them to larger rings with 4n + 2 π
   electrons and to rings through a sulfone, which makes bonds of tropone, colchicine, porphyrins and
   benzisothiazole dioxides up to 0.17 Å too long. Here these rings get their single and double bonds. Around

@@ -9,6 +9,8 @@ const family = (name: string) => ({
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   darkMode: ["selector", '[data-theme="dark"]'],
+  // On a touch screen the colours of hover: would stay on what was tapped last.
+  future: { hoverOnlyWhenSupported: true },
   theme: {
     colors: {
       transparent: "transparent",

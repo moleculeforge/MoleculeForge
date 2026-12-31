@@ -23,8 +23,9 @@ export async function startIn(page: Page, locale: string): Promise<void> {
 
 /**
  * What does not fit on the screen as it is now: navigation labels wider than their button, names cut
- * short in the build palette, a page wider than the window, and message keys shown in place of text
- * (a translation that is missing).
+ * short in the build palette, a page wider than the window, marks above or below a line that its box
+ * cuts off, message keys shown in place of text (a translation that is missing), and classes that a
+ * component names to no effect.
  */
 export function layoutProblems(page: Page, where: string): Promise<string[]> {
   return page.evaluate((where) => {
@@ -50,7 +51,50 @@ export function layoutProblems(page: Page, where: string): Promise<string[]> {
         problems.push(`${where}: the key "${text}" is shown instead of a message`);
       }
     }
-    return problems;
+
+    // Thai tone marks and lower vowels, Vietnamese accents: a box that hides what does not fit cuts them at a tight line.
+    const pen = document.createElement("canvas").getContext("2d")!;
+    for (const box of document.querySelectorAll<HTMLElement>("body *")) {
+      if (!/hidden|clip/.test(getComputedStyle(box).overflowY) || !shown(box)) continue;
+      const { top, bottom, height } = box.getBoundingClientRect();
+      if (height < 6 || height > 60) continue; // pictures and scrolled areas
+      const inside = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      for (let node = inside.nextNode(); node; node = inside.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const lines = range.getClientRects();
+        if (lines.length !== 1 || !node.textContent?.trim()) continue;
+        const { fontWeight, fontSize, fontFamily } = getComputedStyle(node.parentElement!);
+        pen.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+        const ink = pen.measureText(node.textContent);
+        const base = lines[0]!.top + ink.fontBoundingBoxAscent; // the rectangle of a text is as tall as its font
+        const over = Math.max(top - (base - ink.actualBoundingBoxAscent), base + ink.actualBoundingBoxDescent - bottom);
+        if (over > 0.75) problems.push(`${where}: ${over.toFixed(1)} px of the marks of "${node.textContent.trim()}" are cut off`);
+      }
+    }
+
+    // Of two classes that set one thing, the style sheet's order decides which holds, not the component's.
+    const rules = new Map<string, { at: number; style: CSSStyleDeclaration }>();
+    let at = 0;
+    for (const sheet of document.styleSheets) for (const rule of sheet.cssRules) {
+      const name = rule instanceof CSSStyleRule && /^\.((?:\\.|[\w-])+)$/.exec(rule.selectorText)?.[1];
+      if (name) rules.set(name.replace(/\\/g, ""), { at: at++, style: (rule as CSSStyleRule).style });
+    }
+    const lost = new Set<string>();
+    for (const el of document.querySelectorAll("body [class]")) {
+      const own = [...el.classList].flatMap((name) => (rules.has(name) && !name.includes(":") ? [{ name, ...rules.get(name)! }] : []));
+      own.forEach((first, i) => own.slice(i + 1).forEach((second) => {
+        if (first.at < second.at) return;
+        for (const property of second.style) {
+          const [holds, wanted] = [first, second].map(({ style }) => style.getPropertyValue(property));
+          if (!holds || holds === wanted || property.startsWith("--")) continue;
+          if ([holds, wanted].every((value) => value!.includes("--tw-ring-shadow"))) continue; // a line and a shadow, drawn together
+          if (property === "line-height" && second.name.startsWith("text-")) continue; // a size of text brings a line height that leading-* changes
+          lost.add(`${where}: "${first.name}" sets the ${property} that "${second.name}" is there for, on <${el.tagName.toLowerCase()} class="${el.getAttribute("class")!.slice(0, 80)}">`);
+        }
+      }));
+    }
+    return [...problems, ...lost];
   }, where);
 }
 

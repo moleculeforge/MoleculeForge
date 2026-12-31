@@ -137,7 +137,7 @@ function FragmentDrawing({
 function FragmentCaption({ name }: { name: string }) {
   const parts = nameParts(name);
   return (
-    <span className="line-clamp-3 w-full text-2xs text-ink-2 [overflow-wrap:break-word]">
+    <span className="line-clamp-3 w-full text-2xs leading-4 text-ink-2 [overflow-wrap:break-word]">
       {hyphenated(name)
         ? parts.join("\u00ad")
         : parts.map((part, i) => (

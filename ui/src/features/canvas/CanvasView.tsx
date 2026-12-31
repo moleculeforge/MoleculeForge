@@ -28,10 +28,11 @@ import {
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Formula } from "@/design-system/formula";
-import { Badge, Button, IconButton, Kbd, Segmented, Switch, Tooltip, cx, inputClass } from "@/design-system/primitives";
+import { Badge, Button, IconButton, Kbd, Segmented, Switch, Tooltip, cx, inputLook } from "@/design-system/primitives";
 import { Quantity } from "@/design-system/quantity";
 import { api } from "@/ipc/api";
 import { type BondOrderT, MAX_NAME_LENGTH, type Molecule, type PropertyValue } from "@/ipc/schema";
+import { useBack } from "@/lib/back";
 import { centroidOf, rotateAtoms, translateAtoms } from "@/lib/build3d";
 import { ELEMENT_KEYS, QUICK_ELEMENTS, elementInk } from "@/lib/chemistry";
 import { formatDecimal, nameInSentence, readDecimalReadings } from "@/lib/i18n";
@@ -112,7 +113,7 @@ function GeometryEditor({ kind, atoms, value, unit }: { kind: GeometryKind; atom
           value={text}
           onChange={(e) => setText(e.target.value)}
           aria-invalid={!valid}
-          className={cx(inputClass, "mt-0.5 h-8 font-mono")}
+          className={cx(inputLook, "mt-0.5 h-8 w-full font-mono")}
           data-testid="geometry-value"
         />
       </label>
@@ -221,6 +222,8 @@ export function CanvasView() {
   const [paletteOpen, setPaletteOpen] = useState(() => readPreference("buildPalette") !== "closed");
   const [phonePalette, setPhonePalette] = useState(false);
   const paletteShown = phone ? phonePalette : paletteOpen;
+  useBack("sheet", phone && sheetOpen ? () => setSheetOpen(false) : null);
+  useBack("sheet", phone && phonePalette ? () => setPhonePalette(false) : null);
   const showPalette = useCallback(
     (open: boolean) => {
       if (phone) return setPhonePalette(open);

@@ -460,6 +460,13 @@ def test_a_vinyl_sulfide_has_its_double_bond_beside_the_methyl_group() -> None:
             assert abs(turn(places(molecule), 0, 1, 2, 3)) < 12
 
 
+@pytest.mark.parametrize(("name", "smiles", "torsions"), TABLES["flat"]["rows"])
+def test_of_two_flat_forms_the_lower_one_is_built(name: str, smiles: str, torsions: list[list[int]]) -> None:
+    for molecule in (read(smiles), minimised(read(smiles)), minimised(read(smiles), "MMFF94s")):
+        found = sorted(abs(turn(places(molecule), *atoms)) for *atoms, _ in torsions)
+        assert found == pytest.approx(sorted(angle for *_, angle in torsions), abs=12)
+
+
 def test_cis_azobenzene_stays_itself() -> None:
     """MMFF94 holds N=N with one torsion where it has four about C=C, too weak against rings that would lie in one plane."""
     for molecule in (read("c1ccccc1/N=N\\c1ccccc1"), minimised(read("c1ccccc1/N=N\\c1ccccc1"))):
@@ -468,21 +475,34 @@ def test_cis_azobenzene_stays_itself() -> None:
 
 @pytest.mark.parametrize(("name", "smiles", "energies", "within"), TABLES["curves"]["rows"])
 @pytest.mark.parametrize("variant", ["MMFF94", "MMFF94s"])
-def test_what_turning_costs(variant: str, name: str, smiles: str, energies: list[float], within: float) -> None:
+def test_what_turning_costs(variant: str, name: str, smiles: str, energies: list[float | None], within: float) -> None:
     drawn = Chem.MolFromSmiles(smiles)
     marked = {a.GetAtomMapNum(): a.GetIdx() for a in drawn.GetAtoms()}
-    mol = Chem.AddHs(drawn)
-    AllChem.EmbedMolecule(mol, randomSeed=7)
-    mmff.Field(mol, variant).Minimize(maxIts=2000)
+    atoms = [marked[k] for k in (1, 2, 3, 4)]
+    starts = [convert.embed_3d(drawn, most=1)]
+    # What lies beside the bond is turned as well, a methyl group among it: the lowest form counts, as in the DFT energies.
+    for bond in starts[0].GetBonds():
+        i, j = bond.GetBeginAtom(), bond.GetEndAtom()
+        apart = bond.GetBondTypeAsDouble() == 2 and {i.GetSymbol(), j.GetSymbol()} <= {"C", "N"}  # two isomers, which nothing turns
+        if bond.IsInRing() or apart or {i.GetIdx(), j.GetIdx()} == set(atoms[1:3]) or 1 in (i.GetDegree(), j.GetDegree()):
+            continue
+        ends = [next(n.GetIdx() for n in a.GetNeighbors() if n.GetIdx() != b.GetIdx()) for a, b in ((i, j), (j, i))]
+        for mol in list(starts):
+            other = Chem.Mol(mol)
+            four = (ends[0], i.GetIdx(), j.GetIdx(), ends[1])
+            rdMolTransforms.SetDihedralDeg(other.GetConformer(), *four, rdMolTransforms.GetDihedralDeg(mol.GetConformer(), *four) + 180)
+            starts.append(other)
     found = []
     for step in range(len(energies)):
-        atoms, angle = [marked[k] for k in (1, 2, 3, 4)], 30.0 * step
-        rdMolTransforms.SetDihedralDeg(mol.GetConformer(), *atoms, angle)
-        field = mmff.Field(mol, variant)
-        field.MMFFAddTorsionConstraint(*atoms, False, angle, angle, 10.0)
-        field.Minimize(maxIts=5000)
-        found.append(mmff.Field(mol, variant).CalcEnergy())
-    off = np.array(found) - energies
+        angle, lowest = 30.0 * step, math.inf
+        for mol in starts:
+            rdMolTransforms.SetDihedralDeg(mol.GetConformer(), *atoms, angle)
+            field = mmff.Field(mol, variant)
+            field.MMFFAddTorsionConstraint(*atoms, False, angle, angle, 10.0)
+            field.Minimize(maxIts=5000)
+            lowest = min(lowest, mmff.Field(mol, variant).CalcEnergy())
+        found.append(lowest)
+    off = np.array([here - there for here, there in zip(found, energies, strict=True) if there is not None])
     assert math.sqrt(np.mean((off - off.mean()) ** 2)) < within
 
 

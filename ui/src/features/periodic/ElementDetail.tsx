@@ -5,8 +5,10 @@ import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, Button, Segmented, cx } from "@/design-system/primitives";
 import type { Element } from "@/ipc/api";
+import { useBack } from "@/lib/back";
 import { familyClass } from "@/lib/chemistry";
 import { formatDecimal, formatDuration, formatNumber, formatPercent } from "@/lib/i18n";
+import { useIsPhone } from "@/lib/useMedia";
 import { useApp } from "@/state/app";
 import { convertEnergy, convertTemperature, decayLabel, decimalsOf, type EnergyUnit, type HeatProperty, heatValue, type TemperatureUnit } from "./layout";
 
@@ -221,6 +223,7 @@ export function ElementDetail({
   const { t, i18n } = useTranslation();
   const elements = useApp((s) => s.elements);
   const [allIsotopes, setAllIsotopes] = useState(false);
+  useBack("sheet", useIsPhone() && element ? onClose : null);
   const isotopes = useMemo(() => {
     if (!element) return [];
     const natural = element.isotopes.filter((i) => (i.abundance.value ?? 0) > 0);
